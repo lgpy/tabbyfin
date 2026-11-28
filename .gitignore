@@ -9,3 +9,6 @@ mise.local.toml
 
 # Python bytecode from the dev scripts.
 __pycache__/
+# Skillshare-generated universal skill copies and central-project runtime logs.
+/.agents/skills/
+/.skillshare/
