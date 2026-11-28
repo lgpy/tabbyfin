@@ -348,9 +348,10 @@ footer a:hover { color: var(--ink); }
   .speech-hero { left: calc(var(--m) + 16px); top: calc(var(--m) * -.72); max-width: calc(100% - var(--m) - 20px); }
 }
 .speech-lurk { position: fixed; right: 14px; bottom: calc(clamp(88px, 9vw, 128px) * .58); transform-origin: right bottom; }
-.speech-lurk::after { right: 24px; top: calc(100% - 1px); }
+/* The tail's tip leans toward the mascot: right in its corner, left in the other. */
+.speech-lurk::after { right: 24px; top: calc(100% - 1px); transform: scaleX(-1); }
 .speech-lurk.left { right: auto; left: 14px; transform-origin: left bottom; }
-.speech-lurk.left::after { right: auto; left: 24px; transform: scaleX(-1); }
+.speech-lurk.left::after { right: auto; left: 24px; transform: none; }
 .speech-lurk.center { right: auto; left: 50%; transform: translate(-50%, 8px) scale(.8); transform-origin: center bottom; }
 .speech-lurk.center.on { transform: translateX(-50%); }
 .speech-lurk.center::after { right: auto; left: calc(50% - 9px); }
