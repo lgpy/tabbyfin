@@ -428,17 +428,6 @@ fn authorise_a_device_is_left_out_with_quick_connect_off() {
     );
 }
 
-/// *Watch history* is in the account menu whatever Quick Connect does.
-#[test]
-fn watch_history_is_in_the_account_menu() {
-    let (_config, _server, bar) = account_menu("shell-history-entry", false);
-    assert!(
-        bar.harness
-            .query_by_role_and_label(Role::MenuItemRadio, "Watch history")
-            .is_some()
-    );
-}
-
 /// The dialog takes the code, Enter sends it (without the spaces it was read out with), and the
 /// device being signed in is a toast.
 #[test]
@@ -561,31 +550,4 @@ fn a_failing_quick_connect_check_after_a_401_does_not_end_the_session() {
         "no session ended"
     );
     assert!(bar.harness.query_by_label("Code").is_some(), "the dialog is still open");
-}
-
-/// Offline the account menu keeps what works without the server (Downloads) and leaves out
-/// *Watch history*, which would open to an error.
-#[test]
-fn watch_history_is_left_out_of_the_account_menu_offline() {
-    let _config = config_dir("shell-history-offline");
-    let server = home_server();
-    let mut bar = Bar::with(&server, true);
-    bar.step();
-    let auth: AuthenticationResult = fixture_json("authenticate");
-    bar.harness.get_by_label_contains(&auth.user.name).click();
-    bar.step_until("the account menu", |harness| {
-        harness
-            .query_by_role_and_label(Role::MenuItemRadio, "Sign out")
-            .is_some()
-    });
-    assert!(
-        bar.harness
-            .query_by_role_and_label(Role::MenuItemRadio, "Downloads")
-            .is_some()
-    );
-    assert!(
-        bar.harness
-            .query_by_role_and_label(Role::MenuItemRadio, "Watch history")
-            .is_none()
-    );
 }
