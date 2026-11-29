@@ -180,8 +180,6 @@ pub struct Adjustments {
     pub subtitle_scale: f64,
     /// mpv's `sub-pos`: 100 is the bottom, and less is higher up the picture.
     pub subtitle_position: u8,
-    /// Night mode: compressed dynamic range. Carries to the next item; Settings has its default.
-    pub night_mode: bool,
 }
 
 impl Default for Adjustments {
@@ -192,7 +190,6 @@ impl Default for Adjustments {
             audio_delay: 0.,
             subtitle_scale: 1.,
             subtitle_position: Self::BOTTOM,
-            night_mode: false,
         }
     }
 }
@@ -237,17 +234,15 @@ impl Adjustments {
             subtitle_position: self
                 .subtitle_position
                 .clamp(Self::POSITION_RANGE.0, Self::POSITION_RANGE.1),
-            night_mode: self.night_mode,
         }
     }
 
-    /// For the next item: the same speed, subtitle size and position and night mode, no delays.
+    /// For the next item: the same speed, subtitle size and position, no delays.
     fn for_next_item(self) -> Self {
         Self {
             speed: self.speed,
             subtitle_scale: self.subtitle_scale,
             subtitle_position: self.subtitle_position,
-            night_mode: self.night_mode,
             ..Self::default()
         }
     }
@@ -349,8 +344,6 @@ pub enum UiCommand {
     SetSubtitleScale(f64),
     /// mpv's `sub-pos`, 100 at the bottom ([`Adjustments::subtitle_position`]).
     SetSubtitlePosition(u8),
-    /// Night mode on or off, applied as an audio filter (not with passthrough on).
-    SetNightMode(bool),
     ToggleMute,
     /// Asks the player for the numbers behind the info overlay; the answer comes back as
     /// [`NowPlaying::player_stats`]. Only the local player has them, so it never goes to a group.
@@ -513,8 +506,6 @@ pub struct NowPlaying {
     pub volume: f64,
     pub muted: bool,
     pub adjustments: Adjustments,
-    /// Whether night mode can act on this session: not with a format passed through.
-    pub night_available: bool,
     /// All versions of the item, once known; empty or one entry means there's nothing to
     /// switch to.
     pub versions: Vec<Version>,
@@ -797,7 +788,6 @@ struct Running {
     volume: f64,
     muted: bool,
     adjustments: Adjustments,
-    night_available: bool,
     autoplay: bool,
     skip_actions: SkipActions,
     resumed_from: Option<Duration>,
@@ -821,7 +811,6 @@ impl PlaybackManager {
         let adjustments = Adjustments {
             subtitle_scale: config.subtitle_scale.unwrap_or(1.),
             subtitle_position: config.subtitle_position.unwrap_or(Adjustments::BOTTOM),
-            night_mode: config.night_mode.unwrap_or(false),
             speed: config.default_speed.unwrap_or(1.),
             ..Adjustments::default()
         }
@@ -864,12 +853,6 @@ impl PlaybackManager {
 
     pub fn is_active(&self) -> bool {
         self.active
-    }
-
-    /// Sets night mode for the next items (the settings page; the player's menu goes through
-    /// [`Services::adjust`]).
-    pub fn set_night_mode(&mut self, on: bool) {
-        self.adjustments.night_mode = on;
     }
 
     /// Sets the subtitle size for the next items (the settings page; the player's menu goes
@@ -1015,7 +998,6 @@ impl PlaybackManager {
             volume: self.volume,
             muted: false,
             adjustments: self.adjustments,
-            night_available: true,
             versions: Vec::new(),
             trickplay: TrickplayTiles::new(),
             previous: None,
@@ -1100,7 +1082,6 @@ impl PlaybackManager {
             volume: self.volume,
             muted: false,
             adjustments: self.adjustments,
-            night_available: true,
             mpv: true,
             autoplay: false,
             skip_actions: SkipActions::default(),
@@ -1220,7 +1201,6 @@ impl PlaybackManager {
             volume,
             muted,
             adjustments,
-            night_available: !Config::load().audio_settings().passthrough.any(),
             autoplay,
             skip_actions,
             resumed_from,
@@ -1572,7 +1552,6 @@ impl Services {
             volume: self.playback.volume,
             muted: false,
             adjustments: Adjustments::default(),
-            night_available: true,
             mpv: true,
             autoplay: true,
             skip_actions: SkipActions::default(),
@@ -1931,7 +1910,6 @@ impl Services {
             (new.subtitle_scale != old.subtitle_scale).then_some(UiCommand::SetSubtitleScale(new.subtitle_scale)),
             (new.subtitle_position != old.subtitle_position)
                 .then_some(UiCommand::SetSubtitlePosition(new.subtitle_position)),
-            (new.night_mode != old.night_mode).then_some(UiCommand::SetNightMode(new.night_mode)),
         ];
         for command in changes.into_iter().flatten() {
             state.send(command);
@@ -2091,7 +2069,6 @@ impl Services {
                     volume: running.volume,
                     muted: running.muted,
                     adjustments: running.adjustments,
-                    night_available: running.night_available,
                     versions: Vec::new(),
                     trickplay: TrickplayTiles::new(),
                     // What the local queue played, for a solo session only.
@@ -3185,14 +3162,8 @@ async fn run_session(
             .map_err(|err| err.to_string())?;
     }
     // The audio output before the volume: `volume-max` sets how far the volume goes.
-    let audio_output = apply_audio(
-        &player,
-        player::AudioSettings {
-            night_mode: adjustments.night_mode,
-            ..config.audio_settings()
-        },
-    )
-    .await;
+    let config = Config::load();
+    apply_audio(&player, config.audio_settings()).await;
     player
         .set_property("volume", volume.clamp(0., volume_max()))
         .await
@@ -3373,7 +3344,7 @@ async fn run_session(
                         Err(err) => tracing::warn!("couldn't add the downloaded subtitle: {err}"),
                     }
                 }
-                if let Err(err) = apply_command(&player, &source, &stream, &mut report, audio_output.passthrough, command).await {
+                if let Err(err) = apply_command(&player, &source, &stream, &mut report, command).await {
                     tracing::warn!("player command failed: {err}");
                 }
                 if online && send_now == Outgoing::Progress {
@@ -3603,7 +3574,6 @@ async fn apply_command(
     source: &MediaSourceInfo,
     stream: &StreamInfo,
     report: &mut PlaybackReport,
-    passthrough: player::Passthrough,
     command: UiCommand,
 ) -> player::Result<()> {
     match command {
@@ -3622,7 +3592,6 @@ async fn apply_command(
         UiCommand::SetAudioDelay(seconds) => player.set_property("audio-delay", seconds).await,
         UiCommand::SetSubtitleScale(scale) => player.set_property("sub-scale", scale).await,
         UiCommand::SetSubtitlePosition(position) => player.set_property("sub-pos", i64::from(position)).await,
-        UiCommand::SetNightMode(on) => player.set_property("af", player::night_filter(on, passthrough)).await,
         UiCommand::ToggleMute => player.command(json!(["cycle", "mute"])).await,
         // A transcode restarts for a new audio track instead (`NowPlaying::change_audio`), but an
         // idempotent command still names the track in the session's reports.
@@ -4428,7 +4397,6 @@ mod tests {
             audio_delay: -100.,
             subtitle_scale: 0.1,
             subtitle_position: 250,
-            night_mode: true,
         }
         .clamped();
         assert_eq!(wild.speed, 2.);
@@ -4437,7 +4405,6 @@ mod tests {
         assert_eq!(wild.subtitle_scale, 0.5);
         // Nothing lower than the bottom, where mpv would cut text subtitles off.
         assert_eq!(wild.subtitle_position, 100);
-        assert!(wild.night_mode);
     }
 
     #[test]
@@ -4448,10 +4415,9 @@ mod tests {
             audio_delay: -0.3,
             subtitle_scale: 1.4,
             subtitle_position: 85,
-            night_mode: true,
         }
         .for_next_item();
-        assert_eq!((next.speed, next.subtitle_scale, next.night_mode), (1.5, 1.4, true));
+        assert_eq!((next.speed, next.subtitle_scale), (1.5, 1.4));
         assert_eq!(next.subtitle_position, 85);
         assert_eq!((next.subtitle_delay, next.audio_delay), (0., 0.));
     }

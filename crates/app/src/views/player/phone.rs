@@ -24,7 +24,7 @@ use jellyfin::models::ImageType;
 
 use super::{
     PlayerPage, SettingsChoice, SettingsTab, View, chapter_colours, control, gradient, label_badge, settings_body,
-    speed_text,
+    settings_tabs, speed_text,
 };
 use crate::i18n::tr;
 use crate::playback::{PlayOptions, SubtitleChoice, UiCommand};
@@ -352,7 +352,11 @@ impl PlayerPage {
                     .show(ui, |ui| match sheet {
                         Sheet::Settings => {
                             let Some(menu) = &view.settings else { return };
-                            choice = settings_body(ui, menu, menu.tabs(), &mut tab);
+                            if let Some(picked) = settings_tabs(ui, menu.tabs(), tab) {
+                                tab = picked;
+                            }
+                            ui.add_space(8.);
+                            choice = settings_body(ui, menu, tab, false);
                             if tab == SettingsTab::General && view.versions.len() >= 2 {
                                 version = versions(ui, view);
                             }
