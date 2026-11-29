@@ -115,28 +115,13 @@ pub struct AudioSettings {
     pub passthrough: Passthrough,
     /// `audio-exclusive`: only mpv gets the device (where the output has such a mode).
     pub exclusive: bool,
-    /// Compress the dynamic range, for quiet evenings.
-    pub night_mode: bool,
 }
 
 /// The percentage the volume can reach (`volume-max`); mpv's default is 130. The server and
 /// remote control keep to 0–100.
 pub const MAX_VOLUME: f64 = 150.;
 
-/// FFmpeg's `acompressor` through mpv's `lavfi` filter (its parameters: `threshold` is a linear
-/// level, `ratio` the compression, `attack` and `release` are in milliseconds, `makeup` a
-/// linear gain). Loud scenes come down and quiet speech comes up. The brackets keep the
-/// filter's own colons out of mpv's option parser.
-const NIGHT_FILTER: &str = "lavfi=[acompressor=threshold=0.05:ratio=4:attack=20:release=250:makeup=2]";
-
 impl AudioSettings {
-    /// Night mode as the `af` value. A passed-through stream reaches the receiver undecoded, so
-    /// no filter can act on it, and a filter would be in passthrough's way: with passthrough
-    /// on, night mode stays off.
-    pub fn filter(&self) -> &'static str {
-        night_filter(self.night_mode, self.passthrough)
-    }
-
     /// The mpv properties to set, in order, before a file loads. `audio-device` is left out
     /// for automatic, which is mpv's own default.
     pub fn properties(&self) -> Vec<(&'static str, String)> {
@@ -148,16 +133,10 @@ impl AudioSettings {
             ("audio-channels", self.channels.mpv().to_owned()),
             ("audio-spdif", self.passthrough.mpv()),
             ("audio-exclusive", if self.exclusive { "yes" } else { "no" }.to_owned()),
-            ("af", self.filter().to_owned()),
             ("volume-max", MAX_VOLUME.to_string()),
         ]);
         properties
     }
-}
-
-/// The `af` value for night mode on or off with `passthrough`; empty is no filter.
-pub fn night_filter(on: bool, passthrough: Passthrough) -> &'static str {
-    if on && !passthrough.any() { NIGHT_FILTER } else { "" }
 }
 
 #[cfg(test)]
@@ -166,8 +145,8 @@ mod tests {
 
     #[test]
     fn the_default_changes_nothing_in_mpv() {
-        // mpv's own defaults: auto-safe, no passthrough, shared mode, no filter, no device
-        // (`auto`), and a wider volume range.
+        // mpv's own defaults: auto-safe, no passthrough, shared mode, no device (`auto`), and a
+        // wider volume range.
         let properties = AudioSettings::default().properties();
         assert_eq!(
             properties,
@@ -175,7 +154,6 @@ mod tests {
                 ("audio-channels", "auto-safe".to_owned()),
                 ("audio-spdif", String::new()),
                 ("audio-exclusive", "no".to_owned()),
-                ("af", String::new()),
                 ("volume-max", "150".to_owned()),
             ]
         );
@@ -193,7 +171,6 @@ mod tests {
                 ..Passthrough::default()
             },
             exclusive: true,
-            night_mode: false,
         };
         let properties = settings.properties();
         assert_eq!(properties[0], ("audio-device", "wasapi/{abc}".to_owned()));
@@ -215,19 +192,6 @@ mod tests {
             truehd: true,
         };
         assert_eq!(all.mpv(), "ac3,eac3,dts,dts-hd,truehd");
-    }
-
-    #[test]
-    fn night_mode_steps_aside_for_passthrough() {
-        let mut settings = AudioSettings {
-            night_mode: true,
-            ..AudioSettings::default()
-        };
-        assert!(settings.filter().starts_with("lavfi=[acompressor="));
-        assert!(settings.properties().contains(&("af", settings.filter().to_owned())));
-        settings.passthrough.eac3 = true;
-        assert_eq!(settings.filter(), "");
-        assert_eq!(night_filter(false, Passthrough::default()), "");
     }
 
     #[test]
