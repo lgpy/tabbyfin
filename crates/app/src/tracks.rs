@@ -24,6 +24,13 @@ fn label(stream: &MediaStream) -> String {
         .unwrap_or_else(|| tr!("player-track-number", index = stream.index))
 }
 
+/// Finds an external subtitle after a refresh that may have changed its index.
+pub fn external_subtitle<'a>(source: &'a MediaSourceInfo, path: &str) -> Option<&'a MediaStream> {
+    source.media_streams.iter().find(|stream| {
+        stream.kind == MediaStreamType::Subtitle && stream.is_external_file() && stream.path.as_deref() == Some(path)
+    })
+}
+
 /// How many tracks of `kind` `source` has.
 pub fn count(source: &MediaSourceInfo, kind: MediaStreamType) -> usize {
     source.media_streams.iter().filter(|s| s.kind == kind).count()
