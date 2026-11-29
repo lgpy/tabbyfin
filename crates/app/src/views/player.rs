@@ -52,8 +52,8 @@ use egui_material_icons::icons::{
     ICON_ARROW_BACK, ICON_AUDIOTRACK, ICON_CAST, ICON_CAST_CONNECTED, ICON_CLOSED_CAPTION, ICON_FAST_FORWARD,
     ICON_FAST_REWIND, ICON_FORWARD_5, ICON_FORWARD_10, ICON_FORWARD_30, ICON_FULLSCREEN, ICON_FULLSCREEN_EXIT,
     ICON_PAUSE, ICON_PLAY_ARROW, ICON_PLAYLIST_PLAY, ICON_REPLAY_5, ICON_REPLAY_10, ICON_REPLAY_30, ICON_RESTART_ALT,
-    ICON_SEARCH, ICON_SETTINGS, ICON_SKIP_NEXT, ICON_SKIP_PREVIOUS, ICON_UNDO, ICON_VIEW_LIST, ICON_VOLUME_OFF,
-    ICON_VOLUME_UP,
+    ICON_SEARCH, ICON_SETTINGS, ICON_SKIP_NEXT, ICON_SKIP_PREVIOUS, ICON_SYNC, ICON_UNDO, ICON_VIEW_LIST,
+    ICON_VOLUME_OFF, ICON_VOLUME_UP,
 };
 use jellyfin::ImageRequest;
 use jellyfin::models::{BaseItemKind, ImageType, MediaStreamType};
@@ -72,10 +72,12 @@ use crate::playback::{
 use crate::services::{AppEvent, Services};
 use crate::task;
 use crate::theme::{self, over_video};
+use crate::toasts::Toast;
 use crate::tracks::{self, Choice, SUBTITLES_OFF};
 use crate::trickplay::Trickplay;
 use crate::views::PageCx;
 use crate::views::subtitle_search::{Finished, SubtitleSearch};
+use crate::views::subtitle_sync::{self, SubtitleSync};
 use crate::widgets::badge;
 use crate::widgets::button::Focus;
 use crate::widgets::countdown_pill;
@@ -224,6 +226,7 @@ pub struct PlayerPage {
     queue: queue::QueuePanel,
     /// The *Search for subtitles* dialog, while it's open.
     subtitle_search: Option<SubtitleSearch>,
+    subtitle_sync: Option<(u64, SubtitleSync)>,
     /// The playback info overlay shows, and asks the player for its numbers once a second.
     info_shown: bool,
     info_poll: task::Deadline,
@@ -265,6 +268,7 @@ impl PlayerPage {
             last_subtitle: None,
             queue: queue::QueuePanel::default(),
             subtitle_search: None,
+            subtitle_sync: None,
             info_shown: false,
             info_poll: task::Deadline::default(),
             sleep_minutes: SLEEP_MINUTES[0],
@@ -284,6 +288,7 @@ impl PlayerPage {
         if !touch && ui.input(|input| input.pointer.delta() != Vec2::ZERO) {
             self.show_controls();
         }
+        self.subtitle_sync(cx);
         if cx.services.is_casting() {
             self.show_casting(ui, cx);
             return;
@@ -535,6 +540,7 @@ impl PlayerPage {
 
     /// What the settings menu shows of the sleep timer and the overlay.
     fn fill_menu(&self, menu: &mut SettingsMenu, cx: &PageCx) {
+        menu.can_sync = !menu.subtitle_choices.is_empty() && subtitle_sync_allowed(cx.services);
         menu.info = self.info_shown;
         menu.sleep_offered = cx.services.sleep_timer_offered();
         let sleep = cx.services.playback.sleep();
@@ -1632,6 +1638,27 @@ impl PlayerPage {
             self.sheet = None;
             self.subtitle_search = Some(SubtitleSearch::new(cx, &item));
         }
+        if choice.sync_subtitle
+            && subtitle_sync_allowed(cx.services)
+            && let Some(state) = cx.services.playback.now_playing()
+        {
+            let index = match state.subtitle {
+                SubtitleChoice::Stream(index) => Some(index),
+                SubtitleChoice::Auto => state.source.default_subtitle_stream_index,
+                SubtitleChoice::Off => None,
+            };
+            let path = state
+                .source
+                .media_streams
+                .iter()
+                .find(|stream| {
+                    Some(stream.index) == index && stream.kind == MediaStreamType::Subtitle && stream.is_external_file()
+                })
+                .and_then(|stream| stream.path.clone());
+            egui::Popup::close_id(cx.ctx, settings_id());
+            self.sheet = None;
+            self.subtitle_sync = Some((state.playthrough, SubtitleSync::new(cx, &state.item, path)));
+        }
         if let Some(sleep) = choice.sleep {
             self.set_sleep(sleep, cx);
         }
@@ -1653,6 +1680,39 @@ impl PlayerPage {
             Finished::Added(sources) => {
                 self.subtitle_search = None;
                 cx.services.add_downloaded_subtitle(&item_id, &sources);
+            }
+        }
+    }
+
+    fn subtitle_sync(&mut self, cx: &mut PageCx) {
+        let Some((playthrough, dialog)) = &mut self.subtitle_sync else {
+            return;
+        };
+        let still_playing = cx
+            .services
+            .playback
+            .now_playing()
+            .is_some_and(|state| state.playthrough == *playthrough);
+        if !still_playing || !subtitle_sync_allowed(cx.services) {
+            self.subtitle_sync = None;
+            return;
+        }
+        let item_id = dialog.item_id().to_owned();
+        match dialog.show(cx) {
+            subtitle_sync::Finished::Open => {}
+            subtitle_sync::Finished::Closed => self.subtitle_sync = None,
+            subtitle_sync::Finished::Unchanged => {
+                self.subtitle_sync = None;
+                cx.services.toast(Toast::info(tr!("subtitle-sync-unchanged")));
+            }
+            subtitle_sync::Finished::Synced { sources, output_path } => {
+                self.subtitle_sync = None;
+                let toast = if cx.services.apply_synced_subtitle(&item_id, &sources, &output_path) {
+                    Toast::success(tr!("subtitle-sync-added"))
+                } else {
+                    Toast::info(tr!("subtitle-sync-other-version"))
+                };
+                cx.services.toast(toast);
             }
         }
     }
@@ -1845,6 +1905,7 @@ struct SettingsMenu {
     default_subtitle: Option<i32>,
     /// Offers *Search for subtitles…* at the end of the Subtitles tab.
     can_search: bool,
+    can_sync: bool,
     /// The playback info overlay shows.
     info: bool,
     /// The menu has the sleep timer (`Services::sleep_timer_offered`, the page's own `set_sleep`
@@ -2069,6 +2130,7 @@ impl View {
                     default_audio: state.source.default_audio_stream_index,
                     default_subtitle: state.source.default_subtitle_stream_index,
                     can_search,
+                    can_sync: false,
                     info: false,
                     sleep_offered: true,
                     sleep: SleepChoice::Off,
@@ -2223,6 +2285,7 @@ impl View {
                 default_audio,
                 default_subtitle,
                 can_search: false,
+                can_sync: false,
                 info: false,
                 sleep_offered: true,
                 sleep: SleepChoice::Off,
@@ -2503,6 +2566,15 @@ fn label_badge(ui: &mut egui::Ui, text: &str) {
     badge::label(ui, text, over_video::SURFACE_SUBTLE, over_video::MUTED_FOREGROUND);
 }
 
+fn subtitle_sync_allowed(services: &Services) -> bool {
+    !services.is_casting()
+        && !services.in_group()
+        && services
+            .playback
+            .now_playing()
+            .is_some_and(|state| !state.stream.from_disk && state.group_item.is_none())
+}
+
 /// What the settings menu picked this frame: a track, or new adjustments.
 #[derive(Default)]
 struct SettingsChoice {
@@ -2515,6 +2587,7 @@ struct SettingsChoice {
     adjustments: Option<Adjustments>,
     /// *Search for subtitles…* was picked.
     search: bool,
+    sync_subtitle: bool,
     sleep: Option<SleepChoice>,
     info: Option<bool>,
 }
@@ -2580,10 +2653,16 @@ fn settings_body(
                 SUBTITLES_OFF => SubtitleChoice::Off,
                 index => SubtitleChoice::Stream(index),
             });
-            if menu.can_search {
+            if menu.can_search || menu.can_sync {
                 popup::separator_in(ui, over_video::MENU_BORDER);
+            }
+            if menu.can_search {
                 let entry = Entry::new(tr!("player-search-subtitles")).icon(ICON_SEARCH);
                 choice.search = popup::row(ui, &entry, true, false, over_video::ROW_HOVER).clicked();
+            }
+            if menu.can_sync {
+                let entry = Entry::new(tr!("subtitle-sync-entry")).icon(ICON_SYNC);
+                choice.sync_subtitle = popup::row(ui, &entry, true, false, over_video::ROW_HOVER).clicked();
             }
             if !menu.casting && !menu.subtitle_choices.is_empty() {
                 popup::separator_in(ui, over_video::MENU_BORDER);

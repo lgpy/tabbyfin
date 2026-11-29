@@ -52,6 +52,14 @@ pub struct Config {
     /// the player's menu, like the size.
     #[serde(default)]
     pub subtitle_position: Option<u8>,
+    /// After a LAPSE sync, select the corrected track and remember it for the next play of the
+    /// item. `None` means yes.
+    #[serde(default)]
+    pub subtitle_sync_auto_select: Option<bool>,
+    /// Clear a manual subtitle delay when the corrected track is selected. `None` means yes: the
+    /// delay made up for the old file's timing. Audio delay is never touched.
+    #[serde(default)]
+    pub subtitle_sync_reset_delay: Option<bool>,
     /// The player on Android: Media3 or mpv. `None` means Media3. mpv everywhere else.
     #[serde(default)]
     pub android_player: Option<AndroidPlayer>,
@@ -447,6 +455,16 @@ impl Config {
         cfg!(target_os = "android") && self.download_wifi_only.unwrap_or(true)
     }
 
+    /// Whether a sync's corrected track is selected and kept for later plays. The default is on.
+    pub fn subtitle_sync_auto_select(&self) -> bool {
+        self.subtitle_sync_auto_select.unwrap_or(true)
+    }
+
+    /// Whether selecting a corrected track clears the manual subtitle delay. The default is on.
+    pub fn subtitle_sync_reset_delay(&self) -> bool {
+        self.subtitle_sync_reset_delay.unwrap_or(true)
+    }
+
     /// The audio output's settings for a player.
     pub fn audio_settings(&self) -> player::AudioSettings {
         let on = |setting: Option<bool>| setting.unwrap_or(false);
@@ -664,6 +682,31 @@ volume = 80.0
         assert_eq!(settings.channels, player::Channels::Surround5_1);
         assert_eq!(settings.passthrough.mpv(), "eac3,truehd");
         assert!(settings.exclusive && settings.night_mode);
+    }
+
+    /// Both LAPSE sync choices are on while the file leaves them out, and either can be turned
+    /// off and read back.
+    #[test]
+    fn the_subtitle_sync_choices_default_to_on_and_save() {
+        let config: Config = toml::from_str("device_id = \"d\"\n").expect("parses");
+        assert!(config.subtitle_sync_auto_select());
+        assert!(config.subtitle_sync_reset_delay());
+        assert_eq!(config.subtitle_sync_auto_select, None);
+        assert_eq!(config.subtitle_sync_reset_delay, None);
+
+        let off = Config {
+            subtitle_sync_auto_select: Some(false),
+            subtitle_sync_reset_delay: Some(false),
+            ..Default::default()
+        };
+        assert!(!off.subtitle_sync_auto_select());
+        assert!(!off.subtitle_sync_reset_delay());
+        let saved = toml::to_string(&off).expect("serializes");
+        assert!(saved.contains("subtitle_sync_auto_select = false"), "{saved}");
+        assert!(saved.contains("subtitle_sync_reset_delay = false"), "{saved}");
+        let read: Config = toml::from_str(&saved).expect("parses");
+        assert_eq!(read.subtitle_sync_auto_select, Some(false));
+        assert_eq!(read.subtitle_sync_reset_delay, Some(false));
     }
 
     #[test]
