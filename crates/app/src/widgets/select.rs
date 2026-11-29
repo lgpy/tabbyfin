@@ -40,6 +40,52 @@ pub fn select(
     focusable: bool,
 ) -> (Response, Option<usize>) {
     let current = labels.get(selected).copied().unwrap_or_default();
+    let entries: Vec<Entry> = labels
+        .iter()
+        .enumerate()
+        .map(|(index, label)| Entry::new(*label).checked(index == selected))
+        .collect();
+    menu(ui, id, width, name, current, &entries, focusable)
+}
+
+/// A select for callers that supply their own menu entries, such as grouped or checked choices.
+pub fn menu(
+    ui: &mut Ui,
+    id: Id,
+    width: f32,
+    name: &str,
+    current: &str,
+    entries: &[Entry<'_>],
+    focusable: bool,
+) -> (Response, Option<usize>) {
+    menu_with(ui, id, width, name, current, entries, focusable, false)
+}
+
+/// [`menu`] for check boxes: it stays open as each is toggled, so a list of languages can be
+/// set in one go.
+pub fn toggling(
+    ui: &mut Ui,
+    id: Id,
+    width: f32,
+    name: &str,
+    current: &str,
+    entries: &[Entry<'_>],
+    focusable: bool,
+) -> (Response, Option<usize>) {
+    menu_with(ui, id, width, name, current, entries, focusable, true)
+}
+
+#[expect(clippy::too_many_arguments, reason = "the two public shapes differ in one flag")]
+fn menu_with(
+    ui: &mut Ui,
+    id: Id,
+    width: f32,
+    name: &str,
+    current: &str,
+    entries: &[Entry<'_>],
+    focusable: bool,
+    stay_open_on_toggle: bool,
+) -> (Response, Option<usize>) {
     let size = vec2(width, ui.spacing().interact_size.y);
     let response = button(ui, size, current, name, focusable);
     let by_pointer = response.is_pointer_button_down_on() || response.hovered();
@@ -60,16 +106,13 @@ pub fn select(
         };
         PopupMenu::toggle(ui.ctx(), id, opened);
     }
-    let entries: Vec<Entry> = labels
-        .iter()
-        .enumerate()
-        .map(|(index, label)| Entry::new(*label).checked(index == selected))
-        .collect();
-    let chosen = PopupMenu::new(id)
-        .title(name)
-        .width(width.max(160.))
-        .show(&response, &entries)
-        .chosen;
+    let menu = PopupMenu::new(id).title(name).width(width.max(160.));
+    let menu = if stay_open_on_toggle {
+        menu.stay_open_on_toggle()
+    } else {
+        menu
+    };
+    let chosen = menu.show(&response, entries).chosen;
     (response, chosen)
 }
 

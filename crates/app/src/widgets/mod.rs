@@ -35,4 +35,5 @@ pub mod surface;
 pub mod tabs;
 pub mod text;
 pub mod toggle;
+pub mod track_picker;
 pub mod video;
