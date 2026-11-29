@@ -223,17 +223,35 @@ The player's settings menu (chosen over a side rail, a drill-down and a single v
 
 ```
 popover (over_video, 340 wide, popup::RADIUS, 12 inside, hung from the gear whichever button opened it)
-  tabs::bar                — Audio · Subtitles · General (no Subtitles without any)
-  Audio, Subtitles:
-    track rows             — popup::row, 5 before they scroll, the playing one ticked in BRAND
+  Audio, top to bottom:
+    Delay                  — stepper::row
     separator              — popup::separator_in
-    stepper::row           — Delay (Subtitles: with z x), and Subtitles' Size
+    audio tracks           — popup::row, 5 before they scroll, the playing one ticked in BRAND
+  Subtitles:
+    Second subtitle        — a row naming the track; its menu (over_video_frame, 6 inside) opens
+                             beside it with the same rows
+    separator
+    Delay, Size, Position  — stepper::row, Delay with z x
+    separator
+    Search for subtitles…  — a popup::row with its icon
+    separator
+    subtitle tracks        — Off first, the playing one ticked
   General:
-    Speed  [ ]             — sm, its keys in a muted xs aside
-    segmented::show        — 0.5× to 2×, the chosen one BRAND; "Normal in SyncPlay" in a group
+    Info                   — the overlay's Off and On
+    separator
+    Deinterlace            — a checked row
+    separator
+    Aspect                 — its label with a, then segmented::show
+    separator
+    Sleep                  — stepper::row
+    separator
+    Speed  [ ]             — sm with its keys, then segmented::show 0.5× to 2×, or the
+                             "Normal in SyncPlay" note in a group
+  separator
+  tabs::bar                — Audio · Subtitles · General (no Subtitles without any), at the bottom
 ```
 
-The chapters menu shares its frame. The menu changes height between tabs.
+The tab's main choice (the tracks, the speed) is the row nearest the tabs: the popover opens upward from the gear, so that is where the pointer arrives, and the least-used pickers — the second subtitle, the overlay's toggle — sit furthest up. The chapters menu shares its frame. The menu changes height between tabs.
 
 The player's prompts and chapters:
 

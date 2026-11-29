@@ -1582,10 +1582,10 @@ impl PlayerPage {
         }
     }
 
-    /// The settings menu: audio, subtitle and general tabs, with the tracks, the delays, the
-    /// subtitle size and the speeds. It has no header over a track list, since the tab names it. It hangs from the gear whichever button opened it, so it
-    /// stays put when another shows its tab. Without subtitles there is no subtitle tab: a delay
-    /// and a size would do nothing.
+    /// The settings menu: the open tab's rows (the tracks, the delays, the subtitle size, the
+    /// speeds) with the tabs under them. It has no header over a track list, since the tab names
+    /// it. It hangs from the gear whichever button opened it, so it stays put when another shows
+    /// its tab. Without subtitles there is no subtitle tab: a delay and a size would do nothing.
     fn settings_menu(&mut self, response: &Response, view: &View, cx: &mut PageCx) {
         let Some(menu) = &view.settings else { return };
         let tabs = menu.tabs();
@@ -1602,7 +1602,12 @@ impl PlayerPage {
             .frame(popup::over_video_frame(12))
             .show(|ui| {
                 ui.set_width(SETTINGS_W);
-                choice = settings_body(ui, menu, tabs, &mut tab);
+                choice = settings_body(ui, menu, tab, true);
+                ui.add_space(8.);
+                popup::separator_in(ui, over_video::MENU_BORDER);
+                if let Some(picked) = settings_tabs(ui, tabs, tab) {
+                    tab = picked;
+                }
             });
         self.settings_tab = tab;
         self.apply_settings(choice, cx);
@@ -1914,8 +1919,6 @@ struct SettingsMenu {
     /// Where the sleep timer is, and its words ("off", "12 min left").
     sleep: SleepChoice,
     sleep_text: String,
-    /// Whether night mode can act (no passthrough); the desktop's mpv only.
-    night_available: bool,
     /// The second subtitle shown, and what can be picked for it (empty: no second subtitle here).
     secondary: Option<i32>,
     secondary_choices: Vec<Choice>,
@@ -2135,7 +2138,6 @@ impl View {
                     sleep_offered: true,
                     sleep: SleepChoice::Off,
                     sleep_text: String::new(),
-                    night_available: state.night_available,
                     secondary: state.secondary_subtitle,
                     aspect: state.mpv.then_some(state.aspect),
                     deinterlace: state.mpv.then_some(state.deinterlace),
@@ -2290,7 +2292,6 @@ impl View {
                 sleep_offered: true,
                 sleep: SleepChoice::Off,
                 sleep_text: String::new(),
-                night_available: false,
                 secondary: None,
                 secondary_choices: Vec::new(),
                 aspect: None,
@@ -2420,6 +2421,11 @@ fn delay_text(seconds: f64) -> String {
 /// The player's settings menu, in egui's popup memory.
 fn settings_id() -> Id {
     Id::unique("player_settings")
+}
+
+/// The second subtitle's menu, opened from its row in the settings menu.
+fn second_subtitle_id() -> Id {
+    settings_id().with("second_subtitle")
 }
 
 /// The player's chapters menu.
@@ -2592,47 +2598,31 @@ struct SettingsChoice {
     info: Option<bool>,
 }
 
-/// The settings menu's tabs and the open one's rows: the tracks with their delay, the subtitle
-/// size, and the speeds. The desktop's popover and the phone's sheet both hold it.
-fn settings_body(
-    ui: &mut egui::Ui,
-    menu: &SettingsMenu,
-    tabs: &[SettingsTab],
-    tab: &mut SettingsTab,
-) -> SettingsChoice {
+/// The settings menu's open tab's rows: the tracks with their delay, the subtitle size, and the
+/// speeds. `primary_last` keeps the tab's main choice (its tracks, the speed) nearest the tabs at
+/// the popover's bottom, where the pointer already is; the phone's sheet keeps it first, since its
+/// tabs are at the top and its rows scroll.
+fn settings_body(ui: &mut egui::Ui, menu: &SettingsMenu, tab: SettingsTab, primary_last: bool) -> SettingsChoice {
     let mut choice = SettingsChoice::default();
     let mut adjustments = menu.adjustments;
     let mut adjusted = false;
-    if let Some(picked) = settings_tabs(ui, tabs, *tab) {
-        *tab = picked;
-    }
-    ui.add_space(8.);
     ui.spacing_mut().item_spacing.y = 0.;
-    let tab = *tab;
     // The keys' hints, which a phone has no keyboard for.
     let keys = !crate::layout::touch(ui.ctx());
     match tab {
         SettingsTab::Audio => {
-            choice.audio = track_list(
-                ui,
-                "player-audio",
-                &tr!("player-no-audio-tracks"),
-                &menu.audio_choices,
-                menu.audio.or(menu.default_audio),
-            );
-            // The TV has no delay or size of its own: a cast's menu is the tracks only.
-            if !menu.casting {
-                popup::separator_in(ui, over_video::MENU_BORDER);
-                let delay = adjustments.audio_delay;
-                if let Some(step) = delay_stepper(ui, None, delay) {
-                    adjustments.audio_delay = stepped_delay(delay, step);
-                    adjusted = true;
+            if primary_last {
+                if !menu.casting {
+                    adjusted |= audio_options(ui, &mut adjustments);
+                    divider(ui);
                 }
-                if !cfg!(target_os = "android")
-                    && let Some(on) = night_mode_row(ui, adjustments.night_mode, menu.night_available)
-                {
-                    adjustments.night_mode = on;
-                    adjusted = true;
+                choice.audio = audio_tracks(ui, menu);
+            } else {
+                choice.audio = audio_tracks(ui, menu);
+                // The TV has no delay or size of its own: a cast's menu is the tracks only.
+                if !menu.casting {
+                    divider(ui);
+                    adjusted |= audio_options(ui, &mut adjustments);
                 }
             }
         }
@@ -2642,175 +2632,90 @@ fn settings_body(
                 SubtitleChoice::Off => SUBTITLES_OFF,
                 SubtitleChoice::Auto => menu.default_subtitle.unwrap_or(SUBTITLES_OFF),
             };
-            choice.subtitle = track_list(
-                ui,
-                "player-subtitles",
-                &tr!("player-no-subtitles"),
-                &menu.subtitle_choices,
-                Some(selected),
-            )
-            .map(|value| match value {
-                SUBTITLES_OFF => SubtitleChoice::Off,
-                index => SubtitleChoice::Stream(index),
-            });
-            if menu.can_search || menu.can_sync {
-                popup::separator_in(ui, over_video::MENU_BORDER);
-            }
-            if menu.can_search {
-                let entry = Entry::new(tr!("player-search-subtitles")).icon(ICON_SEARCH);
-                choice.search = popup::row(ui, &entry, true, false, over_video::ROW_HOVER).clicked();
-            }
-            if menu.can_sync {
-                let entry = Entry::new(tr!("subtitle-sync-entry")).icon(ICON_SYNC);
-                choice.sync_subtitle = popup::row(ui, &entry, true, false, over_video::ROW_HOVER).clicked();
-            }
-            if !menu.casting && !menu.subtitle_choices.is_empty() {
-                popup::separator_in(ui, over_video::MENU_BORDER);
-                let delay = adjustments.subtitle_delay;
-                if let Some(step) = delay_stepper(ui, keys.then_some("z  x"), delay) {
-                    adjustments.subtitle_delay = stepped_delay(delay, step);
-                    adjusted = true;
+            let options = !menu.casting && !menu.subtitle_choices.is_empty();
+            let second = !menu.casting && !menu.secondary_choices.is_empty();
+            if primary_last {
+                // The second subtitle is the picker used least, so it goes furthest from the tabs.
+                if second {
+                    choice.secondary = second_subtitle(ui, menu);
+                    divider(ui);
                 }
-                let scale = adjustments.subtitle_scale;
-                let size = format!("{:.0}%", scale * 100.);
-                let moved = (scale - 1.).abs() >= 0.005;
-                let label = tr!("player-size");
-                if let Some(step) = stepper::row(ui, &label, None, &size, moved, stepper_colours()) {
-                    match step {
-                        Step::Down => adjustments.subtitle_scale -= Adjustments::SCALE_STEP,
-                        Step::Up => adjustments.subtitle_scale += Adjustments::SCALE_STEP,
-                        Step::Reset => adjustments.subtitle_scale = 1.,
+                if options {
+                    adjusted |= subtitle_options(ui, &mut adjustments, keys);
+                    divider(ui);
+                }
+                if menu.can_search || menu.can_sync {
+                    if menu.can_search {
+                        choice.search = search_row(ui);
                     }
-                    adjusted = true;
+                    if menu.can_sync {
+                        choice.sync_subtitle = sync_row(ui);
+                    }
+                    divider(ui);
                 }
-                // How far up from the bottom, in percent of the picture: Up lifts them, which
-                // is a smaller `sub-pos`.
-                let position = adjustments.subtitle_position;
-                let lifted = format!("{}%", Adjustments::BOTTOM.saturating_sub(position));
-                let label = tr!("player-position");
-                let moved = position != Adjustments::BOTTOM;
-                if let Some(step) = stepper::row(ui, &label, None, &lifted, moved, stepper_colours()) {
-                    adjustments.subtitle_position = match step {
-                        Step::Up => position.saturating_sub(Adjustments::POSITION_STEP),
-                        Step::Down => position.saturating_add(Adjustments::POSITION_STEP),
-                        Step::Reset => Adjustments::BOTTOM,
-                    };
-                    adjusted = true;
+                choice.subtitle = subtitle_tracks(ui, menu, selected);
+            } else {
+                choice.subtitle = subtitle_tracks(ui, menu, selected);
+                if menu.can_search || menu.can_sync {
+                    divider(ui);
+                    if menu.can_search {
+                        choice.search = search_row(ui);
+                    }
+                    if menu.can_sync {
+                        choice.sync_subtitle = sync_row(ui);
+                    }
                 }
-            }
-            if !menu.casting && !menu.secondary_choices.is_empty() {
-                popup::separator_in(ui, over_video::MENU_BORDER);
-                ui.add_space(8.);
-                ui.label(label::overline(ui, &tr!("player-second-subtitle")).color(over_video::MUTED_FOREGROUND));
-                choice.secondary = track_list(
-                    ui,
-                    "player-second-subtitle",
-                    "",
-                    &menu.secondary_choices,
-                    Some(menu.secondary.unwrap_or(SUBTITLES_OFF)),
-                );
+                if options {
+                    divider(ui);
+                    adjusted |= subtitle_options(ui, &mut adjustments, keys);
+                }
+                if second {
+                    divider(ui);
+                    ui.add_space(8.);
+                    choice.secondary = second_subtitle(ui, menu);
+                }
             }
         }
         SettingsTab::General => {
-            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.), Sense::hover());
-            let name = ui.painter().text(
-                pos2(rect.left() + 8., rect.center().y),
-                Align2::LEFT_CENTER,
-                tr!("player-speed"),
-                theme::text::font(ui, "sm"),
-                over_video::MENU_INK,
-            );
-            if keys && !menu.in_group {
-                ui.painter().text(
-                    pos2(name.right() + 8., rect.center().y),
-                    Align2::LEFT_CENTER,
-                    "[  ]",
-                    theme::text::font(ui, "xs"),
-                    over_video::MUTED_FOREGROUND,
-                );
-            }
-            if menu.in_group {
-                ui.horizontal(|ui| {
+            if primary_last {
+                // The overlay's toggle is the diagnostic, so it goes furthest from the tabs.
+                choice.info = info_row(ui, menu, keys);
+                if let Some(on) = menu.deinterlace {
+                    divider(ui);
+                    choice.deinterlace = deinterlace_row(ui, on);
+                }
+                if let Some(aspect) = menu.aspect {
+                    divider(ui);
                     ui.add_space(8.);
-                    ui.label(
-                        RichText::new(tr!("player-normal-in-syncplay"))
-                            .font(theme::text::font(ui, "sm"))
-                            .color(over_video::MUTED_FOREGROUND),
-                    );
-                });
-            } else if let Some(speed) = speed_group(ui, adjustments.speed) {
-                adjustments.speed = speed;
-                adjusted = true;
-            }
-            if let Some(aspect) = menu.aspect {
-                ui.add_space(8.);
-                popup::separator_in(ui, over_video::MENU_BORDER);
-                ui.add_space(8.);
-                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.), Sense::hover());
-                let name = ui.painter().text(
-                    pos2(rect.left() + 8., rect.center().y),
-                    Align2::LEFT_CENTER,
-                    tr!("player-aspect"),
-                    theme::text::font(ui, "sm"),
-                    over_video::MENU_INK,
-                );
-                if keys {
-                    ui.painter().text(
-                        pos2(name.right() + 8., rect.center().y),
-                        Align2::LEFT_CENTER,
-                        "a",
-                        theme::text::font(ui, "xs"),
-                        over_video::MUTED_FOREGROUND,
-                    );
+                    choice.aspect = aspect_row(ui, aspect, keys);
                 }
-                choice.aspect = aspect_group(ui, aspect);
-            }
-            if let Some(on) = menu.deinterlace {
+                // A group's pause is every member's, so its menu has no timer.
+                if menu.sleep_offered {
+                    divider(ui);
+                    choice.sleep = sleep_row(ui, menu);
+                }
+                divider(ui);
                 ui.add_space(8.);
-                popup::separator_in(ui, over_video::MENU_BORDER);
-                let label = tr!("player-deinterlace");
-                let entry = Entry::new(label.as_str()).checked(on).tint(over_video::BRAND);
-                if popup::row(ui, &entry, true, false, over_video::ROW_HOVER).clicked() {
-                    choice.deinterlace = Some(!on);
+                adjusted |= speed_options(ui, menu, &mut adjustments, keys);
+            } else {
+                adjusted |= speed_options(ui, menu, &mut adjustments, keys);
+                if let Some(aspect) = menu.aspect {
+                    ui.add_space(8.);
+                    divider(ui);
+                    ui.add_space(8.);
+                    choice.aspect = aspect_row(ui, aspect, keys);
                 }
-            }
-            // A group's pause is every member's, so its menu has no timer.
-            if menu.sleep_offered {
-                popup::separator_in(ui, over_video::MENU_BORDER);
-                let label = tr!("player-sleep");
-                let moved = menu.sleep != SleepChoice::Off;
-                if let Some(step) = stepper::row(ui, &label, None, &menu.sleep_text, moved, stepper_colours()) {
-                    choice.sleep = Some(menu.sleep.stepped(step));
+                if let Some(on) = menu.deinterlace {
+                    ui.add_space(8.);
+                    divider(ui);
+                    choice.deinterlace = deinterlace_row(ui, on);
                 }
-            }
-            popup::separator_in(ui, over_video::MENU_BORDER);
-            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.), Sense::hover());
-            ui.painter().text(
-                pos2(rect.left() + 8., rect.center().y),
-                Align2::LEFT_CENTER,
-                tr!("player-info-title"),
-                theme::text::font(ui, "sm"),
-                over_video::MENU_INK,
-            );
-            if keys {
-                ui.painter().text(
-                    pos2(rect.right() - 8., rect.center().y),
-                    Align2::RIGHT_CENTER,
-                    "i",
-                    theme::text::font(ui, "xs"),
-                    over_video::MUTED_FOREGROUND,
-                );
-            }
-            let (off, on) = (tr!("settings-off"), tr!("settings-on"));
-            let colours = segmented::Colours {
-                track: over_video::MENU_INSET,
-                hover: over_video::MENU_INSET_HOVER,
-                ink: over_video::MENU_INK,
-                chosen: over_video::BRAND,
-                chosen_ink: over_video::BRAND_FOREGROUND,
-            };
-            if let Some(index) = segmented::show(ui, &[off, on], Some(usize::from(menu.info)), colours) {
-                choice.info = Some(index == 1);
+                if menu.sleep_offered {
+                    divider(ui);
+                    choice.sleep = sleep_row(ui, menu);
+                }
+                divider(ui);
+                choice.info = info_row(ui, menu, keys);
             }
         }
     }
@@ -2818,6 +2723,202 @@ fn settings_body(
         choice.adjustments = Some(adjustments);
     }
     choice
+}
+
+/// The line between the settings menu's sections.
+fn divider(ui: &mut egui::Ui) {
+    popup::separator_in(ui, over_video::MENU_BORDER);
+}
+
+/// The Audio tab's tracks. Returns the one picked.
+fn audio_tracks(ui: &mut egui::Ui, menu: &SettingsMenu) -> Option<i32> {
+    track_list(
+        ui,
+        "player-audio",
+        &tr!("player-no-audio-tracks"),
+        &menu.audio_choices,
+        menu.audio.or(menu.default_audio),
+    )
+}
+
+/// The Audio tab's delay. Returns whether it moved.
+fn audio_options(ui: &mut egui::Ui, adjustments: &mut Adjustments) -> bool {
+    let delay = adjustments.audio_delay;
+    let Some(step) = delay_stepper(ui, None, delay) else {
+        return false;
+    };
+    adjustments.audio_delay = stepped_delay(delay, step);
+    true
+}
+
+/// The Subtitles tab's tracks. Returns the one picked.
+fn subtitle_tracks(ui: &mut egui::Ui, menu: &SettingsMenu, selected: i32) -> Option<SubtitleChoice> {
+    track_list(
+        ui,
+        "player-subtitles",
+        &tr!("player-no-subtitles"),
+        &menu.subtitle_choices,
+        Some(selected),
+    )
+    .map(|value| match value {
+        SUBTITLES_OFF => SubtitleChoice::Off,
+        index => SubtitleChoice::Stream(index),
+    })
+}
+
+/// The Subtitles tab's delay, size and position. Returns whether one moved.
+fn subtitle_options(ui: &mut egui::Ui, adjustments: &mut Adjustments, keys: bool) -> bool {
+    let mut adjusted = false;
+    let delay = adjustments.subtitle_delay;
+    if let Some(step) = delay_stepper(ui, keys.then_some("z  x"), delay) {
+        adjustments.subtitle_delay = stepped_delay(delay, step);
+        adjusted = true;
+    }
+    let scale = adjustments.subtitle_scale;
+    let size = format!("{:.0}%", scale * 100.);
+    let moved = (scale - 1.).abs() >= 0.005;
+    let label = tr!("player-size");
+    if let Some(step) = stepper::row(ui, &label, None, &size, moved, stepper_colours()) {
+        match step {
+            Step::Down => adjustments.subtitle_scale -= Adjustments::SCALE_STEP,
+            Step::Up => adjustments.subtitle_scale += Adjustments::SCALE_STEP,
+            Step::Reset => adjustments.subtitle_scale = 1.,
+        }
+        adjusted = true;
+    }
+    // How far up from the bottom, in percent of the picture: Up lifts them, which is a smaller
+    // `sub-pos`.
+    let position = adjustments.subtitle_position;
+    let lifted = format!("{}%", Adjustments::BOTTOM.saturating_sub(position));
+    let label = tr!("player-position");
+    let moved = position != Adjustments::BOTTOM;
+    if let Some(step) = stepper::row(ui, &label, None, &lifted, moved, stepper_colours()) {
+        adjustments.subtitle_position = match step {
+            Step::Up => position.saturating_sub(Adjustments::POSITION_STEP),
+            Step::Down => position.saturating_add(Adjustments::POSITION_STEP),
+            Step::Reset => Adjustments::BOTTOM,
+        };
+        adjusted = true;
+    }
+    adjusted
+}
+
+/// The Subtitles tab's *Search for subtitles…* row. Returns whether it was picked.
+fn search_row(ui: &mut egui::Ui) -> bool {
+    let entry = Entry::new(tr!("player-search-subtitles")).icon(ICON_SEARCH);
+    popup::row(ui, &entry, true, false, over_video::ROW_HOVER).clicked()
+}
+
+/// The Subtitles tab's *Sync subtitle.* row. Returns whether it was picked.
+fn sync_row(ui: &mut egui::Ui) -> bool {
+    let entry = Entry::new(tr!("subtitle-sync-entry")).icon(ICON_SYNC);
+    popup::row(ui, &entry, true, false, over_video::ROW_HOVER).clicked()
+}
+
+/// The General tab's speed: its label with the keys that change it, then the speeds, or the note
+/// in a SyncPlay group. Returns whether it moved.
+fn speed_options(ui: &mut egui::Ui, menu: &SettingsMenu, adjustments: &mut Adjustments, keys: bool) -> bool {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.), Sense::hover());
+    let name = ui.painter().text(
+        pos2(rect.left() + 8., rect.center().y),
+        Align2::LEFT_CENTER,
+        tr!("player-speed"),
+        theme::text::font(ui, "sm"),
+        over_video::MENU_INK,
+    );
+    if keys && !menu.in_group {
+        ui.painter().text(
+            pos2(name.right() + 8., rect.center().y),
+            Align2::LEFT_CENTER,
+            "[  ]",
+            theme::text::font(ui, "xs"),
+            over_video::MUTED_FOREGROUND,
+        );
+    }
+    if menu.in_group {
+        ui.horizontal(|ui| {
+            ui.add_space(8.);
+            ui.label(
+                RichText::new(tr!("player-normal-in-syncplay"))
+                    .font(theme::text::font(ui, "sm"))
+                    .color(over_video::MUTED_FOREGROUND),
+            );
+        });
+        false
+    } else if let Some(speed) = speed_group(ui, adjustments.speed) {
+        adjustments.speed = speed;
+        true
+    } else {
+        false
+    }
+}
+
+/// The General tab's aspect row. Returns the mode picked.
+fn aspect_row(ui: &mut egui::Ui, aspect: Aspect, keys: bool) -> Option<Aspect> {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.), Sense::hover());
+    let name = ui.painter().text(
+        pos2(rect.left() + 8., rect.center().y),
+        Align2::LEFT_CENTER,
+        tr!("player-aspect"),
+        theme::text::font(ui, "sm"),
+        over_video::MENU_INK,
+    );
+    if keys {
+        ui.painter().text(
+            pos2(name.right() + 8., rect.center().y),
+            Align2::LEFT_CENTER,
+            "a",
+            theme::text::font(ui, "xs"),
+            over_video::MUTED_FOREGROUND,
+        );
+    }
+    aspect_group(ui, aspect)
+}
+
+/// The General tab's deinterlacing row. Returns the new state, clicked.
+fn deinterlace_row(ui: &mut egui::Ui, on: bool) -> Option<bool> {
+    let label = tr!("player-deinterlace");
+    let entry = Entry::new(label.as_str()).checked(on).tint(over_video::BRAND);
+    popup::row(ui, &entry, true, false, over_video::ROW_HOVER)
+        .clicked()
+        .then_some(!on)
+}
+
+/// The General tab's sleep timer. Returns the choice clicked.
+fn sleep_row(ui: &mut egui::Ui, menu: &SettingsMenu) -> Option<SleepChoice> {
+    let label = tr!("player-sleep");
+    let moved = menu.sleep != SleepChoice::Off;
+    stepper::row(ui, &label, None, &menu.sleep_text, moved, stepper_colours()).map(|step| menu.sleep.stepped(step))
+}
+
+/// The General tab's playback info toggle. Returns the state clicked.
+fn info_row(ui: &mut egui::Ui, menu: &SettingsMenu, keys: bool) -> Option<bool> {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.), Sense::hover());
+    ui.painter().text(
+        pos2(rect.left() + 8., rect.center().y),
+        Align2::LEFT_CENTER,
+        tr!("player-info-title"),
+        theme::text::font(ui, "sm"),
+        over_video::MENU_INK,
+    );
+    if keys {
+        ui.painter().text(
+            pos2(rect.right() - 8., rect.center().y),
+            Align2::RIGHT_CENTER,
+            "i",
+            theme::text::font(ui, "xs"),
+            over_video::MUTED_FOREGROUND,
+        );
+    }
+    let (off, on) = (tr!("settings-off"), tr!("settings-on"));
+    let colours = segmented::Colours {
+        track: over_video::MENU_INSET,
+        hover: over_video::MENU_INSET_HOVER,
+        ink: over_video::MENU_INK,
+        chosen: over_video::BRAND,
+        chosen_ink: over_video::BRAND_FOREGROUND,
+    };
+    segmented::show(ui, &[off, on], Some(usize::from(menu.info)), colours).map(|index| index == 1)
 }
 
 /// The settings menu's tabs. Returns the tab clicked.
@@ -2842,37 +2943,74 @@ fn settings_tabs(ui: &mut egui::Ui, shown: &[SettingsTab], current: SettingsTab)
     tabs::bar(ui, &shown, current, colours)
 }
 
-/// Night mode's row in the audio tab: Off and On, or the reason it can't act while a format is
-/// passed through. Returns the choice clicked.
-fn night_mode_row(ui: &mut egui::Ui, on: bool, available: bool) -> Option<bool> {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.), Sense::hover());
-    ui.painter().text(
-        pos2(rect.left() + 8., rect.center().y),
-        Align2::LEFT_CENTER,
-        tr!("player-night-mode"),
-        theme::text::font(ui, "sm"),
-        over_video::MENU_INK,
-    );
-    if !available {
-        ui.horizontal(|ui| {
-            ui.add_space(8.);
-            ui.label(
-                RichText::new(tr!("player-night-mode-passthrough"))
-                    .font(theme::text::font(ui, "sm"))
-                    .color(over_video::MUTED_FOREGROUND),
-            );
-        });
-        return None;
+/// The second subtitle's row, which names the one showing, and the menu of tracks it opens beside
+/// it: a row rather than a second list, so it doesn't take the height of one in the popover.
+/// Returns the track picked.
+fn second_subtitle(ui: &mut egui::Ui, menu: &SettingsMenu) -> Option<i32> {
+    let selected = menu.secondary.unwrap_or(SUBTITLES_OFF);
+    let name = menu
+        .secondary_choices
+        .iter()
+        .find(|choice| choice.value == selected)
+        .map(|choice| choice.label.clone())
+        .unwrap_or_else(|| tr!("player-subtitles-off"));
+    let title = tr!("player-second-subtitle");
+    let entry = Entry::new(title.as_str()).detail(name);
+    let row = popup::row(ui, &entry, false, false, over_video::ROW_HOVER);
+    let id = second_subtitle_id();
+    // egui keeps one popup open at a time, and the settings menu is it: the second subtitle's
+    // list has a state of its own, which closes when it isn't drawn for a pass (another tab, the
+    // settings menu closed).
+    let pass = ui.ctx().cumulative_pass_nr();
+    let mut state = ui
+        .ctx()
+        .data(|data| data.get_temp::<SecondSubtitleMenu>(id).unwrap_or_default());
+    if state.pass + 1 < pass {
+        state.open = false;
     }
-    let labels = [tr!("settings-off"), tr!("settings-on")];
-    let colours = segmented::Colours {
-        track: over_video::MENU_INSET,
-        hover: over_video::MENU_INSET_HOVER,
-        ink: over_video::MENU_INK,
-        chosen: over_video::BRAND,
-        chosen_ink: over_video::BRAND_FOREGROUND,
-    };
-    segmented::show(ui, &labels, Some(usize::from(on)), colours).map(|index| index == 1)
+    if row.clicked() {
+        state.open = !state.open;
+    }
+    let mut picked = None;
+    let mut clicked_outside = false;
+    if state.open
+        && let Some(shown) = egui::Popup::menu(&row)
+            .id(id)
+            .open(true)
+            .align(RectAlign::LEFT_START)
+            .gap(4.)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .width(SETTINGS_W + 12.)
+            .frame(popup::over_video_frame(6))
+            .show(|ui| {
+                ui.set_width(SETTINGS_W);
+                picked = track_list(
+                    ui,
+                    "player-second-subtitle",
+                    "",
+                    &menu.secondary_choices,
+                    Some(selected),
+                );
+            })
+    {
+        clicked_outside = shown.response.clicked_elsewhere();
+    }
+    // The settings menu stays open while its second subtitle's list is: it sees a click in it as
+    // a click outside.
+    popup::mark_submenu(ui, id, state.open);
+    if picked.is_some() || (clicked_outside && !row.clicked()) {
+        state.open = false;
+    }
+    state.pass = pass;
+    ui.ctx().data_mut(|data| data.insert_temp(id, state));
+    picked
+}
+
+/// Whether the second subtitle's menu is open, and the pass it was last drawn in.
+#[derive(Clone, Copy, Default)]
+struct SecondSubtitleMenu {
+    open: bool,
+    pass: u64,
 }
 
 /// How an aspect mode is named in the menu and the bar.
@@ -3224,6 +3362,101 @@ mod tests {
             harness.get_by_label("Japanese - AAC - Mono").accesskit_node().toggled(),
             Some(Toggled::True)
         );
+    }
+
+    /// The second subtitle is a row in the Subtitles tab, whose menu opens beside the settings
+    /// popover: a pick there closes the second subtitle's list, not the settings menu.
+    #[test]
+    fn the_second_subtitles_menu_leaves_the_settings_menu_open() {
+        use crate::playback::SubtitleChoice;
+        use crate::tracks::Choice;
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable as _;
+
+        struct State {
+            tab: SettingsTab,
+            picked: Option<i32>,
+        }
+
+        let menu = super::SettingsMenu {
+            adjustments: super::Adjustments::default(),
+            in_group: false,
+            casting: false,
+            audio: None,
+            subtitle: SubtitleChoice::Off,
+            audio_choices: Vec::new(),
+            subtitle_choices: Vec::new(),
+            default_audio: None,
+            default_subtitle: None,
+            can_search: false,
+            can_sync: false,
+            info: false,
+            sleep_offered: false,
+            sleep: super::SleepChoice::Off,
+            sleep_text: String::new(),
+            secondary: None,
+            secondary_choices: vec![
+                Choice {
+                    label: "Off".into(),
+                    value: super::SUBTITLES_OFF,
+                },
+                Choice {
+                    label: "Second - English".into(),
+                    value: 3,
+                },
+            ],
+            aspect: None,
+            deinterlace: None,
+        };
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(480., 320.))
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .with_context_setup(|ctx| {
+                egui_material_icons::initialize(ctx);
+                crate::theme::apply(ctx, &crate::config::Config::default());
+            })
+            .build_ui_state(
+                move |ui, state: &mut State| {
+                    let trigger = menu_button(ui, ICON_SETTINGS, "Playback settings", true);
+                    if trigger.clicked() {
+                        toggle_menu(ui.ctx(), settings_id());
+                    }
+                    egui::Popup::menu(&trigger)
+                        .id(settings_id())
+                        .open_memory(None::<egui::SetOpenCommand>)
+                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                        .width(SETTINGS_W + 24.)
+                        .frame(popup::over_video_frame(12))
+                        .show(|ui| {
+                            ui.set_width(SETTINGS_W);
+                            let choice = super::settings_body(ui, &menu, state.tab, true);
+                            if let Some(picked) = choice.secondary {
+                                state.picked = Some(picked);
+                            }
+                            ui.label("settings marker");
+                        });
+                },
+                State {
+                    tab: SettingsTab::Subtitles,
+                    picked: None,
+                },
+            );
+        harness.step();
+        harness.get_by_label("Playback settings").click();
+        harness.step();
+        harness.step();
+        // The row names the track showing, and opens the list of the ones that can.
+        harness.get_by_label_contains("Second subtitle").click();
+        harness.step();
+        harness.step();
+        harness.get_by_label("Second - English").click();
+        harness.step();
+        harness.step();
+        assert_eq!(harness.state().picked, Some(3));
+        // Both the pick and the settings menu itself are still there.
+        assert!(harness.query_by_label("settings marker").is_some());
+        assert!(harness.query_by_label("Second - English").is_none());
     }
 
     #[test]
