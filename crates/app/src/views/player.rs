@@ -1853,8 +1853,6 @@ struct SettingsMenu {
     /// Where the sleep timer is, and its words ("off", "12 min left").
     sleep: SleepChoice,
     sleep_text: String,
-    /// Whether night mode can act (no passthrough); the desktop's mpv only.
-    night_available: bool,
     /// The second subtitle shown, and what can be picked for it (empty: no second subtitle here).
     secondary: Option<i32>,
     secondary_choices: Vec<Choice>,
@@ -2073,7 +2071,6 @@ impl View {
                     sleep_offered: true,
                     sleep: SleepChoice::Off,
                     sleep_text: String::new(),
-                    night_available: state.night_available,
                     secondary: state.secondary_subtitle,
                     aspect: state.mpv.then_some(state.aspect),
                     deinterlace: state.mpv.then_some(state.deinterlace),
@@ -2227,7 +2224,6 @@ impl View {
                 sleep_offered: true,
                 sleep: SleepChoice::Off,
                 sleep_text: String::new(),
-                night_available: false,
                 secondary: None,
                 secondary_choices: Vec::new(),
                 aspect: None,
@@ -2555,12 +2551,6 @@ fn settings_body(
                     adjustments.audio_delay = stepped_delay(delay, step);
                     adjusted = true;
                 }
-                if !cfg!(target_os = "android")
-                    && let Some(on) = night_mode_row(ui, adjustments.night_mode, menu.night_available)
-                {
-                    adjustments.night_mode = on;
-                    adjusted = true;
-                }
             }
         }
         SettingsTab::Subtitles => {
@@ -2761,39 +2751,6 @@ fn settings_tabs(ui: &mut egui::Ui, shown: &[SettingsTab], current: SettingsTab)
         ink_muted: over_video::MUTED_FOREGROUND,
     };
     tabs::bar(ui, &shown, current, colours)
-}
-
-/// Night mode's row in the audio tab: Off and On, or the reason it can't act while a format is
-/// passed through. Returns the choice clicked.
-fn night_mode_row(ui: &mut egui::Ui, on: bool, available: bool) -> Option<bool> {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.), Sense::hover());
-    ui.painter().text(
-        pos2(rect.left() + 8., rect.center().y),
-        Align2::LEFT_CENTER,
-        tr!("player-night-mode"),
-        theme::text::font(ui, "sm"),
-        over_video::MENU_INK,
-    );
-    if !available {
-        ui.horizontal(|ui| {
-            ui.add_space(8.);
-            ui.label(
-                RichText::new(tr!("player-night-mode-passthrough"))
-                    .font(theme::text::font(ui, "sm"))
-                    .color(over_video::MUTED_FOREGROUND),
-            );
-        });
-        return None;
-    }
-    let labels = [tr!("settings-off"), tr!("settings-on")];
-    let colours = segmented::Colours {
-        track: over_video::MENU_INSET,
-        hover: over_video::MENU_INSET_HOVER,
-        ink: over_video::MENU_INK,
-        chosen: over_video::BRAND,
-        chosen_ink: over_video::BRAND_FOREGROUND,
-    };
-    segmented::show(ui, &labels, Some(usize::from(on)), colours).map(|index| index == 1)
 }
 
 /// How an aspect mode is named in the menu and the bar.

@@ -98,10 +98,6 @@ pub struct Config {
     /// Exclusive access to the audio device, where the output has such a mode. `None` means no.
     #[serde(default)]
     pub audio_exclusive: Option<bool>,
-    /// Compress loud scenes and lift quiet ones; the player's menu changes it per session.
-    /// `None` means off.
-    #[serde(default)]
-    pub night_mode: Option<bool>,
     /// Play the next episode when one ends. `None` means yes.
     #[serde(default)]
     pub autoplay_next_episode: Option<bool>,
@@ -461,7 +457,6 @@ impl Config {
                 truehd: on(self.passthrough_truehd),
             },
             exclusive: on(self.audio_exclusive),
-            night_mode: on(self.night_mode),
         }
     }
 
@@ -653,7 +648,6 @@ volume = 80.0
             passthrough_eac3: Some(true),
             passthrough_truehd: Some(true),
             audio_exclusive: Some(true),
-            night_mode: Some(true),
             ..Default::default()
         };
         let saved = toml::to_string(&config).expect("serializes");
@@ -663,7 +657,7 @@ volume = 80.0
         assert_eq!(settings.device.as_deref(), Some("wasapi/{abc}"));
         assert_eq!(settings.channels, player::Channels::Surround5_1);
         assert_eq!(settings.passthrough.mpv(), "eac3,truehd");
-        assert!(settings.exclusive && settings.night_mode);
+        assert!(settings.exclusive);
     }
 
     #[test]
