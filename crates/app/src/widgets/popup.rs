@@ -463,6 +463,15 @@ impl<'a> PopupMenu<'a> {
     }
 }
 
+/// Marks the popup `id` as the submenu of the menu `ui` draws in, while `open`. A click in a
+/// popup of its own is a click outside the menu that holds it, which egui would close: it spares
+/// only a submenu the menu's state names.
+pub fn mark_submenu(ui: &Ui, id: Id, open: bool) {
+    egui::menu::MenuState::from_id(ui.ctx(), ui.layer_id().id, |state| {
+        state.open_item = open.then_some(id);
+    });
+}
+
 /// A long menu's filter field, `ui`'s width with room under it, focused when `focus`. Returns
 /// whether its text changed.
 fn filter_field(ui: &mut Ui, id: Id, filter: &mut String, focus: bool) -> bool {
