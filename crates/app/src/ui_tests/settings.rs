@@ -91,6 +91,41 @@ fn tab_and_the_arrows_step_the_appearance_pickers() {
     assert_eq!(Config::load().text_size, None);
 }
 
+/// A row with no description puts its label on the control's middle; one with a description
+/// keeps the label at the row's top, over it.
+#[test]
+fn a_row_without_a_description_centres_its_label_on_its_control() {
+    let _config = ConfigDir::new("settings-one-line");
+    let server = FixtureServer::start();
+    let mut ui = settings_harness(&server);
+    ui.step();
+
+    let label_rect = |harness: &Harness<'static, PageRun>, name: &str| {
+        harness
+            .query_all_by_label(name)
+            .find(|node| node.accesskit_node().role() == Role::Label)
+            .unwrap_or_else(|| panic!("{name}'s label"))
+            .rect()
+    };
+
+    for (name, role) in [("Theme", Role::ComboBox), ("Animations", Role::Switch)] {
+        let text = label_rect(ui.harness(), name);
+        let control = ui.harness().get_by_role_and_label(role, name).rect();
+        assert!(
+            (text.center().y - control.center().y).abs() <= 1.,
+            "{name}: its label is at {text:?} and its control at {control:?}"
+        );
+    }
+
+    // Night mode has a line under its label, so the label stays above the switch's middle.
+    let text = label_rect(ui.harness(), "Night mode");
+    let control = ui.harness().get_by_role_and_label(Role::Switch, "Night mode").rect();
+    assert!(
+        text.center().y < control.center().y - 2.,
+        "the described row's label is at {text:?}, its control at {control:?}"
+    );
+}
+
 /// Where a section's title is, and whether its menu entry is the one marked.
 fn section_state(harness: &Harness<'static, PageRun>, title: &str) -> (f32, bool) {
     let nodes = || harness.query_all_by_label(title);
