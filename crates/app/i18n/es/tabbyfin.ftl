@@ -360,6 +360,7 @@ player-start-failed = No se ha podido iniciar el reproductor: { $error }
 player-mpv-android = mpv no ha podido iniciarse. Elige Media3 como reproductor en Ajustes › Reproducción.
 player-mpv-missing-macos = Para reproducir vídeo hace falta libmpv, que no se ha encontrado. Instala mpv con Homebrew (brew install mpv).
 player-mpv-missing-windows = Para reproducir vídeo hace falta libmpv, que no se ha encontrado. Falta libmpv-2.dll junto a tabbyfin.exe; vuelve a instalar la aplicación.
+player-mpv-missing-windows-dev = Para reproducir vídeo hace falta libmpv, que no se ha encontrado. Falta libmpv-2.dll junto a tabbyfin.exe; ejecuta mise run dev:assets.
 player-mpv-missing-linux = Para reproducir vídeo hace falta libmpv, que no se ha encontrado. Instala libmpv (el paquete libmpv2 en Debian y Ubuntu).
 player-download-path = La ruta del archivo descargado no es válida: { $path }
 player-stream-open-failed = El reproductor no ha podido abrir la transmisión: { $error }

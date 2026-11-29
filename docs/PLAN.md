@@ -326,7 +326,7 @@ for z in 256 128 64 48 32 16; do resvg -w $z -h $z packaging/tabbyfin.svg /tmp/i
 convert /tmp/icon-{256,128,64,48,32,16}.png packaging/tabbyfin.ico
 ```
 
-**Pinned downloads** (`packaging/mpv.lock`, `angle.lock`, `linuxdeploy.lock`) go through `packaging/download.sh`, which tries our copy first (the repo's `deps` release, one asset per file, named by its SHA256; fetched with `gh` and CI's token while the repo is private), then the original URL, and checks the checksum either way. After changing a lock file, `mise run deps:mirror` uploads the new file. The Flatpak's sources (libass, libplacebo, mpv, crates) aren't mirrored: Flathub-style builds fetch them from their projects.
+**Pinned downloads** (`packaging/mpv.lock`, `angle.lock`, `linuxdeploy.lock`) go through `packaging/download.sh`, which tries our copy first (the repo's `deps` release, one asset per file, named by its SHA256; fetched with `gh` and CI's token while the repo is private), then the original URL, and checks the checksum either way. What it verifies is kept per machine in `$TABBYFIN_DEPS_CACHE` (`~/.cache/tabbyfin/deps`), so a second checkout doesn't download it again. After changing a lock file, `mise run deps:mirror` uploads the new file. The Flatpak's sources (libass, libplacebo, mpv, crates) aren't mirrored: Flathub-style builds fetch them from their projects.
 
 `packaging/THIRD_PARTY.md` holds the licenses and source information of the bundled third-party software (mpv, ANGLE, and the egui stack's fonts and icons), and ships in the packages.
 
@@ -504,7 +504,7 @@ While a video plays, `desktop::Desktop` (owned by `App`, updated every frame fro
 - Git for Windows, for the bash scripts under `dev/` and `packaging/`: mise runs its tasks through cmd.exe, so a task that needs a shell calls `bash <script>`.
 - Docker Desktop, for the dev server, and ffmpeg for the test media.
 - Python comes with mise (`python`, never `python3`: on Windows that's a Microsoft Store stub).
-- libmpv and ANGLE are loaded from next to the exe: `mise run dev:assets` fetches both into `target/debug` and `target/release` (`packaging/fetch-libmpv.sh`, `packaging/fetch-angle.sh`, pinned in `packaging/mpv.lock` and `angle.lock`). Delete `libEGL.dll` there to try the WGL path instead of ANGLE.
+- libmpv and ANGLE are loaded from next to the exe: `mise run run` fetches both into `target/debug` and `target/release` before building (`mise run dev:assets` on its own, `packaging/fetch-libmpv.sh`, `packaging/fetch-angle.sh`, pinned in `packaging/mpv.lock` and `angle.lock`). A file that's already there is left alone, so delete `libEGL.dll` there to try the WGL path instead of ANGLE. The downloads are cached per machine (`packaging/download.sh`), so a new worktree fills its `target/` without fetching them again.
 - `TABBYFIN_VIDEO=software` forces software video and `=gpu` forces the GPU path, even on software rendering, to compare the two.
 - `TABBYFIN_ROUTE=play:<id>:::<media source id>` plays a specific version, e.g. the 4K HEVC 10-bit one that `dev/make-media.sh` adds to Test Movie.
 - `TABBYFIN_CONFIG_DIR=C:\Temp\jelly-dev\config` gives test runs their own config folder, so your real sign-in isn't touched; an empty string uses the normal one.

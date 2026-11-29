@@ -357,6 +357,7 @@ player-start-failed = Couldn't start the player: { $error }
 player-mpv-android = mpv couldn't start. Pick Media3 as the player in Settings › Playback.
 player-mpv-missing-macos = Video playback needs libmpv, which wasn't found. Install mpv with Homebrew (brew install mpv).
 player-mpv-missing-windows = Video playback needs libmpv, which wasn't found. libmpv-2.dll is missing next to tabbyfin.exe; reinstall the app.
+player-mpv-missing-windows-dev = Video playback needs libmpv, which wasn't found. libmpv-2.dll is missing next to tabbyfin.exe; run mise run dev:assets.
 player-mpv-missing-linux = Video playback needs libmpv, which wasn't found. Install libmpv (the libmpv2 package on Debian and Ubuntu).
 player-download-path = The downloaded file's path isn't valid: { $path }
 player-stream-open-failed = The player couldn't open the stream: { $error }

@@ -2592,7 +2592,12 @@ async fn start_player(
             if cfg!(target_os = "macos") {
                 tr!("player-mpv-missing-macos")
             } else if cfg!(windows) {
-                tr!("player-mpv-missing-windows")
+                // A dev build's DLLs come from `mise run dev:assets`, not an installer.
+                if cfg!(debug_assertions) {
+                    tr!("player-mpv-missing-windows-dev")
+                } else {
+                    tr!("player-mpv-missing-windows")
+                }
             } else {
                 tr!("player-mpv-missing-linux")
             }
