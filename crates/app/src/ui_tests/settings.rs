@@ -117,9 +117,12 @@ fn a_row_without_a_description_centres_its_label_on_its_control() {
         );
     }
 
-    // Night mode has a line under its label, so the label stays above the switch's middle.
-    let text = label_rect(ui.harness(), "Night mode");
-    let control = ui.harness().get_by_role_and_label(Role::Switch, "Night mode").rect();
+    // Spoiler protection has a line under its label, so the label stays above the switch's middle.
+    let text = label_rect(ui.harness(), "Spoiler protection");
+    let control = ui
+        .harness()
+        .get_by_role_and_label(Role::Switch, "Spoiler protection")
+        .rect();
     assert!(
         text.center().y < control.center().y - 2.,
         "the described row's label is at {text:?}, its control at {control:?}"
