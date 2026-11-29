@@ -25,6 +25,7 @@ RUST_LOG = "info"
 
 [tasks.run]
 description = "Run the app (debug build)"
+depends = ["dev:assets"]
 run = "cargo run -p tabbyfin"
 
 [tasks.build]
@@ -100,7 +101,7 @@ run = "bash dev/dev.sh reset"
 
 # Windows only: the app loads libmpv and ANGLE from next to its own exe.
 [tasks."dev:assets"]
-description = "Put libmpv and ANGLE beside the built exe in target/, so playback runs on Windows"
+description = "Put libmpv and ANGLE beside the built exe in target/ (run does this first; cached)"
 run = "bash dev/win-assets.sh"
 
 # Packaging (packaging/package.sh)
