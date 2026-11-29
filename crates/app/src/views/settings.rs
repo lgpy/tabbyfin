@@ -2,8 +2,8 @@
 //! section on the right, one after another in a scrolling column. A menu entry scrolls its
 //! section to the top, and the menu marks the section at the top as the column scrolls. A
 //! section is its title, a tag naming where its settings are kept, and one card of rows split
-//! by hairlines: each row's label over what it does, its control at the right, and the key it
-//! saves in the label's tooltip.
+//! by hairlines: each row's label (over a few words on what it does, where that's needed), its
+//! control at the right, and the longer explanation and the key it saves in the label's tooltip.
 //!
 //! - **This device** (appearance, playback, subtitles, storage, about) is the config file: one
 //!   per computer, shared by every account signed in on it. Every option keeps its config key
@@ -276,19 +276,24 @@ impl Section {
     }
 }
 
-/// What a row shows besides its control: the setting's name, what it does (when it takes
-/// effect included), the key it saves, and the value that applies while the file doesn't have
-/// that key. [`row`] draws them around the control; the search reads them all.
+/// What a row shows besides its control: the setting's name, a few words on what it does, the
+/// longer explanation the name's tooltip carries, the key it saves, and the value that applies
+/// while the file doesn't have that key. [`row`] draws them around the control; the search
+/// reads them all.
 ///
-/// A row with no label is a note (only its description), and one with no description or key
-/// is information with nothing to change.
+/// A row with no label is a note (only its description). A setting's description is empty when
+/// its label says it all; a row with neither description nor key is information with nothing
+/// to change.
 ///
 /// The text is in the interface's language, so a row is made when it's drawn: one kept from an
 /// earlier frame would stay in the language it was made in.
 struct Row {
     section: Section,
     label: String,
+    /// What it does, in a few words, when the label doesn't say it: the detail has the rest.
     description: String,
+    /// The rest of the story, in the label's tooltip, for what a row can't say in a line.
+    detail: String,
     /// The config key, the server's field, or what the row is about when nothing is saved.
     key: &'static str,
     /// The value while the key is unset; empty for a row with nothing to save, and for the
@@ -296,106 +301,126 @@ struct Row {
     unset: String,
 }
 
-fn language_row() -> Row {
-    Row {
-        section: Section::Appearance,
-        label: tr!("settings-language"),
-        description: tr!("settings-language-description"),
-        key: "language",
-        unset: tr!("settings-language-unset"),
-    }
-}
-fn theme_row() -> Row {
-    Row {
-        section: Section::Appearance,
-        label: tr!("settings-theme"),
-        description: tr!("settings-theme-description"),
-        key: "theme",
-        unset: tr!("settings-theme-unset"),
-    }
-}
-fn text_size_row() -> Row {
-    Row {
-        section: Section::Appearance,
-        label: tr!("settings-text-size"),
-        description: tr!("settings-text-size-description"),
-        key: "text_size",
-        unset: tr!("settings-text-size-unset"),
-    }
-}
-fn animations_row() -> Row {
-    Row {
-        section: Section::Appearance,
-        label: tr!("settings-animations"),
-        description: tr!("settings-animations-description"),
-        key: "animations",
-        unset: tr!("settings-animations-unset"),
+impl Row {
+    /// The longer explanation for the label's tooltip, for a row whose description only hints.
+    fn with_detail(self, detail: String) -> Self {
+        Self { detail, ..self }
     }
 }
 
-fn spoilers_row() -> Row {
+/// A row for a setting: its name, a few words on what it does, the key it saves and the value
+/// while the key is unset.
+fn setting(section: Section, label: String, description: String, key: &'static str, unset: String) -> Row {
     Row {
-        section: Section::Appearance,
-        label: tr!("settings-spoilers"),
-        description: tr!("settings-spoilers-description"),
-        key: "hide_spoilers",
-        unset: tr!("settings-spoilers-unset"),
+        section,
+        label,
+        description,
+        detail: String::new(),
+        key,
+        unset,
     }
+}
+
+/// A row whose label says it all: no description, just the control and, on hover, the detail
+/// and the key.
+fn plain(section: Section, label: String, key: &'static str, unset: String) -> Row {
+    setting(section, label, String::new(), key, unset)
+}
+
+fn language_row() -> Row {
+    plain(
+        Section::Appearance,
+        tr!("settings-language"),
+        "language",
+        tr!("settings-language-unset"),
+    )
+    .with_detail(tr!("settings-language-detail"))
+}
+fn theme_row() -> Row {
+    plain(
+        Section::Appearance,
+        tr!("settings-theme"),
+        "theme",
+        tr!("settings-theme-unset"),
+    )
+    .with_detail(tr!("settings-theme-detail"))
+}
+fn text_size_row() -> Row {
+    plain(
+        Section::Appearance,
+        tr!("settings-text-size"),
+        "text_size",
+        tr!("settings-text-size-unset"),
+    )
+    .with_detail(tr!("settings-text-size-detail"))
+}
+fn animations_row() -> Row {
+    plain(
+        Section::Appearance,
+        tr!("settings-animations"),
+        "animations",
+        tr!("settings-animations-unset"),
+    )
+    .with_detail(tr!("settings-animations-detail"))
+}
+
+fn spoilers_row() -> Row {
+    setting(
+        Section::Appearance,
+        tr!("settings-spoilers"),
+        tr!("settings-spoilers-description"),
+        "hide_spoilers",
+        tr!("settings-spoilers-unset"),
+    )
+    .with_detail(tr!("settings-spoilers-detail"))
 }
 
 fn tracks_note_row() -> Row {
     note_row(Section::Playback, tr!("settings-tracks-note"))
 }
 fn autoplay_row() -> Row {
-    Row {
-        section: Section::Playback,
-        label: tr!("settings-autoplay"),
-        description: tr!("settings-autoplay-description"),
-        key: "autoplay_next_episode",
-        unset: tr!("settings-autoplay-unset"),
-    }
+    plain(
+        Section::Playback,
+        tr!("settings-autoplay"),
+        "autoplay_next_episode",
+        tr!("settings-autoplay-unset"),
+    )
 }
 /// One row per kind of segment: what to do when it starts.
 fn skip_row(kind: SegmentKind) -> Row {
-    let (label, description, key, unset) = match kind {
+    let (label, key, unset, detail) = match kind {
         SegmentKind::Intro => (
             tr!("settings-skip-intro"),
-            tr!("settings-skip-intro-description"),
             "skip_actions.intro",
             tr!("settings-skip-intro-unset"),
+            tr!("settings-skip-detail"),
         ),
         SegmentKind::Recap => (
             tr!("settings-skip-recap"),
-            tr!("settings-skip-recap-description"),
             "skip_actions.recap",
             tr!("settings-skip-recap-unset"),
+            tr!("settings-skip-detail"),
         ),
         SegmentKind::Preview => (
             tr!("settings-skip-preview"),
-            tr!("settings-skip-preview-description"),
             "skip_actions.preview",
             tr!("settings-skip-preview-unset"),
+            tr!("settings-skip-detail"),
         ),
         SegmentKind::Commercial => (
             tr!("settings-skip-commercial"),
-            tr!("settings-skip-commercial-description"),
             "skip_actions.commercial",
             tr!("settings-skip-commercial-unset"),
+            tr!("settings-skip-detail"),
         ),
         SegmentKind::Outro => (
             tr!("settings-skip-credits"),
-            tr!("settings-skip-credits-description"),
             "skip_actions.outro",
             tr!("settings-skip-credits-unset"),
+            tr!("settings-skip-credits-detail"),
         ),
     };
-    Row {
-        section: Section::Playback,
-        label,
-        description,
-        key,
-        unset,
-    }
+    plain(Section::Playback, label, key, unset).with_detail(detail)
 }
 const SKIP_KINDS: [SegmentKind; 5] = [
     SegmentKind::Intro,
@@ -405,143 +430,147 @@ const SKIP_KINDS: [SegmentKind; 5] = [
     SegmentKind::Outro,
 ];
 fn seek_step_row() -> Row {
-    Row {
-        section: Section::Playback,
-        label: tr!("settings-seek-step"),
-        description: tr!("settings-seek-step-description"),
-        key: "seek_step",
-        unset: tr!("settings-seek-step-unset"),
-    }
+    setting(
+        Section::Playback,
+        tr!("settings-seek-step"),
+        tr!("settings-seek-step-description"),
+        "seek_step",
+        tr!("settings-seek-step-unset"),
+    )
+    .with_detail(tr!("settings-seek-step-detail"))
 }
 fn default_speed_row() -> Row {
-    Row {
-        section: Section::Playback,
-        label: tr!("settings-default-speed"),
-        description: tr!("settings-default-speed-description"),
-        key: "default_speed",
-        unset: tr!("settings-default-speed-unset"),
-    }
+    plain(
+        Section::Playback,
+        tr!("settings-default-speed"),
+        "default_speed",
+        tr!("settings-default-speed-unset"),
+    )
+    .with_detail(tr!("settings-default-speed-detail"))
 }
 fn bitrate_row() -> Row {
-    Row {
-        section: Section::Playback,
-        label: tr!("settings-bitrate"),
-        description: tr!("settings-bitrate-description"),
-        key: "max_streaming_bitrate",
-        unset: tr!("settings-bitrate-unset"),
-    }
+    setting(
+        Section::Playback,
+        tr!("settings-bitrate"),
+        tr!("settings-bitrate-description"),
+        "max_streaming_bitrate",
+        tr!("settings-bitrate-unset"),
+    )
+    .with_detail(tr!("settings-bitrate-detail"))
 }
 fn cast_bitrate_row() -> Row {
-    Row {
-        section: Section::Playback,
-        label: tr!("settings-cast-bitrate"),
-        description: tr!("settings-cast-bitrate-description"),
-        key: "cast_max_bitrate",
-        unset: tr!("settings-cast-bitrate-unset"),
-    }
+    setting(
+        Section::Playback,
+        tr!("settings-cast-bitrate"),
+        tr!("settings-cast-bitrate-description"),
+        "cast_max_bitrate",
+        tr!("settings-cast-bitrate-unset"),
+    )
+    .with_detail(tr!("settings-cast-bitrate-detail"))
 }
 fn player_row() -> Row {
-    Row {
-        section: Section::Playback,
-        label: tr!("settings-player"),
-        description: tr!("settings-player-description"),
-        key: "android_player",
-        unset: tr!("settings-player-unset"),
-    }
+    plain(
+        Section::Playback,
+        tr!("settings-player"),
+        "android_player",
+        tr!("settings-player-unset"),
+    )
+    .with_detail(tr!("settings-player-detail"))
 }
 fn hevc_row() -> Row {
-    Row {
-        section: Section::Playback,
-        label: tr!("settings-hevc"),
-        description: tr!("settings-hevc-description"),
-        key: "prefer_hevc",
-        unset: tr!("settings-hevc-unset"),
-    }
+    plain(
+        Section::Playback,
+        tr!("settings-hevc"),
+        "prefer_hevc",
+        tr!("settings-hevc-unset"),
+    )
+    .with_detail(tr!("settings-hevc-detail"))
 }
 
 fn audio_device_row() -> Row {
-    Row {
-        section: Section::Audio,
-        label: tr!("settings-audio-device"),
-        description: tr!("settings-audio-device-description"),
-        key: "audio_device",
-        unset: tr!("settings-audio-device-unset"),
-    }
+    plain(
+        Section::Audio,
+        tr!("settings-audio-device"),
+        "audio_device",
+        tr!("settings-audio-device-unset"),
+    )
+    .with_detail(tr!("settings-audio-device-detail"))
 }
 
 fn audio_channels_row() -> Row {
-    Row {
-        section: Section::Audio,
-        label: tr!("settings-audio-channels"),
-        description: tr!("settings-audio-channels-description"),
-        key: "audio_channels",
-        unset: tr!("settings-audio-channels-unset"),
-    }
+    plain(
+        Section::Audio,
+        tr!("settings-audio-channels"),
+        "audio_channels",
+        tr!("settings-audio-channels-unset"),
+    )
+    .with_detail(tr!("settings-audio-channels-detail"))
 }
 
 fn passthrough_ac3_row() -> Row {
-    Row {
-        section: Section::Audio,
-        label: tr!("settings-passthrough-ac3"),
-        description: tr!("settings-passthrough-ac3-description"),
-        key: "passthrough_ac3",
-        unset: tr!("settings-passthrough-unset"),
-    }
+    plain(
+        Section::Audio,
+        tr!("settings-passthrough-ac3"),
+        "passthrough_ac3",
+        tr!("settings-passthrough-unset"),
+    )
+    .with_detail(tr!("settings-passthrough-ac3-detail"))
 }
 fn passthrough_eac3_row() -> Row {
-    Row {
-        section: Section::Audio,
-        label: tr!("settings-passthrough-eac3"),
-        description: tr!("settings-passthrough-eac3-description"),
-        key: "passthrough_eac3",
-        unset: tr!("settings-passthrough-unset"),
-    }
+    plain(
+        Section::Audio,
+        tr!("settings-passthrough-eac3"),
+        "passthrough_eac3",
+        tr!("settings-passthrough-unset"),
+    )
+    .with_detail(tr!("settings-passthrough-eac3-detail"))
 }
 fn passthrough_dts_row() -> Row {
-    Row {
-        section: Section::Audio,
-        label: tr!("settings-passthrough-dts"),
-        description: tr!("settings-passthrough-dts-description"),
-        key: "passthrough_dts",
-        unset: tr!("settings-passthrough-unset"),
-    }
+    plain(
+        Section::Audio,
+        tr!("settings-passthrough-dts"),
+        "passthrough_dts",
+        tr!("settings-passthrough-unset"),
+    )
+    .with_detail(tr!("settings-passthrough-dts-detail"))
 }
 fn passthrough_dts_hd_row() -> Row {
-    Row {
-        section: Section::Audio,
-        label: tr!("settings-passthrough-dts-hd"),
-        description: tr!("settings-passthrough-dts-hd-description"),
-        key: "passthrough_dts_hd",
-        unset: tr!("settings-passthrough-unset"),
-    }
+    plain(
+        Section::Audio,
+        tr!("settings-passthrough-dts-hd"),
+        "passthrough_dts_hd",
+        tr!("settings-passthrough-unset"),
+    )
+    .with_detail(tr!("settings-passthrough-dts-hd-detail"))
 }
 fn passthrough_truehd_row() -> Row {
-    Row {
-        section: Section::Audio,
-        label: tr!("settings-passthrough-truehd"),
-        description: tr!("settings-passthrough-truehd-description"),
-        key: "passthrough_truehd",
-        unset: tr!("settings-passthrough-unset"),
-    }
+    plain(
+        Section::Audio,
+        tr!("settings-passthrough-truehd"),
+        "passthrough_truehd",
+        tr!("settings-passthrough-unset"),
+    )
+    .with_detail(tr!("settings-passthrough-truehd-detail"))
 }
 fn audio_exclusive_row() -> Row {
-    Row {
-        section: Section::Audio,
-        label: tr!("settings-audio-exclusive"),
-        description: tr!("settings-audio-exclusive-description"),
-        key: "audio_exclusive",
-        unset: tr!("settings-audio-exclusive-unset"),
-    }
+    plain(
+        Section::Audio,
+        tr!("settings-audio-exclusive"),
+        "audio_exclusive",
+        tr!("settings-audio-exclusive-unset"),
+    )
+    .with_detail(tr!("settings-audio-exclusive-detail"))
 }
 
 fn night_mode_row() -> Row {
-    Row {
-        section: Section::Audio,
-        label: tr!("settings-night-mode"),
-        description: tr!("settings-night-mode-description"),
-        key: "night_mode",
-        unset: tr!("settings-night-mode-unset"),
-    }
+    setting(
+        Section::Audio,
+        tr!("settings-night-mode"),
+        tr!("settings-night-mode-description"),
+        "night_mode",
+        tr!("settings-night-mode-unset"),
+    )
+    .with_detail(tr!("settings-night-mode-detail"))
 }
 
 fn subtitles_note_row() -> Row {
@@ -551,94 +580,101 @@ fn subtitle_tracks_note_row() -> Row {
     note_row(Section::Subtitles, tr!("settings-subtitle-tracks-note"))
 }
 fn subtitle_color_row() -> Row {
-    Row {
-        section: Section::Subtitles,
-        label: tr!("settings-subtitle-color"),
-        description: tr!("settings-subtitle-color-description"),
-        key: "subtitle_color",
-        unset: tr!("settings-subtitle-color-unset"),
-    }
+    setting(
+        Section::Subtitles,
+        tr!("settings-subtitle-color"),
+        tr!("settings-subtitle-color-description"),
+        "subtitle_color",
+        tr!("settings-subtitle-color-unset"),
+    )
+    .with_detail(tr!("settings-subtitle-color-detail"))
 }
 fn subtitle_style_row() -> Row {
-    Row {
-        section: Section::Subtitles,
-        label: tr!("settings-subtitle-style"),
-        description: tr!("settings-subtitle-style-description"),
-        key: "subtitle_style",
-        unset: tr!("settings-subtitle-style-unset"),
-    }
+    plain(
+        Section::Subtitles,
+        tr!("settings-subtitle-style"),
+        "subtitle_style",
+        tr!("settings-subtitle-style-unset"),
+    )
+    .with_detail(tr!("settings-subtitle-style-detail"))
 }
 fn subtitle_size_row() -> Row {
-    Row {
-        section: Section::Subtitles,
-        label: tr!("settings-subtitle-size"),
-        description: tr!("settings-subtitle-size-description"),
-        key: "subtitle_scale",
-        unset: tr!("settings-subtitle-size-unset"),
-    }
+    setting(
+        Section::Subtitles,
+        tr!("settings-subtitle-size"),
+        tr!("settings-subtitle-size-description"),
+        "subtitle_scale",
+        tr!("settings-subtitle-size-unset"),
+    )
+    .with_detail(tr!("settings-subtitle-size-detail"))
 }
 
 fn subtitle_position_row() -> Row {
-    Row {
-        section: Section::Subtitles,
-        label: tr!("settings-subtitle-position"),
-        description: tr!("settings-subtitle-position-description"),
-        key: "subtitle_position",
-        unset: tr!("settings-subtitle-position-unset"),
-    }
+    setting(
+        Section::Subtitles,
+        tr!("settings-subtitle-position"),
+        tr!("settings-subtitle-position-description"),
+        "subtitle_position",
+        tr!("settings-subtitle-position-unset"),
+    )
+    .with_detail(tr!("settings-subtitle-position-detail"))
 }
 
 fn wifi_only_row() -> Row {
-    Row {
-        section: Section::Downloads,
-        label: tr!("settings-wifi-only"),
-        description: tr!("settings-wifi-only-description"),
-        key: "download_wifi_only",
-        unset: tr!("settings-wifi-only-unset"),
-    }
+    plain(
+        Section::Downloads,
+        tr!("settings-wifi-only"),
+        "download_wifi_only",
+        tr!("settings-wifi-only-unset"),
+    )
+    .with_detail(tr!("settings-wifi-only-detail"))
 }
 /// Its smaller line shows the folder, as the storage rows do.
 fn downloads_folder_row() -> Row {
-    Row {
-        section: Section::Downloads,
-        label: tr!("settings-downloads-folder"),
-        description: tr!("settings-downloads-folder-description"),
-        key: "",
-        unset: String::new(),
-    }
+    setting(
+        Section::Downloads,
+        tr!("settings-downloads-folder"),
+        tr!("settings-downloads-folder-description"),
+        "",
+        String::new(),
+    )
+    .with_detail(tr!("settings-downloads-folder-detail"))
 }
 
 /// The storage rows' smaller line shows the folder, which [`SettingsPage::storage`] fills in.
 fn image_cache_row() -> Row {
-    Row {
-        section: Section::Storage,
-        label: tr!("settings-image-cache"),
-        description: tr!("settings-image-cache-description"),
-        key: "",
-        unset: String::new(),
-    }
+    setting(
+        Section::Storage,
+        tr!("settings-image-cache"),
+        tr!("settings-image-cache-description"),
+        "",
+        String::new(),
+    )
+    .with_detail(tr!("settings-image-cache-detail"))
 }
 fn logs_row() -> Row {
-    Row {
-        section: Section::Storage,
-        label: tr!("settings-logs"),
-        description: tr!("settings-logs-description"),
-        key: "",
-        unset: String::new(),
-    }
+    setting(
+        Section::Storage,
+        tr!("settings-logs"),
+        tr!("settings-logs-description"),
+        "",
+        String::new(),
+    )
+    .with_detail(tr!("settings-logs-detail"))
 }
 
 fn version_row() -> Row {
     info_row(Section::About, tr!("settings-version"))
 }
 fn check_for_updates_row() -> Row {
-    Row {
-        section: Section::About,
-        label: tr!("settings-check-for-updates"),
-        description: tr!("settings-check-for-updates-description"),
-        key: "check_for_updates",
-        unset: tr!("settings-check-for-updates-unset"),
-    }
+    setting(
+        Section::About,
+        tr!("settings-check-for-updates"),
+        tr!("settings-check-for-updates-description"),
+        "check_for_updates",
+        tr!("settings-check-for-updates-unset"),
+    )
+    .with_detail(tr!("settings-check-for-updates-detail"))
 }
 
 fn user_row() -> Row {
@@ -658,68 +694,68 @@ fn languages_note_row() -> Row {
     note_row(Section::Languages, tr!("settings-languages-note"))
 }
 fn audio_language_row() -> Row {
-    Row {
-        section: Section::Languages,
-        label: tr!("settings-audio-language"),
-        description: tr!("settings-audio-language-description"),
-        key: "AudioLanguagePreference",
-        unset: String::new(),
-    }
+    plain(
+        Section::Languages,
+        tr!("settings-audio-language"),
+        "AudioLanguagePreference",
+        String::new(),
+    )
 }
 fn play_default_audio_row() -> Row {
-    Row {
-        section: Section::Languages,
-        label: tr!("settings-play-default-audio"),
-        description: tr!("settings-play-default-audio-description"),
-        key: "PlayDefaultAudioTrack",
-        unset: String::new(),
-    }
+    setting(
+        Section::Languages,
+        tr!("settings-play-default-audio"),
+        tr!("settings-play-default-audio-description"),
+        "PlayDefaultAudioTrack",
+        String::new(),
+    )
 }
 fn remember_audio_row() -> Row {
-    Row {
-        section: Section::Languages,
-        label: tr!("settings-remember-audio"),
-        description: tr!("settings-remember-audio-description"),
-        key: "RememberAudioSelections",
-        unset: String::new(),
-    }
+    setting(
+        Section::Languages,
+        tr!("settings-remember-audio"),
+        tr!("settings-remember-audio-description"),
+        "RememberAudioSelections",
+        String::new(),
+    )
 }
 fn subtitle_language_row() -> Row {
-    Row {
-        section: Section::Languages,
-        label: tr!("settings-subtitle-language"),
-        description: tr!("settings-subtitle-language-description"),
-        key: "SubtitleLanguagePreference",
-        unset: String::new(),
-    }
+    setting(
+        Section::Languages,
+        tr!("settings-subtitle-language"),
+        tr!("settings-subtitle-language-description"),
+        "SubtitleLanguagePreference",
+        String::new(),
+    )
 }
 fn subtitle_mode_row() -> Row {
-    Row {
-        section: Section::Languages,
-        label: tr!("settings-subtitle-mode"),
-        description: tr!("settings-subtitle-mode-description"),
-        key: "SubtitleMode",
-        unset: String::new(),
-    }
+    setting(
+        Section::Languages,
+        tr!("settings-subtitle-mode"),
+        tr!("settings-subtitle-mode-description"),
+        "SubtitleMode",
+        String::new(),
+    )
+    .with_detail(tr!("settings-subtitle-mode-detail"))
 }
 fn remember_subtitles_row() -> Row {
-    Row {
-        section: Section::Languages,
-        label: tr!("settings-remember-subtitles"),
-        description: tr!("settings-remember-subtitles-description"),
-        key: "RememberSubtitleSelections",
-        unset: String::new(),
-    }
+    setting(
+        Section::Languages,
+        tr!("settings-remember-subtitles"),
+        tr!("settings-remember-subtitles-description"),
+        "RememberSubtitleSelections",
+        String::new(),
+    )
 }
 
 fn hide_played_in_latest_row() -> Row {
-    Row {
-        section: Section::Home,
-        label: tr!("settings-hide-played-in-latest"),
-        description: tr!("settings-hide-played-in-latest-description"),
-        key: "HidePlayedInLatest",
-        unset: String::new(),
-    }
+    setting(
+        Section::Home,
+        tr!("settings-hide-played-in-latest"),
+        tr!("settings-hide-played-in-latest-description"),
+        "HidePlayedInLatest",
+        String::new(),
+    )
 }
 // No settings of our own for these: the web client's profile decides.
 fn home_sections_note_row() -> Row {
@@ -795,6 +831,7 @@ fn note_row(section: Section, description: String) -> Row {
         section,
         label: String::new(),
         description,
+        detail: String::new(),
         key: "",
         unset: String::new(),
     }
@@ -806,6 +843,7 @@ fn info_row(section: Section, label: String) -> Row {
         section,
         label,
         description: String::new(),
+        detail: String::new(),
         key: "",
         unset: String::new(),
     }
@@ -818,6 +856,7 @@ fn section_row(section: Section) -> Row {
         section,
         label: String::new(),
         description: String::new(),
+        detail: String::new(),
         key: "",
         unset: String::new(),
     }
@@ -835,7 +874,8 @@ impl Search {
     }
 
     /// Whether `row` is shown: always without a search, otherwise when every word typed is in
-    /// its store's or section's title, its label, its description or its key, ignoring case.
+    /// its store's or section's title, its label, its description, its tooltip or its key,
+    /// ignoring case.
     fn shows(&self, row: &Row) -> bool {
         if !self.active() {
             return true;
@@ -845,6 +885,7 @@ impl Search {
             row.section.title(),
             row.label.clone(),
             row.description.clone(),
+            row.detail.clone(),
             row.key.to_owned(),
         ]
         .join(" ")
@@ -1243,8 +1284,8 @@ impl SettingsPage {
     }
 
     /// Every section with a row the search finds (all of them without a search), and the
-    /// section a menu entry asked for scrolled to the top. The first section of each store says
-    /// what keeping them there means. Returns where each section starts: the page's padding
+    /// section a menu entry asked for scrolled to the top. The first server section says what
+    /// keeping them on the server means. Returns where each section starts: the page's padding
     /// above the first one, otherwise the gap above its title.
     fn sections(&mut self, ui: &mut Ui, cx: &mut PageCx) -> Vec<(Section, f32)> {
         // The rows only matter while they're being searched through.
@@ -1287,8 +1328,8 @@ impl SettingsPage {
     }
 
     /// A section's title with a tag naming where its settings are kept, so the device's and the
-    /// server's can't be mistaken for each other, and, when `explain`, a line saying what that
-    /// means (with how saving to the server is going).
+    /// server's can't be mistaken for each other, and, on the first server section, the one thing
+    /// the tag can't say: that those settings are shared (with how saving to the server is going).
     fn heading(&self, ui: &mut Ui, cx: &PageCx, section: Section, explain: bool) {
         let store = section.store();
         let store_title = store.title();
@@ -1297,25 +1338,12 @@ impl SettingsPage {
             ui.add_space(SPACE.xs);
             pill::icon_tag(ui, store.icon(), &store_title);
         });
-        if !explain {
+        if !explain || store == Store::Device {
             return;
         }
-        let description = match store {
-            Store::Device => tr!("settings-kept-on-device"),
-            Store::Server => {
-                let session = &cx.services.session;
-                let user = session.user.name.as_str();
-                match session.server.server_name.as_deref() {
-                    Some(server) => tr!("settings-kept-in-account-on", user = user, server = server),
-                    None => tr!("settings-kept-in-account", user = user),
-                }
-            }
-        };
         ui.add_space(SPACE.xs);
-        ui.label(label::muted(ui, description));
-        if store == Store::Server
-            && let Some(status) = self.server.status(cx.services.config_saves.busy())
-        {
+        ui.label(label::muted(ui, tr!("settings-kept-on-server")));
+        if let Some(status) = self.server.status(cx.services.config_saves.busy()) {
             ui.label(label::muted(ui, status));
         }
     }
@@ -2277,7 +2305,17 @@ fn row_with_folder(
     } else {
         (full.width() - PICKER_W - RESET_W - 2. * SPACE.sm).max(120.)
     };
-    let text_rect = Rect::from_min_size(pos2(full.left(), top), vec2(text_w, f32::INFINITY));
+    // A row whose label is its only line sits on the control's middle, rather than at the top of
+    // the row where a description would start it. A longer line than the control's leaves them
+    // centred on each other anyway, the control's rect growing to the text's height below.
+    let one_line = !compact && row.description.is_empty() && folder.is_none();
+    let text_top = if one_line {
+        let line = ui.fonts_mut(|fonts| fonts.row_height(&text::font(ui, "base")));
+        top + ((ui.spacing().interact_size.y - line) / 2.).max(0.)
+    } else {
+        top
+    };
+    let text_rect = Rect::from_min_size(pos2(full.left(), text_top), vec2(text_w, f32::INFINITY));
     let text = ui
         .scope_builder(UiBuilder::new().max_rect(text_rect), |ui| {
             ui.spacing_mut().item_spacing.y = SPACE.xxs;
@@ -2334,17 +2372,21 @@ fn row_with_folder(
     reset_clicked
 }
 
-/// What a row's label says under the pointer: the key it saves and where, and for the device's
-/// the value that applies while the file leaves it out. `None` for a row that saves nothing.
+/// What a row's label says under the pointer: the longer story its description only hints at
+/// ([`Row::detail`]), then the key it saves and where, with, for the device's, the value that
+/// applies while the file leaves it out. `None` for a row with neither.
 fn key_tooltip(row: &Row) -> Option<String> {
-    if row.key.is_empty() {
-        return None;
-    }
-    Some(match row.section.store() {
+    let saved = (!row.key.is_empty()).then(|| match row.section.store() {
         Store::Device if row.unset.is_empty() => tr!("settings-key-config", key = row.key),
         Store::Device => tr!("settings-key-config-unset", key = row.key, unset = row.unset.as_str()),
         Store::Server => tr!("settings-key-profile", key = row.key),
-    })
+    });
+    match (saved, row.detail.is_empty()) {
+        (None, true) => None,
+        (None, false) => Some(row.detail.clone()),
+        (Some(saved), true) => Some(saved),
+        (Some(saved), false) => Some(format!("{}\n\n{saved}", row.detail)),
+    }
 }
 
 /// The undo button of a setting that's off its default, naming the default in its tooltip.
