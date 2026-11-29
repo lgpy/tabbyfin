@@ -372,7 +372,7 @@ fn external_subtitles(item: &BaseItemDto) -> usize {
     item.media_sources
         .iter()
         .flat_map(|source| &source.media_streams)
-        .filter(|stream| stream.kind == MediaStreamType::Subtitle && stream.is_external)
+        .filter(|stream| stream.kind == MediaStreamType::Subtitle && stream.is_external_file())
         .count()
 }
 

@@ -276,7 +276,8 @@ impl Client {
         self.delete_with_query("/Videos/ActiveEncodings", &query).await
     }
 
-    /// URL of an external subtitle stream (one with `is_external`), in its native text format.
+    /// URL of an external subtitle stream (a file, [`MediaStream::is_external_file`]), in its
+    /// native text format.
     pub fn subtitle_url(&self, item_id: &str, media_source_id: &str, stream: &MediaStream) -> Url {
         let format = match stream.codec.as_deref().map(str::to_ascii_lowercase).as_deref() {
             Some("ass") => "ass",

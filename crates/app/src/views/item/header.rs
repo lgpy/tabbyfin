@@ -333,6 +333,7 @@ pub(super) fn action_look(action: ItemAction, item: &BaseItemDto, episode: Optio
         | ItemAction::Download
         | ItemAction::AddToPlaylist
         | ItemAction::SearchSubtitles
+        | ItemAction::SyncSubtitles
         | ItemAction::EditPlaylist
         | ItemAction::DeletePlaylist => ActionLook {
             icon: ICON_MORE_HORIZ,
