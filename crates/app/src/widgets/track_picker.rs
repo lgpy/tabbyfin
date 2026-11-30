@@ -42,8 +42,10 @@ const TEXT_GAP: f32 = 10.;
 
 /// The panel's rows scroll past this height on the desktop; a sheet scrolls its whole content.
 const ROWS_MAX_H: f32 = 340.;
-/// The panel's heading, help, search, column titles, Done and padding, leaving the rest for rows.
-const PANEL_FIXED_H: f32 = 220.;
+/// What a panel spends on anything but its rows: its padding, the Done button beneath them, and
+/// its gap under the opener (with a little slack), so a panel that just fits isn't moved to the
+/// fallback position.
+const PANEL_FIXED_H: f32 = 2. * popup::PANEL_PAD + button::COZY_HEIGHT + theme::SPACE.lg;
 
 /// Which track a row's button sets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -227,24 +229,19 @@ pub fn show(ui: &mut Ui, id: Id, width: f32, labels: &Labels<'_>, rows: &[Row<'_
     let search = &mut state.search;
     let highlight = &mut state.highlight;
     // Keep the desktop panel beside its opener instead of letting egui move it to the left when
-    // the full list would run past the window. The side with more room wins, and the rows shrink
-    // to fit it; the sheet has its own pinned layout.
-    let (align, rows_max) = if touch {
+    // the full list would run past the window. The side with more room wins; the header is
+    // measured as it's drawn, so the rows take exactly what it leaves. The sheet has its own
+    // pinned layout.
+    let (align, room) = if touch {
         (egui::RectAlign::BOTTOM_START, ROWS_MAX_H)
     } else {
         let screen = ctx.content_rect();
         let below = screen.bottom() - response.rect.bottom();
         let above = response.rect.top() - screen.top();
         if above > below {
-            (
-                egui::RectAlign::TOP_START,
-                (above - PANEL_FIXED_H).clamp(120., ROWS_MAX_H),
-            )
+            (egui::RectAlign::TOP_START, above)
         } else {
-            (
-                egui::RectAlign::BOTTOM_START,
-                (below - PANEL_FIXED_H).clamp(120., ROWS_MAX_H),
-            )
+            (egui::RectAlign::BOTTOM_START, below)
         }
     };
     if touch {
@@ -275,7 +272,11 @@ pub fn show(ui: &mut Ui, id: Id, width: f32, labels: &Labels<'_>, rows: &[Row<'_
         );
     } else {
         popup::panel(id, &response, align, PANEL_WIDTH, popup::OnTouch::Sheet(None), |ui| {
+            let before = ui.cursor().top();
             let header = panel_header(ui, id, labels, rows, search, first, false, &mut close);
+            // The heading, the help line (which wraps) and the search field all grow with the
+            // text size, so their height is measured rather than assumed.
+            let rows_max = (room - (ui.cursor().top() - before) - PANEL_FIXED_H).clamp(120., ROWS_MAX_H);
             panel_rows(
                 ui,
                 id,
