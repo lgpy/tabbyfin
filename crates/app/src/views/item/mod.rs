@@ -30,11 +30,12 @@ pub mod prefetch;
 mod shelves;
 
 use egui::{Align, Id, Margin, RectAlign, Response, Ui};
-use egui_material_icons::icons::{ICON_DELETE, ICON_EDIT, ICON_PLAYLIST_ADD, ICON_SUBTITLES};
+use egui_material_icons::icons::{ICON_DELETE, ICON_EDIT, ICON_PLAYLIST_ADD, ICON_SUBTITLES, ICON_SYNC};
 use jellyfin::models::{BaseItemDto, BaseItemKind, ChapterInfo, ItemField, ItemSortBy};
 use jellyfin::{Client, ItemsQuery, Ticks};
 
 use crate::browse::{self, Browse, Cursor, Position, Section};
+use crate::config::Config;
 use crate::i18n::{self, tr};
 use crate::item_menu::{
     Mark, PlaylistEdit, can_add_to_playlist, can_search_subtitles, episodes_of, first_unwatched, is_favorite,
@@ -42,11 +43,13 @@ use crate::item_menu::{
 };
 use crate::keys::{Action, Scope};
 use crate::nav::{NavRequest, Route};
-use crate::playback::PlayOptions;
+use crate::playback::{PlayOptions, SubtitleChoice};
 use crate::task::Task;
 use crate::toasts::Toast;
+use crate::tracks;
 use crate::views::dialogs::{AddToPlaylist, DeletePlaylist, EditPlaylist};
 use crate::views::subtitle_search::{Finished, SubtitleSearch};
+use crate::views::subtitle_sync::{self, SubtitleSync};
 use crate::views::{Page, PageCx};
 use crate::widgets::menu::{MenuAction, RefusedMarks};
 use crate::widgets::popup::{Entry, Opened, PopupMenu};
@@ -136,6 +139,7 @@ pub enum ItemAction {
     /// Opens the subtitle search ([`SubtitleSearch`]): movies and episodes, for users who may
     /// manage subtitles.
     SearchSubtitles,
+    SyncSubtitles,
     /// Rename or share. Offered on every playlist; the server refuses other users' ones.
     EditPlaylist,
     /// Only offered when the server says the user may delete it.
@@ -193,6 +197,9 @@ pub fn more_actions(item: &BaseItemDto, subtitles: bool) -> Vec<ItemAction> {
     }
     if subtitles && can_search_subtitles(item) {
         actions.push(ItemAction::SearchSubtitles);
+    }
+    if is_playable(item) {
+        actions.push(ItemAction::SyncSubtitles);
     }
     if item.kind == BaseItemKind::Playlist {
         actions.push(ItemAction::EditPlaylist);
@@ -404,6 +411,8 @@ pub struct ItemPage {
     marks_seen: u64,
     add_to_playlist: Option<AddToPlaylist>,
     subtitle_search: Option<SubtitleSearch>,
+    subtitle_sync: Option<SubtitleSync>,
+    synced_subtitle: Option<String>,
     /// The signed-in user may search for subtitles; read from the services as the page draws.
     can_search_subtitles: bool,
     edit_playlist: Option<EditPlaylist>,
@@ -436,6 +445,8 @@ impl ItemPage {
             marks_seen,
             add_to_playlist: None,
             subtitle_search: None,
+            subtitle_sync: None,
+            synced_subtitle: None,
             can_search_subtitles: false,
             edit_playlist: None,
             delete_playlist: None,
@@ -461,15 +472,35 @@ impl ItemPage {
     }
 
     /// Plays the item, a series' or season's next episode, or from `start` (a chapter) with the
-    /// chosen version's tracks left to the server's defaults.
+    /// chosen version's tracks left to the server's defaults unless a subtitle was synced here
+    /// and automatic selection is on.
     fn play(&mut self, start: Option<Ticks>, cx: &mut PageCx) {
         let Load::Loaded(data) = &self.data else {
             return;
         };
         let item = data.up_next.clone().unwrap_or_else(|| data.item.clone());
+        let media_source_id = self.selected_version(&data.item);
+        let subtitle = self
+            .synced_subtitle
+            .as_deref()
+            .and_then(|path| {
+                if matches!(
+                    cx.services.downloads.state(&item.id),
+                    Some(crate::downloads::DownloadState::Done { .. })
+                ) {
+                    return None;
+                }
+                item.media_sources
+                    .iter()
+                    .find(|source| media_source_id.is_none_or(|id| source.id == id))
+                    .and_then(|source| tracks::external_subtitle(source, path))
+                    .map(|stream| SubtitleChoice::Stream(stream.index))
+            })
+            .unwrap_or_default();
         let options = PlayOptions {
             start,
-            media_source_id: self.selected_version(&data.item).map(str::to_owned),
+            media_source_id: media_source_id.map(str::to_owned),
+            subtitle,
             ..Default::default()
         };
         cx.services.play(&item, options);
@@ -787,6 +818,9 @@ impl ItemPage {
             }
             ItemAction::SearchSubtitles => {
                 self.subtitle_search = Some(SubtitleSearch::new(cx, &data.item));
+            }
+            ItemAction::SyncSubtitles => {
+                self.subtitle_sync = Some(SubtitleSync::new(cx, &data.item, None));
             }
             ItemAction::EditPlaylist => {
                 self.edit_playlist = Some(EditPlaylist::new(cx, &data.item));
@@ -1207,6 +1241,7 @@ fn more_entry(action: ItemAction) -> Entry<'static> {
     match action {
         ItemAction::AddToPlaylist => Entry::new(tr!("item-add-to-playlist")).icon(ICON_PLAYLIST_ADD),
         ItemAction::SearchSubtitles => Entry::new(tr!("item-search-subtitles")).icon(ICON_SUBTITLES),
+        ItemAction::SyncSubtitles => Entry::new(tr!("subtitle-sync-entry")).icon(ICON_SYNC),
         ItemAction::EditPlaylist => Entry::new(tr!("item-edit")).icon(ICON_EDIT),
         _ => Entry::new(tr!("item-delete-playlist"))
             .icon(ICON_DELETE)
@@ -1336,6 +1371,49 @@ impl Page for ItemPage {
                 Finished::Added(_) => {
                     self.subtitle_search = None;
                     cx.services.user_data += 1;
+                }
+            }
+        }
+        if let Some(dialog) = &mut self.subtitle_sync {
+            match dialog.show(cx) {
+                subtitle_sync::Finished::Open => {}
+                subtitle_sync::Finished::Closed => self.subtitle_sync = None,
+                subtitle_sync::Finished::Unchanged => {
+                    self.subtitle_sync = None;
+                    cx.services.toast(Toast::info(tr!("subtitle-sync-unchanged")));
+                }
+                subtitle_sync::Finished::Synced { sources, output_path } => {
+                    self.subtitle_sync = None;
+                    let mut on_selected = false;
+                    if let Load::Loaded(data) = &mut self.data {
+                        let selected_id = data
+                            .item
+                            .media_sources
+                            .get(self.version)
+                            .map(|source| source.id.clone());
+                        data.item.media_sources = sources;
+                        if let Some(id) = selected_id
+                            && let Some(index) = data.item.media_sources.iter().position(|source| source.id == id)
+                        {
+                            self.version = index;
+                        }
+                        on_selected = data
+                            .item
+                            .media_sources
+                            .get(self.version)
+                            .is_some_and(|source| tracks::external_subtitle(source, &output_path).is_some());
+                    }
+                    // The path stays for the version picker: another version may hold the
+                    // corrected file, and playing it there selects it. With automatic selection
+                    // off, the refreshed list shows the track for the viewer to pick instead.
+                    self.synced_subtitle = Config::load().subtitle_sync_auto_select().then_some(output_path);
+                    cx.services.user_data += 1;
+                    let toast = if on_selected {
+                        Toast::success(tr!("subtitle-sync-added"))
+                    } else {
+                        Toast::info(tr!("subtitle-sync-other-version"))
+                    };
+                    cx.services.toast(toast);
                 }
             }
         }
