@@ -207,7 +207,7 @@ impl LocalMedia {
         self.source
             .media_streams
             .iter()
-            .filter(|stream| stream.kind == MediaStreamType::Subtitle && stream.is_external)
+            .filter(|stream| stream.kind == MediaStreamType::Subtitle && stream.is_external_file())
             .filter_map(|stream| {
                 let (_, path) = files.iter().find(|(index, _)| *index == stream.index)?;
                 let url = Url::from_file_path(path).ok()?;
@@ -1899,7 +1899,7 @@ async fn subtitles(client: &Client, item: &BaseItemDto, source: &MediaSourceInfo
     for stream in source
         .media_streams
         .iter()
-        .filter(|stream| stream.kind == MediaStreamType::Subtitle && stream.is_external)
+        .filter(|stream| stream.kind == MediaStreamType::Subtitle && stream.is_external_file())
     {
         let url = client.subtitle_url(&item.id, &source.id, stream);
         let file = format!("{}.{}", stream.index, file_extension(&url));

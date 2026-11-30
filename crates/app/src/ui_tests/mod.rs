@@ -57,6 +57,7 @@ pub mod shelf;
 pub mod shell;
 pub mod states;
 pub mod subtitle_search;
+pub mod subtitle_sync;
 pub mod theme;
 pub mod toasts;
 pub mod touch;
