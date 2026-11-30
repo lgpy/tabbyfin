@@ -26,6 +26,7 @@ use jellyfin::models::BaseItemDto;
 
 use crate::i18n::tr;
 use crate::images::ImageCache;
+use crate::item_menu::is_played;
 use crate::theme::{self, text};
 use crate::widgets::button::Focus;
 use crate::widgets::focus::{self, Place};
@@ -33,7 +34,7 @@ use crate::widgets::image;
 use crate::widgets::list_row::{self, Handle, Handles};
 use crate::widgets::round_button::{self, RoundButton};
 use crate::widgets::surface;
-use crate::widgets::text::{LANDSCAPE_H, LANDSCAPE_W};
+use crate::widgets::text::{LANDSCAPE_H, LANDSCAPE_W, runtime_text};
 
 /// Between the rows of a list.
 pub const GAP: f32 = surface::GAP_ITEM;
@@ -381,6 +382,147 @@ fn overview_galley(ui: &Ui, text: &str, width: f32, rows: usize) -> Arc<Galley> 
     ui.fonts_mut(|fonts| fonts.layout_job(job))
 }
 
+/// A playlist entry's row: this tall, and its poster's size.
+pub const ENTRY_H: f32 = 62.;
+const ENTRY_IMAGE_W: f32 = 36.;
+const ENTRY_IMAGE_H: f32 = 50.;
+/// The number's column at the row's left, and where the poster and its text begin.
+const ENTRY_NUMBER_W: f32 = 44.;
+const ENTRY_TEXT_GAP: f32 = 14.;
+/// The room at the row's right end, the Watched toggle's size, and the gap before the handles.
+const ENTRY_RIGHT: f32 = 14.;
+const ENTRY_WATCHED: f32 = 32.;
+const ENTRY_WATCHED_ICON: f32 = 18.;
+const ENTRY_GAP: f32 = 12.;
+/// Between an entry's name and its year and genres.
+const DETAIL_GAP: f32 = 2.;
+
+/// `text` on one line, cut with … where the room runs out.
+fn one_line(ui: &Ui, text: &str, font: egui::FontId, color: Color32, width: f32) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::single_section(text.to_owned(), egui::TextFormat::simple(font, color));
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(0.));
+    job.wrap.max_rows = 1;
+    ui.fonts_mut(|fonts| fonts.layout_job(job))
+}
+
+/// What a playlist entry's row drew: the row itself, its Watched toggle and the handle pressed.
+pub struct EntryResponse {
+    pub row: Response,
+    pub watched: Response,
+    pub handle: Option<Handle>,
+}
+
+/// A playlist's entry as a row (Spotlight's): its place's number, its poster 36 × 50, the name
+/// over `detail` (the year and genres), the runtime at the right and the Watched toggle beside
+/// it, with the ↑ ↓ ✕ handles on the row that's active (under the pointer or the page's cursor,
+/// `highlighted`). The handles' room is kept either way, so the text doesn't move as they show.
+/// An `inset_hover` row and nothing at rest, so a long playlist reads as a list.
+pub fn entry(
+    ui: &mut Ui,
+    images: &mut ImageCache,
+    item: &BaseItemDto,
+    number: usize,
+    detail: &str,
+    handles: Option<Handles>,
+    highlighted: bool,
+) -> EntryResponse {
+    let tokens = theme::tokens_of(ui);
+    let width = ui.available_width();
+    let (rect, row) = ui.allocate_exact_size(vec2(width, ENTRY_H), Sense::click());
+    row.widget_info(|| WidgetInfo::labeled(Role::Button, true, &item.name));
+    let active = highlighted || ui.rect_contains_pointer(rect);
+    if active {
+        ui.painter()
+            .rect_filled(rect, tokens.radius_control, tokens.inset_hover);
+    }
+    if highlighted {
+        focus::ring(ui, rect, tokens.radius_control as f32, Place::Inside);
+    }
+    let id = row.id;
+    ui.painter().text(
+        pos2(rect.left() + ENTRY_NUMBER_W / 2., rect.center().y),
+        Align2::CENTER_CENTER,
+        number.to_string(),
+        text::font(ui, "sm"),
+        tokens.ink_muted,
+    );
+    let poster = Rect::from_min_size(
+        pos2(rect.left() + ENTRY_NUMBER_W, rect.center().y - ENTRY_IMAGE_H / 2.),
+        vec2(ENTRY_IMAGE_W, ENTRY_IMAGE_H),
+    );
+    image::show_item(
+        ui,
+        images,
+        poster,
+        crate::widgets::text::poster_image(item).as_ref(),
+        item,
+        IMAGE_RADIUS,
+    );
+    // From the right: the handles (when the row is active), the Watched toggle, then the
+    // runtime, measured so the name and its line get what's left.
+    let handles_right = rect.right() - ENTRY_RIGHT;
+    let watched_center = pos2(
+        handles_right - list_row::HANDLES_W - ENTRY_GAP - ENTRY_WATCHED / 2.,
+        rect.center().y,
+    );
+    let runtime = item.run_time_ticks.map(runtime_text).unwrap_or_default();
+    let runtime_right = watched_center.x - ENTRY_WATCHED / 2. - ENTRY_GAP;
+    let runtime_left = if runtime.is_empty() {
+        runtime_right
+    } else {
+        let galley = ui
+            .painter()
+            .layout_no_wrap(runtime.clone(), text::font(ui, "sm"), tokens.ink_muted);
+        let left = runtime_right - galley.size().x;
+        ui.painter().galley(
+            pos2(left, rect.center().y - galley.size().y / 2.),
+            galley,
+            tokens.ink_muted,
+        );
+        left
+    };
+    let text_left = poster.right() + ENTRY_TEXT_GAP;
+    let text_right = (runtime_left - ENTRY_GAP).max(text_left + 1.);
+    let text_width = text_right - text_left;
+    // The name over the year and genres, each one line cut to the room there is, the two centred
+    // as a block on the row.
+    let name_font = text::font(ui, "base");
+    let detail_font = text::font(ui, "xs");
+    let name = one_line(ui, &item.name, name_font.clone(), tokens.ink, text_width);
+    let detail = (!detail.is_empty()).then(|| one_line(ui, detail, detail_font.clone(), tokens.ink_muted, text_width));
+    let name_h = ui.fonts_mut(|fonts| fonts.row_height(&name_font));
+    let detail_h = ui.fonts_mut(|fonts| fonts.row_height(&detail_font));
+    let block = match detail {
+        Some(_) => name_h + DETAIL_GAP + detail_h,
+        None => name_h,
+    };
+    let top = rect.center().y - block / 2.;
+    ui.painter()
+        .galley(pos2(text_left, top + (name_h - name.size().y) / 2.), name, tokens.ink);
+    if let Some(detail) = detail {
+        ui.painter().galley(
+            pos2(text_left, top + name_h + DETAIL_GAP + (detail_h - detail.size().y) / 2.),
+            detail,
+            tokens.ink_muted,
+        );
+    }
+    let icon = if is_played(item) {
+        ICON_CHECK_CIRCLE
+    } else {
+        ICON_CHECK.outlined()
+    };
+    let watched = RoundButton::icon(icon, &tr!("widget-watched-key"))
+        .size(ENTRY_WATCHED, ENTRY_WATCHED_ICON)
+        .on(is_played(item))
+        .focus(Focus::Skip)
+        .show_at(ui, watched_center, id.with("watched"));
+    let handle = handles.filter(|_| active).and_then(|moves| {
+        let remove = tr!("widget-remove-from-playlist");
+        list_row::handles(ui, handles_right, rect.center().y, id, moves, &remove)
+    });
+    EntryResponse { row, watched, handle }
+}
+
 /// How many compact rows fit across `width`, each at least [`EPISODE_MIN_W`] wide.
 pub fn episode_columns(width: f32) -> usize {
     (((width + GAP) / (EPISODE_MIN_W + GAP)).floor() as usize).max(1)
@@ -505,4 +647,34 @@ pub fn chapter(
         colours.ink_muted,
     );
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::one_line;
+
+    /// A playlist's entry has its name and its year and genres on one line each, cut to the room
+    /// there is: a row is 62 tall whatever the title's length (and at 150 % text, where the lines
+    /// are taller).
+    #[test]
+    fn a_playlists_lines_are_one_line_each_and_cut_to_their_room() {
+        egui_material_icons::initialize(&egui::Context::default());
+        egui::__run_test_ui(|ui| {
+            let title = "A Very Long Film Title That Would Take Two Lines Of A Row If It Could";
+            for percent in [1., 1.5] {
+                let font = egui::FontId::proportional(14. * percent);
+                let wide = one_line(ui, title, font.clone(), egui::Color32::WHITE, 1000.);
+                assert_eq!(wide.rows.len(), 1, "the name stays on one line at {percent}");
+                let narrow = one_line(ui, title, font.clone(), egui::Color32::WHITE, 120.);
+                assert_eq!(narrow.rows.len(), 1, "and when it's cut at {percent}");
+                assert!(
+                    narrow.size().x <= 120. * 2.,
+                    "cut to the room there is at {percent}: {}",
+                    narrow.size().x
+                );
+                let detail = one_line(ui, "1994 · Drama, Crime, Thriller", font, egui::Color32::WHITE, 120.);
+                assert_eq!(detail.rows.len(), 1, "the year and genres too at {percent}");
+            }
+        });
+    }
 }

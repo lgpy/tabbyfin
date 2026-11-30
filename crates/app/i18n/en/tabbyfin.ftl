@@ -4,11 +4,11 @@
 
 ## browse
 home-title = Home
-home-my-media = My Media
 home-continue-watching = Continue Watching
 home-next-up = Next Up
 home-favorites = Favorites
 home-latest = Latest { $library }
+home-details = Details
 library-empty = Your server has no libraries yet.
 library-title = Libraries
 library-count-movies = { $count ->
@@ -84,7 +84,26 @@ search-type-to-search = Type in the search box to search.
 search-no-results = No results.
 search-movies = Movies
 search-shows = Shows
-search-episodes = Episodes
+search-field-hint = Films, shows, episodes, people
+search-recent = Recent searches
+search-recently-added = Recently added
+search-kind-all = All
+search-kind-titles = Films & shows
+search-kind-episodes = Episodes
+search-kind-people = People
+search-clear-recent = Clear recent searches
+favorites-films = Films
+favorites-shows = Shows
+favorites-episodes = Episodes
+favorites-see-all = See all
+favorites-see-all-films = See all favorite films
+favorites-see-all-shows = See all favorite shows
+favorites-see-all-episodes = See all favorite episodes
+favorites-count-shows = { $count ->
+    [one] { $count } show
+   *[other] { $count } shows
+    }
+favorites-empty = Nothing here yet. Mark a film, show or episode as a favorite and it will be here.
 item-seasons = Seasons
 item-in-this-collection = In this collection
 item-playlist = Playlist
@@ -93,6 +112,12 @@ item-episode-count = { $count ->
     [one] { $count } episode
    *[other] { $count } episodes
     }
+item-season-count = { $count ->
+    [one] { $count } season
+   *[other] { $count } seasons
+    }
+item-under-way = { $count } under way
+item-mark-watched = Mark watched
 item-to-watch = { $count } to watch
 item-watched = Watched
 item-no-episodes = No episodes in this season.
@@ -192,6 +217,34 @@ item-director = Director
 item-writers = Writers
 item-studio = Studio
 item-playlist-not-yours = This playlist belongs to someone else; it can't be changed.
+item-ends-at = Ends at { $time }
+item-film-count = { $count ->
+    [one] { $count } film
+   *[other] { $count } films
+    }
+item-facts-genres = Genres
+item-facts-studio = Studio
+item-facts-audio = Audio
+item-facts-subtitles = Subtitles
+item-collection = Collection
+item-playlist-overline = Playlist
+person-actor = Actor
+person-born = Born { $date }
+person-born-in = Born { $date } in { $place }
+person-in-library = In your library · { $count }
+date-format = { $day } { $month } { $year }
+date-january = January
+date-february = February
+date-march = March
+date-april = April
+date-may = May
+date-june = June
+date-july = July
+date-august = August
+date-september = September
+date-october = October
+date-november = November
+date-december = December
 widget-back = Back
 widget-cancel = Cancel
 widget-retry = Retry
@@ -599,6 +652,9 @@ settings-signed-in-as = Signed in as { $user } on { $server }
 settings-key-config = { $key } in the config file
 settings-key-config-unset = { $key } in the config file · unset: { $unset }
 settings-key-profile = { $key } in your Jellyfin profile
+settings-preview = Preview · { $name }
+settings-preview-show = Sample show
+settings-preview-subtitle = This is how your subtitles look.
 settings-reset-default = Back to the default
 settings-reset-default-tooltip = Back to the default: { $default }
 settings-on = On
@@ -630,6 +686,8 @@ menu-no-matches = Nothing matches “{ $search }”.
 shell-account-on = { $name } on { $server }
 shell-downloads = Downloads
 shell-add-account = Add account…
+shell-switch-user = Switch user
+shell-more-tabs = More
 shell-authorise-device = Authorise a device…
 shell-sign-out = Sign out
 
@@ -773,6 +831,22 @@ dialog-playlist-forbidden = This playlist belongs to someone else; it can't be c
 
 # The downloads page, and the platform's notice of the transfers (Android's notification).
 downloads-title = Downloads
+downloads-on-device = On this device
+downloads-delete = Delete
+downloads-pause = Pause
+downloads-resume = Resume
+downloads-summary-space = { $count ->
+    [one] { $count } item
+   *[other] { $count } items
+    } · { $size } on this device · { $free } free
+downloads-summary-size = { $count ->
+    [one] { $count } item
+   *[other] { $count } items
+    } · { $size } on this device
+downloads-percent = { $percent }%
+downloads-percent-left = { $percent }% · { $time }
+downloads-time-minutes = { $count } min
+downloads-time-seconds = { $count } s
 downloads-empty = Nothing downloaded yet. Download a movie or an episode from its page or its menu.
 downloads-summary-done = { $count ->
     [one] { $count } downloaded, { $size }

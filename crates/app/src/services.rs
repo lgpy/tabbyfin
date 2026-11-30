@@ -10,7 +10,6 @@
 use jellyfin::models::UserConfigurationChanges;
 
 use crate::cast::Cast;
-use crate::config::SavedServer;
 use crate::downloads::{self, Downloads};
 use crate::i18n::tr;
 use crate::images::ImageCache;
@@ -175,10 +174,10 @@ pub enum AppEvent {
     SessionExpired,
     /// The user signed out: revoke the token and go back to sign-in.
     SignOut,
-    /// Switch to another saved account, ending this session.
-    SwitchAccount(SavedServer),
     /// Sign in to another server or user, keeping this session to come back to.
     AddAccount,
+    /// Sign in as a saved account now (a phone's account menu switches between them directly).
+    SwitchAccount(crate::config::SavedServer),
     /// A playback session started: show the player (`services.playback.now_playing()`). A new
     /// session replaces the player that's showing.
     PlaybackStarted,

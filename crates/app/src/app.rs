@@ -573,11 +573,14 @@ impl App {
 
     /// The scopes whose keys the app takes from egui this frame (`keys.rs`). The app's own keys
     /// work on every screen; the shell's and its pages' only while signed in.
-    fn key_scopes(&self) -> Vec<keys::Scope> {
+    fn key_scopes(&self, ctx: &egui::Context) -> Vec<keys::Scope> {
         match self.screen.as_ref() {
-            Some(Screen::SignedIn(signed_in)) => {
-                signed_in.shell.scopes().into_iter().chain([keys::Scope::App]).collect()
-            }
+            Some(Screen::SignedIn(signed_in)) => signed_in
+                .shell
+                .scopes(ctx)
+                .into_iter()
+                .chain([keys::Scope::App])
+                .collect(),
             Some(Screen::Restoring { .. } | Screen::SignIn(_)) | None => vec![keys::Scope::App],
         }
     }
@@ -736,7 +739,7 @@ impl eframe::App for App {
         {
             press.inject(raw_input);
         }
-        let scopes = self.key_scopes();
+        let scopes = self.key_scopes(ctx);
         self.keys.extend(keys::take(ctx, raw_input, &scopes));
     }
 

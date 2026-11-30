@@ -73,12 +73,10 @@ fn phone_shell(server: &FixtureServer) -> Harness<'static, ShellRun> {
     harness
 }
 
+/// A page in a phone-sized window, with touch on before the page is made: a page whose layout
+/// depends on the window draws the phone's from its first frame.
 fn phone_page(server: &FixtureServer, route: Route) -> PageHarness {
-    let mut ui = PageHarness::new(session(server), move |cx| crate::views::open(route, cx));
-    crate::layout::set_touch(&ui.harness().ctx, true);
-    ui.harness_mut().set_size(PHONE);
-    ui.step();
-    ui
+    PageHarness::compact(PHONE, session(server), move |cx| crate::views::open(route, cx))
 }
 
 fn home_server() -> FixtureServer {
@@ -239,6 +237,229 @@ fn settings_opens_from_the_account_menu_as_a_list_of_sections() {
     step_until(&mut harness, "the sections again", |harness| {
         harness.query_by_role_and_label(Role::Button, "Appearance").is_some()
     });
+}
+
+/// A phone's account menu lists the saved accounts to switch between (as it did before the
+/// floating bar), and picking one asks the app to sign in as it.
+#[test]
+fn a_phones_account_menu_switches_between_saved_accounts() {
+    use crate::config::SavedServer;
+    use crate::services::AppEvent;
+
+    let _config = config_dir("touch-switch-accounts");
+    let mut config = Config::load();
+    config.accounts = vec![
+        SavedServer {
+            url: "http://alpha".into(),
+            server_id: "server-alpha".into(),
+            user_id: "user-alice".into(),
+            username: "Alice".into(),
+            server_name: Some("Alpha".into()),
+        },
+        SavedServer {
+            url: "http://beta".into(),
+            server_id: "server-beta".into(),
+            user_id: "user-bob".into(),
+            username: "Bob".into(),
+            server_name: Some("Beta".into()),
+        },
+    ];
+    config.save().expect("the test's config saves");
+    let server = home_server();
+    let account = session(&server);
+    let label = format!(
+        "{} on {}",
+        account.user.name,
+        account
+            .server
+            .server_name
+            .as_deref()
+            .expect("the fixture names its server")
+    );
+    let mut harness = phone_shell(&server);
+    step_until(&mut harness, "Home", |harness| {
+        harness.query_by_label("Continue Watching").is_some()
+    });
+    harness.get_by_role_and_label(Role::Button, &label).click();
+    step_until(&mut harness, "the account menu", |harness| {
+        harness.query_by_label_contains("Alice").is_some()
+    });
+    harness.get_by_label_contains("Alice");
+    harness.get_by_label_contains("Bob");
+    harness.get_by_label("Add account…");
+
+    harness.get_by_label_contains("Alice").click();
+    harness.step();
+    let switched = harness.state().services.as_ref().is_some_and(|services| {
+        services
+            .events
+            .iter()
+            .any(|event| matches!(event, AppEvent::SwitchAccount(account) if account.username == "Alice"))
+    });
+    assert!(switched, "Alice was picked to switch to");
+}
+
+/// A phone's season page asks for nothing of its series: its own episodes come with the page,
+/// and the series' picture and its seasons are Spotlight's.
+#[test]
+fn a_phones_season_page_asks_for_nothing_of_its_series() {
+    let _config = ConfigDir::new("touch-season-requests");
+    const SEASON: &str = "0173092548b085805d91ffea12e3fb36";
+    let server = FixtureServer::start();
+    let seasons: serde_json::Value = crate::ui_tests::fixture_json("seasons");
+    let season = seasons["Items"][0].clone();
+    server.json_value("GET", "/Items/0173092548b085805d91ffea12e3fb36", &season);
+    server.json_value(
+        "GET",
+        "/Shows/129db440ee6554a42e5d8f1350516bab/Episodes",
+        &crate::ui_tests::fixture_json::<serde_json::Value>("episodes"),
+    );
+    server.json_value(
+        "GET",
+        "/Items",
+        &crate::ui_tests::fixture_json::<serde_json::Value>("items_movies"),
+    );
+    let mut ui = phone_page(
+        &server,
+        Route::Item {
+            id: SEASON.into(),
+            name: "Season 1".into(),
+        },
+    );
+    ui.step_until("the season's episodes", |harness| {
+        harness.query_by_label_contains("S01E01").is_some()
+    });
+    assert_eq!(
+        server.requests("GET", "/Items/129db440ee6554a42e5d8f1350516bab"),
+        0,
+        "the series itself isn't asked for"
+    );
+    assert_eq!(
+        server.requests("GET", "/Shows/129db440ee6554a42e5d8f1350516bab/Seasons"),
+        0,
+        "nor its seasons"
+    );
+}
+
+/// A phone's Settings is a page of ordinary controls: Up and Shift+Tab stay with egui, as they
+/// always did, since a phone has no floating bar for them to reach.
+#[test]
+fn a_phones_settings_keeps_up_and_shift_tab_for_egui() {
+    let _config = config_dir("touch-settings-keys");
+    let server = home_server();
+    let account = session(&server);
+    let label = format!(
+        "{} on {}",
+        account.user.name,
+        account
+            .server
+            .server_name
+            .as_deref()
+            .expect("the fixture names its server")
+    );
+    let mut harness = phone_shell(&server);
+    step_until(&mut harness, "Home", |harness| {
+        harness.query_by_label("Continue Watching").is_some()
+    });
+    harness.get_by_role_and_label(Role::Button, &label).click();
+    step_until(&mut harness, "the account menu", |harness| {
+        harness.query_by_label("Sign out").is_some()
+    });
+    harness.get_by_label("Settings").click();
+    step_until(&mut harness, "the sections", |harness| {
+        harness.query_by_role_and_label(Role::Button, "Playback").is_some()
+    });
+    let ctx = harness.ctx.clone();
+    let shell = harness.state().shell.as_ref().expect("the shell");
+    assert_eq!(
+        shell.scopes(&ctx),
+        vec![crate::keys::Scope::Shell],
+        "a phone's page with no cursor keeps its keys to egui and the shell"
+    );
+}
+
+/// A phone's account menu is a list under the avatar: a long one (more than twelve saved accounts)
+/// has a field over it that filters it by name.
+#[test]
+fn a_phones_long_account_menu_filters_by_name() {
+    use crate::config::SavedServer;
+
+    let _config = config_dir("touch-account-filter");
+    let mut config = Config::load();
+    config.accounts = (1..=14)
+        .map(|index| SavedServer {
+            url: format!("http://alpha-{index}"),
+            server_id: format!("server-{index}"),
+            user_id: format!("user-{index}"),
+            username: format!("Alpha {index}"),
+            server_name: Some(format!("Alpha {index}")),
+        })
+        .collect();
+    config.save().expect("the test's config saves");
+    let server = home_server();
+    let account = session(&server);
+    let label = format!(
+        "{} on {}",
+        account.user.name,
+        account
+            .server
+            .server_name
+            .as_deref()
+            .expect("the fixture names its server")
+    );
+    let mut harness = phone_shell(&server);
+    step_until(&mut harness, "Home", |harness| {
+        harness.query_by_label("Continue Watching").is_some()
+    });
+    harness.get_by_role_and_label(Role::Button, &label).click();
+    step_until(&mut harness, "the account menu", |harness| {
+        harness.query_by_label_contains("Alpha 14").is_some()
+    });
+    // The field takes the keyboard with a tap (not on its own, which would raise the soft
+    // keyboard over the list), and filters the rows as it's typed.
+    let field = harness.get_by_role(egui::accesskit::Role::TextInput).rect().center();
+    harness.hover_at(field);
+    harness.step();
+    harness.drag_at(field);
+    harness.step();
+    harness.drop_at(field);
+    for _ in 0..3 {
+        harness.step();
+    }
+    harness.input_mut().events.push(Event::Text("Alpha 13".to_owned()));
+    for _ in 0..3 {
+        harness.step();
+    }
+    assert!(
+        harness.query_by_label_contains("Alpha 13").is_some(),
+        "the name typed is still there"
+    );
+    assert!(
+        harness.query_by_label_contains("Alpha 5").is_none(),
+        "the others are filtered out"
+    );
+}
+
+/// A person on a phone opens what it always did: the library grid of their works, not Spotlight's
+/// person page.
+#[test]
+fn a_phones_person_opens_the_library_grid() {
+    let _config = ConfigDir::new("touch-person");
+    let server = home_server();
+    let mut ui = PageHarness::compact(PHONE, session(&server), |cx| {
+        crate::views::open(
+            Route::Person {
+                id: "person-1".into(),
+                name: "Pat Person".into(),
+            },
+            cx,
+        )
+    });
+    ui.step_until("the grid", |harness| harness.query_by_label("2 items").is_some());
+    assert!(
+        ui.harness().query_by_label_contains("Actor ·").is_none(),
+        "no portrait and biography"
+    );
 }
 
 /// The grid makes its cards as wide as three fill the phone's row beside the letter bar, rather

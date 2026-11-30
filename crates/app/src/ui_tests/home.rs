@@ -1,5 +1,6 @@
-//! Home's *My Media* row: the libraries are tiles, each a button named by the library, which a
-//! click or the cursor's Enter opens.
+//! Home on a desktop (Spotlight): the hero at the top from the first Continue Watching item, its
+//! Resume and Details, and the rows under it — no *My Media*, since the bar's tabs are the
+//! libraries. The cursor reaches the hero's two actions as its first row.
 
 use egui::Key;
 use egui::accesskit::Role;
@@ -9,7 +10,7 @@ use jellyfin::models::{BaseItemDto, QueryResult};
 use crate::nav::{NavRequest, Route};
 use crate::ui_tests::{ConfigDir, FixtureServer, PageHarness, fixture_json, session};
 
-/// A mocked server with the fixtures' libraries, resume and latest items.
+/// A mocked server with the fixtures' resume, next up, latest and favorite items.
 fn fixture_server() -> FixtureServer {
     let server = FixtureServer::start();
     server.json("GET", "/UserViews", "user_views");
@@ -20,54 +21,182 @@ fn fixture_server() -> FixtureServer {
     server
 }
 
-fn views() -> Vec<BaseItemDto> {
-    let views: QueryResult<BaseItemDto> = fixture_json("user_views");
-    views.items
+fn resume() -> Vec<BaseItemDto> {
+    let resume: QueryResult<BaseItemDto> = fixture_json("resume");
+    resume.items
 }
 
 fn home(server: &FixtureServer) -> PageHarness {
     let mut ui = PageHarness::new(session(server), |cx| crate::views::open(Route::Home, cx));
-    ui.step_until("Home's shelves", |harness| harness.query_by_label("My Media").is_some());
+    ui.step_until("Home's hero", |harness| {
+        harness.query_by_role_and_label(Role::Button, "Resume").is_some()
+    });
     ui
 }
 
+/// The hero shows the first Continue Watching item, with Resume and Details; the page has no
+/// *My Media*, and the row under the hero doesn't repeat its item.
 #[test]
-fn the_libraries_are_tiles_a_click_opens() {
-    let _config = ConfigDir::new("home-tiles");
+fn home_opens_on_the_hero_and_has_no_my_media() {
+    let _config = ConfigDir::new("home-hero");
+    let server = fixture_server();
+    let ui = home(&server);
+    assert!(ui.harness().query_by_label("My Media").is_none(), "no My Media");
+    assert!(
+        ui.harness().query_by_role_and_label(Role::Button, "Resume").is_some(),
+        "the hero's main action"
+    );
+    assert!(ui.harness().query_by_role_and_label(Role::Button, "Details").is_some());
+}
+
+/// Details opens the hero's item.
+#[test]
+fn details_opens_the_heros_item() {
+    let _config = ConfigDir::new("home-hero-details");
     let server = fixture_server();
     let mut ui = home(&server);
-    let views = views();
-    for view in &views {
-        assert!(
-            ui.harness().query_by_role_and_label(Role::Button, &view.name).is_some(),
-            "a tile for {}",
-            view.name
-        );
-    }
-    let movies = views
-        .iter()
-        .find(|view| view.name == "Movies")
-        .expect("a Movies library");
-    ui.harness().get_by_role_and_label(Role::Button, "Movies").click();
+    ui.harness().get_by_role_and_label(Role::Button, "Details").click();
     for _ in 0..3 {
         ui.step();
     }
-    assert_eq!(ui.state().nav, [NavRequest::Push(Route::for_item(movies))]);
+    let first = &resume()[0];
+    assert_eq!(ui.state().nav, [NavRequest::Push(Route::for_item(first))]);
 }
 
-/// The cursor starts on the first tile, as on any shelf's first card, and Enter opens the one
-/// it's on.
+/// At 150 % text the hero's words and its progress bar can grow past the hero's own flow: the
+/// page goes on below them, so *Continue Watching*'s heading never runs into the bar.
 #[test]
-fn enter_opens_the_tile_under_the_cursor() {
-    let _config = ConfigDir::new("home-tiles-cursor");
-    let server = fixture_server();
+fn the_heros_progress_keeps_clear_of_continue_watching_at_a_large_text_size() {
+    let _config = ConfigDir::new("home-hero-large-text");
+    let server = FixtureServer::start();
+    server.json("GET", "/UserViews", "user_views");
+    // A title, a tagline and a synopsis long enough for the hero's two lines: at 150 % they take
+    // more room than the hero's 394-point flow leaves.
+    let mut resume: serde_json::Value = fixture_json("resume");
+    resume["Items"][0]["Name"] = "A Long Episode Name For The Hero To Say".into();
+    resume["Items"][0]["Taglines"] = serde_json::json!(["A tagline under the meta line."]);
+    resume["Items"][0]["Overview"] = serde_json::json!(
+        "A synopsis long enough to take the hero's two lines of text: it goes on and on, \
+         past the first line and into the second, and there it ends."
+    );
+    // A second item in the row, so *Continue Watching* has its heading under the hero.
+    let mut second = resume["Items"][0].clone();
+    second["Id"] = serde_json::json!("second-resume");
+    second["Name"] = serde_json::json!("Another Episode");
+    resume["Items"].as_array_mut().expect("items").push(second);
+    resume["TotalRecordCount"] = serde_json::json!(2);
+    server.json_value("GET", "/UserItems/Resume", &resume);
+    server.json("GET", "/Shows/NextUp", "next_up");
+    server.json("GET", "/Items/Latest", "latest");
+    server.json("GET", "/Items", "items_movies");
     let mut ui = home(&server);
-    let views = views();
+    let config = crate::config::Config {
+        text_size: Some(150),
+        ..crate::config::Config::default()
+    };
+    crate::theme::apply(&ui.harness().ctx, &config);
+    for _ in 0..4 {
+        ui.step();
+    }
+    let resume = ui.harness().get_by_role_and_label(Role::Button, "Resume").rect();
+    // The hero's overline says the same words as the shelf's heading: the heading is the lower.
+    let heading = ui
+        .harness()
+        .query_all_by_label("Continue Watching")
+        .map(|node| node.rect())
+        .max_by(|a, b| a.top().total_cmp(&b.top()))
+        .expect("the Continue Watching heading");
+    // The bar hangs under the actions, 14 points down and 4 tall.
+    let bar = resume.bottom() + 14. + 4.;
+    assert!(
+        heading.top() >= bar,
+        "the heading at {} is under the bar's {bar}",
+        heading.top()
+    );
+}
+
+/// The cursor starts on the hero's Resume, and Enter plays it.
+#[test]
+fn enter_on_the_cursor_plays_the_heros_item() {
+    let _config = ConfigDir::new("home-hero-cursor");
+    let server = fixture_server();
+    let first = resume()[0].id.clone();
+    let mut ui = home(&server);
     ui.press(Key::Enter);
     assert!(ui.state().nav.is_empty(), "the first Enter only shows the cursor");
+    ui.press(Key::Enter);
+    // Playing negotiates with the server: the hero's item is the one it asked about.
+    ui.step_until("the negotiation", |_| {
+        server.requests("POST", &format!("/Items/{first}/PlaybackInfo")) == 1
+    });
+}
+
+/// Right from Resume is Details, which Enter opens.
+#[test]
+fn the_cursor_walks_from_resume_to_details() {
+    let _config = ConfigDir::new("home-hero-right");
+    let server = fixture_server();
+    let mut ui = home(&server);
+    ui.press(Key::Enter);
     ui.press(Key::ArrowRight);
     ui.press(Key::Enter);
-    assert_eq!(ui.state().nav, [NavRequest::Push(Route::for_item(&views[1]))]);
+    let first = &resume()[0];
+    assert_eq!(ui.state().nav, [NavRequest::Push(Route::for_item(first))]);
+}
+
+/// A home with a Next Up shelf long enough that the page scrolls past it in a short window.
+fn shelved_server() -> FixtureServer {
+    let server = FixtureServer::start();
+    server.json("GET", "/UserViews", "user_views");
+    server.json("GET", "/UserItems/Resume", "resume");
+    let mut next: serde_json::Value = fixture_json("resume");
+    let first = next["Items"][0].clone();
+    let episodes: Vec<serde_json::Value> = (0..8)
+        .map(|index| {
+            let mut episode = first.clone();
+            episode["Id"] = serde_json::json!(format!("next-{index}"));
+            episode["Name"] = serde_json::json!(format!("Another Episode {index}"));
+            episode
+        })
+        .collect();
+    next["Items"] = serde_json::json!(episodes);
+    next["TotalRecordCount"] = serde_json::json!(8);
+    server.json_value("GET", "/Shows/NextUp", &next);
+    server.json("GET", "/Items/Latest", "latest");
+    server.json("GET", "/Items", "items_movies");
+    server
+}
+
+/// A shelf the keyboard comes back up to keeps the bar's room above it: the bar returns on any
+/// scroll up, and would sit over the shelf, its title and its focus ring.
+#[test]
+fn a_shelf_revealed_from_below_keeps_clear_of_the_bar() {
+    let _config = ConfigDir::new("home-shelf-room");
+    let server = shelved_server();
+    // A short window: the wheel takes the page past a shelf, so coming back up needs a scroll.
+    let mut ui = PageHarness::sized(egui::vec2(1000., 500.), session(&server), |cx| {
+        crate::views::open(Route::Home, cx)
+    });
+    ui.step_until("Home's hero", |harness| {
+        harness.query_by_role_and_label(Role::Button, "Resume").is_some()
+    });
+    ui.press(Key::Enter);
+    // Down to the last shelf, then wheel past it.
+    for _ in 0..3 {
+        ui.press(Key::ArrowDown);
+    }
+    ui.wheel(-400.);
+    ui.wheel(-400.);
+    ui.settle();
+    // Up: the shelf above the window is revealed again, with the bar's room over it.
+    ui.press(Key::ArrowUp);
+    ui.settle();
+    let title = ui.harness().get_by_label("Next Up").rect();
+    assert!(
+        title.top() >= crate::layout::SPOTLIGHT_BAR_H - 0.5,
+        "the shelf at {:?} is under the bar",
+        title.top()
+    );
 }
 
 /// *Remove from Continue Watching* is on a card with a resume point: it clears the position (and
@@ -79,19 +208,34 @@ fn remove_from_continue_watching_clears_the_position_and_can_be_undone() {
 
     let _config = ConfigDir::new("home-remove-continue");
     let server = fixture_server();
+    // The hero takes the first Continue Watching item, so the row has a second: the card whose
+    // menu this test opens.
+    const CARD: &str = "7eb36de4ac7adf33cc892d940ad0f3f5";
+    let mut resume: serde_json::Value =
+        serde_json::from_str(&crate::ui_tests::fixture_text("resume")).expect("the resume fixture");
+    let mut second = resume["Items"][0].clone();
+    second["Id"] = serde_json::json!(CARD);
+    second["Name"] = serde_json::json!("Test Show S02E02");
+    second["IndexNumber"] = serde_json::json!(2);
+    resume["Items"]
+        .as_array_mut()
+        .expect("the resume fixture's list")
+        .push(second);
+    resume["TotalRecordCount"] = serde_json::json!(2);
+    server.json_value_now("GET", "/UserItems/Resume", &resume);
     server.json_value(
         "POST",
-        "/UserItems/7eb36de4ac7adf33cc892d940ad0f3f4/UserData",
+        "/UserItems/7eb36de4ac7adf33cc892d940ad0f3f5/UserData",
         &serde_json::json!({}),
     );
     let mut ui = home(&server);
     ui.step_until("the resume row", |harness| {
         harness
-            .query_by_role_and_label(Role::Button, "Test Show S02E01")
+            .query_by_role_and_label(Role::Button, "Test Show S02E02")
             .is_some()
     });
     ui.harness()
-        .get_by_role_and_label(Role::Button, "Test Show S02E01")
+        .get_by_role_and_label(Role::Button, "Test Show S02E02")
         .click_secondary();
     for _ in 0..3 {
         ui.step();
@@ -100,29 +244,27 @@ fn remove_from_continue_watching_clears_the_position_and_can_be_undone() {
         .get_by_role_and_label(Role::MenuItem, "Remove from Continue Watching")
         .click();
     ui.step_until("the position cleared", |_| {
-        server.requests("POST", "/UserItems/7eb36de4ac7adf33cc892d940ad0f3f4/UserData") == 1
+        server.requests("POST", &format!("/UserItems/{CARD}/UserData")) == 1
     });
     assert_eq!(
-        server.bodies("POST", "/UserItems/7eb36de4ac7adf33cc892d940ad0f3f4/UserData"),
+        server.bodies("POST", &format!("/UserItems/{CARD}/UserData")),
         [serde_json::json!({ "PlaybackPositionTicks": 0 })]
     );
     let mut undo = None;
-    for _ in 0..50 {
-        ui.step();
-        undo = ui
-            .harness_mut()
-            .state_mut()
-            .services_mut()
+    ui.step_until("the undo's toast", |harness| {
+        undo = harness
+            .state()
+            .services
+            .as_ref()
+            .expect("the services")
             .events
             .iter()
             .find_map(|event| match event {
                 AppEvent::Toast(toast) => toast.attached_action().cloned(),
                 _ => None,
             });
-        if undo.is_some() {
-            break;
-        }
-    }
+        undo.is_some()
+    });
     let Some(ToastAction::RestoreResume {
         item_id,
         name,
@@ -136,10 +278,10 @@ fn remove_from_continue_watching_clears_the_position_and_can_be_undone() {
         .services_mut()
         .restore_resume(item_id, name, position);
     ui.step_until("the position restored", |_| {
-        server.requests("POST", "/UserItems/7eb36de4ac7adf33cc892d940ad0f3f4/UserData") == 2
+        server.requests("POST", &format!("/UserItems/{CARD}/UserData")) == 2
     });
     assert_eq!(
-        server.bodies("POST", "/UserItems/7eb36de4ac7adf33cc892d940ad0f3f4/UserData")[1],
+        server.bodies("POST", &format!("/UserItems/{CARD}/UserData"))[1],
         serde_json::json!({ "PlaybackPositionTicks": 391250000 })
     );
 }

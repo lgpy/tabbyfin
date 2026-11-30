@@ -8,7 +8,7 @@
 //! The sizes are Android's window size classes, by the width the app lays out in (egui's
 //! content rectangle, clear of the system bars), in points, which are Android's dp.
 
-use egui::{Context, Id, Rect, Ui, Vec2};
+use egui::{Align, Context, Id, Rect, Ui, Vec2, pos2};
 
 /// Under this many points wide, the layout is [`Size::Compact`]: a phone in portrait.
 pub const COMPACT_BELOW: f32 = 600.;
@@ -69,6 +69,37 @@ pub fn compact(ctx: &Context) -> bool {
 /// A page's distance from the window's sides: 24 points, 16 on a phone.
 pub fn side(ctx: &Context) -> f32 {
     if compact(ctx) { 16. } else { 24. }
+}
+
+/// The room Spotlight's bar takes at the top of the window: a page that doesn't lead with a
+/// picture keeps clear of it there. 0 on a phone, whose bar is a panel of its own.
+pub const SPOTLIGHT_BAR_H: f32 = 76.;
+
+/// [`SPOTLIGHT_BAR_H`] where the page's own top is free (no picture behind the bar), 0 on a
+/// phone. A page that scrolls as a whole adds it inside its scroll content, so it goes with the
+/// page's scroll instead of standing empty under a bar that has slid away.
+pub fn bar_room(ctx: &Context) -> f32 {
+    if compact(ctx) { 0. } else { SPOTLIGHT_BAR_H }
+}
+
+/// How much bigger Spotlight's cards get on a wide window: 1 up to a 1000-point one, then with the
+/// width up to half again at 1500, so a 1920-point window shows bigger posters rather than a few
+/// of them and a lot of nothing.
+pub fn wide_scale(width: f32) -> f32 {
+    (width / 1000.).clamp(1., 1.5)
+}
+
+/// Reveals `rect` in the page's scroll area, as [`Ui::scroll_to_rect`] with no alignment does,
+/// keeping [`bar_room`] of the window above it when it's scrolled up into view: a scroll up brings
+/// Spotlight's bar back, and it would sit over the row and its focus ring. An aligned reveal is
+/// left as it was asked for: it puts the target where it says.
+pub fn reveal(ui: &Ui, rect: Rect, align: Option<Align>) {
+    if align.is_some() {
+        ui.scroll_to_rect(rect, align);
+        return;
+    }
+    let room = bar_room(ui.ctx());
+    ui.scroll_to_rect(Rect::from_min_max(pos2(rect.min.x, rect.min.y - room), rect.max), None);
 }
 
 /// The rectangle a control drawn in `rect` answers touches in: grown to [`TARGET`] each way
