@@ -1,5 +1,6 @@
-//! Persistent app settings, stored as TOML in the platform config dir. Never holds secrets:
-//! access tokens live in [`crate::credentials`].
+//! Persistent app settings, stored as TOML in the platform config dir, and the sign-ins in
+//! `accounts.toml` beside it (see [`SignIns`]). Never holds secrets: access tokens live in
+//! [`crate::credentials`].
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -12,11 +13,14 @@ use crate::markers::SegmentKind;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Config {
-    /// Generated once per install. Jellyfin ties sessions to it.
+    /// Generated once per install. Jellyfin ties sessions to it. Written here for builds that
+    /// predate `accounts.toml`, which is the one read.
     pub device_id: String,
-    /// The account restored at launch: the one used last, until it signs out.
+    /// The account restored at launch: the one used last, until it signs out. A copy: see
+    /// [`SignIns`], which is what [`Config::load`] reads.
     pub server: Option<SavedServer>,
-    /// Saved sign-ins, most recently used first. Their tokens are in the credential store.
+    /// Saved sign-ins, most recently used first. Their tokens are in the credential store. A
+    /// copy too: see [`SignIns`].
     #[serde(default)]
     pub accounts: Vec<SavedServer>,
     /// Player volume in percent, remembered between sessions.
@@ -392,6 +396,24 @@ pub fn account_key(server_id: &str, user_id: &str) -> String {
     format!("{server_id}/{user_id}")
 }
 
+/// Who the app is, in its own file (`accounts.toml` beside the settings): the device id Jellyfin
+/// knows it by, the account restored at launch and the ones to offer.
+///
+/// It's kept apart from [`Config`] so that a settings file losing its way can't sign the app out.
+/// Settings change with every version and with every checkout; a build that can't read one
+/// replaces it with defaults, which used to take the saved accounts with it. What's here is a
+/// handful of stable fields, so add to it with `#[serde(default)]` and expect to read files
+/// written by older builds.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct SignIns {
+    #[serde(default)]
+    device_id: String,
+    #[serde(default)]
+    server: Option<SavedServer>,
+    #[serde(default)]
+    accounts: Vec<SavedServer>,
+}
+
 fn project_dirs() -> Option<ProjectDirs> {
     ProjectDirs::from("", "", "tabbyfin")
 }
@@ -454,6 +476,20 @@ fn path() -> PathBuf {
 
 /// How many searches the config remembers.
 pub const RECENT_SEARCHES: usize = 6;
+
+/// The sign-ins' file. See [`SignIns`].
+fn sign_ins_path() -> PathBuf {
+    dir().join("accounts.toml")
+}
+
+/// Writes `text` aside and renames it over `path`, so a crash mid-write can't leave half a file
+/// (which would read as unreadable).
+fn write_atomic(path: &std::path::Path, text: &str) -> anyhow::Result<()> {
+    std::fs::create_dir_all(dir()).context("creating config dir")?;
+    let temp = path.with_extension("toml.tmp");
+    std::fs::write(&temp, text).with_context(|| format!("writing {}", temp.display()))?;
+    std::fs::rename(&temp, path).with_context(|| format!("replacing {}", path.display()))
+}
 
 impl Config {
     /// Notes that `term` was searched for: first in the recent searches, any earlier copy of it
@@ -530,6 +566,9 @@ impl Config {
         for view in config.library_views.values_mut() {
             view.upgrade();
         }
+        // Who the app is comes from the sign-ins' own file before anything reads it, so a
+        // settings file that was reset can't sign the app out.
+        let sign_ins_kept = config.adopt_sign_ins();
         let seeded_languages = config.seed_known_languages(sys_locale::get_locales);
         let needs_device_id = config.device_id.is_empty();
         if needs_device_id {
@@ -539,6 +578,15 @@ impl Config {
             && let Err(err) = config.save()
         {
             tracing::warn!("failed to save config: {err:#}");
+        }
+        // The sign-ins' file is written only when it's missing and the settings have sign-ins to
+        // move, so the next reset of the settings can't sign the app out. A fresh install writes
+        // nothing: an empty file would shadow the accounts an older build leaves in the settings.
+        if !sign_ins_kept
+            && !config.accounts.is_empty()
+            && let Err(err) = config.save_sign_ins()
+        {
+            tracing::warn!("failed to save sign-ins: {err:#}");
         }
         config
     }
@@ -556,6 +604,28 @@ impl Config {
         }
         self.track_languages.known = Some(known);
         true
+    }
+
+    /// Takes who the app is from its own file, when it's there. Returns whether it could be
+    /// read: `false` leaves the settings file's sign-ins in place, to be written out.
+    fn adopt_sign_ins(&mut self) -> bool {
+        let path = sign_ins_path();
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return false;
+        };
+        match toml::from_str::<SignIns>(&text) {
+            Ok(sign_ins) => {
+                self.device_id = sign_ins.device_id;
+                self.server = sign_ins.server;
+                self.accounts = sign_ins.accounts;
+                self.list_current_account();
+                true
+            }
+            Err(err) => {
+                tracing::warn!("ignoring unreadable sign-ins {}: {err}", path.display());
+                false
+            }
+        }
     }
 
     /// The old switch for skipping intros and recaps automatically becomes those two kinds'
@@ -599,14 +669,18 @@ impl Config {
     }
 
     pub fn save(&self) -> anyhow::Result<()> {
-        let path = path();
-        std::fs::create_dir_all(dir()).context("creating config dir")?;
-        let text = toml::to_string_pretty(self)?;
-        // Written aside and renamed over the config, so a crash mid-write can't leave half a
-        // file (which would read as unreadable and lose the saved accounts).
-        let temp = path.with_extension("toml.tmp");
-        std::fs::write(&temp, text).with_context(|| format!("writing {}", temp.display()))?;
-        std::fs::rename(&temp, &path).with_context(|| format!("replacing {}", path.display()))
+        write_atomic(&path(), &toml::to_string_pretty(self)?)
+    }
+
+    /// Writes the sign-ins' own file. Called when they change (signing in, signing out), not from
+    /// [`Config::save`]: a settings copy that's lost its way mustn't take them with it.
+    pub fn save_sign_ins(&self) -> anyhow::Result<()> {
+        let sign_ins = SignIns {
+            device_id: self.device_id.clone(),
+            server: self.server.clone(),
+            accounts: self.accounts.clone(),
+        };
+        write_atomic(&sign_ins_path(), &toml::to_string_pretty(&sign_ins)?)
     }
 }
 
@@ -615,6 +689,7 @@ mod tests {
     use super::{Config, LibraryView, SavedServer, SkipAction};
     use crate::markers::SegmentKind;
     use crate::track_languages::Preference;
+    use crate::ui_tests::ConfigDir;
 
     #[test]
     fn a_config_seeds_known_languages_only_when_the_list_is_missing() {
@@ -792,6 +867,71 @@ volume = 80.0
         config.use_account(account("s1", "u1"));
         assert_eq!(config.accounts, [account("s1", "u1"), account("s2", "u2")]);
         assert_eq!(config.server, Some(account("s1", "u1")));
+    }
+
+    #[test]
+    fn a_settings_file_that_gets_reset_keeps_the_sign_ins() {
+        let _config_dir = ConfigDir::new("config-keeps-sign-ins");
+        let mut config = Config::load();
+        config.use_account(account("s1", "u1"));
+        config.save_sign_ins().unwrap();
+        config.save().unwrap();
+        let device_id = config.device_id.clone();
+        // Another build, or a fresh install, replaces the settings: what's left is the defaults.
+        std::fs::write(super::path(), "device_id = \"\"\n").unwrap();
+        let loaded = Config::load();
+        assert_eq!(loaded.accounts, [account("s1", "u1")]);
+        assert_eq!(loaded.server, Some(account("s1", "u1")));
+        assert_eq!(loaded.device_id, device_id);
+    }
+
+    #[test]
+    fn a_stale_settings_file_does_not_bring_back_a_signed_out_account() {
+        let _config_dir = ConfigDir::new("config-signs-out");
+        let mut config = Config::load();
+        config.use_account(account("s1", "u1"));
+        config.save_sign_ins().unwrap();
+        config.forget_account(&account("s1", "u1").credential_account());
+        config.save_sign_ins().unwrap();
+        config.save().unwrap();
+        // A settings copy that still has it, as an older build would have written it.
+        let mut stale = Config::load();
+        stale.use_account(account("s1", "u1"));
+        stale.save().unwrap();
+        let loaded = Config::load();
+        assert!(loaded.accounts.is_empty());
+        assert_eq!(loaded.server, None);
+    }
+
+    #[test]
+    fn the_first_load_moves_the_settings_accounts_to_their_own_file() {
+        let _config_dir = ConfigDir::new("config-moves-sign-ins");
+        let config = Config {
+            device_id: "d".into(),
+            server: Some(account("s1", "u1")),
+            accounts: vec![account("s1", "u1")],
+            ..Default::default()
+        };
+        config.save().unwrap();
+        assert_eq!(Config::load().accounts, [account("s1", "u1")]);
+        assert!(super::sign_ins_path().exists());
+        std::fs::write(super::path(), "").unwrap();
+        assert_eq!(Config::load().accounts, [account("s1", "u1")]);
+    }
+
+    #[test]
+    fn a_fresh_config_writes_no_sign_ins_file_to_shadow_the_settings() {
+        let _config_dir = ConfigDir::new("config-fresh-install");
+        assert!(Config::load().accounts.is_empty());
+        assert!(
+            !super::sign_ins_path().exists(),
+            "nothing to move writes no sign-ins file"
+        );
+        // An older build keeps its accounts in the settings file, and this one still sees them.
+        let mut config = Config::load();
+        config.use_account(account("s1", "u1"));
+        config.save().unwrap();
+        assert_eq!(Config::load().accounts, [account("s1", "u1")]);
     }
 
     #[test]
