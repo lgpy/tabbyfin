@@ -37,6 +37,8 @@ use crate::views::{Page, PageCx};
 pub mod cast;
 pub mod controller;
 pub mod dialogs;
+pub mod downloads;
+pub mod favorites;
 #[cfg(feature = "mockup")]
 pub mod gallery;
 pub mod home;
@@ -46,13 +48,16 @@ pub mod login;
 pub mod menus;
 #[cfg(feature = "mockup")]
 pub mod mockups;
+pub mod person;
 pub mod player;
 pub mod queue;
+pub mod search;
 pub mod settings;
 pub mod shelf;
 pub mod shell;
 pub mod states;
 pub mod subtitle_search;
+pub mod subtitle_sync;
 pub mod theme;
 pub mod toasts;
 pub mod touch;
@@ -194,6 +199,31 @@ impl FixtureServer {
         )
     }
 
+    /// Answers `route` with `body`, only for requests whose query has `key=value`: one of the
+    /// several requests a page makes to the same route. Mount the specific answers before any
+    /// general one.
+    pub fn json_value_for_query(
+        &self,
+        http_method: &'static str,
+        route: &'static str,
+        key: &'static str,
+        value: &'static str,
+        body: &serde_json::Value,
+    ) {
+        let template = ResponseTemplate::new(200)
+            .set_body_string(body.to_string())
+            .insert_header("content-type", "application/json");
+        let mock = self.mock.clone();
+        block_on(async move {
+            Mock::given(method(http_method))
+                .and(path(route))
+                .and(wiremock::matchers::query_param(key, value))
+                .respond_with(template)
+                .mount(&mock)
+                .await;
+        });
+    }
+
     /// Answers `route` with `body` after `delay`: a state that shows while the answer is on its
     /// way.
     pub fn json_delayed(
@@ -225,6 +255,33 @@ impl FixtureServer {
                 .and(path(route))
                 .respond_with(template)
                 .up_to_n_times(1)
+                .mount(&mock)
+                .await;
+        });
+    }
+
+    /// Answers `route` with `body`, only for requests whose query has `key=value`, `delay` after
+    /// the request arrives: one of the several requests a page makes to the same route, still on
+    /// its way while the test does something else.
+    pub fn json_value_for_query_after(
+        &self,
+        http_method: &'static str,
+        route: &'static str,
+        key: &'static str,
+        value: &'static str,
+        body: &serde_json::Value,
+        delay: Duration,
+    ) {
+        let template = ResponseTemplate::new(200)
+            .set_body_string(body.to_string())
+            .insert_header("content-type", "application/json")
+            .set_delay(delay);
+        let mock = self.mock.clone();
+        block_on(async move {
+            Mock::given(method(http_method))
+                .and(path(route))
+                .and(wiremock::matchers::query_param(key, value))
+                .respond_with(template)
                 .mount(&mock)
                 .await;
         });
@@ -547,9 +604,36 @@ pub struct PageHarness {
 
 impl PageHarness {
     pub fn new(session: Session, open: impl FnOnce(&mut PageCx) -> Box<dyn Page> + 'static) -> Self {
-        let harness = build_harness(egui::vec2(1000., 700.), PageRun::new(session, open), |ui, state| {
-            state.show(ui)
-        });
+        Self::sized(egui::vec2(1000., 700.), session, open)
+    }
+
+    /// A harness for a window of `size`, for a page that lays out by the width.
+    pub fn sized(
+        size: egui::Vec2,
+        session: Session,
+        open: impl FnOnce(&mut PageCx) -> Box<dyn Page> + 'static,
+    ) -> Self {
+        let harness = build_harness(size, PageRun::new(session, open), |ui, state| state.show(ui));
+        Self { harness }
+    }
+
+    /// A phone's page, with touch on before the page is made: a route whose page depends on the
+    /// layout (a person's) opens the phone's, as it does in the app.
+    pub fn compact(
+        size: egui::Vec2,
+        session: Session,
+        open: impl FnOnce(&mut PageCx) -> Box<dyn Page> + 'static,
+    ) -> Self {
+        let harness = egui_kittest::Harness::builder()
+            .with_size(size)
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .with_context_setup(|ctx| {
+                egui_material_icons::initialize(ctx);
+                crate::theme::apply(ctx, &crate::config::Config::default());
+                crate::layout::set_touch(ctx, true);
+            })
+            .build_ui_state(|ui, state: &mut PageRun| state.show(ui), PageRun::new(session, open));
         Self { harness }
     }
 
@@ -639,5 +723,30 @@ impl PageHarness {
         self.harness.step();
         self.harness.drop_at(pos);
         self.harness.step();
+    }
+
+    /// A wheel over the page's middle, `delta` points down (negative scrolls down the page), as
+    /// the shell's own tests do. egui smooths the step over the frames after it, so a caller
+    /// that needs the scroll to settle steps a few more.
+    pub fn wheel(&mut self, delta: f32) {
+        let middle = self.harness.ctx.content_rect().center();
+        self.harness.hover_at(middle);
+        self.harness.step();
+        self.harness.input_mut().events.push(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0., delta),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        });
+        self.harness.step();
+    }
+
+    /// Steps frames until what the last one drew stops moving the page, e.g. after a wheel or a
+    /// scroll into view that egui eases.
+    pub fn settle(&mut self) {
+        for _ in 0..30 {
+            self.harness.step();
+        }
     }
 }

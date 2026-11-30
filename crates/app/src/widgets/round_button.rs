@@ -41,6 +41,9 @@ pub struct RoundButton<'a> {
     colours: Option<Colours>,
     size: f32,
     icon_size: f32,
+    /// How far inside the button an avatar is drawn: 4 points, so the button's hover circle
+    /// shows round it, or 0 where it fills the button (the desktop bar's).
+    avatar_inset: f32,
     /// `Some` for a toggle: whether it's on.
     on: Option<bool>,
     ringed: bool,
@@ -67,6 +70,7 @@ impl<'a> RoundButton<'a> {
             colours: None,
             size: 40.,
             icon_size: 24.,
+            avatar_inset: 4.,
             on: None,
             ringed: false,
             enabled: true,
@@ -78,6 +82,12 @@ impl<'a> RoundButton<'a> {
     pub fn size(mut self, size: f32, icon_size: f32) -> Self {
         self.size = size;
         self.icon_size = icon_size;
+        self
+    }
+
+    /// The avatar fills the button, rather than sitting 4 points inside it.
+    pub fn avatar_filled(mut self) -> Self {
+        self.avatar_inset = 0.;
         self
     }
 
@@ -179,7 +189,7 @@ impl<'a> RoundButton<'a> {
                 rect
             }
             Content::Avatar(name) => {
-                let radius = self.size / 2. - 4.;
+                let radius = self.size / 2. - self.avatar_inset;
                 avatar::paint(ui, rect.center(), radius, name);
                 Rect::from_center_size(rect.center(), Vec2::splat(2. * radius))
             }

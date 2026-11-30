@@ -118,6 +118,13 @@ impl Client {
         self.get("/Items", &query.to_query()).await
     }
 
+    /// The people whose name matches `term`, for the search page.
+    pub async fn persons(&self, term: &str, limit: u32) -> Result<QueryResult<BaseItemDto>> {
+        let mut q = Query::new();
+        q.push("searchTerm", term).push("limit", limit);
+        self.get("/Persons", &q).await
+    }
+
     /// The genres and years among the items of a library (or folder) of the given types.
     pub async fn item_filter_values(
         &self,

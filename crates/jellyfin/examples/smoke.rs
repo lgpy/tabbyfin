@@ -152,7 +152,7 @@ async fn main() -> anyhow::Result<()> {
                     .filter(|s| s.kind == kind)
                     .map(|s| {
                         let lang = s.language.as_deref().unwrap_or("und");
-                        if s.is_external {
+                        if s.is_external_file() {
                             format!("{lang} (external)")
                         } else {
                             lang.to_string()

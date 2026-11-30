@@ -17,7 +17,9 @@ use jellyfin::models::{
     BaseItemDto, BaseItemKind, ChapterInfo, ItemField, MediaSegmentDto, MediaSourceInfo, MediaStream, MediaStreamType,
     TrickplayInfo,
 };
-use jellyfin::{Client, PlayMethod, PlaybackInfoRequest, PlaybackOrder, PlaybackReport, RepeatMode, Ticks};
+use jellyfin::{
+    Client, PlayMethod, PlaybackInfoRequest, PlaybackInfoResponse, PlaybackOrder, PlaybackReport, RepeatMode, Ticks,
+};
 use player::libmpv::{VideoImport, VideoOutput};
 use player::{Cues, EndReason, LoadRequest, Player, PlayerEvent};
 use serde_json::json;
@@ -35,6 +37,7 @@ use crate::session::describe_error;
 use crate::syncplay::GroupRequest;
 use crate::task::{self, Deadline};
 use crate::toasts::Toast;
+use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
 
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
@@ -71,6 +74,8 @@ pub struct PlayOptions {
     pub media_source_id: Option<String>,
     pub audio_stream_index: Option<i32>,
     pub subtitle: SubtitleChoice,
+    /// Automatic overrides carried to a continuation of this item.
+    pub(crate) language_overrides: LanguageOverrides,
     /// Load paused (SyncPlay starts playback with a scheduled command).
     pub start_paused: bool,
     /// The SyncPlay queue entry this plays, when the group controls playback.
@@ -400,6 +405,7 @@ enum SessionUpdate {
 #[derive(Debug, Clone, Default)]
 pub struct StreamInfo {
     pub method: PlayMethod,
+    pub from_disk: bool,
     /// Subtitles added to mpv as files (Jellyfin stream indexes), in mpv's order after the
     /// tracks embedded in the stream.
     pub subtitle_files: Vec<i32>,
@@ -410,6 +416,14 @@ pub struct StreamInfo {
     /// The codecs the transcode produces (`VideoCodec` and `AudioCodec` of its URL).
     pub transcode_video_codec: Option<String>,
     pub transcode_audio_codec: Option<String>,
+    /// Tracks picked by a device default are kept out of Jellyfin's remembered selections.
+    pub(crate) language_overrides: LanguageOverrides,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct LanguageOverrides {
+    pub(crate) audio: bool,
+    pub(crate) subtitle: bool,
 }
 
 /// Another version (media source) of the playing item.
@@ -644,6 +658,7 @@ impl NowPlaying {
             media_source_id: Some(self.source.id.clone()),
             audio_stream_index: self.audio,
             subtitle: self.subtitle,
+            language_overrides: self.stream.language_overrides,
             ..Default::default()
         }
     }
@@ -1698,9 +1713,14 @@ impl Services {
             return;
         };
         if state.audio == Some(index) {
+            // Still an explicit choice: report it from now on, without restarting. A transcode
+            // takes the same idempotent command to report the index it already carries.
+            state.stream.language_overrides.audio = false;
+            state.send(UiCommand::Audio(index));
             return;
         }
         state.audio = Some(index);
+        state.stream.language_overrides.audio = false;
         if state.is_transcoding() {
             self.restart();
         } else {
@@ -1719,9 +1739,13 @@ impl Services {
             return;
         };
         if state.subtitle == choice {
+            // Still an explicit choice: report it from now on, without restarting.
+            state.stream.language_overrides.subtitle = false;
+            state.send(UiCommand::Subtitle(choice));
             return;
         }
         state.subtitle = choice;
+        state.stream.language_overrides.subtitle = false;
         // The same track can't be both.
         if let SubtitleChoice::Stream(index) = choice
             && state.secondary_subtitle == Some(index)
@@ -1745,6 +1769,96 @@ impl Services {
     /// and selects it with no restart; a transcode restarts with it chosen, as any switch to a
     /// subtitle the stream doesn't carry does. Returns whether it was taken in.
     pub fn add_downloaded_subtitle(&mut self, item_id: &str, sources: &[MediaSourceInfo]) -> bool {
+        self.add_subtitle(item_id, sources, None)
+    }
+
+    /// Takes in a subtitle LAPSE corrected for `item_id`, if that still plays. `sources` are the
+    /// item's versions as the server lists them after the rescan. With *Select corrected subtitle
+    /// automatically* off (the config's `subtitle_sync_auto_select`), the current track and
+    /// session are left alone and this still reports the sync as taken in. Otherwise it selects
+    /// the corrected track on the playing version, reloading at the current position if the
+    /// updated streams cannot be mapped to the files already loaded in the player. With *Reset
+    /// manual subtitle delay after sync* on (the default), the delay is cleared first, since it
+    /// made up for the old file's timing; audio delay is always kept.
+    pub fn apply_synced_subtitle(&mut self, item_id: &str, sources: &[MediaSourceInfo], output_path: &str) -> bool {
+        let config = Config::load();
+        if !config.subtitle_sync_auto_select() {
+            return true;
+        }
+        if self.is_casting() || self.in_group() {
+            return false;
+        }
+        let Some((source_id, transcoding, paused, options)) = self
+            .playback
+            .now_playing()
+            .filter(|state| state.item.id == item_id && !state.stream.from_disk && state.group_item.is_none())
+            .map(|state| {
+                (
+                    state.source.id.clone(),
+                    state.is_transcoding(),
+                    state.paused,
+                    state.track_options(),
+                )
+            })
+        else {
+            return false;
+        };
+        let Some(track) = sources
+            .iter()
+            .find(|source| source.id == source_id)
+            .and_then(|source| tracks::external_subtitle(source, output_path))
+        else {
+            return false;
+        };
+        // Any manual delay made up for the old file's timing; the corrected one needs none. A
+        // reload starts the next session without it, and adding the file in place clears it now.
+        // The setting keeps it instead, for a viewer who wants the new file at the old offset.
+        if config.subtitle_sync_reset_delay()
+            && let Some(adjustments) = self.playback.now_playing().map(|state| Adjustments {
+                subtitle_delay: 0.,
+                ..state.adjustments
+            })
+        {
+            self.adjust(adjustments);
+        }
+        let options = PlayOptions {
+            subtitle: SubtitleChoice::Stream(track.index),
+            start_paused: paused,
+            ..options
+        };
+        if transcoding || !self.add_subtitle(item_id, sources, Some(output_path)) {
+            self.remap_secondary_for_reload(item_id, sources);
+            self.reload(options);
+        }
+        true
+    }
+
+    /// The reload path does not go through [`Services::add_subtitle`], so it follows the second
+    /// subtitle by file itself before the new session carries the choice over.
+    fn remap_secondary_for_reload(&mut self, item_id: &str, sources: &[MediaSourceInfo]) {
+        let Some(state) = self.playback.now_playing_mut().filter(|state| state.item.id == item_id) else {
+            return;
+        };
+        let Some(new) = sources.iter().find(|source| source.id == state.source.id) else {
+            return;
+        };
+        let old_files = state.stream.subtitle_files.clone();
+        let previous = state.secondary_subtitle;
+        let remapped = previous.and_then(|secondary| {
+            let old = old_files.iter().find_map(|&index| {
+                (index == secondary)
+                    .then(|| state.source.media_streams.iter().find(|stream| stream.index == index))
+                    .flatten()
+            })?;
+            new.media_streams
+                .iter()
+                .find(|stream| stream.kind == MediaStreamType::Subtitle && subtitle_key(stream) == subtitle_key(old))
+                .map(|stream| stream.index)
+        });
+        state.secondary_subtitle = remapped;
+    }
+
+    fn add_subtitle(&mut self, item_id: &str, sources: &[MediaSourceInfo], expected_path: Option<&str>) -> bool {
         if self.is_casting() {
             return false;
         }
@@ -1760,10 +1874,27 @@ impl Services {
         let Some(new) = sources.iter().find(|source| source.id == state.source.id) else {
             return false;
         };
-        let Some((added, files)) = added_subtitle(&state.source, &state.stream.subtitle_files, new) else {
+        let old_files = state.stream.subtitle_files.clone();
+        let Some((added, files)) = added_subtitle(&state.source, &old_files, new, expected_path) else {
             return false;
         };
         let index = added.index;
+        state.stream.language_overrides.subtitle = false;
+        // Adding one beside the others can move their indexes: follow the second subtitle by
+        // its file to wherever it is now, or drop it if the refresh lost it.
+        let previous_secondary = state.secondary_subtitle;
+        let secondary = previous_secondary.and_then(|secondary| {
+            let remapped = old_files
+                .iter()
+                .position(|&file| file == secondary)
+                .and_then(|at| files.get(at).copied())
+                .unwrap_or(secondary);
+            new.media_streams
+                .iter()
+                .any(|stream| stream.index == remapped && stream.kind == MediaStreamType::Subtitle)
+                .then_some(remapped)
+        });
+        state.secondary_subtitle = secondary;
         if state.is_transcoding() {
             state.source = new.clone();
             state.subtitle = SubtitleChoice::Stream(index);
@@ -1782,6 +1913,10 @@ impl Services {
         state.stream.subtitle_files = files;
         state.subtitle = SubtitleChoice::Stream(index);
         state.send(command);
+        if secondary != previous_secondary {
+            // After the file is in, so the session has the new track list to look it up in.
+            state.send(UiCommand::SetSecondarySubtitle(secondary));
+        }
         true
     }
 
@@ -2311,6 +2446,7 @@ fn reconnect_options(options: PlayOptions, position: Ticks, last: Option<&NowPla
         options.media_source_id = Some(state.source.id.clone());
         options.audio_stream_index = state.audio.or(options.audio_stream_index);
         options.subtitle = state.subtitle;
+        options.language_overrides = state.stream.language_overrides;
     }
     options
 }
@@ -2343,7 +2479,7 @@ fn mpv_track_id(source: &MediaSourceInfo, kind: MediaStreamType, index: i32) -> 
     let mut embedded: Vec<&MediaStream> = source
         .media_streams
         .iter()
-        .filter(|s| s.kind == kind && !s.is_external)
+        .filter(|s| s.kind == kind && !s.is_external_file())
         .collect();
     embedded.sort_by_key(|s| s.index);
     embedded.iter().position(|s| s.index == index).map(|i| i + 1)
@@ -2358,7 +2494,7 @@ fn mpv_subtitle_id(source: &MediaSourceInfo, files: &[i32], index: i32) -> Optio
     let embedded = source
         .media_streams
         .iter()
-        .filter(|s| s.kind == MediaStreamType::Subtitle && !s.is_external)
+        .filter(|s| s.kind == MediaStreamType::Subtitle && !s.is_external_file())
         .count();
     let position = files.iter().position(|&file| file == index)?;
     Some(embedded + position + 1)
@@ -2380,17 +2516,19 @@ fn subtitle_key(stream: &MediaStream) -> (Option<&str>, Option<&str>, Option<&st
 
 /// The external subtitle `new` has that `old` didn't, and `files` (the externals in mpv's
 /// order) renumbered for `new`, with the new one last. Adding a subtitle file can move the
-/// others' indexes, so they're matched by [`subtitle_key`] rather than by index. `None` when
-/// nothing was added.
+/// others' indexes, so they're matched by [`subtitle_key`] rather than by index. `expected_path`
+/// asks for that exact file to be the one added (the synced sidecar); `None` takes whatever
+/// appeared. `None` when nothing was added.
 fn added_subtitle<'a>(
     old: &MediaSourceInfo,
     old_files: &[i32],
     new: &'a MediaSourceInfo,
+    expected_path: Option<&str>,
 ) -> Option<(&'a MediaStream, Vec<i32>)> {
     let mut unmatched: Vec<&MediaStream> = new
         .media_streams
         .iter()
-        .filter(|s| s.kind == MediaStreamType::Subtitle && s.is_external)
+        .filter(|s| s.kind == MediaStreamType::Subtitle && s.is_external_file())
         .collect();
     let mut files = Vec::with_capacity(old_files.len() + 1);
     for stream in old_files
@@ -2401,6 +2539,9 @@ fn added_subtitle<'a>(
         files.push(unmatched.remove(at).index);
     }
     let added = *unmatched.first()?;
+    if expected_path.is_some_and(|path| unmatched.len() != 1 || added.path.as_deref() != Some(path)) {
+        return None;
+    }
     files.push(added.index);
     Some((added, files))
 }
@@ -2501,7 +2642,7 @@ fn subtitle_files(
         .filter(|s| s.kind == MediaStreamType::Subtitle)
         .filter_map(|stream| {
             let url = match method {
-                PlayMethod::DirectPlay if stream.is_external => client.subtitle_url(item_id, &source.id, stream),
+                PlayMethod::DirectPlay if stream.is_external_file() => client.subtitle_url(item_id, &source.id, stream),
                 PlayMethod::Transcode if stream.delivery_method.as_deref() == Some("External") => {
                     match client.transcode_url(stream.delivery_url.as_deref()?) {
                         Ok(url) => url,
@@ -2738,6 +2879,213 @@ async fn measure_bitrate(client: &Client) -> jellyfin::Result<u64> {
     client.bitrate_test(3_000_000).await
 }
 
+#[derive(Default)]
+struct LanguageTracks {
+    audio: Option<i32>,
+    subtitle: Option<i32>,
+}
+
+impl LanguageTracks {
+    fn select(
+        settings: &TrackLanguages,
+        media: Option<&MediaLanguage>,
+        source: &MediaSourceInfo,
+        options: &PlayOptions,
+        available: impl Fn(&MediaStream) -> bool,
+    ) -> Self {
+        let Some(media) = media else { return Self::default() };
+        let defaults = settings.defaults(media.kind);
+        let select = |automatic, kind, preference: Option<&crate::track_languages::Preference>| {
+            if automatic {
+                media.select(source, kind, preference?, &available)
+            } else {
+                None
+            }
+        };
+        Self {
+            audio: select(
+                options.audio_stream_index.is_none(),
+                MediaStreamType::Audio,
+                defaults.audio.as_ref(),
+            ),
+            subtitle: select(
+                options.subtitle == SubtitleChoice::Auto,
+                MediaStreamType::Subtitle,
+                defaults.subtitles.as_ref(),
+            ),
+        }
+    }
+
+    /// The second negotiation must actually deliver each requested track. The first offer
+    /// still works for one a server declines or can only deliver as a different format, so the
+    /// two are checked apart.
+    fn delivered(&self, source: &MediaSourceInfo, url: &Url, method: PlayMethod) -> Self {
+        let audio = self.audio.filter(|&index| match method {
+            PlayMethod::DirectPlay => mpv_track_id(source, MediaStreamType::Audio, index).is_some(),
+            PlayMethod::Transcode => {
+                query_param(url, "AudioStreamIndex")
+                    .and_then(|index| index.parse().ok())
+                    .or(source.default_audio_stream_index)
+                    == Some(index)
+            }
+        });
+        let subtitle = self.subtitle.filter(|&index| {
+            if index == -1 {
+                return method == PlayMethod::DirectPlay
+                    || !source
+                        .media_streams
+                        .iter()
+                        .any(|stream| stream.delivery_method.as_deref() == Some("Encode"));
+            }
+            source.media_streams.iter().any(|stream| {
+                stream.kind == MediaStreamType::Subtitle
+                    && stream.index == index
+                    && match method {
+                        PlayMethod::DirectPlay => true,
+                        PlayMethod::Transcode => match stream.delivery_method.as_deref() {
+                            Some("External") => stream.delivery_url.is_some(),
+                            Some("Encode") => true,
+                            _ => false,
+                        },
+                    }
+            })
+        });
+        Self { audio, subtitle }
+    }
+}
+
+/// How long a start waits for the metadata behind a configured language default. A server
+/// slower than this falls back to what the item already carries, so the default never holds
+/// playback at the client's request timeout.
+const LANGUAGE_LOOKUP_BUDGET: Duration = Duration::from_secs(3);
+
+/// The metadata a language default needs, bounded by `budget` when it has to ask the server.
+/// Offline, or when the lookup runs out of time, the item and its saved series answer instead.
+async fn language_metadata(
+    client: &Client,
+    item: &BaseItemDto,
+    saved_series: Option<&BaseItemDto>,
+    online: bool,
+    budget: Duration,
+) -> Option<MediaLanguage> {
+    if !online {
+        return MediaLanguage::from_items(item, saved_series);
+    }
+    match tokio::time::timeout(budget, MediaLanguage::load(client, item, saved_series)).await {
+        Ok(media) => media,
+        Err(_) => {
+            tracing::debug!("track language metadata took too long; using what the item has");
+            MediaLanguage::from_items(item, saved_series)
+        }
+    }
+}
+
+fn playback_source(
+    info: PlaybackInfoResponse,
+    source_id: Option<&str>,
+) -> Result<(MediaSourceInfo, Option<String>), String> {
+    if let Some(code) = info.error_code {
+        return Err(tr!("player-server-refused", code = code));
+    }
+    let source = info
+        .media_sources
+        .into_iter()
+        .find(|source| source_id.is_none_or(|id| source.id == id))
+        .ok_or_else(|| tr!("player-no-media"))?;
+    Ok((source, info.play_session_id))
+}
+
+struct NegotiatedStream {
+    source: MediaSourceInfo,
+    url: Url,
+    method: PlayMethod,
+    play_session_id: Option<String>,
+}
+
+impl NegotiatedStream {
+    fn from_source(
+        client: &Client,
+        item_id: &str,
+        source: MediaSourceInfo,
+        play_session_id: Option<String>,
+    ) -> Result<Self, String> {
+        let (url, method) = stream_url(client, item_id, &source, play_session_id.as_deref())?;
+        Ok(Self {
+            source,
+            url,
+            method,
+            play_session_id,
+        })
+    }
+}
+
+async fn negotiate_tracks(
+    client: &Client,
+    item_id: &str,
+    req: PlaybackInfoRequest,
+    info: PlaybackInfoResponse,
+    choose_tracks: impl FnOnce(&MediaSourceInfo) -> LanguageTracks,
+) -> Result<(NegotiatedStream, LanguageTracks), String> {
+    let (source, session) = playback_source(info, req.media_source_id.as_deref())?;
+    let selected = choose_tracks(&source);
+    // An override that already matches the server's choice needs no second request, but it is
+    // still the device's pick: keep it marked so the session reports leave it out.
+    let audio = selected
+        .audio
+        .filter(|index| Some(*index) != source.default_audio_stream_index);
+    let subtitle = selected
+        .subtitle
+        .filter(|index| Some(*index) != source.default_subtitle_stream_index);
+    // The picks that matched the server's own defaults: nothing the retry does can unmake them,
+    // so they survive a retry that fails or delivers neither.
+    let matched = LanguageTracks {
+        audio: selected
+            .audio
+            .filter(|index| Some(*index) == source.default_audio_stream_index),
+        subtitle: selected
+            .subtitle
+            .filter(|index| Some(*index) == source.default_subtitle_stream_index),
+    };
+    if audio.is_none() && subtitle.is_none() {
+        // Nothing needs a second request, but a pick that matches the server's default is still
+        // the device's: hand it back marked.
+        let stream = NegotiatedStream::from_source(client, item_id, source, session)?;
+        return Ok((stream, selected));
+    }
+    // Jellyfin only applies requested stream indexes when the source is pinned. Negotiate
+    // again so a transcode carries these tracks and external audio works.
+    let preferred = PlaybackInfoRequest {
+        media_source_id: Some(source.id.clone()),
+        audio_stream_index: req.audio_stream_index.or(audio),
+        subtitle_stream_index: req.subtitle_stream_index.or(subtitle),
+        ..req
+    };
+    let negotiated = client
+        .playback_info(item_id, &preferred)
+        .await
+        .map_err(|err| describe_error(&err))
+        .and_then(|info| playback_source(info, preferred.media_source_id.as_deref()))
+        .and_then(|(source, session)| NegotiatedStream::from_source(client, item_id, source, session));
+    match negotiated {
+        Ok(stream) => {
+            let delivered = selected.delivered(&stream.source, &stream.url, stream.method);
+            if delivered.audio == selected.audio && delivered.subtitle == selected.subtitle {
+                return Ok((stream, selected));
+            }
+            if delivered.audio.is_some() || delivered.subtitle.is_some() {
+                // One track arrived and the other didn't: keep the one that did.
+                return Ok((stream, delivered));
+            }
+            tracing::debug!("preferred tracks were not delivered");
+        }
+        Err(err) => tracing::debug!("couldn't negotiate preferred tracks: {err}"),
+    }
+    // The retry-dependent picks are gone, but one that matched the first offer's default is
+    // still the device's choice, so it stays marked for the reports.
+    let fallback = NegotiatedStream::from_source(client, item_id, source, session)?;
+    Ok((fallback, matched))
+}
+
 /// Runs one playback from negotiation to the final stop report. Returns a user-facing error.
 #[allow(clippy::too_many_arguments)]
 async fn run_session(
@@ -2761,67 +3109,105 @@ async fn run_session(
     // still hears about the playback, since the reports below are the same.
     let local = local_media(&account, &item, options.media_source_id.as_deref()).await;
     let from_disk = local.is_some();
+    let config = Config::load();
+    let settings = &config.track_languages;
+    // What the item already says is enough for most defaults; only the server can add tags,
+    // genres or a series when the item came from a list, so that lookup is bounded (below).
+    let (metadata, saved_series) = local
+        .as_ref()
+        .map_or((&item, None), |local| (&local.item, local.series.as_ref()));
+    let wants_languages = settings.applies_to(
+        metadata,
+        options.audio_stream_index.is_none(),
+        options.subtitle == SubtitleChoice::Auto,
+    );
     // What the player's chapter marks and skip buttons fall back to when the server can't be
     // asked; the lookup is done already, so `details` doesn't have to wait for it.
     let local_markers = local
         .as_ref()
-        .map(|local| (local.chapters.clone(), local.segments.clone()));
-    let (mut source, url, method, subtitle_files, play_session_id) = match local {
+        .map(|local| (local.item.chapters.clone(), local.segments.clone()));
+    let (mut source, url, method, subtitle_files, play_session_id, language_tracks) = match &local {
         Some(local) => {
             tracing::info!(item = %item.name, path = %local.path.display(), "playing a downloaded file");
             let url = Url::from_file_path(&local.path)
                 .map_err(|()| tr!("player-download-path", path = local.path.display().to_string()))?;
+            // The copy brought its metadata, so a downloaded file never asks the server for it.
+            let media = wants_languages
+                .then(|| MediaLanguage::from_items(metadata, saved_series))
+                .flatten();
+            let language_tracks = LanguageTracks::select(settings, media.as_ref(), &local.source, &options, |stream| {
+                !stream.is_external || local.subtitles.iter().any(|(index, _)| *index == stream.index)
+            });
             (
                 local.source.clone(),
                 url,
                 PlayMethod::DirectPlay,
                 local.subtitle_files(),
                 None,
+                language_tracks,
             )
         }
         None => {
-            let info = client
-                .playback_info(
-                    &item.id,
-                    &PlaybackInfoRequest {
-                        media_source_id: options.media_source_id.clone(),
-                        start_position: options.start,
-                        audio_stream_index: options.audio_stream_index,
-                        subtitle_stream_index: subtitle_index(options.subtitle),
-                        max_streaming_bitrate: max_bitrate(&client).await,
-                        prefer_hevc: Config::load().prefer_hevc.unwrap_or(false),
-                        passthrough_eac3: Config::load().passthrough_eac3.unwrap_or(false),
-                    },
-                )
-                .await
-                .map_err(|err| describe_error(&err))?;
-            if let Some(code) = info.error_code {
-                return Err(tr!("player-server-refused", code = code));
-            }
-            let source = match &options.media_source_id {
-                Some(id) => info.media_sources.into_iter().find(|s| &s.id == id),
-                None => info.media_sources.into_iter().next(),
-            }
-            .ok_or_else(|| tr!("player-no-media"))?;
-            let (url, method) = stream_url(&client, &item.id, &source, info.play_session_id.as_deref())?;
+            let req = PlaybackInfoRequest {
+                media_source_id: options.media_source_id.clone(),
+                start_position: options.start,
+                audio_stream_index: options.audio_stream_index,
+                subtitle_stream_index: subtitle_index(options.subtitle),
+                max_streaming_bitrate: max_bitrate(&client).await,
+                prefer_hevc: config.prefer_hevc.unwrap_or(false),
+                passthrough_eac3: config.passthrough_eac3.unwrap_or(false),
+            };
+            // The metadata lookup runs alongside the negotiation and can't hold the start: a
+            // slow request falls back to what the item has.
+            let languages = async {
+                if wants_languages {
+                    language_metadata(&client, &item, None, online, LANGUAGE_LOOKUP_BUDGET).await
+                } else {
+                    None
+                }
+            };
+            let (info, media) = tokio::join!(client.playback_info(&item.id, &req), languages);
+            let info = info.map_err(|err| describe_error(&err))?;
+            let (
+                NegotiatedStream {
+                    source,
+                    url,
+                    method,
+                    play_session_id,
+                },
+                language_tracks,
+            ) = negotiate_tracks(&client, &item.id, req, info, |source| {
+                LanguageTracks::select(settings, media.as_ref(), source, &options, |_| true)
+            })
+            .await?;
             let subtitle_files = subtitle_files(&client, &item.id, &source, method);
-            (source, url, method, subtitle_files, info.play_session_id)
+            (source, url, method, subtitle_files, play_session_id, language_tracks)
         }
     };
-    // Tracks not chosen explicitly (autoplay, the next episode, SyncPlay) follow the server's
-    // defaults, which apply the user's language preferences and subtitle mode; mpv on its own
-    // would go by the file's default flags. A transcode names its audio track in the URL.
-    let audio = options.audio_stream_index.or_else(|| match method {
-        PlayMethod::Transcode => query_param(&url, "AudioStreamIndex").and_then(|i| i.parse().ok()),
-        PlayMethod::DirectPlay => source.default_audio_stream_index,
-    });
-    let subtitle = match (options.subtitle, source.default_subtitle_stream_index) {
+    // The device's language defaults fill in automatic choices first. The server then supplies
+    // its defaults, including its subtitle mode. A transcode names its audio track in the URL.
+    let audio = options
+        .audio_stream_index
+        .or(language_tracks.audio)
+        .or_else(|| match method {
+            PlayMethod::Transcode => query_param(&url, "AudioStreamIndex").and_then(|i| i.parse().ok()),
+            PlayMethod::DirectPlay => source.default_audio_stream_index,
+        });
+    let subtitle = match (
+        options.subtitle,
+        language_tracks.subtitle.or(source.default_subtitle_stream_index),
+    ) {
         (SubtitleChoice::Auto, Some(-1)) => SubtitleChoice::Off,
         (SubtitleChoice::Auto, Some(index)) => SubtitleChoice::Stream(index),
         (choice, _) => choice,
     };
     let mut stream = StreamInfo {
         method,
+        from_disk,
+        language_overrides: LanguageOverrides {
+            audio: options.language_overrides.audio || language_tracks.audio.is_some(),
+            subtitle: options.language_overrides.subtitle || language_tracks.subtitle.is_some(),
+        },
         subtitle_files: subtitle_files.iter().map(|(stream, _)| stream.index).collect(),
         burned_subtitle: (method == PlayMethod::Transcode)
             .then(|| {
@@ -2978,8 +3364,8 @@ async fn run_session(
         media_source_id: source.id.clone(),
         play_session_id: play_session_id.clone(),
         position: options.start.unwrap_or_default(),
-        audio_stream_index: audio,
-        subtitle_stream_index: subtitle_index(subtitle),
+        audio_stream_index: audio.filter(|_| !stream.language_overrides.audio),
+        subtitle_stream_index: subtitle_index(subtitle).filter(|_| !stream.language_overrides.subtitle),
         play_method: method,
         volume_level: volume_level(volume),
         is_muted: muted,
@@ -3062,7 +3448,11 @@ async fn run_session(
                     let _ = channels.updates.send(SessionUpdate::Stats(Box::new(Stats::parse(&values))));
                     continue;
                 }
-                tracing::debug!(?command, "player command");
+                if let UiCommand::AddSubtitle(added) = &command {
+                    tracing::debug!(index = added.index, "adding an external subtitle");
+                } else {
+                    tracing::debug!(?command, "player command");
+                }
                 step_quiet.on_command(&command, tokio::time::Instant::now());
                 let send_now = reporting.on_command(&command);
                 if let UiCommand::AddSubtitle(added) = &command {
@@ -3324,8 +3714,12 @@ async fn apply_command(
         UiCommand::SetSubtitleScale(scale) => player.set_property("sub-scale", scale).await,
         UiCommand::SetSubtitlePosition(position) => player.set_property("sub-pos", i64::from(position)).await,
         UiCommand::ToggleMute => player.command(json!(["cycle", "mute"])).await,
-        // A transcode restarts for a new audio track instead (`NowPlaying::change_audio`).
-        UiCommand::Audio(_) if stream.method == PlayMethod::Transcode => Ok(()),
+        // A transcode restarts for a new audio track instead (`NowPlaying::change_audio`), but an
+        // idempotent command still names the track in the session's reports.
+        UiCommand::Audio(index) if stream.method == PlayMethod::Transcode => {
+            report.audio_stream_index = Some(index);
+            Ok(())
+        }
         UiCommand::Audio(index) => {
             if let Some(aid) = mpv_track_id(source, MediaStreamType::Audio, index) {
                 player.set_property("aid", aid).await?;
@@ -3339,8 +3733,13 @@ async fn apply_command(
                 SubtitleChoice::Off => Some(json!("no")),
                 SubtitleChoice::Auto => Some(json!("auto")),
             };
+            let selectable = sid.is_some();
             if let Some(sid) = sid {
                 player.set_property("sid", sid).await?;
+            }
+            // A transcode's burned-in track has no mpv track to select, but it is still what the
+            // session reports when the user picks it.
+            if selectable || stream.method == PlayMethod::Transcode {
                 report.subtitle_stream_index = subtitle_index(choice);
             }
             Ok(())
@@ -3442,6 +3841,302 @@ mod tests {
         VOLUME_REPORT_AFTER, added_subtitle, adjacent, mpv_subtitle_id, mpv_track_id, reconnect_options, settle,
         volume_level, volume_max,
     };
+
+    #[tokio::test]
+    async fn a_language_override_pins_the_version_and_keeps_an_explicit_subtitle_choice() {
+        use jellyfin::{Client, PlayMethod, PlaybackInfoRequest};
+        use serde_json::json;
+        use wiremock::matchers::{body_partial_json, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        use super::{LanguageTracks, negotiate_tracks};
+        use crate::track_languages::{MediaLanguage, Preference, TrackLanguages};
+
+        let movie = serde_json::from_value(json!({"Id": "movie", "Type": "Movie"})).unwrap();
+        let movie_language = MediaLanguage::from_items(&movie, None).unwrap();
+        let mut prefs = TrackLanguages::default();
+        prefs.movie.audio = Some(Preference::Language("ja".into()));
+        prefs.movie.subtitles = Some(Preference::Language("en".into()));
+        let options = PlayOptions {
+            subtitle: SubtitleChoice::Off,
+            ..Default::default()
+        };
+
+        for delivered in [true, false] {
+            let server = MockServer::start().await;
+            let client = Client::new(&server.uri(), crate::session::client_info("track-defaults")).unwrap();
+            let response = |id, audio| {
+                json!({
+                    "PlaySessionId": id,
+                    "MediaSources": [{
+                        "Id": "version", "SupportsTranscoding": true, "DefaultAudioStreamIndex": audio,
+                        "DefaultSubtitleStreamIndex": -1,
+                        "TranscodingUrl": format!("/Videos/movie/master.m3u8?AudioStreamIndex={audio}"),
+                        "MediaStreams": [
+                            {"Index": 1, "Type": "Audio", "Language": "eng"},
+                            {"Index": 2, "Type": "Audio", "Language": "jpn"},
+                            {"Index": 3, "Type": "Subtitle", "Language": "eng"}
+                        ]
+                    }]
+                })
+            };
+            Mock::given(method("POST"))
+                .and(path("/Items/movie/PlaybackInfo"))
+                .and(body_partial_json(json!({
+                    "MediaSourceId": "version", "AudioStreamIndex": 2, "SubtitleStreamIndex": -1
+                })))
+                .respond_with(
+                    ResponseTemplate::new(200).set_body_json(response("retry", if delivered { 2 } else { 1 })),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+            let (stream, picks) = negotiate_tracks(
+                &client,
+                "movie",
+                PlaybackInfoRequest {
+                    subtitle_stream_index: Some(-1),
+                    ..Default::default()
+                },
+                serde_json::from_value(response("initial", 1)).unwrap(),
+                |source| LanguageTracks::select(&prefs, Some(&movie_language), source, &options, |_| true),
+            )
+            .await
+            .unwrap();
+            assert_eq!(stream.method, PlayMethod::Transcode);
+            assert_eq!(
+                stream.play_session_id.as_deref(),
+                Some(if delivered { "retry" } else { "initial" })
+            );
+            assert_eq!(picks.audio, delivered.then_some(2));
+            assert_eq!(picks.subtitle, None, "explicit subtitle choice wins");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_delivered_audio_survives_a_subtitle_the_server_could_not_deliver() {
+        use jellyfin::{Client, PlayMethod, PlaybackInfoRequest};
+        use serde_json::json;
+        use wiremock::matchers::{body_partial_json, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        use super::{LanguageTracks, negotiate_tracks};
+        use crate::track_languages::{MediaLanguage, Preference, TrackLanguages};
+
+        let movie = serde_json::from_value(json!({"Id": "movie", "Type": "Movie"})).unwrap();
+        let movie_language = MediaLanguage::from_items(&movie, None).unwrap();
+        let mut prefs = TrackLanguages::default();
+        prefs.movie.audio = Some(Preference::Language("ja".into()));
+        prefs.movie.subtitles = Some(Preference::Off);
+        let options = PlayOptions::default();
+
+        let server = MockServer::start().await;
+        let client = Client::new(&server.uri(), crate::session::client_info("track-defaults")).unwrap();
+        // The retry brings the Japanese audio but keeps a PGS subtitle it would encode even
+        // though Off was asked for. Only that one override is lost.
+        let retry = json!({
+            "PlaySessionId": "retry",
+            "MediaSources": [{
+                "Id": "version", "SupportsTranscoding": true,
+                "DefaultAudioStreamIndex": 2, "DefaultSubtitleStreamIndex": 3,
+                "TranscodingUrl": "/Videos/movie/master.m3u8?AudioStreamIndex=2",
+                "MediaStreams": [
+                    {"Index": 1, "Type": "Audio", "Language": "eng"},
+                    {"Index": 2, "Type": "Audio", "Language": "jpn"},
+                    {"Index": 3, "Type": "Subtitle", "Language": "eng"},
+                    {"Index": 4, "Type": "Subtitle", "Language": "eng", "DeliveryMethod": "Encode"}
+                ]
+            }]
+        });
+        let initial = json!({
+            "PlaySessionId": "initial",
+            "MediaSources": [{
+                "Id": "version", "SupportsTranscoding": true,
+                "DefaultAudioStreamIndex": 1, "DefaultSubtitleStreamIndex": 3,
+                "TranscodingUrl": "/Videos/movie/master.m3u8?AudioStreamIndex=1",
+                "MediaStreams": [
+                    {"Index": 1, "Type": "Audio", "Language": "eng"},
+                    {"Index": 2, "Type": "Audio", "Language": "jpn"},
+                    {"Index": 3, "Type": "Subtitle", "Language": "eng"}
+                ]
+            }]
+        });
+        Mock::given(method("POST"))
+            .and(path("/Items/movie/PlaybackInfo"))
+            .and(body_partial_json(json!({
+                "MediaSourceId": "version", "AudioStreamIndex": 2, "SubtitleStreamIndex": -1
+            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(retry))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let (stream, picks) = negotiate_tracks(
+            &client,
+            "movie",
+            PlaybackInfoRequest::default(),
+            serde_json::from_value(initial).unwrap(),
+            |source| LanguageTracks::select(&prefs, Some(&movie_language), source, &options, |_| true),
+        )
+        .await
+        .unwrap();
+        assert_eq!(stream.method, PlayMethod::Transcode);
+        assert_eq!(stream.play_session_id.as_deref(), Some("retry"));
+        assert_eq!(picks.audio, Some(2), "the audio that arrived is kept");
+        assert_eq!(picks.subtitle, None, "the subtitle that didn't is dropped");
+    }
+
+    /// An override that picks the server's own default needs no second request, but it stays the
+    /// device's choice so session reports don't overwrite Jellyfin's remembered one.
+    #[tokio::test]
+    async fn an_override_equal_to_the_server_default_stays_marked_without_renegotiating() {
+        use jellyfin::{Client, PlayMethod, PlaybackInfoRequest};
+        use serde_json::json;
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        use super::{LanguageTracks, negotiate_tracks};
+        use crate::track_languages::{MediaLanguage, Preference, TrackLanguages};
+
+        let movie = serde_json::from_value(json!({"Id": "movie", "Type": "Movie"})).unwrap();
+        let movie_language = MediaLanguage::from_items(&movie, None).unwrap();
+        let mut prefs = TrackLanguages::default();
+        prefs.movie.audio = Some(Preference::Language("en".into()));
+        let options = PlayOptions::default();
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/Items/movie/PlaybackInfo"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&server)
+            .await;
+        let client = Client::new(&server.uri(), crate::session::client_info("track-defaults")).unwrap();
+        let initial = json!({
+            "PlaySessionId": "initial",
+            "MediaSources": [{
+                "Id": "version", "SupportsDirectPlay": true,
+                "DefaultAudioStreamIndex": 1, "DefaultSubtitleStreamIndex": -1,
+                "MediaStreams": [
+                    {"Index": 1, "Type": "Audio", "Language": "eng"},
+                    {"Index": 2, "Type": "Audio", "Language": "jpn"}
+                ]
+            }]
+        });
+        let (stream, picks) = negotiate_tracks(
+            &client,
+            "movie",
+            PlaybackInfoRequest::default(),
+            serde_json::from_value(initial).unwrap(),
+            |source| LanguageTracks::select(&prefs, Some(&movie_language), source, &options, |_| true),
+        )
+        .await
+        .unwrap();
+        assert_eq!(stream.method, PlayMethod::DirectPlay);
+        assert_eq!(stream.play_session_id.as_deref(), Some("initial"));
+        assert_eq!(picks.audio, Some(1), "still the device's choice");
+        assert_eq!(picks.subtitle, None);
+    }
+
+    /// A slow metadata request can't hold the start: the budget expires and the item's own
+    /// metadata answers instead.
+    #[tokio::test]
+    async fn language_metadata_gives_up_and_uses_the_item_when_the_server_is_slow() {
+        use jellyfin::Client;
+        use serde_json::json;
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        use super::language_metadata;
+        use crate::track_languages::MediaKind;
+
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/Items/movie"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_delay(Duration::from_secs(30))
+                    .set_body_json(json!({"Id": "movie", "Type": "Movie", "Tags": ["Anime"]})),
+            )
+            .mount(&server)
+            .await;
+        let client = Client::new(&server.uri(), crate::session::client_info("track-defaults")).unwrap();
+        let item: BaseItemDto = serde_json::from_value(json!({"Id": "movie", "Type": "Movie"})).unwrap();
+        let media = language_metadata(&client, &item, None, true, Duration::from_millis(50))
+            .await
+            .expect("the item's own classification");
+        assert_eq!(media.kind, MediaKind::Movie, "the slow Anime tag never arrived");
+    }
+
+    /// A pick that matched the first offer's default needs no retry itself, but it stays the
+    /// device's choice when the retry for the other track fails or delivers neither.
+    #[tokio::test]
+    async fn a_pick_that_matched_the_server_default_survives_a_failed_retry() {
+        use jellyfin::{Client, PlayMethod, PlaybackInfoRequest};
+        use serde_json::json;
+        use wiremock::matchers::{body_partial_json, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        use super::{LanguageTracks, negotiate_tracks};
+        use crate::track_languages::{MediaLanguage, Preference, TrackLanguages};
+
+        let movie = serde_json::from_value(json!({"Id": "movie", "Type": "Movie"})).unwrap();
+        let movie_language = MediaLanguage::from_items(&movie, None).unwrap();
+        let mut prefs = TrackLanguages::default();
+        prefs.movie.audio = Some(Preference::Language("en".into()));
+        prefs.movie.subtitles = Some(Preference::Language("fr".into()));
+        let options = PlayOptions::default();
+        let initial = json!({
+            "PlaySessionId": "initial",
+            "MediaSources": [{
+                "Id": "version", "SupportsDirectPlay": true,
+                "DefaultAudioStreamIndex": 1, "DefaultSubtitleStreamIndex": -1,
+                "MediaStreams": [
+                    {"Index": 1, "Type": "Audio", "Language": "eng"},
+                    {"Index": 2, "Type": "Audio", "Language": "jpn"},
+                    {"Index": 3, "Type": "Subtitle", "Language": "fre", "IsExternal": true}
+                ]
+            }]
+        });
+        // A retry that carries neither the audio the pick matched nor the French subtitles.
+        let neither = json!({
+            "PlaySessionId": "retry",
+            "MediaSources": [{
+                "Id": "version", "SupportsDirectPlay": true,
+                "DefaultAudioStreamIndex": 2, "DefaultSubtitleStreamIndex": -1,
+                "MediaStreams": [{"Index": 2, "Type": "Audio", "Language": "jpn"}]
+            }]
+        });
+
+        for retry in [None, Some(neither)] {
+            let server = MockServer::start().await;
+            let client = Client::new(&server.uri(), crate::session::client_info("track-defaults")).unwrap();
+            let response = retry.map_or_else(
+                || ResponseTemplate::new(500),
+                |body| ResponseTemplate::new(200).set_body_json(body),
+            );
+            Mock::given(method("POST"))
+                .and(path("/Items/movie/PlaybackInfo"))
+                .and(body_partial_json(
+                    json!({"MediaSourceId": "version", "SubtitleStreamIndex": 3}),
+                ))
+                .respond_with(response)
+                .expect(1)
+                .mount(&server)
+                .await;
+            let (stream, picks) = negotiate_tracks(
+                &client,
+                "movie",
+                PlaybackInfoRequest::default(),
+                serde_json::from_value(initial.clone()).unwrap(),
+                |source| LanguageTracks::select(&prefs, Some(&movie_language), source, &options, |_| true),
+            )
+            .await
+            .unwrap();
+            assert_eq!(stream.method, PlayMethod::DirectPlay);
+            assert_eq!(stream.play_session_id.as_deref(), Some("initial"));
+            assert_eq!(picks.audio, Some(1), "it matched the first offer's own default");
+            assert_eq!(picks.subtitle, None, "the retry-dependent pick is dropped");
+        }
+    }
 
     #[test]
     fn nothing_is_reported_before_the_start() {
@@ -3744,6 +4439,22 @@ mod tests {
         assert_eq!(mpv_track_id(&source, MediaStreamType::Subtitle, 0), None);
     }
 
+    /// A subtitle in a `Subs` folder can come with its path but `IsExternal` false: it's loaded
+    /// as a file, so it doesn't count among the file's own subtitles.
+    #[test]
+    fn a_path_makes_a_subtitle_a_file_for_mpv() {
+        let source: MediaSourceInfo = serde_json::from_value(serde_json::json!({
+            "Id": "s",
+            "MediaStreams": [
+                { "Index": 0, "Type": "Video" },
+                { "Index": 1, "Type": "Subtitle", "Path": "/media/movie.eng.srt" }
+            ]
+        }))
+        .unwrap();
+        assert_eq!(mpv_track_id(&source, MediaStreamType::Subtitle, 1), None);
+        assert_eq!(mpv_subtitle_id(&source, &[1], 1), Some(1));
+    }
+
     #[test]
     fn external_subtitles_follow_embedded_ones() {
         let source = source();
@@ -3780,10 +4491,10 @@ mod tests {
             external(2, "m.es.srt"),
             external(3, "m.pt.srt"),
         ]);
-        let (added, files) = added_subtitle(&old, &[1, 2], &new).expect("a new subtitle");
+        let (added, files) = added_subtitle(&old, &[1, 2], &new, None).expect("a new subtitle");
         assert_eq!((added.index, files), (2, vec![1, 3, 2]));
         // Nothing new: the same list again.
-        assert!(added_subtitle(&old, &[1, 2], &old).is_none());
+        assert!(added_subtitle(&old, &[1, 2], &old, None).is_none());
     }
 
     #[test]

@@ -35,7 +35,7 @@ Films: Blender Studio's [open movies](https://studio.blender.org/films/) (CC BY)
 - **Play inside the window:**
   - Direct play of nearly anything mpv can decode. Above a bitrate you set, or when your server requires it, the server transcodes instead.
   - Hardware decoding. On Windows, frames go from the decoder to the screen without a copy.
-  - Audio, subtitle and version pickers, including external subtitles from Jellyfin.
+  - Audio, subtitle and version pickers, including external subtitles from Jellyfin and optional server-side sync with the LAPSE plugin.
   - Volume, chapters (marked on the seek bar), next episode, and an up-next card that plays the next episode at the end (or not: it's a setting).
   - Playback speed, subtitle and audio delay and subtitle size from the player's settings menu; the time under the mouse on the seek bar, and a clock that can show the time left.
   - Skip intro, recap and similar, from the server's media segments (with a segment plugin such as Intro Skipper) or from chapter names like "Intro", "Opening" or "OP".

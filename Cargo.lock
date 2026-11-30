@@ -4974,6 +4974,7 @@ dependencies = [
  "image",
  "jellyfin",
  "keyring",
+ "libc",
  "lyon_tessellation",
  "paranoid-android",
  "player",

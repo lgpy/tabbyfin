@@ -65,6 +65,9 @@ pub struct Mockup {
     themes: Themes,
     until: Option<String>,
     behind: Option<Paint>,
+    hover: Option<egui::Pos2>,
+    click: Option<egui::Pos2>,
+    wheel: Option<(egui::Pos2, f32)>,
 }
 
 impl Mockup {
@@ -75,6 +78,36 @@ impl Mockup {
             themes: Themes::Dark,
             until: None,
             behind: None,
+            hover: None,
+            click: None,
+            wheel: None,
+        }
+    }
+
+    /// Clicks at `pos` (in the mockup's points) once the page has settled, before any
+    /// [`Self::hover`]: a menu entry that scrolls the page to a section.
+    pub fn click(self, pos: egui::Pos2) -> Self {
+        Self {
+            click: Some(pos),
+            ..self
+        }
+    }
+
+    /// Puts the pointer at `pos` (in the mockup's points) once the page has settled, for what
+    /// shows under it (a Settings row's preview): the frames after it are what's rendered.
+    pub fn hover(self, pos: egui::Pos2) -> Self {
+        Self {
+            hover: Some(pos),
+            ..self
+        }
+    }
+
+    /// Scrolls the page under `pos` by `delta` points (negative goes down the page) once it has
+    /// settled, so a page's scrolled state (a bar that slid away) is what's rendered.
+    pub fn wheel(self, pos: egui::Pos2, delta: f32) -> Self {
+        Self {
+            wheel: Some((pos, delta)),
+            ..self
         }
     }
 
@@ -109,6 +142,18 @@ impl Mockup {
     /// textures, say) belongs to the harness it was made in.
     pub fn show<S: 'static>(self, state: impl Fn() -> S, frame: impl FnMut(&mut egui::Ui, &mut S) + Clone + 'static) {
         self.show_when(state, frame, None);
+    }
+
+    /// [`Self::show`], stepping frames until `ready` has held for [`QUIET`]: for a frame that
+    /// draws what it asked the image cache for (a page inside the shell, with its bar).
+    pub fn show_ready<S: 'static>(
+        self,
+        state: impl Fn() -> S,
+        frame: impl FnMut(&mut egui::Ui, &mut S) + Clone + 'static,
+        ready: impl Fn(&S) -> bool + 'static,
+    ) {
+        let ready: &dyn Fn(&S) -> bool = &ready;
+        self.show_when(state, frame, Some(ready));
     }
 
     /// [`Self::show`], stepping frames until `ready` has held for [`QUIET`].
@@ -186,6 +231,9 @@ fn render<S: 'static>(
         SCALE * SUPERSAMPLE,
         theme,
         mockup.until.as_deref(),
+        mockup.click,
+        mockup.hover,
+        mockup.wheel,
         state,
         frame,
         ready,
@@ -211,6 +259,9 @@ fn snapshot<S: 'static>(
     pixels_per_point: f32,
     theme: egui::Theme,
     until: Option<&str>,
+    click: Option<egui::Pos2>,
+    hover: Option<egui::Pos2>,
+    wheel: Option<(egui::Pos2, f32)>,
     state: S,
     frame: impl FnMut(&mut egui::Ui, &mut S) + 'static,
     ready: Option<&dyn Fn(&S) -> bool>,
@@ -223,6 +274,24 @@ fn snapshot<S: 'static>(
     if let Some(label) = until {
         step_until(&mut ui, label, |ui| ui.query_all_by_label(label).next().is_some());
     }
+    if let Some((pos, delta)) = wheel {
+        ui.hover_at(pos + egui::Vec2::splat(HARNESS_MARGIN));
+        ui.step();
+        // A wheel step eases over a few frames, as a real one does, and the bar that rides the
+        // scroll slides away over a few more.
+        for _ in 0..6 {
+            ui.input_mut().events.push(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0., delta),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: egui::Modifiers::NONE,
+            });
+            for _ in 0..8 {
+                ui.step();
+            }
+        }
+    }
     if let Some(ready) = ready {
         // Ready for a while, not just once: a page asks for its images only after its item
         // arrives, which can be after `until`'s label (a route's name) is already drawn.
@@ -234,6 +303,24 @@ fn snapshot<S: 'static>(
             }
             since.get_or_insert_with(Instant::now).elapsed() >= QUIET
         });
+    }
+    if let Some(pos) = click {
+        let pos = pos + egui::Vec2::splat(HARNESS_MARGIN);
+        ui.hover_at(pos);
+        let _ = ui.try_run();
+        ui.drag_at(pos);
+        let _ = ui.try_run();
+        ui.drop_at(pos);
+        // A scroll takes a few frames to get there.
+        for _ in 0..40 {
+            let _ = ui.try_run();
+        }
+    }
+    if let Some(pos) = hover {
+        ui.hover_at(pos + egui::Vec2::splat(HARNESS_MARGIN));
+        for _ in 0..3 {
+            let _ = ui.try_run();
+        }
     }
     // A spinner repaints forever and never settles: what's drawn by then is the picture.
     let _ = ui.try_run();
@@ -327,6 +414,9 @@ fn preview() {
         egui::vec2(width, height),
         1.,
         egui::Theme::Dark,
+        None,
+        None,
+        None,
         None,
         (),
         move |ui, _| {

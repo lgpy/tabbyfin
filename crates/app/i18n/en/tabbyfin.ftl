@@ -4,11 +4,11 @@
 
 ## browse
 home-title = Home
-home-my-media = My Media
 home-continue-watching = Continue Watching
 home-next-up = Next Up
 home-favorites = Favorites
 home-latest = Latest { $library }
+home-details = Details
 library-empty = Your server has no libraries yet.
 library-title = Libraries
 library-count-movies = { $count ->
@@ -84,7 +84,26 @@ search-type-to-search = Type in the search box to search.
 search-no-results = No results.
 search-movies = Movies
 search-shows = Shows
-search-episodes = Episodes
+search-field-hint = Films, shows, episodes, people
+search-recent = Recent searches
+search-recently-added = Recently added
+search-kind-all = All
+search-kind-titles = Films & shows
+search-kind-episodes = Episodes
+search-kind-people = People
+search-clear-recent = Clear recent searches
+favorites-films = Films
+favorites-shows = Shows
+favorites-episodes = Episodes
+favorites-see-all = See all
+favorites-see-all-films = See all favorite films
+favorites-see-all-shows = See all favorite shows
+favorites-see-all-episodes = See all favorite episodes
+favorites-count-shows = { $count ->
+    [one] { $count } show
+   *[other] { $count } shows
+    }
+favorites-empty = Nothing here yet. Mark a film, show or episode as a favorite and it will be here.
 item-seasons = Seasons
 item-in-this-collection = In this collection
 item-playlist = Playlist
@@ -93,6 +112,12 @@ item-episode-count = { $count ->
     [one] { $count } episode
    *[other] { $count } episodes
     }
+item-season-count = { $count ->
+    [one] { $count } season
+   *[other] { $count } seasons
+    }
+item-under-way = { $count } under way
+item-mark-watched = Mark watched
 item-to-watch = { $count } to watch
 item-watched = Watched
 item-no-episodes = No episodes in this season.
@@ -192,6 +217,34 @@ item-director = Director
 item-writers = Writers
 item-studio = Studio
 item-playlist-not-yours = This playlist belongs to someone else; it can't be changed.
+item-ends-at = Ends at { $time }
+item-film-count = { $count ->
+    [one] { $count } film
+   *[other] { $count } films
+    }
+item-facts-genres = Genres
+item-facts-studio = Studio
+item-facts-audio = Audio
+item-facts-subtitles = Subtitles
+item-collection = Collection
+item-playlist-overline = Playlist
+person-actor = Actor
+person-born = Born { $date }
+person-born-in = Born { $date } in { $place }
+person-in-library = In your library · { $count }
+date-format = { $day } { $month } { $year }
+date-january = January
+date-february = February
+date-march = March
+date-april = April
+date-may = May
+date-june = June
+date-july = July
+date-august = August
+date-september = September
+date-october = October
+date-november = November
+date-december = December
 widget-back = Back
 widget-cancel = Cancel
 widget-retry = Retry
@@ -364,11 +417,14 @@ player-play-failed = The player couldn't play this file: { $error }
 ## settings
 settings-title = Settings
 settings-store-device = This device
+settings-store-integrations = Integrations
 settings-store-server = Jellyfin server
 settings-section-appearance = Appearance
 settings-section-appearance-summary = Theme, text size, animations and language
 settings-section-playback = Playback
 settings-section-playback-summary = Next episode, intros, quality and the player
+settings-section-track-languages = Playback languages
+settings-section-track-languages-summary = Known languages and default tracks for movies, series and anime
 settings-section-audio = Audio
 settings-section-audio-summary = Output device, channels, passthrough
 settings-section-subtitles = Subtitles
@@ -379,6 +435,10 @@ settings-section-storage = Storage
 settings-section-storage-summary = Image cache and logs
 settings-section-about = About
 settings-section-about-summary = Version and updates
+settings-section-subtitle-sync = Subtitle sync
+settings-section-subtitle-sync-summary = Plugin status and sync choices
+settings-section-intro-skipper = Intro Skipper
+settings-section-intro-skipper-summary = Plugin status and skip choices
 settings-section-account = Account
 settings-section-account-summary = Who's signed in, and the server
 settings-section-languages = Languages
@@ -406,7 +466,33 @@ settings-spoilers = Spoiler protection
 settings-spoilers-description = Hides unwatched episodes
 settings-spoilers-detail = Their pictures and summaries. Applies at once.
 settings-spoilers-unset = off
-settings-tracks-note = Audio and subtitle tracks an item starts with are kept on the server.
+settings-tracks-note = Set the audio and subtitle languages an item starts with.
+settings-known-languages = Known languages
+settings-known-languages-description = Checked languages come first in the track pickers.
+settings-known-languages-choose = Choose languages
+settings-track-languages-note = These win over Jellyfin's remembered or default tracks. Original is the item's own language, but needs Jellyfin 12; without a chosen language, Jellyfin picks. Anime's apply when its metadata says so. Casting lets the TV choose.
+settings-track-language-server = Jellyfin default
+settings-track-language-original = Original
+settings-track-language-off = Off
+settings-movie-tracks = Movie tracks
+settings-movie-tracks-description = The audio and subtitles a movie starts with.
+settings-series-tracks = Series tracks
+settings-series-tracks-description = The audio and subtitles an episode starts with.
+settings-anime-tracks = Anime tracks
+settings-anime-tracks-description = The audio and subtitles anime starts with.
+settings-track-languages-picker-help = Use the Audio or Subtitles button on each language. Choosing the selected button again returns that track to Jellyfin default.
+settings-track-languages-search = Search languages
+settings-track-languages-done = Done
+settings-track-languages-column-audio = Audio
+settings-track-languages-column-subtitles = Subtitles
+settings-track-languages-use-audio = Use { $language } audio
+settings-track-languages-use-subtitles = Use { $language } subtitles
+settings-track-languages-server-both = Server: { $audio } audio, { $subtitles } subtitles
+settings-track-languages-server-audio = Server: { $audio } audio; subtitles choose per title
+settings-track-languages-server-subtitles = Server: audio chooses per title; { $subtitles } subtitles
+settings-track-languages-server-none = Server chooses per title
+settings-track-languages-opener-value = Audio: { $audio }; Subtitles: { $subtitles }
+settings-track-language-jellyfin-short = Jellyfin
 settings-autoplay = Play the next episode automatically
 settings-autoplay-unset = on
 settings-seek-step = Seek step
@@ -473,7 +559,7 @@ settings-audio-exclusive = Exclusive mode
 settings-audio-exclusive-detail = While it plays, other programs have no sound. Passthrough and bit-perfect output usually need it. Only some outputs have it (WASAPI on Windows, PipeWire and CoreAudio elsewhere). Read when the next item starts.
 settings-audio-exclusive-unset = off
 settings-subtitles-note = How text subtitles look; styled (ASS) subtitles keep their own.
-settings-subtitle-tracks-note = Subtitle choice is kept on the server.
+settings-subtitle-tracks-note = Set the languages subtitles start with.
 settings-subtitle-color = Colour
 settings-subtitle-color-description = Of text subtitles
 settings-subtitle-color-detail = Read when the next item starts.
@@ -489,6 +575,36 @@ settings-subtitle-size = Size
 settings-subtitle-size-description = Shared with the player
 settings-subtitle-size-detail = Goes to the playback manager at once, so a running session changes with it.
 settings-subtitle-size-unset = 100 %
+settings-subtitle-sync = Subtitle sync
+settings-subtitle-sync-detail = The LAPSE plugin. Runs start from the player or an item's menu; engines, confidence and bulk sync stay in the plugin's dashboard.
+settings-subtitle-sync-checking = Checking…
+settings-subtitle-sync-available = Available
+settings-subtitle-sync-no-access = No access
+settings-subtitle-sync-missing = Plugin not installed
+settings-subtitle-sync-failed = Check failed
+settings-subtitle-sync-check-again = Check again
+settings-subtitle-sync-guide = LAPSE setup guide
+settings-subtitle-sync-guide-open = Open the guide
+settings-intro-skipper = Intro Skipper
+settings-intro-skipper-detail = Tabbyfin uses its media segments, so there is nothing to switch on here. When to skip is set under This device, in Playback.
+settings-intro-skipper-checking = Checking…
+settings-intro-skipper-available = Available
+settings-intro-skipper-missing = Plugin not installed
+settings-intro-skipper-not-active = Not active
+settings-intro-skipper-admin = Admin check required
+settings-intro-skipper-failed = Check failed
+settings-intro-skipper-refresh = Refresh Intro Skipper status
+settings-intro-skipper-open = Open Jellyfin
+settings-intro-skipper-guide = Intro Skipper setup guide
+settings-intro-skipper-guide-description = Jellyfin 12.4 or later.
+settings-intro-skipper-guide-open = Open the guide
+settings-subtitle-sync-auto-select = Select corrected subtitle automatically
+settings-subtitle-sync-auto-select-description = After a sync
+settings-subtitle-sync-auto-select-detail = Switches to the corrected track and remembers it for the next play. Off leaves the current track alone; the refreshed list shows the new track to pick.
+settings-subtitle-sync-auto-select-unset = on
+settings-subtitle-sync-reset-delay = Reset manual subtitle delay after sync
+settings-subtitle-sync-reset-delay-detail = A manual delay made up for the old file's timing, so it clears when the corrected track is selected. Audio delay is always kept.
+settings-subtitle-sync-reset-delay-unset = on
 settings-wifi-only = Download over Wi-Fi only
 settings-wifi-only-detail = On mobile data, downloads wait for Wi-Fi, and one under way stops and carries on from where it was once Wi-Fi is back. Applies at once.
 settings-wifi-only-unset = on
@@ -510,7 +626,7 @@ settings-user = User
 settings-server = Server
 settings-address = Address
 settings-server-version = Jellyfin version
-settings-languages-note = The server picks each item's starting tracks from these.
+settings-languages-note = Used when this device has no default, and by other apps.
 settings-audio-language = Audio language
 settings-play-default-audio = Play the default audio track
 settings-play-default-audio-description = Whatever its language
@@ -530,15 +646,19 @@ settings-remember-subtitles = Remember the subtitles I pick
 settings-remember-subtitles-description = Also for the next episodes
 settings-hide-played-in-latest = Leave watched items out of Latest
 settings-hide-played-in-latest-description = Home reloads on save
-settings-home-sections-note = Which sections and libraries Home shows comes from your Jellyfin profile.
+settings-home-sections-note = Home's sections come from your Jellyfin profile.
 settings-no-match = No settings match “{ $query }”.
 settings-kept-on-server = Shared with the web client and other Jellyfin apps.
+settings-kept-in-integrations = Optional plugins on this server.
 settings-saving = Saving…
 settings-saved-to-server = Saved to the server
 settings-signed-in-as = Signed in as { $user } on { $server }
 settings-key-config = { $key } in the config file
 settings-key-config-unset = { $key } in the config file · unset: { $unset }
 settings-key-profile = { $key } in your Jellyfin profile
+settings-preview = Preview · { $name }
+settings-preview-show = Sample show
+settings-preview-subtitle = This is how your subtitles look.
 settings-reset-default = Back to the default
 settings-reset-default-tooltip = Back to the default: { $default }
 settings-on = On
@@ -570,6 +690,8 @@ menu-no-matches = Nothing matches “{ $search }”.
 shell-account-on = { $name } on { $server }
 shell-downloads = Downloads
 shell-add-account = Add account…
+shell-switch-user = Switch user
+shell-more-tabs = More
 shell-authorise-device = Authorise a device…
 shell-sign-out = Sign out
 
@@ -713,6 +835,22 @@ dialog-playlist-forbidden = This playlist belongs to someone else; it can't be c
 
 # The downloads page, and the platform's notice of the transfers (Android's notification).
 downloads-title = Downloads
+downloads-on-device = On this device
+downloads-delete = Delete
+downloads-pause = Pause
+downloads-resume = Resume
+downloads-summary-space = { $count ->
+    [one] { $count } item
+   *[other] { $count } items
+    } · { $size } on this device · { $free } free
+downloads-summary-size = { $count ->
+    [one] { $count } item
+   *[other] { $count } items
+    } · { $size } on this device
+downloads-percent = { $percent }%
+downloads-percent-left = { $percent }% · { $time }
+downloads-time-minutes = { $count } min
+downloads-time-seconds = { $count } s
 downloads-empty = Nothing downloaded yet. Download a movie or an episode from its page or its menu.
 downloads-summary-done = { $count ->
     [one] { $count } downloaded, { $size }
@@ -828,6 +966,27 @@ subtitle-search-downloads = { $count ->
   }
 subtitle-search-rating = Rated { $rating }
 subtitle-search-row-label = { $name }, { $detail }
+
+subtitle-sync-entry = Sync subtitle…
+subtitle-sync-title = Sync subtitle
+subtitle-sync-loading = Loading subtitles…
+subtitle-sync-none = This item has no subtitles on the server.
+subtitle-sync-unavailable = Tabbyfin supports subtitle sync through the LAPSE Jellyfin plugin, but it isn't installed on this server. Ask an administrator to install it.
+subtitle-sync-setup-guide = LAPSE installation guide
+subtitle-sync-forbidden = Your account isn't allowed to sync subtitles.
+subtitle-sync-track = Subtitle { $number }
+subtitle-sync-unsupported = Unsupported
+subtitle-sync-submit = Sync
+subtitle-sync-working = Syncing subtitle…
+subtitle-sync-review = LAPSE wrote a candidate file but couldn't confirm its timing. Review it in the LAPSE dashboard before using it.
+subtitle-sync-failed = LAPSE couldn't sync this subtitle.
+subtitle-sync-not-changed = LAPSE left this subtitle unchanged, and there's no corrected file to use.
+subtitle-sync-no-verdict = LAPSE didn't report how confident it is, so Tabbyfin won't apply the result. Update the LAPSE plugin, or review the sync in its dashboard.
+subtitle-sync-engine-missing = The LAPSE engine is missing. Ask your server administrator to install it from the LAPSE dashboard.
+subtitle-sync-missing-track = LAPSE synced the subtitle, but Jellyfin hasn't listed the corrected track yet.
+subtitle-sync-unchanged = Subtitle is already in sync
+subtitle-sync-added = Synced subtitle added
+subtitle-sync-other-version = Synced subtitle added to another version
 player-position = Position
 settings-subtitle-position = Position
 settings-subtitle-position-description = How high subtitles sit

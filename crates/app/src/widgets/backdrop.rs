@@ -62,6 +62,19 @@ pub fn wash(rect: Rect, window: Rect, top: f32, bottom: f32, tokens: &Tokens) ->
     gradient(rect, upper, lower)
 }
 
+/// A horizontal gradient over `rect`, `left` to `right`: a hero's veil, solid over its words
+/// and clear by the picture ([`super::hero`]).
+pub fn horizontal(rect: Rect, left: Color32, right: Color32) -> Shape {
+    let mut mesh = Mesh::default();
+    mesh.colored_vertex(rect.left_top(), left);
+    mesh.colored_vertex(rect.right_top(), right);
+    mesh.colored_vertex(rect.right_bottom(), right);
+    mesh.colored_vertex(rect.left_bottom(), left);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    Shape::mesh(mesh)
+}
+
 /// The hairline between the top bar (or anything fixed above a page) and content scrolled
 /// under it: nothing while `area` is at its top, then a 1 pt `surface_border` line across the
 /// area's top edge, coming in over the first [`EDGE_IN`] points of a scroll. The bar has no fill
@@ -69,10 +82,13 @@ pub fn wash(rect: Rect, window: Rect, top: f32, bottom: f32, tokens: &Tokens) ->
 /// Call it after the scroll area, with the `Ui` it was shown in, so the line is over the content.
 ///
 /// It also tells the shell how the page scrolled (`layout::note_page_scroll`), since every
-/// page's main scroll area calls it: a phone's bottom bar hides as the page scrolls down.
+/// page's main scroll area calls it: a phone's bottom bar hides as the page scrolls down, and
+/// Spotlight's floating bar as the desktop page does.
 pub fn scroll_edge<R>(ui: &Ui, area: &egui::scroll_area::ScrollAreaOutput<R>) {
-    let max = area.content_size.y - area.inner_rect.height();
-    crate::layout::note_page_scroll(ui.ctx(), area.id, area.state.clamped_offset().y, max);
+    note_scroll(ui, area);
+    if !crate::layout::compact(ui.ctx()) {
+        return;
+    }
     let shown = edge_opacity(area.state.clamped_offset().y);
     if shown <= 0. {
         return;
@@ -81,6 +97,14 @@ pub fn scroll_edge<R>(ui: &Ui, area: &egui::scroll_area::ScrollAreaOutput<R>) {
     let rect = area.inner_rect;
     ui.painter()
         .hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1., color));
+}
+
+/// [`scroll_edge`] without the line, for a page whose picture runs up to the window's top: the
+/// scroll still counts (the bar hides by it), but there's nothing above the content to separate
+/// from.
+pub fn note_scroll<R>(ui: &Ui, area: &egui::scroll_area::ScrollAreaOutput<R>) {
+    let max = area.content_size.y - area.inner_rect.height();
+    crate::layout::note_page_scroll(ui.ctx(), area.id, area.state.clamped_offset().y, max);
 }
 
 /// How much of [`scroll_edge`]'s line shows with the page scrolled `offset` points down.
@@ -93,8 +117,9 @@ fn vertical(painter: &Painter, rect: Rect, top: Color32, bottom: Color32) {
     painter.add(gradient(rect, top, bottom));
 }
 
-/// [`vertical`]'s mesh.
-fn gradient(rect: Rect, top: Color32, bottom: Color32) -> Shape {
+/// [`vertical`]'s mesh: a vertical gradient shape over `rect`, for a band of colour laid on the
+/// backdrop (Settings' brand wash).
+pub fn gradient(rect: Rect, top: Color32, bottom: Color32) -> Shape {
     let mut mesh = Mesh::default();
     mesh.colored_vertex(rect.left_top(), top);
     mesh.colored_vertex(rect.right_top(), top);

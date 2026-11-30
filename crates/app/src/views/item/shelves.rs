@@ -4,8 +4,8 @@
 use egui::{Rect, Ui};
 
 use super::{
-    Asked, BIG_CARD_GAP, BIG_CARD_SCALE, CHAPTERS, COMPACT_CARD_GAP, COMPACT_CARD_SCALE, COMPACT_FACE, EXTRAS,
-    ItemData, PEOPLE, SHELF_TITLE_GAP, SIMILAR, chapters,
+    Asked, COMPACT_CARD_GAP, COMPACT_CARD_SCALE, COMPACT_FACE, ItemData, SHELF_TITLE_GAP, SPOTLIGHT_FACE,
+    SPOTLIGHT_FACE_GAP, SPOTLIGHT_POSTER_SCALE, SPOTLIGHT_SIMILAR_GAP, chapters,
 };
 use crate::browse::Cursor;
 use crate::downloads::Downloads;
@@ -20,6 +20,7 @@ use crate::widgets::{card, menu, shelf};
 pub(super) fn chapters_shelf(
     ui: &mut Ui,
     data: &ItemData,
+    section: usize,
     moved: bool,
     cursor: &mut Cursor,
     images: &mut ImageCache,
@@ -36,7 +37,7 @@ pub(super) fn chapters_shelf(
         0.,
         |ui| {
             for (index, chapter) in chapters.iter().enumerate() {
-                let is_selected = cursor.is_selected(CHAPTERS, index);
+                let is_selected = cursor.is_selected(section, index);
                 let response = if any_image {
                     card::chapter(ui, images, &data.item.id, index, chapter, is_selected)
                 } else {
@@ -57,15 +58,18 @@ pub(super) fn chapters_shelf(
 pub(super) fn people_shelf(
     ui: &mut Ui,
     data: &ItemData,
+    section: usize,
     moved: bool,
     cursor: &mut Cursor,
     images: &mut ImageCache,
     asked: &mut Asked,
 ) -> Rect {
     let people = &data.item.people;
-    // A phone shows round faces, more of them across.
-    let compact = crate::layout::compact(ui.ctx());
-    let gap = if compact { COMPACT_CARD_GAP / 2. } else { BIG_CARD_GAP };
+    // Spotlight shows round faces 88 across, 116 apart; a phone's are smaller, closer together.
+    let (face, gap) = match crate::layout::compact(ui.ctx()) {
+        true => (COMPACT_FACE, COMPACT_CARD_GAP / 2.),
+        false => (SPOTLIGHT_FACE, SPOTLIGHT_FACE_GAP),
+    };
     shelf::shelf_with_gaps(
         ui,
         "people",
@@ -75,12 +79,8 @@ pub(super) fn people_shelf(
         0.,
         |ui| {
             for (index, person) in people.iter().enumerate() {
-                let is_selected = cursor.is_selected(PEOPLE, index);
-                let response = if compact {
-                    card::person_round(ui, images, person, COMPACT_FACE, is_selected)
-                } else {
-                    card::person(ui, images, person, BIG_CARD_SCALE, is_selected)
-                };
+                let is_selected = cursor.is_selected(section, index);
+                let response = card::person_round(ui, images, person, face, is_selected);
                 if is_selected && moved {
                     response.scroll_to_me(None);
                 }
@@ -99,6 +99,7 @@ pub(super) fn people_shelf(
 pub(super) fn extras_shelf(
     ui: &mut Ui,
     data: &ItemData,
+    section: usize,
     moved: bool,
     cursor: &mut Cursor,
     images: &mut ImageCache,
@@ -115,7 +116,7 @@ pub(super) fn extras_shelf(
         0.,
         |ui| {
             for (index, extra) in extras.iter().enumerate() {
-                let is_selected = cursor.is_selected(EXTRAS, index);
+                let is_selected = cursor.is_selected(section, index);
                 let response = card::landscape(ui, images, extra, is_selected);
                 if is_selected && moved {
                     response.scroll_to_me(None);
@@ -129,9 +130,11 @@ pub(super) fn extras_shelf(
 }
 
 /// "More like this": larger cards, opening their pages, with the item menu.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn similar_shelf(
     ui: &mut Ui,
     data: &ItemData,
+    section: usize,
     moved: bool,
     cursor: &mut Cursor,
     images: &mut ImageCache,
@@ -139,10 +142,11 @@ pub(super) fn similar_shelf(
     asked: &mut Asked,
 ) -> Rect {
     let similar = &data.similar;
-    // A phone's posters are smaller, so three and a bit show across.
+    // Spotlight's posters are 112 wide, 18 apart; a phone's are smaller, so three and a bit show
+    // across.
     let (scale, gap) = match crate::layout::compact(ui.ctx()) {
         true => (COMPACT_CARD_SCALE, COMPACT_CARD_GAP),
-        false => (BIG_CARD_SCALE, BIG_CARD_GAP),
+        false => (SPOTLIGHT_POSTER_SCALE, SPOTLIGHT_SIMILAR_GAP),
     };
     shelf::shelf_with_gaps(
         ui,
@@ -153,7 +157,7 @@ pub(super) fn similar_shelf(
         0.,
         |ui| {
             for (index, item) in similar.iter().enumerate() {
-                let is_selected = cursor.is_selected(SIMILAR, index);
+                let is_selected = cursor.is_selected(section, index);
                 let response = card::poster_scaled(ui, images, item, scale, is_selected);
                 if is_selected && moved {
                     response.scroll_to_me(None);

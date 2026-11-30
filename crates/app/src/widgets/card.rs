@@ -17,7 +17,7 @@ use egui::{
 use egui_material_icons::FONT_FAMILY;
 use egui_material_icons::icons::{ICON_HIDE_IMAGE, ICON_PLAY_ARROW};
 use jellyfin::ImageRequest;
-use jellyfin::models::{BaseItemDto, BaseItemPerson, ChapterInfo, ImageType};
+use jellyfin::models::{BaseItemDto, BaseItemKind, BaseItemPerson, ChapterInfo, ImageType};
 
 use crate::i18n::tr;
 use crate::images::ImageCache;
@@ -26,10 +26,10 @@ use crate::theme;
 use crate::theme::text;
 use crate::widgets::focus::{self, Place};
 use crate::widgets::text::{
-    CARD_TEXT_H, LANDSCAPE_H, LANDSCAPE_W, PERSON_H, PERSON_W, POSTER_H, POSTER_W, card_text, kind_label,
-    landscape_image, poster_image, timestamp,
+    CARD_TEXT_H, LANDSCAPE_H, LANDSCAPE_W, POSTER_H, POSTER_W, card_text, episode_label, kind_label, landscape_image,
+    poster_image, timestamp,
 };
-use crate::widgets::{avatar, badge, image, round_button};
+use crate::widgets::{avatar, badge, image, progress, round_button};
 
 /// Between a card's image and its title, and between its lines.
 const GAP: f32 = 4.;
@@ -53,8 +53,6 @@ const PLAY_SHADOW: Shadow = Shadow {
 /// The progress bar's height and its distance from the image's sides and bottom.
 const BAR_H: f32 = 5.;
 const BAR_INSET: f32 = 10.;
-/// The bar's frosted track: white at about 27 % (premultiplied).
-const BAR_TRACK: Color32 = Color32::from_rgba_premultiplied(70, 70, 70, 70);
 /// The dark wash behind the bar: how far up the image it reaches, and its alpha at the edge.
 const SCRIM_H: f32 = 48.;
 const SCRIM_ALPHA: u8 = 110;
@@ -87,6 +85,28 @@ pub fn landscape_scaled(
     item_card(ui, cache, item, size, landscape_image(item).as_ref(), selected)
 }
 
+/// A wide card with how much is left under it, as Spotlight's Continue Watching row has them:
+/// "S4:E1 · 12m left" for an episode, "1h 2m left" for a film. A card without a resume point
+/// keeps [`card_text`]'s line.
+pub fn landscape_left(ui: &mut Ui, cache: &mut ImageCache, item: &BaseItemDto, scale: f32, selected: bool) -> Response {
+    let size = vec2(LANDSCAPE_W * scale, LANDSCAPE_H * scale);
+    let text = left_text(item);
+    item_card_with(ui, cache, item, size, landscape_image(item).as_ref(), selected, text)
+}
+
+/// [`card_text`], with the time left in the subtitle where the item has a resume point.
+fn left_text(item: &BaseItemDto) -> (String, String) {
+    let (title, subtitle) = card_text(item);
+    let Some(left) = crate::widgets::hero::time_left(item, item.run_time_ticks) else {
+        return (title, subtitle);
+    };
+    if item.kind == BaseItemKind::Episode {
+        (title, format!("{} · {left}", episode_label(item)))
+    } else {
+        (title, left)
+    }
+}
+
 /// An item's card: its image, then [`card_text`]'s title and subtitle under it.
 fn item_card(
     ui: &mut Ui,
@@ -96,11 +116,25 @@ fn item_card(
     request: Option<&ImageRequest>,
     selected: bool,
 ) -> Response {
+    let text = card_text(item);
+    item_card_with(ui, cache, item, size, request, selected, text)
+}
+
+/// [`item_card`] with the two lines given: Spotlight's Continue Watching cards show the time left
+/// rather than the episode's name.
+fn item_card_with(
+    ui: &mut Ui,
+    cache: &mut ImageCache,
+    item: &BaseItemDto,
+    size: Vec2,
+    request: Option<&ImageRequest>,
+    selected: bool,
+    (title, subtitle): (String, String),
+) -> Response {
     let (response, image) = picture(ui, cache, size, request, Some(item));
     // A button named by the item, for TalkBack and the like.
     response.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Button, true, &item.name));
     cursor_ring(ui, image, selected);
-    let (title, subtitle) = card_text(item);
     let lines = lines(ui, image, "sm", "xs", GAP);
     put(ui, lines.title, line(ui, &title, "sm", false));
     put(ui, lines.subtitle, line(ui, &subtitle, "xs", true));
@@ -204,50 +238,6 @@ fn missing_image(ui: &Ui, card: &Response, image: Rect) {
     if card.hovered() && ui.rect_contains_pointer(image) {
         image::dim(ui, image, image::RADIUS);
     }
-}
-
-/// A cast or crew member, `scale` times the base size: their photo, or their initials on their
-/// avatar's pastel.
-pub fn person(ui: &mut Ui, cache: &mut ImageCache, person: &BaseItemPerson, scale: f32, selected: bool) -> Response {
-    let size = vec2(PERSON_W * scale, PERSON_H * scale);
-    let request = person
-        .primary_image_tag
-        .clone()
-        .map(|tag| ImageRequest::new(&person.id, ImageType::Primary, Some(tag)));
-    let (response, image) = picture(ui, cache, size, request.as_ref(), None);
-    if request.is_none() {
-        // The person's pastel, the colour their avatar has anywhere else, rather than a grey box.
-        let tokens = theme::tokens_of(ui);
-        ui.painter()
-            .rect_filled(image, image::RADIUS, avatar::colour(tokens, &person.name));
-        if response.hovered() && ui.rect_contains_pointer(image) {
-            image::dim(ui, image, image::RADIUS);
-        }
-        let initials: String = person
-            .name
-            .split_whitespace()
-            .filter_map(|word| word.chars().next())
-            .take(2)
-            .collect();
-        // `text_2xl`, whatever the card's scale, and it grows with the text size.
-        ui.painter().text(
-            image.center(),
-            Align2::CENTER_CENTER,
-            initials,
-            text::font(ui, "2xl"),
-            tokens.avatar_foreground,
-        );
-    }
-    cursor_ring(ui, image, selected);
-    let detail = match (&person.role, person.kind.as_deref()) {
-        (Some(role), _) if !role.is_empty() => role.clone(),
-        (_, Some("Actor")) | (_, None) => String::new(),
-        (_, Some(kind)) => kind_label(kind),
-    };
-    let lines = lines(ui, image, "sm", "xs", GAP);
-    put(ui, lines.title, line(ui, &person.name, "sm", false));
-    put(ui, lines.subtitle, line(ui, &detail, "xs", true));
-    response
 }
 
 /// A cast or crew member as a phone shows them: their photo in a circle `diameter` across (or
@@ -486,14 +476,7 @@ pub(crate) fn progress_bar(ui: &Ui, image: Rect, fraction: f32) {
     if bar.width() <= 0. {
         return;
     }
-    let radius = CornerRadius::same((BAR_H / 2.).ceil() as u8);
-    let painter = ui.painter();
-    painter.rect_filled(bar, radius, BAR_TRACK);
-    let filled = Rect::from_min_max(
-        bar.min,
-        pos2(bar.left() + bar.width() * fraction.clamp(0., 1.), bar.bottom()),
-    );
-    painter.rect_filled(filled, radius, theme::over_video::BRAND);
+    progress::paint(ui, bar, fraction, progress::PICTURE_TRACK, theme::over_video::BRAND);
 }
 
 /// A black wash over the bottom [`SCRIM_H`] of `image`, clear at its top and darkest at the

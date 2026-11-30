@@ -79,7 +79,6 @@ const SHEET_ROW_INSET: f32 = 16.;
 const SHEET_SLOT_W: f32 = 24.;
 /// The least a menu hung from its button is wide with touch, for its larger rows.
 const HUNG_TOUCH_W: f32 = 280.;
-
 /// How a menu was opened, which decides where its highlight starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Opened {
@@ -90,6 +89,10 @@ pub enum Opened {
 /// A row of a [`PopupMenu`].
 pub struct Entry<'a> {
     label: Cow<'a, str>,
+    /// What the row stands for, across frames: a list that changes under the highlight (the
+    /// libraries a *More* menu hides as the window resizes) keeps it on the same entry by this,
+    /// where a row's index would land on another.
+    key: Option<Cow<'a, str>>,
     icon: Option<MaterialIcon>,
     tint: Option<Color32>,
     checked: Option<bool>,
@@ -103,6 +106,7 @@ impl<'a> Entry<'a> {
     pub fn new(label: impl Into<Cow<'a, str>>) -> Self {
         Self {
             label: label.into(),
+            key: None,
             icon: None,
             tint: None,
             checked: None,
@@ -111,6 +115,17 @@ impl<'a> Entry<'a> {
             danger: false,
             separated: false,
         }
+    }
+
+    /// What the row stands for, for a list whose rows change while the menu is open: the
+    /// highlight follows the entry with this key rather than staying on its row's index.
+    pub fn keyed(mut self, key: impl Into<Cow<'a, str>>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    fn key(&self) -> Option<&str> {
+        self.key.as_deref()
     }
 
     /// An icon before the label.
@@ -177,6 +192,9 @@ pub struct MenuResponse {
 #[derive(Clone, Debug, Default)]
 struct State {
     highlight: Option<usize>,
+    /// The key of the entry the highlight is on, where the entries have keys: the highlight
+    /// follows it as the rows change.
+    highlight_key: Option<String>,
     /// The pointer put the highlight where it is, so it goes when the pointer leaves the rows.
     by_pointer: bool,
     /// The menu has been drawn since it opened. On its first frame a long list (the Settings
@@ -200,6 +218,7 @@ pub struct PopupMenu<'a> {
     opening: bool,
     title: Option<&'a str>,
     hung: bool,
+    stay_open_on_toggle: bool,
 }
 
 impl<'a> PopupMenu<'a> {
@@ -212,7 +231,15 @@ impl<'a> PopupMenu<'a> {
             opening: false,
             title: None,
             hung: false,
+            stay_open_on_toggle: false,
         }
+    }
+
+    /// Stays open when a row is toggled (a check box), so a list of them can be set in one go.
+    /// Other rows still close it, and Esc and a click outside always do.
+    pub fn stay_open_on_toggle(mut self) -> Self {
+        self.stay_open_on_toggle = true;
+        self
     }
 
     /// Hung from its button with touch too, rather than a sheet: for a button in the top bar,
@@ -316,6 +343,19 @@ impl<'a> PopupMenu<'a> {
         let checked = entries.iter().position(|entry| entry.checked == Some(true));
         if first_frame && state.highlight.is_some() && checked.is_some() {
             state.highlight = checked;
+        }
+        // The highlight follows its entry, not its row: a list whose rows changed under it (the
+        // libraries a *More* menu hides as the window narrows) keeps it on the same entry, and
+        // loses it once that entry's row is gone (the window grew and the library shows as a tab).
+        if let Some(key) = state.highlight_key.as_deref()
+            && state
+                .highlight
+                .and_then(|index| entries.get(index))
+                .and_then(Entry::key)
+                != Some(key)
+        {
+            state.highlight = entries.iter().position(|entry| entry.key() == Some(key));
+            state.by_pointer = false;
         }
         // The keys walk the rows the filter showed last frame: none of them change it.
         let shown = matching(entries, &state.filter);
@@ -445,17 +485,36 @@ impl<'a> PopupMenu<'a> {
             } else {
                 None
             };
-            show_panel(id, anchor, anchor_at, open_memory, self.align, width, PAD, |ui| {
-                let filter = header(ui);
-                egui::ScrollArea::vertical().max_height(MAX_H).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 0.;
-                    rows(ui, filter);
-                });
-            });
+            show_panel(
+                id,
+                anchor,
+                anchor_at,
+                open_memory,
+                self.align,
+                false,
+                width,
+                PAD,
+                |ui| {
+                    let filter = header(ui);
+                    egui::ScrollArea::vertical().max_height(MAX_H).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.;
+                        rows(ui, filter);
+                    });
+                },
+            );
         }
 
+        // Remember what the highlight is on, by key, for the next frame's rows.
+        state.highlight_key = state
+            .highlight
+            .and_then(|index| entries.get(index))
+            .and_then(Entry::key)
+            .map(str::to_owned);
         ctx.data_mut(|data| data.insert_temp(state_id(id), state));
-        if out.chosen.is_some() {
+        let stays_open = out
+            .chosen
+            .is_some_and(|index| self.stay_open_on_toggle && entries[index].toggled.is_some());
+        if out.chosen.is_some() && !stays_open {
             Self::close(&ctx, id);
             closed(anchor, id);
         }
@@ -546,6 +605,7 @@ pub fn panel<R>(
         PopupAnchor::from(anchor),
         None,
         align,
+        true,
         width,
         PANEL_PAD,
         content,
@@ -616,6 +676,7 @@ fn show_panel<R>(
     anchor_at: PopupAnchor,
     open_memory: Option<SetOpenCommand>,
     align: RectAlign,
+    pin_align: bool,
     width: f32,
     pad: f32,
     content: impl FnOnce(&mut Ui) -> R,
@@ -636,7 +697,7 @@ fn show_panel<R>(
     let frame = frame(tokens)
         .corner_radius(CornerRadius::same(RADIUS))
         .inner_margin(Margin::same(pad as i8));
-    egui::Popup::new(id, ctx, anchor_at, anchor.layer_id)
+    let popup = egui::Popup::new(id, ctx, anchor_at, anchor.layer_id)
         .kind(egui::PopupKind::Popup)
         .open_memory(open_memory)
         .align(align)
@@ -644,7 +705,16 @@ fn show_panel<R>(
         .width(width)
         .layout(Layout::top_down_justified(Align::Min))
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .frame(frame)
+        .frame(frame);
+    // A panel's caller chose its side (the track picker keeps its panel beside its opener), so
+    // egui mustn't move it to the other side when the window is short. A menu leaves it to egui,
+    // which flips menus that would run past the window.
+    let popup = if pin_align {
+        popup.align_alternatives(&[])
+    } else {
+        popup
+    };
+    popup
         .show(|ui| {
             ui.set_opacity(t);
             // An `Area` shrinks to its contents; the panel keeps its width as they change.
@@ -901,6 +971,65 @@ mod tests {
         // The deltas are the renderer's to apply; a test has none.
         output.textures_delta.clear();
         (response, left)
+    }
+
+    /// Runs one frame with `keys` pressed over `entries`, the menu opened before the frame as
+    /// `opened` (or left closed).
+    fn frame_with(
+        ctx: &egui::Context,
+        opened: Option<Opened>,
+        keys: &[(Modifiers, Key)],
+        entries: &[Entry<'static>],
+    ) -> MenuResponse {
+        let id = egui::Id::unique("keyed");
+        if let Some(opened) = opened {
+            PopupMenu::open(ctx, id, opened);
+        }
+        let mut input = egui::RawInput::default();
+        for &(modifiers, key) in keys {
+            input.events.push(Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            });
+        }
+        let mut response = MenuResponse::default();
+        let mut output = ctx.run_ui(input, |ui| {
+            let button = ui.button("More");
+            response = PopupMenu::new(id).show(&button, entries);
+        });
+        output.textures_delta.clear();
+        response
+    }
+
+    /// The highlight follows its entry, not its row: a list whose rows change under it (the
+    /// libraries a *More* menu hides as the window narrows) keeps it on the same entry, and loses
+    /// it once that entry has no row any more.
+    #[test]
+    fn the_highlight_follows_its_entry_as_the_rows_change() {
+        let ctx = egui::Context::default();
+        let keyed = |names: &[&'static str]| -> Vec<Entry<'static>> {
+            names.iter().map(|name| Entry::new(*name).keyed(*name)).collect()
+        };
+        let down = (Modifiers::NONE, Key::ArrowDown);
+        let enter = (Modifiers::NONE, Key::Enter);
+
+        // Opened from the keyboard, the highlight starts on the first row; Down moves it to B.
+        frame_with(&ctx, Some(Opened::Keyboard), &[], &keyed(&["A", "B", "C"]));
+        frame_with(&ctx, None, &[down], &keyed(&["A", "B", "C"]));
+        // A row appears above it: its row moved, its entry didn't.
+        frame_with(&ctx, None, &[], &keyed(&["X", "A", "B", "C"]));
+        let response = frame_with(&ctx, None, &[enter], &keyed(&["X", "A", "B", "C"]));
+        assert_eq!(response.chosen, Some(2), "still on B");
+
+        // B's row goes (the window grew and B shows as a tab): the highlight goes with it.
+        frame_with(&ctx, Some(Opened::Keyboard), &[], &keyed(&["A", "B", "C"]));
+        frame_with(&ctx, None, &[down], &keyed(&["A", "B", "C"]));
+        frame_with(&ctx, None, &[], &keyed(&["A", "C"]));
+        let response = frame_with(&ctx, None, &[enter], &keyed(&["A", "C"]));
+        assert_eq!(response.chosen, None, "nothing to pick");
     }
 
     #[test]
