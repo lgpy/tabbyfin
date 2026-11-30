@@ -132,6 +132,9 @@ pub struct Config {
     /// The interface's language. `None` follows the system's (`i18n.rs`).
     #[serde(default)]
     pub language: Option<crate::i18n::Language>,
+    /// Language defaults for tracks on this device, independent of the interface language.
+    #[serde(default)]
+    pub track_languages: crate::track_languages::TrackLanguages,
     /// UI zoom from Ctrl+= and Ctrl+-, 1.0 being 100%. `None` means 1.0.
     #[serde(default)]
     pub ui_zoom: Option<f32>,
@@ -527,13 +530,32 @@ impl Config {
         for view in config.library_views.values_mut() {
             view.upgrade();
         }
-        if config.device_id.is_empty() {
+        let seeded_languages = config.seed_known_languages(sys_locale::get_locales);
+        let needs_device_id = config.device_id.is_empty();
+        if needs_device_id {
             config.device_id = uuid::Uuid::new_v4().simple().to_string();
-            if let Err(err) = config.save() {
-                tracing::warn!("failed to save config: {err:#}");
-            }
+        }
+        if (needs_device_id || seeded_languages)
+            && let Err(err) = config.save()
+        {
+            tracing::warn!("failed to save config: {err:#}");
         }
         config
+    }
+
+    fn seed_known_languages<I: IntoIterator<Item = String>>(&mut self, locales: impl FnOnce() -> I) -> bool {
+        if self.track_languages.known.is_some() {
+            return false;
+        }
+        let known = crate::track_languages::known_from_locales(locales());
+        if known.is_empty() {
+            // No usable locale (`LANG=C`, or Android's property is missing): leave the list
+            // unset so a later launch can try again. A list the user cleared is `Some(Vec::new())`
+            // and stays that way.
+            return false;
+        }
+        self.track_languages.known = Some(known);
+        true
     }
 
     /// The old switch for skipping intros and recaps automatically becomes those two kinds'
@@ -592,6 +614,45 @@ impl Config {
 mod tests {
     use super::{Config, LibraryView, SavedServer, SkipAction};
     use crate::markers::SegmentKind;
+    use crate::track_languages::Preference;
+
+    #[test]
+    fn a_config_seeds_known_languages_only_when_the_list_is_missing() {
+        let mut config: Config = toml::from_str("device_id = \"existing\"\nvolume = 37.0").unwrap();
+        assert!(config.track_languages.known.is_none());
+        assert!(config.seed_known_languages(|| ["pt-PT".into(), "en-US".into(), "pt-BR".into()]));
+        assert_eq!(config.track_languages.known.as_deref().unwrap(), ["pt", "en"]);
+        assert_eq!(config.device_id, "existing");
+        assert_eq!(config.volume, Some(37.));
+        assert!(config.track_languages.movie.audio.is_none());
+        assert!(config.track_languages.series.subtitles.is_none());
+        assert!(config.track_languages.anime.audio.is_none());
+        assert!(!config.seed_known_languages::<Vec<_>>(|| panic!("already seeded")));
+    }
+
+    #[test]
+    fn empty_and_edited_playback_languages_survive_reloading() {
+        let mut config = Config::default();
+        assert!(
+            !config.seed_known_languages(|| ["C".into(), "POSIX".into()]),
+            "nothing usable to seed from"
+        );
+        assert_eq!(config.track_languages.known, None, "a later launch can retry");
+        config.track_languages.known = Some(Vec::new());
+        config.track_languages.movie.audio = Some(Preference::Original);
+        config.track_languages.series.audio = Some(Preference::Language("fr".into()));
+        config.track_languages.anime.subtitles = Some(Preference::Off);
+        let saved = toml::to_string(&config).unwrap();
+        let mut read: Config = toml::from_str(&saved).unwrap();
+        assert!(!read.seed_known_languages::<Vec<_>>(|| panic!("the saved list is empty")));
+        assert_eq!(read.track_languages.known, Some(Vec::new()));
+        assert_eq!(read.track_languages.movie.audio, Some(Preference::Original));
+        assert_eq!(
+            read.track_languages.series.audio,
+            Some(Preference::Language("fr".into()))
+        );
+        assert_eq!(read.track_languages.anime.subtitles, Some(Preference::Off));
+    }
 
     #[test]
     fn the_old_auto_skip_switch_becomes_the_intro_and_recap_actions() {

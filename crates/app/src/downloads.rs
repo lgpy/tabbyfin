@@ -44,7 +44,7 @@ use std::time::{Duration, Instant};
 use futures_util::FutureExt;
 
 use jellyfin::models::{
-    BaseItemDto, BaseItemKind, ChapterInfo, ItemField, MediaSegmentDto, MediaSourceInfo, MediaStream, MediaStreamType,
+    BaseItemDto, BaseItemKind, ItemField, MediaSegmentDto, MediaSourceInfo, MediaStream, MediaStreamType,
     PublicSystemInfo, UserDto,
 };
 use jellyfin::{Client, ImageRequest, PlaybackInfoRequest, PlaybackReport, Ticks};
@@ -146,6 +146,10 @@ pub struct ChildrenProgress {
 pub struct LocalItem {
     /// The item, fetched with its chapters and media sources.
     pub item: BaseItemDto,
+    /// An episode's parent series, with its genres, tags and original language: offline
+    /// classification can't ask the server for them. Absent in an `item.json` from before.
+    #[serde(default)]
+    pub series: Option<BaseItemDto>,
     /// The version downloaded, from `PlaybackInfo` at the time: its stream list and defaults are
     /// what the player's track mapping follows.
     pub source: MediaSourceInfo,
@@ -190,12 +194,13 @@ impl LocalItem {
 #[derive(Debug, Clone)]
 pub struct LocalMedia {
     pub path: PathBuf,
+    pub item: BaseItemDto,
+    /// An episode's saved parent series, for classification while offline.
+    pub series: Option<BaseItemDto>,
     pub source: MediaSourceInfo,
     /// Jellyfin stream index and the file holding it, for the external subtitles that are there.
     pub subtitles: Vec<(i32, PathBuf)>,
-    /// For the player's chapter marks and skip buttons when the server can't be asked
-    /// (`playback::details`).
-    pub chapters: Vec<ChapterInfo>,
+    /// For the player's skip buttons when the server can't be asked (`playback::details`).
     pub segments: Vec<MediaSegmentDto>,
 }
 
@@ -1239,7 +1244,8 @@ pub fn find_local(account_key: &str, item_id: &str) -> Option<LocalMedia> {
             .map(|subtitle| (subtitle.index, dir.join(&subtitle.file)))
             .filter(|(_, path)| path.is_file())
             .collect(),
-        chapters: local.item.chapters,
+        item: local.item,
+        series: local.series,
         segments: local.segments,
     })
 }
@@ -1594,14 +1600,20 @@ async fn download(client: &Client, item: &BaseItemDto, dir: &Path, updates: &Rep
     let full = client
         .item(
             &item.id,
-            &[ItemField::Chapters, ItemField::MediaSources, ItemField::MediaStreams],
+            &[
+                ItemField::Chapters,
+                ItemField::MediaSources,
+                ItemField::MediaStreams,
+                ItemField::Genres,
+                ItemField::Tags,
+            ],
         )
         .await
         .map_err(|err| describe_error(&err))?;
     let file = format!("media.{}", extension(source.container.as_deref()));
     let size = source.size.unwrap_or_default().max(0) as u64;
 
-    let (subtitles, (primary_image, backdrop_image), segments) = tokio::join!(
+    let (subtitles, (primary_image, backdrop_image), segments, series) = tokio::join!(
         subtitles(client, item, &source, dir),
         images(client, item, dir),
         async {
@@ -1611,9 +1623,18 @@ async fn download(client: &Client, item: &BaseItemDto, dir: &Path, updates: &Rep
                 .inspect_err(|err| tracing::debug!(item = %item.name, "no media segments: {err}"))
                 .unwrap_or_default()
         },
+        // An episode's series carries the genre and original-language signals its language
+        // defaults need when the server can't be asked again.
+        async {
+            match full.series_id.as_deref().filter(|_| full.kind == BaseItemKind::Episode) {
+                Some(id) => client.item(id, &[ItemField::Genres, ItemField::Tags]).await.ok(),
+                None => None,
+            }
+        },
     );
     let local = LocalItem {
         item: full,
+        series,
         source,
         subtitles,
         segments,
@@ -2338,7 +2359,7 @@ mod tests {
         assert_eq!(find_dir_contents(&dir(ITEM)), b"hello");
         let local = find_local(ACCOUNT, ITEM).expect("the finished download");
         assert_eq!(local.path, dir(ITEM).join("media.mkv"));
-        assert_eq!(local.chapters.len(), 1);
+        assert_eq!(local.item.chapters.len(), 1);
         assert_eq!(local.source.id, "source");
         // The poster came too, and `item.json` names it.
         let saved: LocalItem = read_json(&dir(ITEM).join(ITEM_FILE)).expect("item.json");
@@ -2359,6 +2380,78 @@ mod tests {
 
     fn find_dir_contents(dir: &Path) -> Vec<u8> {
         std::fs::read(dir.join("media.mkv")).expect("the media file")
+    }
+
+    /// An episode's download keeps its series' genres, tags and original language, so offline
+    /// classification can still find anime and Original.
+    #[test]
+    fn a_downloaded_episode_keeps_its_series_for_offline_classification() {
+        use crate::track_languages::{MediaKind, MediaLanguage};
+
+        let _config = ConfigDir::new("downloads-series");
+        let server = start();
+        let source = json!({
+            "Id": "source", "Container": "mkv", "Size": 5,
+            "MediaStreams": [{"Index": 0, "Type": "Video", "Codec": "h264"}],
+        });
+        let episode = json!({
+            "Id": ITEM, "Name": "Episode", "Type": "Episode",
+            "SeriesId": "series", "CanDownload": true,
+            "ImageTags": {"Primary": "poster"},
+            "MediaSources": [source.clone()],
+        });
+        let series = json!({
+            "Id": "series", "Name": "Show", "Type": "Series",
+            "Genres": ["Animation"], "Tags": ["Anime"], "OriginalLanguage": "ja-JP",
+        });
+        for (http_method, route, body) in [
+            (
+                "POST",
+                format!("/Items/{ITEM}/PlaybackInfo"),
+                json!({"MediaSources": [source]}),
+            ),
+            ("GET", format!("/Items/{ITEM}"), episode.clone()),
+            ("GET", "/Items/series".to_owned(), series),
+            ("GET", format!("/Items/{ITEM}/Download"), json!(null)),
+        ] {
+            let response = if route.ends_with("/Download") {
+                ResponseTemplate::new(200).set_body_bytes(b"hello")
+            } else {
+                ResponseTemplate::new(200).set_body_json(&body)
+            };
+            mount(
+                &server,
+                Mock::given(method(http_method)).and(path(route)).respond_with(response),
+            );
+        }
+        mount(
+            &server,
+            Mock::given(method("GET"))
+                .and(path(format!("/Items/{ITEM}/Images/Primary")))
+                .respond_with(ResponseTemplate::new(200).set_body_bytes(b"\x89PNG\r\n\x1a\nposter")),
+        );
+        let ctx = egui::Context::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        let episode: BaseItemDto = serde_json::from_value(episode).expect("the episode parses");
+        downloads.request(&episode).expect("queued");
+        tick_until(&mut downloads, |downloads| {
+            matches!(downloads.state(ITEM), Some(DownloadState::Done { .. }))
+        });
+
+        let local = find_local(ACCOUNT, ITEM).expect("the finished download");
+        let saved = local.series.as_ref().expect("the series came with the episode");
+        assert_eq!(saved.original_language.as_deref(), Some("ja-JP"));
+        let media = MediaLanguage::from_items(&local.item, local.series.as_ref()).expect("a classification");
+        assert_eq!(media.kind, MediaKind::Anime, "its series marks it as anime");
+    }
+
+    /// An `item.json` written before episodes kept their series still loads.
+    #[test]
+    fn a_download_from_before_series_metadata_still_loads() {
+        let _config = ConfigDir::new("downloads-no-series");
+        finished_download(item_json(ITEM));
+        let local = find_local(ACCOUNT, ITEM).expect("the finished download");
+        assert!(local.series.is_none());
     }
 
     /// A `.part` from an interrupted download gets the rest of the file with a range request.

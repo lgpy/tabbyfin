@@ -40,9 +40,94 @@ pub fn select(
     focusable: bool,
 ) -> (Response, Option<usize>) {
     let current = labels.get(selected).copied().unwrap_or_default();
+    let entries: Vec<Entry> = labels
+        .iter()
+        .enumerate()
+        .map(|(index, label)| Entry::new(*label).checked(index == selected))
+        .collect();
+    menu(ui, id, width, name, current, &entries, focusable)
+}
+
+/// A select for callers that supply their own menu entries, such as grouped or checked choices.
+pub fn menu(
+    ui: &mut Ui,
+    id: Id,
+    width: f32,
+    name: &str,
+    current: &str,
+    entries: &[Entry<'_>],
+    focusable: bool,
+) -> (Response, Option<usize>) {
+    menu_with(ui, id, width, name, current, entries, focusable, false)
+}
+
+/// [`menu`] for check boxes: it stays open as each is toggled, so a list of languages can be
+/// set in one go.
+pub fn toggling(
+    ui: &mut Ui,
+    id: Id,
+    width: f32,
+    name: &str,
+    current: &str,
+    entries: &[Entry<'_>],
+    focusable: bool,
+) -> (Response, Option<usize>) {
+    menu_with(ui, id, width, name, current, entries, focusable, true)
+}
+
+#[expect(clippy::too_many_arguments, reason = "the two public shapes differ in one flag")]
+fn menu_with(
+    ui: &mut Ui,
+    id: Id,
+    width: f32,
+    name: &str,
+    current: &str,
+    entries: &[Entry<'_>],
+    focusable: bool,
+    stay_open_on_toggle: bool,
+) -> (Response, Option<usize>) {
     let size = vec2(width, ui.spacing().interact_size.y);
     let response = button(ui, size, current, name, focusable);
-    menu(ui, id, name, labels, selected, response)
+    show_menu(ui, id, name, response, entries, width, stay_open_on_toggle)
+}
+
+/// `response`'s menu over `entries`, opened by a click, with the checked row chosen: the line
+/// picked. `width` is the menu's, at least 160 points.
+fn show_menu(
+    ui: &mut Ui,
+    id: Id,
+    name: &str,
+    response: Response,
+    entries: &[Entry<'_>],
+    width: f32,
+    stay_open_on_toggle: bool,
+) -> (Response, Option<usize>) {
+    let by_pointer = response.is_pointer_button_down_on() || response.hovered();
+    // The box keeps egui's focus while its menu is open, so Enter or Space there would also
+    // click it: those are the menu's, to pick a row, not the box's, to close it.
+    let open = PopupMenu::is_open(ui.ctx(), id);
+    if response.clicked() && (by_pointer || !open) {
+        // A click from the pointer leaves the highlight to it; Enter or Space on a focused box
+        // starts it on the first row, as a menu opened from the keyboard does. That key is
+        // taken here, or the menu, drawn below in the same frame, would pick its first row with
+        // it.
+        let opened = if by_pointer {
+            Opened::Pointer
+        } else {
+            keys::take_exact(ui.ctx(), Modifiers::NONE, Key::Enter);
+            keys::take_exact(ui.ctx(), Modifiers::NONE, Key::Space);
+            Opened::Keyboard
+        };
+        PopupMenu::toggle(ui.ctx(), id, opened);
+    }
+    let menu = PopupMenu::new(id).title(name).width(width.max(160.));
+    let menu = if stay_open_on_toggle {
+        menu.stay_open_on_toggle()
+    } else {
+        menu
+    };
+    let chosen = menu.show(&response, entries).chosen;
+    (response, chosen)
 }
 
 /// A select as a Spotlight control pill ([`pill::control_as`]): `value` is what it says (the
@@ -87,11 +172,11 @@ pub fn pill_with(
     options: pill::Options,
 ) -> (Response, Option<usize>) {
     let response = pill::control_with(ui, value, name, Some(value), on, true, ringed, options);
-    menu(ui, id, name, labels, selected, response)
+    pill_menu(ui, id, name, labels, selected, response)
 }
 
 /// `response`'s menu of `labels`, opened by a click, with `selected` checked: the line picked.
-fn menu(
+fn pill_menu(
     ui: &mut Ui,
     id: Id,
     name: &str,
@@ -100,35 +185,12 @@ fn menu(
     response: Response,
 ) -> (Response, Option<usize>) {
     let width = response.rect.width();
-    let by_pointer = response.is_pointer_button_down_on() || response.hovered();
-    // The box keeps egui's focus while its menu is open, so Enter or Space there would also
-    // click it: those are the menu's, to pick a row, not the box's, to close it.
-    let open = PopupMenu::is_open(ui.ctx(), id);
-    if response.clicked() && (by_pointer || !open) {
-        // A click from the pointer leaves the highlight to it; Enter or Space on a focused box
-        // starts it on the first row, as a menu opened from the keyboard does. That key is
-        // taken here, or the menu, drawn below in the same frame, would pick its first row with
-        // it.
-        let opened = if by_pointer {
-            Opened::Pointer
-        } else {
-            keys::take_exact(ui.ctx(), Modifiers::NONE, Key::Enter);
-            keys::take_exact(ui.ctx(), Modifiers::NONE, Key::Space);
-            Opened::Keyboard
-        };
-        PopupMenu::toggle(ui.ctx(), id, opened);
-    }
     let entries: Vec<Entry> = labels
         .iter()
         .enumerate()
         .map(|(index, label)| Entry::new(*label).checked(index == selected))
         .collect();
-    let chosen = PopupMenu::new(id)
-        .title(name)
-        .width(width.max(160.))
-        .show(&response, &entries)
-        .chosen;
-    (response, chosen)
+    show_menu(ui, id, name, response, &entries, width, false)
 }
 
 /// The select's box alone, `size` big, showing `value`; `name` is what AccessKit calls it. For

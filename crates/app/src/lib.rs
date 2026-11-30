@@ -38,6 +38,7 @@ mod syncplay;
 mod task;
 mod theme;
 mod toasts;
+mod track_languages;
 mod tracks;
 mod trickplay;
 // The UI tests: `egui_kittest` driving the pages and screens (debug builds' tests only).
