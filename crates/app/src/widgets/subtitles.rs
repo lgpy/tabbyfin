@@ -78,13 +78,6 @@ impl Subtitles {
         }
     }
 
-    /// One line of sample text over a picture of `video`'s size, drawn as a cue would be: for
-    /// Settings' preview of the subtitle choices. `scale` and `position` are as in [`Subtitles::show`].
-    pub fn sample(&self, ui: &Ui, video: Rect, line: &str, scale: f32, position: u8) {
-        let lift = video.height() * (100. - f32::from(position)) / 100.;
-        self.text(ui, video, line, scale, lift);
-    }
-
     fn load(&mut self, ui: &Ui, cues: &Cues) {
         self.images = cues
             .cues

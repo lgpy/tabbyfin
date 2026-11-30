@@ -11,11 +11,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 #[cfg(unix)]
 pub fn hour_minute(at: SystemTime) -> Option<(u32, u32)> {
     // A `time_t`, which is what `localtime_r` reads.
-    let seconds: i64 = match at.duration_since(UNIX_EPOCH) {
+    let seconds: libc::time_t = match at.duration_since(UNIX_EPOCH) {
         Ok(since) => since.as_secs().try_into().ok()?,
-        Err(before) => -i64::try_from(before.duration().as_secs()).ok()?,
+        Err(before) => -libc::time_t::try_from(before.duration().as_secs()).ok()?,
     };
-    let seconds: libc::time_t = seconds.try_into().ok()?;
     // SAFETY: `broken_down` is a fresh, writable `tm` that `localtime_r` fills from `seconds`
     // (it reports a time it can't read with a null pointer, and writes nothing else).
     let broken_down = unsafe {

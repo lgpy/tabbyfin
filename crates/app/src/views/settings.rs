@@ -2,9 +2,9 @@
 //! section on the right, one after another in a scrolling column. A menu entry scrolls its
 //! section to the top, and the menu marks the section at the top as the column scrolls. A
 //! section is its title, a tag naming where its settings are kept, and its rows: each row's
-//! label over what it does, its control at the right, and the key it saves in the label's
-//! tooltip (a phone's rows share one card split by hairlines; the desktop's sit on the backdrop,
-//! each over a rule).
+//! label (over a few words on what it does, where that's needed), its control at the right, and
+//! the longer explanation and the key it saves in the label's tooltip (a phone's rows share one
+//! card split by hairlines; the desktop's sit on the backdrop, each over a rule).
 //!
 //! - **This device** (appearance, playback, playback languages, audio, subtitles, downloads,
 //!   storage, about) is the config file: one per computer, shared by every account signed in on it.
@@ -35,9 +35,7 @@
 //!
 //! On the desktop (not `layout::Size::Compact`) the page is Spotlight's (`docs/DESIGN.md`): a
 //! brand wash behind the top, the title and the search field, the menu at the left with each
-//! section's summary, the rows straight on the backdrop in a column of 760, and a preview pane
-//! beside it ([`preview`]) for the row under the pointer or the keyboard's focus. A window too
-//! narrow for the pane drops it, and the rows then say all of their description.
+//! section's name, and the rows straight on the backdrop in the column right of it.
 //!
 //! On a phone in portrait (`layout::Size::Compact`) the page is a list of the sections by
 //! store instead, each opening on a page of its own ([`Route::SettingsSection`]); the top bar's
@@ -47,8 +45,6 @@
 //! Tab (the menu, then the sections' controls, scrolling each into view, then the search field),
 //! Space or Enter on a menu entry, the arrows in a picker and Space on a switch, and Esc still
 //! goes back.
-
-mod preview;
 
 use std::path::Path;
 
@@ -183,17 +179,12 @@ const MENU_GAP_MIN: f32 = 24.;
 const COLUMN_READABLE_W: f32 = 280.;
 const RULE_X: f32 = 276.;
 const MENU_ROW_H: f32 = 42.;
-/// The column of rows: its left edge, its width, the least it shrinks to for the preview's
-/// sake, and what a row's highlight overhangs it by.
-const COLUMN_W: f32 = 760.;
-const COLUMN_MIN_W: f32 = 600.;
+/// The column of rows: its widest, and what a row's highlight overhangs it by.
+const COLUMN_MAX_W: f32 = 1100.;
 const BLEED: f32 = 12.;
 /// A row's height, and the room above and below its text.
 const ROW_H: f32 = 72.;
 const SPOT_ROW_PAD: f32 = 12.;
-/// The preview: its gap from the column and the least width it's worth drawing at.
-const PREVIEW_GAP: f32 = 56.;
-const PREVIEW_MIN_W: f32 = 320.;
 /// The room right of the page's content, and the search field's size.
 const SPOT_SIDE: f32 = 40.;
 const SEARCH_W: f32 = 360.;
@@ -211,18 +202,10 @@ const INFO_W: f32 = 220.;
 /// The icon disc before a section's name.
 const DISC: f32 = 40.;
 
-/// The widths of the column of rows and of the preview beside it, from the room right of the
-/// menu: the column at 760 where the preview gets at least 320, shrinking to 600 before the
-/// preview goes; with no room for the preview the column takes it all.
-fn columns(room: f32) -> (f32, Option<f32>) {
-    let both = room - PREVIEW_GAP;
-    if both >= COLUMN_W + PREVIEW_MIN_W {
-        (COLUMN_W, Some(both - COLUMN_W))
-    } else if both >= COLUMN_MIN_W + PREVIEW_MIN_W {
-        (both - PREVIEW_MIN_W, Some(PREVIEW_MIN_W))
-    } else {
-        (room, None)
-    }
+/// The width of the column of rows, from the room right of the menu: all of it, up to the width
+/// a row still reads across.
+fn column_width(room: f32) -> f32 {
+    room.clamp(0., COLUMN_MAX_W)
 }
 
 /// The search field's own id, so the shell and the tests can tell where the keyboard is.
@@ -258,6 +241,17 @@ impl Store {
             Store::Integrations => ICON_SYNC,
             Store::Server => ICON_DNS,
         }
+    }
+}
+
+/// The one line a group's first section opens with, saying what its tag can't: that the
+/// integrations are plugins on the server, and that the server's settings are shared. The
+/// device's tag ("This device") says it all, so it gets none.
+fn kept_line(store: Store) -> Option<String> {
+    match store {
+        Store::Device => None,
+        Store::Integrations => Some(tr!("settings-kept-in-integrations")),
+        Store::Server => Some(tr!("settings-kept-on-server")),
     }
 }
 
@@ -344,25 +338,6 @@ impl Section {
         }
     }
 
-    /// What the section has, under its title in a phone's list of sections.
-    fn summary(self) -> String {
-        match self {
-            Section::Appearance => tr!("settings-section-appearance-summary"),
-            Section::Playback => tr!("settings-section-playback-summary"),
-            Section::TrackLanguages => tr!("settings-section-track-languages-summary"),
-            Section::Audio => tr!("settings-section-audio-summary"),
-            Section::Subtitles => tr!("settings-section-subtitles-summary"),
-            Section::Downloads => tr!("settings-section-downloads-summary"),
-            Section::Storage => tr!("settings-section-storage-summary"),
-            Section::About => tr!("settings-section-about-summary"),
-            Section::SubtitleSync => tr!("settings-section-subtitle-sync-summary"),
-            Section::IntroSkipper => tr!("settings-section-intro-skipper-summary"),
-            Section::Account => tr!("settings-section-account-summary"),
-            Section::Languages => tr!("settings-section-languages-summary"),
-            Section::Home => tr!("settings-section-home-summary"),
-        }
-    }
-
     fn icon(self) -> MaterialIcon {
         match self {
             Section::Appearance => ICON_PALETTE,
@@ -382,19 +357,24 @@ impl Section {
     }
 }
 
-/// What a row shows besides its control: the setting's name, what it does (when it takes
-/// effect included), the key it saves, and the value that applies while the file doesn't have
-/// that key. [`row`] draws them around the control; the search reads them all.
+/// What a row shows besides its control: the setting's name, a few words on what it does, the
+/// longer explanation the name's tooltip carries, the key it saves, and the value that applies
+/// while the file doesn't have that key. [`row`] draws them around the control; the search
+/// reads them all.
 ///
-/// A row with no label is a note (only its description), and one with no description or key
-/// is information with nothing to change.
+/// A row with no label is a note (only its description). A setting's description is empty when
+/// its label says it all; a row with neither description nor key is information with nothing
+/// to change.
 ///
 /// The text is in the interface's language, so a row is made when it's drawn: one kept from an
 /// earlier frame would stay in the language it was made in.
 struct Row {
     section: Section,
     label: String,
+    /// What it does, in a few words, when the label doesn't say it: the detail has the rest.
     description: String,
+    /// The rest of the story, in the label's tooltip, for what a row can't say in a line.
+    detail: String,
     /// The config key, the server's field, or what the row is about when nothing is saved.
     key: &'static str,
     /// The value while the key is unset; empty for a row with nothing to save, and for the
@@ -402,55 +382,78 @@ struct Row {
     unset: String,
 }
 
-fn language_row() -> Row {
-    Row {
-        section: Section::Appearance,
-        label: tr!("settings-language"),
-        description: tr!("settings-language-description"),
-        key: "language",
-        unset: tr!("settings-language-unset"),
+impl Row {
+    /// The longer explanation for the label's tooltip, for a row whose description only hints.
+    fn with_detail(self, detail: String) -> Self {
+        Self { detail, ..self }
     }
+}
+
+/// A row for a setting: its name, a few words on what it does, the key it saves and the value
+/// while the key is unset.
+fn setting(section: Section, label: String, description: String, key: &'static str, unset: String) -> Row {
+    Row {
+        section,
+        label,
+        description,
+        detail: String::new(),
+        key,
+        unset,
+    }
+}
+
+/// A row whose label says it all: no description, just the control and, on hover, the detail
+/// and the key.
+fn plain(section: Section, label: String, key: &'static str, unset: String) -> Row {
+    setting(section, label, String::new(), key, unset)
+}
+
+fn language_row() -> Row {
+    plain(
+        Section::Appearance,
+        tr!("settings-language"),
+        "language",
+        tr!("settings-language-unset"),
+    )
+    .with_detail(tr!("settings-language-detail"))
 }
 fn theme_row() -> Row {
-    Row {
-        section: Section::Appearance,
-        label: tr!("settings-theme"),
-        description: tr!("settings-theme-description"),
-        key: "theme",
-        unset: tr!("settings-theme-unset"),
-    }
+    plain(
+        Section::Appearance,
+        tr!("settings-theme"),
+        "theme",
+        tr!("settings-theme-unset"),
+    )
+    .with_detail(tr!("settings-theme-detail"))
 }
 fn text_size_row() -> Row {
-    Row {
-        section: Section::Appearance,
-        label: tr!("settings-text-size"),
-        description: tr!("settings-text-size-description"),
-        key: "text_size",
-        unset: tr!("settings-text-size-unset"),
-    }
+    plain(
+        Section::Appearance,
+        tr!("settings-text-size"),
+        "text_size",
+        tr!("settings-text-size-unset"),
+    )
+    .with_detail(tr!("settings-text-size-detail"))
 }
 fn animations_row() -> Row {
-    Row {
-        section: Section::Appearance,
-        label: tr!("settings-animations"),
-        description: tr!("settings-animations-description"),
-        key: "animations",
-        unset: tr!("settings-animations-unset"),
-    }
+    plain(
+        Section::Appearance,
+        tr!("settings-animations"),
+        "animations",
+        tr!("settings-animations-unset"),
+    )
+    .with_detail(tr!("settings-animations-detail"))
 }
 
 fn spoilers_row() -> Row {
-    Row {
-        section: Section::Appearance,
-        label: tr!("settings-spoilers"),
-        description: tr!("settings-spoilers-description"),
-        key: "hide_spoilers",
-        unset: tr!("settings-spoilers-unset"),
-    }
-}
-
-fn tracks_note_row() -> Row {
-    note_row(Section::Playback, tr!("settings-tracks-note"))
+    setting(
+        Section::Appearance,
+        tr!("settings-spoilers"),
+        tr!("settings-spoilers-description"),
+        "hide_spoilers",
+        tr!("settings-spoilers-unset"),
+    )
+    .with_detail(tr!("settings-spoilers-detail"))
 }
 
 fn track_languages_note_row() -> Row {
@@ -458,13 +461,13 @@ fn track_languages_note_row() -> Row {
 }
 
 fn known_languages_row() -> Row {
-    Row {
-        section: Section::TrackLanguages,
-        label: tr!("settings-known-languages"),
-        description: tr!("settings-known-languages-description"),
-        key: "track_languages.known",
-        unset: String::new(),
-    }
+    setting(
+        Section::TrackLanguages,
+        tr!("settings-known-languages"),
+        tr!("settings-known-languages-description"),
+        "track_languages.known",
+        String::new(),
+    )
 }
 
 // The three media types the track defaults are kept for.
@@ -489,64 +492,57 @@ fn track_languages_row(kind: MediaKind) -> Row {
             "track_languages.anime.audio, track_languages.anime.subtitles",
         ),
     };
-    Row {
-        section: Section::TrackLanguages,
+    setting(
+        Section::TrackLanguages,
         label,
         description,
         key,
-        unset: tr!("settings-track-language-server"),
-    }
+        tr!("settings-track-language-server"),
+    )
 }
 fn autoplay_row() -> Row {
-    Row {
-        section: Section::Playback,
-        label: tr!("settings-autoplay"),
-        description: tr!("settings-autoplay-description"),
-        key: "autoplay_next_episode",
-        unset: tr!("settings-autoplay-unset"),
-    }
+    plain(
+        Section::Playback,
+        tr!("settings-autoplay"),
+        "autoplay_next_episode",
+        tr!("settings-autoplay-unset"),
+    )
 }
 /// One row per kind of segment: what to do when it starts.
 fn skip_row(kind: SegmentKind) -> Row {
-    let (label, description, key, unset) = match kind {
+    let (label, key, unset, detail) = match kind {
         SegmentKind::Intro => (
             tr!("settings-skip-intro"),
-            tr!("settings-skip-intro-description"),
             "skip_actions.intro",
             tr!("settings-skip-intro-unset"),
+            tr!("settings-skip-detail"),
         ),
         SegmentKind::Recap => (
             tr!("settings-skip-recap"),
-            tr!("settings-skip-recap-description"),
             "skip_actions.recap",
             tr!("settings-skip-recap-unset"),
+            tr!("settings-skip-detail"),
         ),
         SegmentKind::Preview => (
             tr!("settings-skip-preview"),
-            tr!("settings-skip-preview-description"),
             "skip_actions.preview",
             tr!("settings-skip-preview-unset"),
+            tr!("settings-skip-detail"),
         ),
         SegmentKind::Commercial => (
             tr!("settings-skip-commercial"),
-            tr!("settings-skip-commercial-description"),
             "skip_actions.commercial",
             tr!("settings-skip-commercial-unset"),
+            tr!("settings-skip-detail"),
         ),
         SegmentKind::Outro => (
             tr!("settings-skip-credits"),
-            tr!("settings-skip-credits-description"),
             "skip_actions.outro",
             tr!("settings-skip-credits-unset"),
+            tr!("settings-skip-credits-detail"),
         ),
     };
-    Row {
-        section: Section::IntroSkipper,
-        label,
-        description,
-        key,
-        unset,
-    }
+    plain(Section::IntroSkipper, label, key, unset).with_detail(detail)
 }
 const SKIP_KINDS: [SegmentKind; 5] = [
     SegmentKind::Intro,
@@ -556,289 +552,284 @@ const SKIP_KINDS: [SegmentKind; 5] = [
     SegmentKind::Outro,
 ];
 fn seek_step_row() -> Row {
-    Row {
-        section: Section::Playback,
-        label: tr!("settings-seek-step"),
-        description: tr!("settings-seek-step-description"),
-        key: "seek_step",
-        unset: tr!("settings-seek-step-unset"),
-    }
+    setting(
+        Section::Playback,
+        tr!("settings-seek-step"),
+        tr!("settings-seek-step-description"),
+        "seek_step",
+        tr!("settings-seek-step-unset"),
+    )
+    .with_detail(tr!("settings-seek-step-detail"))
 }
 fn default_speed_row() -> Row {
-    Row {
-        section: Section::Playback,
-        label: tr!("settings-default-speed"),
-        description: tr!("settings-default-speed-description"),
-        key: "default_speed",
-        unset: tr!("settings-default-speed-unset"),
-    }
+    plain(
+        Section::Playback,
+        tr!("settings-default-speed"),
+        "default_speed",
+        tr!("settings-default-speed-unset"),
+    )
+    .with_detail(tr!("settings-default-speed-detail"))
 }
 fn bitrate_row() -> Row {
-    Row {
-        section: Section::Playback,
-        label: tr!("settings-bitrate"),
-        description: tr!("settings-bitrate-description"),
-        key: "max_streaming_bitrate",
-        unset: tr!("settings-bitrate-unset"),
-    }
+    setting(
+        Section::Playback,
+        tr!("settings-bitrate"),
+        tr!("settings-bitrate-description"),
+        "max_streaming_bitrate",
+        tr!("settings-bitrate-unset"),
+    )
+    .with_detail(tr!("settings-bitrate-detail"))
 }
 fn cast_bitrate_row() -> Row {
-    Row {
-        section: Section::Playback,
-        label: tr!("settings-cast-bitrate"),
-        description: tr!("settings-cast-bitrate-description"),
-        key: "cast_max_bitrate",
-        unset: tr!("settings-cast-bitrate-unset"),
-    }
+    setting(
+        Section::Playback,
+        tr!("settings-cast-bitrate"),
+        tr!("settings-cast-bitrate-description"),
+        "cast_max_bitrate",
+        tr!("settings-cast-bitrate-unset"),
+    )
+    .with_detail(tr!("settings-cast-bitrate-detail"))
 }
 fn player_row() -> Row {
-    Row {
-        section: Section::Playback,
-        label: tr!("settings-player"),
-        description: tr!("settings-player-description"),
-        key: "android_player",
-        unset: tr!("settings-player-unset"),
-    }
+    plain(
+        Section::Playback,
+        tr!("settings-player"),
+        "android_player",
+        tr!("settings-player-unset"),
+    )
+    .with_detail(tr!("settings-player-detail"))
 }
 fn hevc_row() -> Row {
-    Row {
-        section: Section::Playback,
-        label: tr!("settings-hevc"),
-        description: tr!("settings-hevc-description"),
-        key: "prefer_hevc",
-        unset: tr!("settings-hevc-unset"),
-    }
+    plain(
+        Section::Playback,
+        tr!("settings-hevc"),
+        "prefer_hevc",
+        tr!("settings-hevc-unset"),
+    )
+    .with_detail(tr!("settings-hevc-detail"))
 }
 
 fn audio_device_row() -> Row {
-    Row {
-        section: Section::Audio,
-        label: tr!("settings-audio-device"),
-        description: tr!("settings-audio-device-description"),
-        key: "audio_device",
-        unset: tr!("settings-audio-device-unset"),
-    }
+    plain(
+        Section::Audio,
+        tr!("settings-audio-device"),
+        "audio_device",
+        tr!("settings-audio-device-unset"),
+    )
+    .with_detail(tr!("settings-audio-device-detail"))
 }
 
 fn audio_channels_row() -> Row {
-    Row {
-        section: Section::Audio,
-        label: tr!("settings-audio-channels"),
-        description: tr!("settings-audio-channels-description"),
-        key: "audio_channels",
-        unset: tr!("settings-audio-channels-unset"),
-    }
+    plain(
+        Section::Audio,
+        tr!("settings-audio-channels"),
+        "audio_channels",
+        tr!("settings-audio-channels-unset"),
+    )
+    .with_detail(tr!("settings-audio-channels-detail"))
 }
 
 fn passthrough_ac3_row() -> Row {
-    Row {
-        section: Section::Audio,
-        label: tr!("settings-passthrough-ac3"),
-        description: tr!("settings-passthrough-ac3-description"),
-        key: "passthrough_ac3",
-        unset: tr!("settings-passthrough-unset"),
-    }
+    plain(
+        Section::Audio,
+        tr!("settings-passthrough-ac3"),
+        "passthrough_ac3",
+        tr!("settings-passthrough-unset"),
+    )
+    .with_detail(tr!("settings-passthrough-ac3-detail"))
 }
 fn passthrough_eac3_row() -> Row {
-    Row {
-        section: Section::Audio,
-        label: tr!("settings-passthrough-eac3"),
-        description: tr!("settings-passthrough-eac3-description"),
-        key: "passthrough_eac3",
-        unset: tr!("settings-passthrough-unset"),
-    }
+    plain(
+        Section::Audio,
+        tr!("settings-passthrough-eac3"),
+        "passthrough_eac3",
+        tr!("settings-passthrough-unset"),
+    )
+    .with_detail(tr!("settings-passthrough-eac3-detail"))
 }
 fn passthrough_dts_row() -> Row {
-    Row {
-        section: Section::Audio,
-        label: tr!("settings-passthrough-dts"),
-        description: tr!("settings-passthrough-dts-description"),
-        key: "passthrough_dts",
-        unset: tr!("settings-passthrough-unset"),
-    }
+    plain(
+        Section::Audio,
+        tr!("settings-passthrough-dts"),
+        "passthrough_dts",
+        tr!("settings-passthrough-unset"),
+    )
+    .with_detail(tr!("settings-passthrough-dts-detail"))
 }
 fn passthrough_dts_hd_row() -> Row {
-    Row {
-        section: Section::Audio,
-        label: tr!("settings-passthrough-dts-hd"),
-        description: tr!("settings-passthrough-dts-hd-description"),
-        key: "passthrough_dts_hd",
-        unset: tr!("settings-passthrough-unset"),
-    }
+    plain(
+        Section::Audio,
+        tr!("settings-passthrough-dts-hd"),
+        "passthrough_dts_hd",
+        tr!("settings-passthrough-unset"),
+    )
+    .with_detail(tr!("settings-passthrough-dts-hd-detail"))
 }
 fn passthrough_truehd_row() -> Row {
-    Row {
-        section: Section::Audio,
-        label: tr!("settings-passthrough-truehd"),
-        description: tr!("settings-passthrough-truehd-description"),
-        key: "passthrough_truehd",
-        unset: tr!("settings-passthrough-unset"),
-    }
+    plain(
+        Section::Audio,
+        tr!("settings-passthrough-truehd"),
+        "passthrough_truehd",
+        tr!("settings-passthrough-unset"),
+    )
+    .with_detail(tr!("settings-passthrough-truehd-detail"))
 }
 fn audio_exclusive_row() -> Row {
-    Row {
-        section: Section::Audio,
-        label: tr!("settings-audio-exclusive"),
-        description: tr!("settings-audio-exclusive-description"),
-        key: "audio_exclusive",
-        unset: tr!("settings-audio-exclusive-unset"),
-    }
+    plain(
+        Section::Audio,
+        tr!("settings-audio-exclusive"),
+        "audio_exclusive",
+        tr!("settings-audio-exclusive-unset"),
+    )
+    .with_detail(tr!("settings-audio-exclusive-detail"))
 }
 
 fn subtitles_note_row() -> Row {
     note_row(Section::Subtitles, tr!("settings-subtitles-note"))
 }
-fn subtitle_tracks_note_row() -> Row {
-    note_row(Section::Subtitles, tr!("settings-subtitle-tracks-note"))
-}
 fn subtitle_color_row() -> Row {
-    Row {
-        section: Section::Subtitles,
-        label: tr!("settings-subtitle-color"),
-        description: tr!("settings-subtitle-color-description"),
-        key: "subtitle_color",
-        unset: tr!("settings-subtitle-color-unset"),
-    }
+    plain(
+        Section::Subtitles,
+        tr!("settings-subtitle-color"),
+        "subtitle_color",
+        tr!("settings-subtitle-color-unset"),
+    )
+    .with_detail(tr!("settings-subtitle-color-detail"))
 }
 fn subtitle_style_row() -> Row {
-    Row {
-        section: Section::Subtitles,
-        label: tr!("settings-subtitle-style"),
-        description: tr!("settings-subtitle-style-description"),
-        key: "subtitle_style",
-        unset: tr!("settings-subtitle-style-unset"),
-    }
+    plain(
+        Section::Subtitles,
+        tr!("settings-subtitle-style"),
+        "subtitle_style",
+        tr!("settings-subtitle-style-unset"),
+    )
+    .with_detail(tr!("settings-subtitle-style-detail"))
 }
 fn subtitle_size_row() -> Row {
-    Row {
-        section: Section::Subtitles,
-        label: tr!("settings-subtitle-size"),
-        description: tr!("settings-subtitle-size-description"),
-        key: "subtitle_scale",
-        unset: tr!("settings-subtitle-size-unset"),
-    }
+    setting(
+        Section::Subtitles,
+        tr!("settings-subtitle-size"),
+        tr!("settings-subtitle-size-description"),
+        "subtitle_scale",
+        tr!("settings-subtitle-size-unset"),
+    )
+    .with_detail(tr!("settings-subtitle-size-detail"))
 }
 
 fn subtitle_position_row() -> Row {
-    Row {
-        section: Section::Subtitles,
-        label: tr!("settings-subtitle-position"),
-        description: tr!("settings-subtitle-position-description"),
-        key: "subtitle_position",
-        unset: tr!("settings-subtitle-position-unset"),
-    }
+    plain(
+        Section::Subtitles,
+        tr!("settings-subtitle-position"),
+        "subtitle_position",
+        tr!("settings-subtitle-position-unset"),
+    )
+    .with_detail(tr!("settings-subtitle-position-detail"))
 }
 
 /// The LAPSE plugin's state, with *Check again* beside it. Nothing is saved, so no key.
 fn subtitle_sync_row() -> Row {
-    Row {
-        section: Section::SubtitleSync,
-        label: tr!("settings-subtitle-sync"),
-        description: tr!("settings-subtitle-sync-description"),
-        key: "",
-        unset: String::new(),
-    }
+    plain(Section::SubtitleSync, tr!("settings-subtitle-sync"), "", String::new())
+        .with_detail(tr!("settings-subtitle-sync-detail"))
 }
 fn subtitle_sync_guide_row() -> Row {
-    Row {
-        section: Section::SubtitleSync,
-        label: tr!("settings-subtitle-sync-guide"),
-        description: tr!("settings-subtitle-sync-guide-description"),
-        key: "",
-        unset: String::new(),
-    }
+    plain(
+        Section::SubtitleSync,
+        tr!("settings-subtitle-sync-guide"),
+        "",
+        String::new(),
+    )
 }
 
 /// The Intro Skipper plugin's state, with *Refresh* and *Open Jellyfin* beside it. Nothing is
 /// saved, so no key: the skip choices under it save the config's own preferences.
 fn intro_skipper_row() -> Row {
-    Row {
-        section: Section::IntroSkipper,
-        label: tr!("settings-intro-skipper"),
-        description: tr!("settings-intro-skipper-description"),
-        key: "",
-        unset: String::new(),
-    }
+    plain(Section::IntroSkipper, tr!("settings-intro-skipper"), "", String::new())
+        .with_detail(tr!("settings-intro-skipper-detail"))
 }
 fn intro_skipper_guide_row() -> Row {
-    Row {
-        section: Section::IntroSkipper,
-        label: tr!("settings-intro-skipper-guide"),
-        description: tr!("settings-intro-skipper-guide-description"),
-        key: "",
-        unset: String::new(),
-    }
+    setting(
+        Section::IntroSkipper,
+        tr!("settings-intro-skipper-guide"),
+        tr!("settings-intro-skipper-guide-description"),
+        "",
+        String::new(),
+    )
 }
 fn subtitle_sync_auto_select_row() -> Row {
-    Row {
-        section: Section::SubtitleSync,
-        label: tr!("settings-subtitle-sync-auto-select"),
-        description: tr!("settings-subtitle-sync-auto-select-description"),
-        key: "subtitle_sync_auto_select",
-        unset: tr!("settings-subtitle-sync-auto-select-unset"),
-    }
+    setting(
+        Section::SubtitleSync,
+        tr!("settings-subtitle-sync-auto-select"),
+        tr!("settings-subtitle-sync-auto-select-description"),
+        "subtitle_sync_auto_select",
+        tr!("settings-subtitle-sync-auto-select-unset"),
+    )
+    .with_detail(tr!("settings-subtitle-sync-auto-select-detail"))
 }
 fn subtitle_sync_reset_delay_row() -> Row {
-    Row {
-        section: Section::SubtitleSync,
-        label: tr!("settings-subtitle-sync-reset-delay"),
-        description: tr!("settings-subtitle-sync-reset-delay-description"),
-        key: "subtitle_sync_reset_delay",
-        unset: tr!("settings-subtitle-sync-reset-delay-unset"),
-    }
+    plain(
+        Section::SubtitleSync,
+        tr!("settings-subtitle-sync-reset-delay"),
+        "subtitle_sync_reset_delay",
+        tr!("settings-subtitle-sync-reset-delay-unset"),
+    )
+    .with_detail(tr!("settings-subtitle-sync-reset-delay-detail"))
 }
 
 fn wifi_only_row() -> Row {
-    Row {
-        section: Section::Downloads,
-        label: tr!("settings-wifi-only"),
-        description: tr!("settings-wifi-only-description"),
-        key: "download_wifi_only",
-        unset: tr!("settings-wifi-only-unset"),
-    }
+    plain(
+        Section::Downloads,
+        tr!("settings-wifi-only"),
+        "download_wifi_only",
+        tr!("settings-wifi-only-unset"),
+    )
+    .with_detail(tr!("settings-wifi-only-detail"))
 }
 /// Its smaller line shows the folder, as the storage rows do.
 fn downloads_folder_row() -> Row {
-    Row {
-        section: Section::Downloads,
-        label: tr!("settings-downloads-folder"),
-        description: tr!("settings-downloads-folder-description"),
-        key: "",
-        unset: String::new(),
-    }
+    setting(
+        Section::Downloads,
+        tr!("settings-downloads-folder"),
+        tr!("settings-downloads-folder-description"),
+        "",
+        String::new(),
+    )
+    .with_detail(tr!("settings-downloads-folder-detail"))
 }
 
 /// The storage rows' smaller line shows the folder, which [`SettingsPage::storage`] fills in.
 fn image_cache_row() -> Row {
-    Row {
-        section: Section::Storage,
-        label: tr!("settings-image-cache"),
-        description: tr!("settings-image-cache-description"),
-        key: "",
-        unset: String::new(),
-    }
+    setting(
+        Section::Storage,
+        tr!("settings-image-cache"),
+        tr!("settings-image-cache-description"),
+        "",
+        String::new(),
+    )
+    .with_detail(tr!("settings-image-cache-detail"))
 }
 fn logs_row() -> Row {
-    Row {
-        section: Section::Storage,
-        label: tr!("settings-logs"),
-        description: tr!("settings-logs-description"),
-        key: "",
-        unset: String::new(),
-    }
+    setting(
+        Section::Storage,
+        tr!("settings-logs"),
+        tr!("settings-logs-description"),
+        "",
+        String::new(),
+    )
+    .with_detail(tr!("settings-logs-detail"))
 }
 
 fn version_row() -> Row {
     info_row(Section::About, tr!("settings-version"))
 }
 fn check_for_updates_row() -> Row {
-    Row {
-        section: Section::About,
-        label: tr!("settings-check-for-updates"),
-        description: tr!("settings-check-for-updates-description"),
-        key: "check_for_updates",
-        unset: tr!("settings-check-for-updates-unset"),
-    }
+    setting(
+        Section::About,
+        tr!("settings-check-for-updates"),
+        tr!("settings-check-for-updates-description"),
+        "check_for_updates",
+        tr!("settings-check-for-updates-unset"),
+    )
+    .with_detail(tr!("settings-check-for-updates-detail"))
 }
 
 fn user_row() -> Row {
@@ -858,68 +849,68 @@ fn languages_note_row() -> Row {
     note_row(Section::Languages, tr!("settings-languages-note"))
 }
 fn audio_language_row() -> Row {
-    Row {
-        section: Section::Languages,
-        label: tr!("settings-audio-language"),
-        description: tr!("settings-audio-language-description"),
-        key: "AudioLanguagePreference",
-        unset: String::new(),
-    }
+    plain(
+        Section::Languages,
+        tr!("settings-audio-language"),
+        "AudioLanguagePreference",
+        String::new(),
+    )
 }
 fn play_default_audio_row() -> Row {
-    Row {
-        section: Section::Languages,
-        label: tr!("settings-play-default-audio"),
-        description: tr!("settings-play-default-audio-description"),
-        key: "PlayDefaultAudioTrack",
-        unset: String::new(),
-    }
+    setting(
+        Section::Languages,
+        tr!("settings-play-default-audio"),
+        tr!("settings-play-default-audio-description"),
+        "PlayDefaultAudioTrack",
+        String::new(),
+    )
 }
 fn remember_audio_row() -> Row {
-    Row {
-        section: Section::Languages,
-        label: tr!("settings-remember-audio"),
-        description: tr!("settings-remember-audio-description"),
-        key: "RememberAudioSelections",
-        unset: String::new(),
-    }
+    setting(
+        Section::Languages,
+        tr!("settings-remember-audio"),
+        tr!("settings-remember-audio-description"),
+        "RememberAudioSelections",
+        String::new(),
+    )
 }
 fn subtitle_language_row() -> Row {
-    Row {
-        section: Section::Languages,
-        label: tr!("settings-subtitle-language"),
-        description: tr!("settings-subtitle-language-description"),
-        key: "SubtitleLanguagePreference",
-        unset: String::new(),
-    }
+    setting(
+        Section::Languages,
+        tr!("settings-subtitle-language"),
+        tr!("settings-subtitle-language-description"),
+        "SubtitleLanguagePreference",
+        String::new(),
+    )
 }
 fn subtitle_mode_row() -> Row {
-    Row {
-        section: Section::Languages,
-        label: tr!("settings-subtitle-mode"),
-        description: tr!("settings-subtitle-mode-description"),
-        key: "SubtitleMode",
-        unset: String::new(),
-    }
+    setting(
+        Section::Languages,
+        tr!("settings-subtitle-mode"),
+        tr!("settings-subtitle-mode-description"),
+        "SubtitleMode",
+        String::new(),
+    )
+    .with_detail(tr!("settings-subtitle-mode-detail"))
 }
 fn remember_subtitles_row() -> Row {
-    Row {
-        section: Section::Languages,
-        label: tr!("settings-remember-subtitles"),
-        description: tr!("settings-remember-subtitles-description"),
-        key: "RememberSubtitleSelections",
-        unset: String::new(),
-    }
+    setting(
+        Section::Languages,
+        tr!("settings-remember-subtitles"),
+        tr!("settings-remember-subtitles-description"),
+        "RememberSubtitleSelections",
+        String::new(),
+    )
 }
 
 fn hide_played_in_latest_row() -> Row {
-    Row {
-        section: Section::Home,
-        label: tr!("settings-hide-played-in-latest"),
-        description: tr!("settings-hide-played-in-latest-description"),
-        key: "HidePlayedInLatest",
-        unset: String::new(),
-    }
+    setting(
+        Section::Home,
+        tr!("settings-hide-played-in-latest"),
+        tr!("settings-hide-played-in-latest-description"),
+        "HidePlayedInLatest",
+        String::new(),
+    )
 }
 // No settings of our own for these: the web client's profile decides.
 fn home_sections_note_row() -> Row {
@@ -935,7 +926,6 @@ fn all_rows() -> Vec<Row> {
         animations_row(),
         spoilers_row(),
         language_row(),
-        tracks_note_row(),
         known_languages_row(),
         track_languages_note_row(),
         autoplay_row(),
@@ -959,7 +949,6 @@ fn all_rows() -> Vec<Row> {
         passthrough_truehd_row(),
         audio_exclusive_row(),
         subtitles_note_row(),
-        subtitle_tracks_note_row(),
         subtitle_color_row(),
         subtitle_style_row(),
         subtitle_size_row(),
@@ -1051,6 +1040,7 @@ fn note_row(section: Section, description: String) -> Row {
         section,
         label: String::new(),
         description,
+        detail: String::new(),
         key: "",
         unset: String::new(),
     }
@@ -1062,6 +1052,7 @@ fn info_row(section: Section, label: String) -> Row {
         section,
         label,
         description: String::new(),
+        detail: String::new(),
         key: "",
         unset: String::new(),
     }
@@ -1074,6 +1065,7 @@ fn section_row(section: Section) -> Row {
         section,
         label: String::new(),
         description: String::new(),
+        detail: String::new(),
         key: "",
         unset: String::new(),
     }
@@ -1091,7 +1083,8 @@ impl Search {
     }
 
     /// Whether `row` is shown: always without a search, otherwise when every word typed is in
-    /// its store's or section's title, its label, its description or its key, ignoring case.
+    /// its store's or section's title, its label, its description, its tooltip or its key,
+    /// ignoring case.
     fn shows(&self, row: &Row) -> bool {
         if !self.active() {
             return true;
@@ -1101,6 +1094,7 @@ impl Search {
             row.section.title(),
             row.label.clone(),
             row.description.clone(),
+            row.detail.clone(),
             row.key.to_owned(),
         ]
         .join(" ")
@@ -1164,14 +1158,6 @@ pub struct SettingsPage {
     /// A save failed and no save has worked since: the toast was raised, so the next failure
     /// doesn't raise another.
     save_failed: bool,
-    /// The desktop's preview pane: the row it shows (the one last pointed at or focused, else the
-    /// open section's first), the rows of the frame before, who had the pointer and the focus
-    /// then (a change picks the row), and the choice the pointer is over in the pane.
-    selected: Option<preview::RowId>,
-    rows: Vec<preview::Entry>,
-    last_hover: Option<preview::RowId>,
-    last_focus: Option<preview::RowId>,
-    choice_hover: Option<usize>,
     /// The search field takes the keyboard when it draws next (Ctrl/Cmd+F).
     want_field_focus: bool,
 }
@@ -1339,11 +1325,6 @@ impl SettingsPage {
             push: None,
             unsaved: false,
             save_failed: false,
-            selected: None,
-            rows: Vec::new(),
-            last_hover: None,
-            last_focus: None,
-            choice_hover: None,
             want_field_focus: false,
         }
     }
@@ -1405,7 +1386,6 @@ impl SettingsPage {
             return;
         }
         self.section = section;
-        self.selected = None;
         self.scroll_to = Some(section);
         self.arriving = Some((section, ctx.input(|input| input.time)));
         self.search.text.clear();
@@ -1421,10 +1401,6 @@ impl SettingsPage {
             }
         }
         let marked = self.arriving.map_or(top, |(section, _)| section);
-        if marked != self.section {
-            // The preview goes back to the open section's first row.
-            self.selected = None;
-        }
         self.section = marked;
     }
 
@@ -1541,29 +1517,20 @@ impl SettingsPage {
         let status = self.lapse.text();
         let busy = self.lapse.checking();
         let mut again = false;
-        self::row(
-            ui,
-            row,
-            None,
-            Control {
-                width: PICKER_W,
-                choices: None,
-            },
-            |ui| {
-                ui.allocate_ui_with_layout(vec2(PICKER_W, 0.), egui::Layout::right_to_left(Align::Center), |ui| {
-                    let label = tr!("settings-subtitle-sync-check-again");
-                    ui.add_enabled_ui(!busy, |ui| {
-                        again = RoundButton::icon(ICON_REFRESH, &label)
-                            .size(30., 18.)
-                            .tooltip(&label)
-                            .show(ui)
-                            .clicked();
-                    });
-                    ui.add_space(SPACE.sm);
-                    ui.label(RichText::new(status.as_str()).font(text::font(ui, "sm")).color(colour));
+        self::row(ui, row, None, Control { width: PICKER_W }, |ui| {
+            ui.allocate_ui_with_layout(vec2(PICKER_W, 0.), egui::Layout::right_to_left(Align::Center), |ui| {
+                let label = tr!("settings-subtitle-sync-check-again");
+                ui.add_enabled_ui(!busy, |ui| {
+                    again = RoundButton::icon(ICON_REFRESH, &label)
+                        .size(30., 18.)
+                        .tooltip(&label)
+                        .show(ui)
+                        .clicked();
                 });
-            },
-        );
+                ui.add_space(SPACE.sm);
+                ui.label(RichText::new(status.as_str()).font(text::font(ui, "sm")).color(colour));
+            });
+        });
         if again {
             self.check_lapse(cx);
         }
@@ -1579,21 +1546,12 @@ impl SettingsPage {
         if !self.search.shows(&row) {
             return;
         }
-        self::row(
-            ui,
-            row,
-            None,
-            Control {
-                width: PICKER_W,
-                choices: None,
-            },
-            |ui| {
-                ui.hyperlink_to(
-                    tr!("settings-subtitle-sync-guide-open"),
-                    crate::views::subtitle_sync::LAPSE_GUIDE,
-                );
-            },
-        );
+        self::row(ui, row, None, Control { width: PICKER_W }, |ui| {
+            ui.hyperlink_to(
+                tr!("settings-subtitle-sync-guide-open"),
+                crate::views::subtitle_sync::LAPSE_GUIDE,
+            );
+        });
     }
 
     /// The outcome of [`SettingsPage::job`], as a toast.
@@ -1689,8 +1647,7 @@ impl Page for SettingsPage {
 
 impl SettingsPage {
     /// The desktop's page, Spotlight's: the brand wash, the title and the search field, the menu,
-    /// the column of rows and the preview beside it. The preview is drawn first and the field
-    /// last, so Tab goes through the menu and the rows and ends in the field.
+    /// and the column of rows.
     fn spotlight(&mut self, ui: &mut Ui, cx: &mut PageCx, rect: Rect) {
         let tokens = theme::tokens_of(ui);
         let band = Rect::from_min_size(rect.min, vec2(rect.width(), BAND_H));
@@ -1708,21 +1665,9 @@ impl SettingsPage {
         let right = rect.right() - SPOT_SIDE;
         let gap = (right - rect.left() - MENU_X - MENU_W - COLUMN_READABLE_W).clamp(MENU_GAP_MIN, MENU_GAP);
         let left = rect.left() + MENU_X + MENU_W + gap;
-        let (column_w, preview_w) = columns((right - left).max(0.));
+        let column_w = column_width((right - left).max(0.));
         let top = rect.top() + SPOT_TOP;
         let bottom = (rect.bottom() - PAGE_PADDING).max(top);
-
-        // What the rows drew last frame says which one the pane shows.
-        let rows = std::mem::take(&mut self.rows);
-        let selected = self.pick_row(&rows);
-        preview::begin(ui.ctx(), preview_w.is_some(), selected.clone());
-        if preview_w.is_some()
-            && let Some(entry) = selected.and_then(|id| rows.iter().find(|entry| entry.id() == id))
-        {
-            let pane_left = left + column_w + PREVIEW_GAP;
-            let pane = Rect::from_min_max(pos2(pane_left, top + 8.), pos2(right, bottom));
-            preview::show(ui, pane, entry, &self.config, &mut self.choice_hover);
-        }
 
         let menu = Rect::from_min_max(
             pos2(rect.left() + MENU_X, top),
@@ -1736,37 +1681,6 @@ impl SettingsPage {
             self.content(ui, cx, Some(column_w));
         });
         self.search_field(ui, rect, right);
-        self.rows = preview::finish(ui.ctx());
-        if self.rows.is_empty() {
-            // The first frame has no rows to preview yet.
-            ui.ctx().request_repaint();
-        }
-    }
-
-    /// The row the preview shows: the one last pointed at or focused (a change of either picks
-    /// it), else the open section's first, or the first found while searching. `rows` are the
-    /// last frame's.
-    fn pick_row(&mut self, rows: &[preview::Entry]) -> Option<preview::RowId> {
-        let hovered = rows.iter().find(|entry| entry.hovered).map(preview::Entry::id);
-        let focused = rows.iter().find(|entry| entry.focused).map(preview::Entry::id);
-        if focused != self.last_focus {
-            if focused.is_some() {
-                self.selected = focused.clone();
-            }
-            self.last_focus = focused;
-        } else if hovered != self.last_hover && hovered.is_some() {
-            self.selected = hovered.clone();
-        }
-        self.last_hover = hovered;
-        let searching = self.search.active();
-        self.selected
-            .clone()
-            .filter(|id| rows.iter().any(|entry| entry.id() == *id))
-            .or_else(|| {
-                rows.iter()
-                    .find(|entry| searching || entry.section == self.section)
-                    .map(preview::Entry::id)
-            })
     }
 
     /// The search field: a pill 42 tall at the right of the title, with the search icon in it and
@@ -1918,8 +1832,8 @@ impl SettingsPage {
     }
 
     /// Every section with a row the search finds (all of them without a search), and the
-    /// section a menu entry asked for scrolled to the top. The first section of each store says
-    /// what keeping them there means. Returns where each section starts: the page's padding
+    /// section a menu entry asked for scrolled to the top. The first server section says what
+    /// keeping them on the server means. Returns where each section starts: the page's padding
     /// above the first one, otherwise the gap above its title.
     fn sections(&mut self, ui: &mut Ui, cx: &mut PageCx, pad: f32, spotlight: bool) -> Vec<(Section, f32)> {
         // The rows only matter while they're being searched through.
@@ -1951,7 +1865,7 @@ impl SettingsPage {
             let first_of_store = store != Some(section.store());
             store = Some(section.store());
             if spotlight {
-                self.spotlight_heading(ui, cx, section);
+                self.spotlight_heading(ui, cx, section, first_of_store);
                 ui.add_space(SPOT_HEADING_GAP);
             } else {
                 self.heading(ui, cx, section, first_of_store);
@@ -1976,8 +1890,9 @@ impl SettingsPage {
     }
 
     /// A section's title with a tag naming its group, so device settings, integrations and the
-    /// server account can't be mistaken for each other, and, when `explain`, a line saying what
-    /// that means (with how saving to the server is going).
+    /// server account can't be mistaken for each other, and, on the first section of each group,
+    /// the one thing the tag can't say ([`kept_line`], with how saving to the server is going).
+    /// The device's tag says it all, so it gets no line.
     fn heading(&self, ui: &mut Ui, cx: &PageCx, section: Section, explain: bool) {
         let store = section.store();
         let store_title = store.title();
@@ -1986,23 +1901,12 @@ impl SettingsPage {
             ui.add_space(SPACE.xs);
             pill::icon_tag(ui, store.icon(), &store_title);
         });
-        if !explain {
+        let line = kept_line(store).filter(|_| explain);
+        let Some(line) = line else {
             return;
-        }
-        let description = match store {
-            Store::Device => tr!("settings-kept-on-device"),
-            Store::Integrations => tr!("settings-kept-in-integrations"),
-            Store::Server => {
-                let session = &cx.services.session;
-                let user = session.user.name.as_str();
-                match session.server.server_name.as_deref() {
-                    Some(server) => tr!("settings-kept-in-account-on", user = user, server = server),
-                    None => tr!("settings-kept-in-account", user = user),
-                }
-            }
         };
         ui.add_space(SPACE.xs);
-        ui.label(label::muted(ui, description));
+        ui.label(label::muted(ui, line));
         if store == Store::Server
             && let Some(status) = self.server.status(cx.services.config_saves.busy())
         {
@@ -2011,8 +1915,9 @@ impl SettingsPage {
     }
 
     /// Spotlight's section heading: its icon on a disc, its name at 2xl and the store as a pill,
-    /// and the store's line under them (with how saving to the server is going, for the server's).
-    fn spotlight_heading(&self, ui: &mut Ui, cx: &PageCx, section: Section) {
+    /// and, on the first section of each group, the store's line under them (with how saving to
+    /// the server is going, for the server's).
+    fn spotlight_heading(&self, ui: &mut Ui, cx: &PageCx, section: Section, explain: bool) {
         let tokens = theme::tokens_of(ui);
         let store = section.store();
         let store_title = store.title();
@@ -2037,19 +1942,9 @@ impl SettingsPage {
                     );
                     pill::icon_tag(ui, store.icon(), &store_title);
                 });
-                let description = match store {
-                    Store::Device => tr!("settings-kept-on-device"),
-                    Store::Integrations => tr!("settings-kept-in-integrations"),
-                    Store::Server => {
-                        let session = &cx.services.session;
-                        let user = session.user.name.as_str();
-                        match session.server.server_name.as_deref() {
-                            Some(server) => tr!("settings-kept-in-account-on", user = user, server = server),
-                            None => tr!("settings-kept-in-account", user = user),
-                        }
-                    }
-                };
-                ui.label(label::muted(ui, description));
+                if let Some(line) = kept_line(store).filter(|_| explain) {
+                    ui.label(label::muted(ui, line));
+                }
                 if store == Store::Server
                     && let Some(status) = self.server.status(cx.services.config_saves.busy())
                 {
@@ -2081,7 +1976,7 @@ impl SettingsPage {
     fn appearance(&mut self, ui: &mut Ui, cx: &mut PageCx) {
         let current = self.config.theme;
         let default = Some(ThemePreference::default());
-        let picked = self.pickers.choose_looking(
+        let picked = self.pickers.choose(
             ui,
             &self.search,
             theme_row(),
@@ -2089,7 +1984,6 @@ impl SettingsPage {
             &themes(),
             current,
             default,
-            |theme| Some(preview::Look::Theme(theme)),
         );
         if let Some(edit) = picked {
             self.save_appearance(cx, |config| config.theme = edit.or_unset().unwrap_or_default());
@@ -2106,7 +2000,7 @@ impl SettingsPage {
             )
             .collect();
         let current = self.config.text_size;
-        let picked = self.pickers.choose_looking(
+        let picked = self.pickers.choose(
             ui,
             &self.search,
             text_size_row(),
@@ -2114,7 +2008,6 @@ impl SettingsPage {
             &text_sizes,
             current,
             Some(None),
-            |size| Some(preview::Look::TextSize(size)),
         );
         if let Some(edit) = picked {
             self.save_appearance(cx, |config| config.text_size = edit.or_unset().flatten());
@@ -2153,10 +2046,6 @@ impl SettingsPage {
     }
 
     fn playback(&mut self, ui: &mut Ui, cx: &mut PageCx) {
-        if note(ui, &self.search, tracks_note_row(), Some(Section::TrackLanguages)) {
-            self.open(ui.ctx(), Section::TrackLanguages);
-        }
-
         let current = self.config.autoplay_next_episode.unwrap_or(true);
         if let Some(edit) = toggle(ui, &self.search, autoplay_row(), current, Some(true)) {
             self.save(|config| config.autoplay_next_episode = edit.or_unset());
@@ -2484,7 +2373,6 @@ impl SettingsPage {
             None,
             Control {
                 width: PICKER_W + RESET_W,
-                choices: None,
             },
             |ui| {
                 ui.allocate_ui_with_layout(
@@ -2529,33 +2417,16 @@ impl SettingsPage {
         if !self.search.shows(&row) {
             return;
         }
-        self::row(
-            ui,
-            row,
-            None,
-            Control {
-                width: PICKER_W,
-                choices: None,
-            },
-            |ui| {
-                ui.hyperlink_to(tr!("settings-intro-skipper-guide-open"), INTRO_SKIPPER_GUIDE);
-            },
-        );
+        self::row(ui, row, None, Control { width: PICKER_W }, |ui| {
+            ui.hyperlink_to(tr!("settings-intro-skipper-guide-open"), INTRO_SKIPPER_GUIDE);
+        });
     }
 
     fn subtitles(&mut self, ui: &mut Ui, cx: &mut PageCx) {
         note(ui, &self.search, subtitles_note_row(), None);
-        if note(
-            ui,
-            &self.search,
-            subtitle_tracks_note_row(),
-            Some(Section::TrackLanguages),
-        ) {
-            self.open(ui.ctx(), Section::TrackLanguages);
-        }
 
         let current = self.config.subtitle_color.unwrap_or_default();
-        let picked = self.pickers.choose_looking(
+        let picked = self.pickers.choose(
             ui,
             &self.search,
             subtitle_color_row(),
@@ -2563,14 +2434,13 @@ impl SettingsPage {
             &subtitle_colors(),
             current,
             Some(SubtitleColor::default()),
-            |color| Some(preview::Look::SubtitleColor(color)),
         );
         if let Some(edit) = picked {
             self.save(|config| config.subtitle_color = edit.or_unset());
         }
 
         let current = self.config.subtitle_style.unwrap_or_default();
-        let picked = self.pickers.choose_looking(
+        let picked = self.pickers.choose(
             ui,
             &self.search,
             subtitle_style_row(),
@@ -2578,7 +2448,6 @@ impl SettingsPage {
             &subtitle_styles(),
             current,
             Some(SubtitleStyle::default()),
-            |style| Some(preview::Look::SubtitleStyle(style)),
         );
         if let Some(edit) = picked {
             self.save(|config| config.subtitle_style = edit.or_unset());
@@ -2590,7 +2459,7 @@ impl SettingsPage {
             .into_iter()
             .map(|scale| (scale, format!("{:.0} %", scale * 100.)))
             .collect();
-        let picked = self.pickers.choose_looking(
+        let picked = self.pickers.choose(
             ui,
             &self.search,
             subtitle_size_row(),
@@ -2598,7 +2467,6 @@ impl SettingsPage {
             &scales,
             current,
             Some(1.),
-            |scale| Some(preview::Look::SubtitleSize(scale)),
         );
         if let Some(edit) = picked {
             let scale = edit.or_unset().unwrap_or(1.);
@@ -2613,7 +2481,7 @@ impl SettingsPage {
             .into_iter()
             .map(|position| (position, subtitle_position_label(position)))
             .collect();
-        let picked = self.pickers.choose_looking(
+        let picked = self.pickers.choose(
             ui,
             &self.search,
             subtitle_position_row(),
@@ -2621,7 +2489,6 @@ impl SettingsPage {
             &positions,
             current,
             Some(Adjustments::BOTTOM),
-            |position| Some(preview::Look::SubtitlePosition(position)),
         );
         if let Some(edit) = picked {
             let position = edit.or_unset().unwrap_or(Adjustments::BOTTOM);
@@ -2657,10 +2524,7 @@ impl SettingsPage {
         if self.search.shows(&image_cache_row()) {
             let images = config::cache_dir().join("images").display().to_string();
             let mut clear = false;
-            let spec = Control {
-                width: ROW_BUTTON_W,
-                choices: None,
-            };
+            let spec = Control { width: ROW_BUTTON_W };
             row_with_folder(ui, image_cache_row(), Some(&images), None, spec, |ui| {
                 clear = button::quiet(ui, &tr!("settings-clear"), ROW_BUTTON_W, ready(busy), Focus::Tab).clicked();
             });
@@ -2672,10 +2536,7 @@ impl SettingsPage {
         if self.search.shows(&logs_row()) {
             let logs = config::log_dir().display().to_string();
             let mut open = false;
-            let spec = Control {
-                width: ROW_BUTTON_W,
-                choices: None,
-            };
+            let spec = Control { width: ROW_BUTTON_W };
             row_with_folder(ui, logs_row(), Some(&logs), None, spec, |ui| {
                 open = button::quiet(ui, &tr!("settings-open-folder"), ROW_BUTTON_W, ready(busy), Focus::Tab).clicked();
             });
@@ -2753,53 +2614,44 @@ impl SettingsPage {
             } else {
                 self.known_languages_menu = None;
             }
-            row(
-                ui,
-                setting,
-                None,
-                Control {
-                    width: PICKER_W,
-                    choices: None,
-                },
-                |ui| {
-                    let summary = if known.is_empty() {
-                        tr!("settings-known-languages-choose")
+            row(ui, setting, None, Control { width: PICKER_W }, |ui| {
+                let summary = if known.is_empty() {
+                    tr!("settings-known-languages-choose")
+                } else {
+                    languages
+                        .iter()
+                        .take(known.len())
+                        .map(|&(_, label)| label)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                let entries = if let Some(menu) = &self.known_languages_menu {
+                    known_language_entries(
+                        menu.choices.iter().map(|(code, label)| (code.as_str(), label.as_str())),
+                        known,
+                        menu.known_count,
+                    )
+                } else {
+                    known_language_entries(languages.iter().copied(), known, known.len())
+                };
+                let (response, picked) = select::toggling(ui, menu, PICKER_W, &name, &summary, &entries, true);
+                response.on_hover_text(summary);
+                if let Some(index) = picked {
+                    let code = if let Some(menu) = &self.known_languages_menu {
+                        menu.choices[index].0.clone()
                     } else {
-                        languages
-                            .iter()
-                            .take(known.len())
-                            .map(|&(_, label)| label)
-                            .collect::<Vec<_>>()
-                            .join(", ")
+                        languages[index].0.to_owned()
                     };
-                    let entries = if let Some(menu) = &self.known_languages_menu {
-                        known_language_entries(
-                            menu.choices.iter().map(|(code, label)| (code.as_str(), label.as_str())),
-                            known,
-                            menu.known_count,
-                        )
-                    } else {
-                        known_language_entries(languages.iter().copied(), known, known.len())
-                    };
-                    let (response, picked) = select::toggling(ui, menu, PICKER_W, &name, &summary, &entries, true);
-                    response.on_hover_text(summary);
-                    if let Some(index) = picked {
-                        let code = if let Some(menu) = &self.known_languages_menu {
-                            menu.choices[index].0.clone()
+                    self.save(|config| {
+                        let known = config.track_languages.known.get_or_insert_default();
+                        if let Some(index) = known.iter().position(|known| known == &code) {
+                            known.remove(index);
                         } else {
-                            languages[index].0.to_owned()
-                        };
-                        self.save(|config| {
-                            let known = config.track_languages.known.get_or_insert_default();
-                            if let Some(index) = known.iter().position(|known| known == &code) {
-                                known.remove(index);
-                            } else {
-                                known.push(code);
-                            }
-                        });
-                    }
-                },
-            );
+                            known.push(code);
+                        }
+                    });
+                }
+            });
         }
         if note(ui, &self.search, track_languages_note_row(), Some(Section::Languages)) {
             self.open(ui.ctx(), Section::Languages);
@@ -3256,18 +3108,14 @@ fn menu_heading(ui: &mut Ui, store: Store, inset: f32) {
     ui.add_space(HEADING_GAP);
 }
 
-/// A section in Spotlight's menu, 42 tall at least: its icon (18), its name (`sm`, `ink`) over
-/// what it holds (`xs`, `ink_muted`, one line), on an `inset_hover` pill while it's open (with a
-/// `brand` bar at its left end and its icon in `brand`) or under the pointer or the keyboard.
-/// While searching, `matches` is how many of its rows the search finds, shown at the right end;
-/// one with none is greyed.
+/// A section in Spotlight's menu, 42 tall at least: its icon (18) and its name (`sm`, `ink`), on an
+/// `inset_hover` pill while it's open (with a `brand` bar at its left end and its icon in `brand`)
+/// or under the pointer or the keyboard. While searching, `matches` is how many of its rows the
+/// search finds, shown at the right end; one with none is greyed.
 fn menu_entry(ui: &mut Ui, section: Section, selected: bool, matches: Option<usize>) -> egui::Response {
     let tokens = theme::tokens_of(ui);
     let title_font = text::font(ui, "sm");
-    let summary_font = text::font(ui, "xs");
-    let (title_h, summary_h) = ui.fonts_mut(|fonts| (fonts.row_height(&title_font), fonts.row_height(&summary_font)));
-    let lines = title_h + summary_h;
-    let height = (lines + 12.).max(MENU_ROW_H);
+    let height = MENU_ROW_H;
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let title = section.title();
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &title));
@@ -3295,17 +3143,14 @@ fn menu_entry(ui: &mut Ui, section: Section, selected: bool, matches: Option<usi
     let count = matches.filter(|&count| count > 0);
     let left = rect.left() + 44.;
     let width = (rect.right() - left - if count.is_some() { 36. } else { 10. }).max(0.);
-    let line = |text: String, font: egui::FontId, colour| {
-        let mut job = egui::text::LayoutJob::simple_singleline(text, font, colour);
+    let title_galley = {
+        let mut job = egui::text::LayoutJob::simple_singleline(title.clone(), title_font, name_color);
         job.wrap = egui::text::TextWrapping::truncate_at_width(width);
         ui.fonts_mut(|fonts| fonts.layout_job(job))
     };
-    let title_galley = line(title.clone(), title_font, name_color);
-    let summary_galley = line(section.summary(), summary_font, tokens.ink_muted);
-    let top = rect.center().y - lines / 2.;
+    let top = rect.center().y - title_galley.size().y / 2.;
     let painter = ui.painter();
     painter.galley(pos2(left, top), title_galley, name_color);
-    painter.galley(pos2(left, top + title_h), summary_galley, tokens.ink_muted);
     if let Some(count) = count {
         painter.text(
             pos2(rect.right() - 12., rect.center().y),
@@ -3324,10 +3169,8 @@ fn menu_entry(ui: &mut Ui, section: Section, selected: bool, matches: Option<usi
 fn section_entry(ui: &mut Ui, section: Section) -> egui::Response {
     let tokens = theme::tokens_of(ui);
     let title_font = text::font(ui, "base");
-    let summary_font = text::font(ui, "sm");
-    let (title_h, summary_h) = ui.fonts_mut(|fonts| (fonts.row_height(&title_font), fonts.row_height(&summary_font)));
-    let lines = title_h + summary_h;
-    let height = (lines + 2. * ROW_PAD).max(64.);
+    let title_h = ui.fonts_mut(|fonts| fonts.row_height(&title_font));
+    let height = (title_h + 2. * ROW_PAD).max(56.);
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let title = section.title();
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &title));
@@ -3354,8 +3197,6 @@ fn section_entry(ui: &mut Ui, section: Section) -> egui::Response {
         ui.fonts_mut(|fonts| fonts.layout_job(job))
     };
     let title_galley = line(&title, title_font, tokens.ink);
-    let summary = section.summary();
-    let summary_galley = line(&summary, summary_font, tokens.ink_muted);
     let painter = ui.painter();
     painter.text(
         pos2(icon_x, rect.center().y),
@@ -3371,9 +3212,8 @@ fn section_entry(ui: &mut Ui, section: Section) -> egui::Response {
         icon,
         tokens.ink_muted,
     );
-    let top = rect.center().y - lines / 2.;
+    let top = rect.center().y - title_h / 2.;
     painter.galley(pos2(left, top), title_galley, tokens.ink);
-    painter.galley(pos2(left, top + title_h), summary_galley, tokens.ink_muted);
     response
 }
 
@@ -3436,15 +3276,11 @@ fn row_with_folder(
 /// picker is one wide control.
 fn row_wide(ui: &mut Ui, row: Row, reset: Option<&str>, control_width: f32, control: impl FnOnce(&mut Ui)) -> bool {
     if spotlight_fits(ui, control_width) {
-        let spec = Control {
-            width: control_width,
-            choices: None,
-        };
+        let spec = Control { width: control_width };
         return spot_row(ui, row, None, reset, spec, control);
     }
     row_with_width(ui, row, None, reset, control_width, control)
 }
-
 /// Whether the row has room for Spotlight's shape: the words and its control side by side. A
 /// small tablet's column is too narrow and stacks the control under the text ([`row_with_width`]).
 fn spotlight_fits(ui: &Ui, control_width: f32) -> bool {
@@ -3475,7 +3311,17 @@ fn row_with_width(
     } else {
         (full.width() - control_width - RESET_W - 2. * SPACE.sm).max(TEXT_MIN_W)
     };
-    let text_rect = Rect::from_min_size(pos2(full.left(), top), vec2(text_w, f32::INFINITY));
+    // A row whose label is its only line sits on the control's middle, rather than at the top of
+    // the row where a description would start it. A longer line than the control's leaves them
+    // centred on each other anyway, the control's rect growing to the text's height below.
+    let one_line = !stacked && row.description.is_empty() && folder.is_none();
+    let text_top = if one_line {
+        let line = ui.fonts_mut(|fonts| fonts.row_height(&text::font(ui, "base")));
+        top + ((ui.spacing().interact_size.y - line) / 2.).max(0.)
+    } else {
+        top
+    };
+    let text_rect = Rect::from_min_size(pos2(full.left(), text_top), vec2(text_w, f32::INFINITY));
     let text = ui
         .scope_builder(UiBuilder::new().max_rect(text_rect), |ui| {
             ui.spacing_mut().item_spacing.y = SPACE.xxs;
@@ -3532,12 +3378,10 @@ fn row_with_width(
     reset_clicked
 }
 
-/// What a row's control is, for Spotlight's row to lay out and for the preview to show: how wide
-/// it can be (the description keeps clear of it), and what it can be set to.
+/// What a row's control is: how wide it can be, so the description keeps clear of it.
 #[derive(Default)]
 struct Control {
     width: f32,
-    choices: Option<preview::Choices>,
 }
 
 /// A row's rule: a 1 pt line across the column under it.
@@ -3559,10 +3403,8 @@ fn put_left(ui: &mut Ui, rect: Rect, label: egui::Label) -> egui::Response {
 }
 
 /// A desktop row (Spotlight's): 72 tall at least, straight on the backdrop. Its name (`base`)
-/// over its description (`sm` muted, one line while the preview has the rest, all of it without
-/// one), its control at the column's right edge with the undo button left of it, and a rule
-/// under it. The row the preview shows is on `inset_hover`. What the row is goes to the preview
-/// ([`preview::record`]).
+/// over its description (`sm` muted, wrapped), its control at the column's right edge with the
+/// undo button left of it, and a rule under it.
 fn spot_row(
     ui: &mut Ui,
     row: Row,
@@ -3572,9 +3414,7 @@ fn spot_row(
     control: impl FnOnce(&mut Ui),
 ) -> bool {
     let tokens = theme::tokens_of(ui);
-    let ctx = ui.ctx().clone();
     let full = ui.available_rect_before_wrap();
-    let previewing = preview::on_screen(&ctx);
     // The words keep clear of the widest the control and its undo button get, so every row's
     // wrap at the same width.
     let controls_w = spec.width + RESET_W + SPACE.sm;
@@ -3585,15 +3425,13 @@ fn spot_row(
     folder_font.family = egui::FontFamily::Monospace;
     let muted = tokens.ink_muted;
     let (name_h, description_h, folder_h) = ui.fonts_mut(|fonts| {
-        let description = match (row.description.is_empty(), previewing) {
-            (true, _) => 0.,
-            (false, true) => fonts.row_height(&description_font),
-            (false, false) => {
-                fonts
-                    .layout(row.description.clone(), description_font.clone(), muted, text_w)
-                    .size()
-                    .y
-            }
+        let description = if row.description.is_empty() {
+            0.
+        } else {
+            fonts
+                .layout(row.description.clone(), description_font.clone(), muted, text_w)
+                .size()
+                .y
         };
         let folder = folder.map_or(0., |_| fonts.row_height(&folder_font));
         (fonts.row_height(&name_font), description, folder)
@@ -3604,9 +3442,6 @@ fn spot_row(
         + if folder_h > 0. { gap + folder_h } else { 0. };
     let height = (block + 2. * SPOT_ROW_PAD).max(ROW_H);
     let rect = Rect::from_min_size(full.min, vec2(full.width(), height));
-    let selected = previewing && preview::is_selected(&ctx, row.section, &row.label);
-    // Under the row's own drawing: set below, once the row is known to be the one shown.
-    let backdrop = ui.painter().add(egui::Shape::Noop);
 
     let left = full.left();
     let mut y = full.top() + (height - block) / 2.;
@@ -3623,15 +3458,10 @@ fn spot_row(
         let description = RichText::new(row.description.as_str())
             .font(description_font)
             .color(muted);
-        let label = if previewing {
-            egui::Label::new(description).truncate()
-        } else {
-            egui::Label::new(description).wrap()
-        };
         put_left(
             ui,
             Rect::from_min_size(pos2(left, y), vec2(text_w, description_h)),
-            label,
+            egui::Label::new(description).wrap(),
         );
         y += description_h + gap;
     }
@@ -3660,63 +3490,35 @@ fn spot_row(
         },
     );
 
-    if selected {
-        let highlight = Rect::from_min_max(
-            pos2(rect.left() - BLEED, rect.top() + 2.),
-            pos2(rect.right() + BLEED, rect.bottom() - 2.),
-        );
-        ui.painter().set(
-            backdrop,
-            egui::Shape::rect_filled(
-                highlight,
-                egui::CornerRadius::same(tokens.radius_control),
-                tokens.inset_hover,
-            ),
-        );
-    }
     ui.painter().hline(
         rect.x_range(),
         rect.bottom() - 0.5,
         egui::Stroke::new(1., tokens.surface_border),
     );
-    // The row under the pointer, or holding the keyboard (a control inside it has egui's focus).
-    let hovered = ui.rect_contains_pointer(rect);
-    let focused = ctx.memory(|memory| memory.focused()).is_some_and(|id| {
-        ctx.read_response(id)
-            .is_some_and(|response| rect.contains(response.rect.center()))
-    });
-    if !row.description.is_empty() || spec.choices.is_some() {
-        preview::record(
-            &ctx,
-            preview::Entry {
-                section: row.section,
-                name: row.label.clone(),
-                description: row.description.clone(),
-                key: row.key,
-                saved: key_tooltip(&row),
-                hovered,
-                focused,
-                choices: spec.choices,
-            },
-        );
-    }
     ui.advance_cursor_after_rect(rect);
     reset_clicked
 }
 
-/// What a row's label says under the pointer: the key it saves and where, and for the device's
-/// the value that applies while the file leaves it out. `None` for a row that saves nothing.
+/// What a row's label says under the pointer: the longer story its description only hints at
+/// ([`Row::detail`]), then the key it saves and where, with, for the device's and the
+/// integrations', the value that applies while the file leaves it out. `None` for a row with
+/// neither.
 fn key_tooltip(row: &Row) -> Option<String> {
-    if row.key.is_empty() {
-        return None;
-    }
-    Some(match row.section.store() {
-        Store::Device | Store::Integrations if row.unset.is_empty() => tr!("settings-key-config", key = row.key),
+    let saved = (!row.key.is_empty()).then(|| match row.section.store() {
+        Store::Device | Store::Integrations if row.unset.is_empty() => {
+            tr!("settings-key-config", key = row.key)
+        }
         Store::Device | Store::Integrations => {
             tr!("settings-key-config-unset", key = row.key, unset = row.unset.as_str())
         }
         Store::Server => tr!("settings-key-profile", key = row.key),
-    })
+    });
+    match (saved, row.detail.is_empty()) {
+        (None, true) => None,
+        (None, false) => Some(row.detail.clone()),
+        (Some(saved), true) => Some(saved),
+        (Some(saved), false) => Some(format!("{}\n\n{saved}", row.detail)),
+    }
 }
 
 /// The undo button of a setting that's off its default, naming the default in its tooltip.
@@ -3763,20 +3565,7 @@ fn toggle(ui: &mut Ui, search: &Search, row: Row, value: bool, default: Option<b
     });
     let label = row.label.clone();
     let mut flipped = None;
-    // The preview's pills are On and Off.
-    let id = ui.make_persistent_id(("settings_switch", row.section, row.label.as_str()));
-    if let Some(index) = preview::take_pick(ui.ctx(), id) {
-        flipped = Some(Edit::Set(index == 0));
-    }
-    let spec = Control {
-        width: SWITCH.x,
-        choices: Some(preview::Choices {
-            id,
-            labels: vec![tr!("settings-on"), tr!("settings-off")],
-            current: Some(usize::from(!value)),
-            looks: vec![None, None],
-        }),
-    };
+    let spec = Control { width: SWITCH.x };
     let spotlight = !crate::layout::compact(ui.ctx());
     let reset_clicked = self::row(ui, row, reset.as_deref(), spec, |ui| {
         let mut on = value;
@@ -3845,23 +3634,6 @@ impl Pickers {
         current: T,
         default: Option<T>,
     ) -> Option<Edit<T>> {
-        self.choose_looking(ui, search, row, id, options, current, default, |_| None)
-    }
-
-    /// [`Pickers::choose`] for a setting the preview draws a picture of: `look` is what a choice
-    /// does to it, which the pane shows while the pointer is over the choice.
-    #[allow(clippy::too_many_arguments)]
-    fn choose_looking<T: Copy + PartialEq, L: AsRef<str>>(
-        &mut self,
-        ui: &mut Ui,
-        search: &Search,
-        row: Row,
-        id: &'static str,
-        options: &[(T, L)],
-        current: T,
-        default: Option<T>,
-        look: fn(T) -> Option<preview::Look>,
-    ) -> Option<Edit<T>> {
         if !search.shows(&row) {
             return None;
         }
@@ -3869,10 +3641,6 @@ impl Pickers {
         let labels: Vec<&str> = options.iter().map(|(_, label)| label.as_ref()).collect();
         let mut picked = None;
         let menu = ui.make_persistent_id(id);
-        // The preview's pill for a choice sets it as the list does.
-        if let Some(chosen) = preview::take_pick(ui.ctx(), menu) {
-            picked = options.get(chosen).map(|(value, _)| *value);
-        }
         // Left or Right on the focused picker steps it, as picking it from the list would.
         if self.focused.is_some_and(|(focused, _)| focused == id)
             && let Some(step) = self.step.take()
@@ -3887,15 +3655,7 @@ impl Pickers {
         let mut focused = None;
         let name = row.label.clone();
         let spotlight = !crate::layout::compact(ui.ctx());
-        let spec = Control {
-            width: PICK_MAX_W,
-            choices: Some(preview::Choices {
-                id: menu,
-                labels: labels.iter().map(|&label| label.to_owned()).collect(),
-                current: index,
-                looks: options.iter().map(|(value, _)| look(*value)).collect(),
-            }),
-        };
+        let spec = Control { width: PICK_MAX_W };
         let reset_clicked = self::row(ui, row, reset, spec, |ui| {
             // A value not among the choices (a bitrate set by hand) shows the first one.
             let shown = index.unwrap_or(0);
@@ -3959,10 +3719,7 @@ fn info(ui: &mut Ui, search: &Search, row: Row, value: &str) {
     if !search.shows(&row) {
         return;
     }
-    let spec = Control {
-        width: INFO_W,
-        choices: None,
-    };
+    let spec = Control { width: INFO_W };
     self::row(ui, row, None, spec, |ui| {
         ui.label(RichText::new(value).color(theme::tokens_of(ui).ink_muted));
     });

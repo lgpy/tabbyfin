@@ -25,7 +25,7 @@ fn settings_harness(server: &FixtureServer) -> PageHarness {
     PageHarness::new(session(server), |cx| crate::views::open(Route::Settings, cx))
 }
 
-/// Settings in a window of `size`: the preview pane is there from about 1500 points wide.
+/// Settings in a window of `size`.
 fn settings_harness_sized(server: &FixtureServer, size: egui::Vec2) -> PageHarness {
     PageHarness::sized(size, session(server), |cx| crate::views::open(Route::Settings, cx))
 }
@@ -124,6 +124,44 @@ fn tab_and_the_arrows_step_the_appearance_pickers() {
     assert_eq!(Config::load().text_size, Some(90));
     ui.press(Key::ArrowLeft);
     assert_eq!(Config::load().text_size, None);
+}
+
+/// A row with no description puts its label on the control's middle; one with a description
+/// keeps the label at the row's top, over it.
+#[test]
+fn a_row_without_a_description_centres_its_label_on_its_control() {
+    let _config = ConfigDir::new("settings-one-line");
+    let server = FixtureServer::start();
+    let mut ui = settings_harness(&server);
+    ui.step();
+
+    let label_rect = |harness: &Harness<'static, PageRun>, name: &str| {
+        harness
+            .query_all_by_label(name)
+            .find(|node| node.accesskit_node().role() == Role::Label)
+            .unwrap_or_else(|| panic!("{name}'s label"))
+            .rect()
+    };
+
+    for (name, role) in [("Theme", Role::ComboBox), ("Animations", Role::Switch)] {
+        let text = label_rect(ui.harness(), name);
+        let control = ui.harness().get_by_role_and_label(role, name).rect();
+        assert!(
+            (text.center().y - control.center().y).abs() <= 1.,
+            "{name}: its label is at {text:?} and its control at {control:?}"
+        );
+    }
+
+    // Spoiler protection has a line under its label, so the label stays above the switch's middle.
+    let text = label_rect(ui.harness(), "Spoiler protection");
+    let control = ui
+        .harness()
+        .get_by_role_and_label(Role::Switch, "Spoiler protection")
+        .rect();
+    assert!(
+        text.center().y < control.center().y - 2.,
+        "the described row's label is at {text:?}, its control at {control:?}"
+    );
 }
 
 /// Where a section's title is, and whether its menu entry is the one marked.
@@ -741,6 +779,21 @@ fn the_jellyfin_default_row_says_so_only_when_it_knows_neither_preference() {
         ui.harness()
             .query_by_label("Jellyfin default, Server chooses per title")
             .is_some()
+    );
+}
+
+/// The rows take the width right of the menu: on a wide window the column runs to the page's
+/// right edge rather than stopping at a fixed 760 and leaving the rest empty.
+#[test]
+fn the_rows_use_the_room_right_of_the_menu() {
+    let _config = ConfigDir::new("settings-column-width");
+    let server = FixtureServer::start();
+    let mut ui = settings_harness_sized(&server, egui::vec2(1440., 900.));
+    ui.step();
+    let picker = ui.harness().get_by_role_and_label(Role::ComboBox, "Theme").rect();
+    assert!(
+        picker.right() > 1440. - 120.,
+        "the Theme picker sits near the window's right edge: {picker:?}"
     );
 }
 
@@ -1414,8 +1467,8 @@ fn the_subtitle_position_saves_to_the_config() {
     let mut ui = settings_harness(&server);
     ui.step();
 
-    // The word is in this row's description only among the device's settings.
-    ui.search("how high");
+    // This row's key is in no other row, so its section is the only one shown.
+    ui.search("subtitle_position");
     ui.step_until("the position row", |harness| {
         harness.query_all_by_label("Position").next().is_some() && harness.query_all_by_label("Theme").next().is_none()
     });
@@ -1427,105 +1480,6 @@ fn the_subtitle_position_saves_to_the_config() {
     ui.press(Key::ArrowLeft);
     ui.press(Key::ArrowLeft);
     assert_eq!(Config::load().subtitle_position, None, "the bottom is the default");
-}
-
-/// The wide window of the preview tests: the pane needs about 1500 points.
-const WIDE: egui::Vec2 = egui::vec2(1920., 1080.);
-
-/// The pane's overline for a setting, as the page names it.
-fn previewing(harness: &Harness<'static, PageRun>, name: &str) -> bool {
-    harness
-        .query_all_by_label(&format!("PREVIEW · {name}"))
-        .next()
-        .is_some()
-}
-
-/// The pane starts on the open section's first row, follows the pointer to the row under it and
-/// the keyboard to the row it focuses.
-#[test]
-fn the_preview_follows_the_pointer_and_the_keyboard() {
-    let _config = ConfigDir::new("settings-preview-follow");
-    let server = FixtureServer::start();
-    let mut ui = settings_harness_sized(&server, WIDE);
-    ui.step();
-    ui.step();
-    assert!(previewing(ui.harness(), "THEME"), "the first row of Appearance");
-    assert!(
-        ui.harness()
-            .query_all_by_label("Dark, light, or the desktop's colour scheme. Applies at once.")
-            .count()
-            >= 2,
-        "its description in the row and in the pane"
-    );
-
-    ui.harness().get_by_role_and_label(Role::Switch, "Animations").hover();
-    ui.step();
-    ui.step();
-    assert!(previewing(ui.harness(), "ANIMATIONS"), "the row under the pointer");
-
-    // The keyboard: the text size picker is the second control after the menu.
-    ui.harness_mut().hover_at(egui::pos2(1500., 900.));
-    ui.step();
-    tab_past_the_menu(&mut ui);
-    ui.press(Key::Tab);
-    ui.step();
-    assert!(previewing(ui.harness(), "TEXT SIZE"), "the row with the focus");
-}
-
-/// A pill in the pane sets the setting as its row's control does: a choice of a picker, and On or
-/// Off of a switch.
-#[test]
-fn a_pill_in_the_preview_changes_the_setting() {
-    let _config = ConfigDir::new("settings-preview-pill");
-    let server = FixtureServer::start();
-    let mut ui = settings_harness_sized(&server, WIDE);
-    ui.step();
-    ui.step();
-    assert_eq!(Config::load().theme, ThemePreference::System);
-    ui.harness().get_by_role_and_label(Role::Button, "Dark").click();
-    ui.step();
-    ui.step();
-    assert_eq!(Config::load().theme, ThemePreference::Dark);
-    let events = ui
-        .state()
-        .services
-        .as_ref()
-        .map(|services| {
-            services
-                .events
-                .iter()
-                .filter(|event| matches!(event, AppEvent::AppearanceChanged))
-                .count()
-        })
-        .unwrap_or(0);
-    assert_eq!(events, 1, "applied at once, as the row's picker does");
-
-    ui.harness().get_by_role_and_label(Role::Switch, "Animations").hover();
-    ui.step();
-    ui.step();
-    ui.harness().get_by_role_and_label(Role::Button, "Off").click();
-    ui.step();
-    ui.step();
-    assert_eq!(Config::load().animations, Some(false));
-}
-
-/// A narrow window has no pane: the rows say all of their description and there are no pills.
-#[test]
-fn a_narrow_window_drops_the_preview() {
-    let _config = ConfigDir::new("settings-preview-narrow");
-    let server = FixtureServer::start();
-    let mut ui = settings_harness_sized(&server, egui::vec2(1000., 625.));
-    ui.step();
-    ui.step();
-    assert!(!previewing(ui.harness(), "THEME"));
-    assert!(ui.harness().query_by_role_and_label(Role::Button, "Dark").is_none());
-    // The description is in the row alone, whole.
-    assert_eq!(
-        ui.harness()
-            .query_all_by_label("Dark, light, or the desktop's colour scheme. Applies at once.")
-            .count(),
-        1
-    );
 }
 
 /// The page's own field filters the rows as the top bar's box did, and Ctrl+F's request puts the

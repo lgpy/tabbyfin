@@ -485,13 +485,23 @@ impl<'a> PopupMenu<'a> {
             } else {
                 None
             };
-            show_panel(id, anchor, anchor_at, open_memory, self.align, width, PAD, |ui| {
-                let filter = header(ui);
-                egui::ScrollArea::vertical().max_height(MAX_H).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 0.;
-                    rows(ui, filter);
-                });
-            });
+            show_panel(
+                id,
+                anchor,
+                anchor_at,
+                open_memory,
+                self.align,
+                false,
+                width,
+                PAD,
+                |ui| {
+                    let filter = header(ui);
+                    egui::ScrollArea::vertical().max_height(MAX_H).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.;
+                        rows(ui, filter);
+                    });
+                },
+            );
         }
 
         // Remember what the highlight is on, by key, for the next frame's rows.
@@ -595,6 +605,7 @@ pub fn panel<R>(
         PopupAnchor::from(anchor),
         None,
         align,
+        true,
         width,
         PANEL_PAD,
         content,
@@ -665,6 +676,7 @@ fn show_panel<R>(
     anchor_at: PopupAnchor,
     open_memory: Option<SetOpenCommand>,
     align: RectAlign,
+    pin_align: bool,
     width: f32,
     pad: f32,
     content: impl FnOnce(&mut Ui) -> R,
@@ -685,7 +697,7 @@ fn show_panel<R>(
     let frame = frame(tokens)
         .corner_radius(CornerRadius::same(RADIUS))
         .inner_margin(Margin::same(pad as i8));
-    egui::Popup::new(id, ctx, anchor_at, anchor.layer_id)
+    let popup = egui::Popup::new(id, ctx, anchor_at, anchor.layer_id)
         .kind(egui::PopupKind::Popup)
         .open_memory(open_memory)
         .align(align)
@@ -693,7 +705,16 @@ fn show_panel<R>(
         .width(width)
         .layout(Layout::top_down_justified(Align::Min))
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .frame(frame)
+        .frame(frame);
+    // A panel's caller chose its side (the track picker keeps its panel beside its opener), so
+    // egui mustn't move it to the other side when the window is short. A menu leaves it to egui,
+    // which flips menus that would run past the window.
+    let popup = if pin_align {
+        popup.align_alternatives(&[])
+    } else {
+        popup
+    };
+    popup
         .show(|ui| {
             ui.set_opacity(t);
             // An `Area` shrinks to its contents; the panel keeps its width as they change.
