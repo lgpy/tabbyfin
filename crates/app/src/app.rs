@@ -347,6 +347,11 @@ impl App {
         // Re-read the file so settings changed elsewhere aren't overwritten.
         let mut config = Config::load();
         config.use_account(saved.clone());
+        // The sign-ins' own file first: it's what a settings file that gets reset can't lose,
+        // so it must be written even when the settings write fails.
+        if let Err(err) = config.save_sign_ins() {
+            tracing::error!("failed to save sign-ins: {err:#}");
+        }
         if let Err(err) = config.save() {
             tracing::error!("failed to save config: {err:#}");
         }
@@ -410,6 +415,11 @@ impl App {
         let key = account.credential_account();
         let mut config = Config::load();
         config.forget_account(&key);
+        // Both files: a settings file that's lost its way mustn't bring the account back, and
+        // the sign-ins' own file is what carries the removal to the next launch.
+        if let Err(err) = config.save_sign_ins() {
+            tracing::error!("failed to save sign-ins: {err:#}");
+        }
         if let Err(err) = config.save() {
             tracing::error!("failed to save config: {err:#}");
         }
