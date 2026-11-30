@@ -485,12 +485,11 @@ title                    — "Settings" at 38, x 40, y 92; the search field (pil
 menu (24-256, from y 164) - overline per store, then a row per section 42 tall: icon (18),
                            name (sm ink); the open one on inset_hover with a brand bar and a
                            brand icon; a 1 pt rule at x 276
-content column           - 760 wide from x 316, no panels: per section an icon disc (inset_hover
-                           circle 40, brand icon), the name (2xl), the store as a pill, the
-                           store's line under it; then rows straight on the backdrop, 72 tall,
-                           name (base) over its description (sm muted, wrapped), the control at
-                           the column's right edge (a pill select, or a switch 44 x 24), a 1 pt
-                           rule under each
+content column           - the room right of the menu from x 316, up to 1100 wide, no panels:
+                           per section an icon disc (inset_hover circle 40, brand icon), the name (2xl), the
+                           store as a pill, the store's line under it; then rows straight on the backdrop,
+                           72 tall, name (base) over its description (sm muted, wrapped), the control at
+                           the column's right edge (a pill select, or a switch 44 x 24), a 1 pt rule under each
 ```
 
 A window narrower than the column takes what it has. There is no Layout setting: Spotlight is the desktop layout.
