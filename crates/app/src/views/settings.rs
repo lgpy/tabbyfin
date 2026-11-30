@@ -35,7 +35,7 @@
 //!
 //! On the desktop (not `layout::Size::Compact`) the page is Spotlight's (`docs/DESIGN.md`): a
 //! brand wash behind the top, the title and the search field, the menu at the left with each
-//! section's name, and the rows straight on the backdrop in a column of 760.
+//! section's name, and the rows straight on the backdrop in the column right of it.
 //!
 //! On a phone in portrait (`layout::Size::Compact`) the page is a list of the sections by
 //! store instead, each opening on a page of its own ([`Route::SettingsSection`]); the top bar's
@@ -179,8 +179,8 @@ const MENU_GAP_MIN: f32 = 24.;
 const COLUMN_READABLE_W: f32 = 280.;
 const RULE_X: f32 = 276.;
 const MENU_ROW_H: f32 = 42.;
-/// The column of rows: its width, and what a row's highlight overhangs it by.
-const COLUMN_W: f32 = 760.;
+/// The column of rows: its widest, and what a row's highlight overhangs it by.
+const COLUMN_MAX_W: f32 = 1100.;
 const BLEED: f32 = 12.;
 /// A row's height, and the room above and below its text.
 const ROW_H: f32 = 72.;
@@ -202,10 +202,10 @@ const INFO_W: f32 = 220.;
 /// The icon disc before a section's name.
 const DISC: f32 = 40.;
 
-/// The width of the column of rows, from the room right of the menu: 760, or all of the room
-/// when the window is narrower than that.
+/// The width of the column of rows, from the room right of the menu: all of it, up to the width
+/// a row still reads across.
 fn column_width(room: f32) -> f32 {
-    COLUMN_W.min(room).max(0.)
+    room.clamp(0., COLUMN_MAX_W)
 }
 
 /// The search field's own id, so the shell and the tests can tell where the keyboard is.

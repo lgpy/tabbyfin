@@ -782,6 +782,21 @@ fn the_jellyfin_default_row_says_so_only_when_it_knows_neither_preference() {
     );
 }
 
+/// The rows take the width right of the menu: on a wide window the column runs to the page's
+/// right edge rather than stopping at a fixed 760 and leaving the rest empty.
+#[test]
+fn the_rows_use_the_room_right_of_the_menu() {
+    let _config = ConfigDir::new("settings-column-width");
+    let server = FixtureServer::start();
+    let mut ui = settings_harness_sized(&server, egui::vec2(1440., 900.));
+    ui.step();
+    let picker = ui.harness().get_by_role_and_label(Role::ComboBox, "Theme").rect();
+    assert!(
+        picker.right() > 1440. - 120.,
+        "the Theme picker sits near the window's right edge: {picker:?}"
+    );
+}
+
 /// menu entry scrolls its section to the top, and the menu marks it once it's there.
 #[test]
 fn the_menu_scrolls_to_a_section() {
