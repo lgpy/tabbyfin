@@ -482,27 +482,18 @@ The pills are the sort and its order button first, then each filter the library 
 band                     — brand @ 12 % fading to clear over the top 260
 title                    — "Settings" at 38, x 40, y 92; the search field (pill, 42 tall, 360
                            wide) at the right of the content
-menu (24–256, from y 164) — overline per store, then a row per section 42 tall: icon (18),
-                           name (sm ink) over its summary (xs muted, one line); the open one on
-                           inset_hover with a brand bar and brand icon; a 1 pt rule at x 276
-content column           — 760 wide from x 316, no panels: per section an icon disc (inset_hover
+menu (24-256, from y 164) - overline per store, then a row per section 42 tall: icon (18),
+                           name (sm ink); the open one on inset_hover with a brand bar and a
+                           brand icon; a 1 pt rule at x 276
+content column           - 760 wide from x 316, no panels: per section an icon disc (inset_hover
                            circle 40, brand icon), the name (2xl), the store as a pill, the
                            store's line under it; then rows straight on the backdrop, 72 tall,
-                           name (base) over its description (sm muted, one line), the control at
-                           the column's right edge (a pill select, or a switch 44 × 24), a 1 pt
+                           name (base) over its description (sm muted, wrapped), the control at
+                           the column's right edge (a pill select, or a switch 44 x 24), a 1 pt
                            rule under each
-preview                  — the rest of the width, 56 right of the column: what the row under
-                           the pointer (or the keyboard) does. An overline "PREVIEW · THEME",
-                           a picture where the setting has one (Theme and Text size: Home in
-                           that theme and size; Subtitles: a still with a sample line in the
-                           chosen style), its longer description, and its choices as pills
-                           (the current one brand). Settings with no picture show the
-                           description and choices only
 ```
 
-The row the pane shows is the one last pointed at or focused, on `inset_hover` (12 over the column's edges), and the open section's first until then. A choice under the pointer shows in the picture. Under the pills, in `xs` muted, where the setting is saved. A setting with more than twelve choices (a language) shows none. A window where the pane would be under 320 wide has no pane: the column takes the width (the column shrinks from 760 to 600 first, to keep it) and each row then says all of its description. The picture of Home is drawn small from the theme's tokens, not captured, with the server's words as bars that grow with the text size.
-
-There is no Layout setting: Spotlight is the desktop layout.
+A window narrower than the column takes what it has. There is no Layout setting: Spotlight is the desktop layout.
 
 ## Behaviour
 
