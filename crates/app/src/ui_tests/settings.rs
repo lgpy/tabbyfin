@@ -25,7 +25,7 @@ fn settings_harness(server: &FixtureServer) -> PageHarness {
     PageHarness::new(session(server), |cx| crate::views::open(Route::Settings, cx))
 }
 
-/// Settings in a window of `size`: the preview pane is there from about 1500 points wide.
+/// Settings in a window of `size`.
 fn settings_harness_sized(server: &FixtureServer, size: egui::Vec2) -> PageHarness {
     PageHarness::sized(size, session(server), |cx| crate::views::open(Route::Settings, cx))
 }
@@ -1465,116 +1465,6 @@ fn the_subtitle_position_saves_to_the_config() {
     ui.press(Key::ArrowLeft);
     ui.press(Key::ArrowLeft);
     assert_eq!(Config::load().subtitle_position, None, "the bottom is the default");
-}
-
-/// The wide window of the preview tests: the pane needs about 1500 points.
-const WIDE: egui::Vec2 = egui::vec2(1920., 1080.);
-
-/// The pane's overline for a setting, as the page names it.
-fn previewing(harness: &Harness<'static, PageRun>, name: &str) -> bool {
-    harness
-        .query_all_by_label(&format!("PREVIEW · {name}"))
-        .next()
-        .is_some()
-}
-
-/// The pane starts on the open section's first row, follows the pointer to the row under it and
-/// the keyboard to the row it focuses.
-#[test]
-fn the_preview_follows_the_pointer_and_the_keyboard() {
-    let _config = ConfigDir::new("settings-preview-follow");
-    let server = FixtureServer::start();
-    let mut ui = settings_harness_sized(&server, WIDE);
-    ui.step();
-    ui.step();
-    assert!(previewing(ui.harness(), "THEME"), "the first row of Appearance");
-    assert!(
-        ui.harness()
-            .query_all_by_role(Role::Label)
-            .filter_map(|node| node.accesskit_node().value())
-            .any(|value| value.contains("Applies at once.")),
-        "the row's longer story in the pane"
-    );
-
-    // A row with a description shows it in the row and in the pane.
-    ui.harness()
-        .get_by_role_and_label(Role::Switch, "Spoiler protection")
-        .hover();
-    ui.step();
-    ui.step();
-    assert!(
-        previewing(ui.harness(), "SPOILER PROTECTION"),
-        "a row under the pointer"
-    );
-    assert_eq!(
-        ui.harness().query_all_by_label("Hides unwatched episodes").count(),
-        2,
-        "its description in the row and in the pane"
-    );
-
-    ui.harness().get_by_role_and_label(Role::Switch, "Animations").hover();
-    ui.step();
-    ui.step();
-    assert!(previewing(ui.harness(), "ANIMATIONS"), "the row under the pointer");
-
-    // The keyboard: the text size picker is the second control after the menu.
-    ui.harness_mut().hover_at(egui::pos2(1500., 900.));
-    ui.step();
-    tab_past_the_menu(&mut ui);
-    ui.press(Key::Tab);
-    ui.step();
-    assert!(previewing(ui.harness(), "TEXT SIZE"), "the row with the focus");
-}
-
-/// A pill in the pane sets the setting as its row's control does: a choice of a picker, and On or
-/// Off of a switch.
-#[test]
-fn a_pill_in_the_preview_changes_the_setting() {
-    let _config = ConfigDir::new("settings-preview-pill");
-    let server = FixtureServer::start();
-    let mut ui = settings_harness_sized(&server, WIDE);
-    ui.step();
-    ui.step();
-    assert_eq!(Config::load().theme, ThemePreference::System);
-    ui.harness().get_by_role_and_label(Role::Button, "Dark").click();
-    ui.step();
-    ui.step();
-    assert_eq!(Config::load().theme, ThemePreference::Dark);
-    let events = ui
-        .state()
-        .services
-        .as_ref()
-        .map(|services| {
-            services
-                .events
-                .iter()
-                .filter(|event| matches!(event, AppEvent::AppearanceChanged))
-                .count()
-        })
-        .unwrap_or(0);
-    assert_eq!(events, 1, "applied at once, as the row's picker does");
-
-    ui.harness().get_by_role_and_label(Role::Switch, "Animations").hover();
-    ui.step();
-    ui.step();
-    ui.harness().get_by_role_and_label(Role::Button, "Off").click();
-    ui.step();
-    ui.step();
-    assert_eq!(Config::load().animations, Some(false));
-}
-
-/// A narrow window has no pane: the rows say all of their description and there are no pills.
-#[test]
-fn a_narrow_window_drops_the_preview() {
-    let _config = ConfigDir::new("settings-preview-narrow");
-    let server = FixtureServer::start();
-    let mut ui = settings_harness_sized(&server, egui::vec2(1000., 625.));
-    ui.step();
-    ui.step();
-    assert!(!previewing(ui.harness(), "THEME"));
-    assert!(ui.harness().query_by_role_and_label(Role::Button, "Dark").is_none());
-    // The description is in the row alone, whole.
-    assert_eq!(ui.harness().query_all_by_label("Hides unwatched episodes").count(), 1);
 }
 
 /// The page's own field filters the rows as the top bar's box did, and Ctrl+F's request puts the
