@@ -1,7 +1,7 @@
 //! A button's contents with a material icon before the label: the SyncPlay panel's toggles. And
 //! the app's own buttons: [`brand`] for a screen's main action (or
 //! [`danger`] when it deletes something), [`quiet`] for the ones beside it, [`text`] for a small
-//! written-out action in a row of controls, and [`brand_icon`] and [`quiet_icon`] for a page's row
+//! written-out action in a row of controls, and [`brand_icon_wide`] and [`quiet_icon`] for a page's row
 //! of actions (the item page's).
 
 use egui::accesskit::Role;
@@ -154,20 +154,15 @@ fn add(ui: &mut Ui, button: Button<'_>, state: State, color: Color32) -> Respons
     .inner
 }
 
-/// The icon's size on [`brand_icon`] and [`quiet_icon`].
+/// The icon's size on [`brand_icon_wide`] and [`quiet_icon`].
 pub const ICON_SIZE: f32 = 22.;
-/// [`brand_icon`]'s room each side of its icon and label.
+/// [`brand_icon_wide`]'s room each side of its icon and label.
 const ICON_PADDING: f32 = 18.;
 
-/// [`brand`] as wide as `icon` and `label` need, for a main action on a page rather than a panel
-/// (the item page's Play). Clicks only: the page's keys are its own, so `ringed` draws the
-/// keyboard's ring while its cursor is on it.
-pub fn brand_icon(ui: &mut Ui, icon: MaterialIcon, label: &str, ringed: bool) -> Response {
-    brand_icon_wide(ui, icon, label, ringed, COZY_HEIGHT)
-}
-
-/// [`brand_icon`] at least `width` wide, its content centred: a phone's item page has it across
-/// the page.
+/// [`brand`] with `icon` before `label`, at least `width` wide with its content centred, for a
+/// main action on a page rather than a panel: a phone's item page has Play across the page.
+/// Clicks only: the page's keys are its own, so `ringed` draws the keyboard's ring while its
+/// cursor is on it.
 pub fn brand_icon_wide(ui: &mut Ui, icon: MaterialIcon, label: &str, ringed: bool, width: f32) -> Response {
     let tokens = theme::tokens_of(ui);
     let content = icon_text(icon, ICON_SIZE, label, text::font(ui, "base"), tokens.brand_foreground);
@@ -193,16 +188,6 @@ pub fn brand_icon_wide(ui: &mut Ui, icon: MaterialIcon, label: &str, ringed: boo
         focus::ring(ui, response.rect, tokens.radius_control as f32, Place::Outside);
     }
     response
-}
-
-/// How wide [`brand_icon`] draws `label`, for a row that lays itself out before drawing.
-pub fn brand_icon_width(ui: &Ui, label: &str) -> f32 {
-    let label = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), text::font(ui, "base"), Color32::WHITE)
-        .size()
-        .x;
-    2. * ICON_PADDING + ICON_SIZE + GAP + label
 }
 
 /// A [`quiet`] square holding an icon, [`COZY_HEIGHT`] across: outlined on the surface, the
@@ -247,6 +232,193 @@ pub fn quiet_icon(
         tokens.ink_muted
     };
     round_button::glyph(ui, rect.center(), icon, ICON_SIZE * icon_scale, color);
+    if ringed {
+        focus::ring(ui, rect, tokens.radius_control as f32, Place::Outside);
+    }
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(label)
+}
+
+/// The frosted fill of the floating bar and a hero's actions over a picture: the surface colour
+/// at 82 %, so the picture shows through as a tint and bright art doesn't swallow the controls.
+pub fn frost(tokens: &theme::Tokens) -> Color32 {
+    tokens.surface.gamma_multiply(0.82)
+}
+
+/// The height of the buttons that sit over a picture: the hero's actions and the floating bar's
+/// account menu. A little taller than [`COZY_HEIGHT`], so they read as one size beside a 44-point
+/// round toggle.
+pub const OVER_PICTURE: f32 = 44.;
+
+/// How wide [`frosted`] draws `label`: the icon's and the paddings' 62 points and the label's
+/// own width, for a row that lays itself out before drawing.
+pub fn frosted_width(ui: &Ui, label: &str) -> f32 {
+    62. + ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), text::font(ui, "base"), theme::tokens_of(ui).ink)
+        .size()
+        .x
+}
+
+/// A frosted button over a picture: [`OVER_PICTURE`] tall, as wide as its icon and label need,
+/// `radius_control`, the frosted fill with a `surface_border` outline, the icon in `ink`. Under
+/// the pointer it fills with `surface` and its outline goes to `ink_muted`. Clicks only, named
+/// and tooltipped by `label`; `ringed` draws a page cursor's ring.
+pub fn frosted(ui: &mut Ui, icon: MaterialIcon, label: &str, ringed: bool) -> Response {
+    let tokens = theme::tokens_of(ui);
+    let (rect, response) = ui.allocate_exact_size(vec2(frosted_width(ui, label), OVER_PICTURE), Sense::CLICK);
+    // A finger's 48 points on a touch screen, whatever the button's drawn size.
+    let response = crate::layout::grow(ui, response, Sense::CLICK);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+    let hovered = response.hovered();
+    let fill = if hovered { tokens.surface } else { frost(tokens) };
+    let outline = if hovered {
+        tokens.ink_muted
+    } else {
+        tokens.surface_border
+    };
+    ui.painter().rect(
+        rect,
+        tokens.radius_control,
+        fill,
+        Stroke::new(1., outline),
+        egui::StrokeKind::Inside,
+    );
+    round_button::glyph(ui, pos2(rect.left() + 24., rect.center().y), icon, 20., tokens.ink);
+    ui.painter().text(
+        pos2(rect.left() + 42., rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        text::font(ui, "base"),
+        tokens.ink,
+    );
+    if ringed {
+        focus::ring(ui, rect, tokens.radius_control as f32, Place::Outside);
+    }
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(label)
+}
+
+/// A round frosted button over a picture: the bar's Search, SyncPlay and cast buttons and a
+/// hero's round toggles. `size` across with an `icon_size` icon; frosted with a `surface_border`
+/// outline at rest, `surface` under the pointer. `on` makes it a toggle: `inset_hover` with a
+/// `brand` outline and icon while on, and off it says so to AccessKit, where `None` is a plain
+/// button. Clicks only, named and tooltipped by `label`; `ringed` draws a page cursor's ring
+/// outside it.
+#[allow(clippy::too_many_arguments)]
+pub fn frosted_round(
+    ui: &mut Ui,
+    icon: MaterialIcon,
+    label: &str,
+    size: f32,
+    icon_size: f32,
+    on: Option<bool>,
+    ringed: bool,
+) -> Response {
+    frosted_round_in(ui, icon, label, size, icon_size, on, ringed, true)
+}
+
+/// [`frosted_round`] that is there but can't be used just now (the cast button while a SyncPlay
+/// group has the room): dimmed, and taking no clicks.
+pub fn frosted_round_disabled(ui: &mut Ui, icon: MaterialIcon, label: &str, size: f32, icon_size: f32) -> Response {
+    frosted_round_in(ui, icon, label, size, icon_size, None, false, false)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn frosted_round_in(
+    ui: &mut Ui,
+    icon: MaterialIcon,
+    label: &str,
+    size: f32,
+    icon_size: f32,
+    on: Option<bool>,
+    ringed: bool,
+    enabled: bool,
+) -> Response {
+    let tokens = theme::tokens_of(ui);
+    let sense = if enabled { Sense::CLICK } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), sense);
+    let response = crate::layout::grow(ui, response, sense);
+    match on {
+        Some(on) => response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, on, label)),
+        None => response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label)),
+    }
+    let hovered = enabled && response.hovered();
+    let lit = on == Some(true);
+    let (fill, outline, ink) = if lit {
+        (tokens.inset_hover, tokens.brand, tokens.brand)
+    } else if hovered {
+        (tokens.surface, tokens.ink_muted, tokens.ink)
+    } else if !enabled {
+        (frost(tokens), tokens.surface_border, tokens.ink.gamma_multiply(0.45))
+    } else {
+        (frost(tokens), tokens.surface_border, tokens.ink)
+    };
+    ui.painter()
+        .circle(rect.center(), size / 2., fill, Stroke::new(1., outline));
+    round_button::glyph(ui, rect.center(), icon, icon_size, ink);
+    if ringed {
+        focus::ring(ui, rect, size / 2., Place::Outside);
+    }
+    if !enabled {
+        return response.on_hover_text(label);
+    }
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(label)
+}
+
+/// [`brand_icon_wide`] for a hero, over a picture: [`OVER_PICTURE`] tall, as wide as its icon and
+/// label need plus room for `note` at its right end (a resume point's "1h 2m left", in `xs` at
+/// 75 % of the label's colour). Clicks only; `ringed` draws a page cursor's ring.
+pub fn brand_note(ui: &mut Ui, icon: MaterialIcon, label: &str, note: Option<&str>, ringed: bool) -> Response {
+    let tokens = theme::tokens_of(ui);
+    let label_width = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), text::font(ui, "base"), tokens.brand_foreground)
+        .size()
+        .x;
+    let note_width = note.map_or(0., |note| {
+        ui.painter()
+            .layout_no_wrap(note.to_owned(), text::font(ui, "xs"), tokens.brand_foreground)
+            .size()
+            .x
+            + 14.
+    });
+    let (rect, response) = ui.allocate_exact_size(vec2(64. + label_width + note_width, OVER_PICTURE), Sense::CLICK);
+    let response = crate::layout::grow(ui, response, Sense::CLICK);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+    let fill = if response.hovered() {
+        tokens.brand_hover
+    } else {
+        tokens.brand
+    };
+    ui.painter().rect_filled(rect, tokens.radius_control, fill);
+    round_button::glyph(
+        ui,
+        pos2(rect.left() + 26., rect.center().y),
+        icon,
+        24.,
+        tokens.brand_foreground,
+    );
+    ui.painter().text(
+        pos2(rect.left() + 44., rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        text::font(ui, "base"),
+        tokens.brand_foreground,
+    );
+    if let Some(note) = note {
+        ui.painter().text(
+            pos2(rect.right() - 16., rect.center().y),
+            egui::Align2::RIGHT_CENTER,
+            note,
+            text::font(ui, "xs"),
+            tokens.brand_foreground.gamma_multiply(0.75),
+        );
+    }
     if ringed {
         focus::ring(ui, rect, tokens.radius_control as f32, Place::Outside);
     }

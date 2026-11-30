@@ -28,9 +28,9 @@ use crate::ui_tests::fixture_json;
 use crate::ui_tests::mockups::{Mockup, Themes};
 use crate::views::{Page, PageCx};
 use crate::widgets::{
-    avatar, avatar_row, backdrop, badge, button, card, code, countdown_pill, dialog, field, focus, image, label,
-    library_tile, list_row, mascot, media_row, pill, popup, prompt, round_button, segmented, select, shelf, state,
-    stepper, surface, tabs, toggle, track_picker,
+    avatar, avatar_row, backdrop, badge, button, card, code, countdown_pill, dialog, episode_card, field, focus, hero,
+    image, label, list_row, mascot, media_row, pill, popup, prompt, round_button, season_line, segmented, select,
+    shelf, state, stepper, surface, tabs, toggle, track_picker,
 };
 
 /// The width every mockup is drawn at, so the gallery reads as one page.
@@ -131,7 +131,7 @@ fn mockup_buttons_actions() {
 
 /// The buttons that aren't boxes
 /// `subtle` and `link` in the text flow, `text` enabled and disabled, and the page's icon
-/// actions: `brand_icon` with the keyboard's ring, and `quiet_icon` off, on and ringed.
+/// actions: `brand_icon_wide` with the keyboard's ring, and `quiet_icon` off, on and ringed.
 #[test]
 fn mockup_buttons_misc() {
     Mockup::new("buttons.misc")
@@ -151,10 +151,12 @@ fn mockup_buttons_misc() {
                         shown(ui, "text", |ui| button::text(ui, "Clear filters", true));
                         shown(ui, "disabled", |ui| button::text(ui, "Clear filters", false));
                     });
-                    states(ui, "button::brand_icon and button::quiet_icon", |ui| {
-                        shown(ui, "", |ui| button::brand_icon(ui, ICON_PLAY_ARROW, "Play", false));
+                    states(ui, "button::brand_icon_wide and button::quiet_icon", |ui| {
+                        shown(ui, "", |ui| {
+                            button::brand_icon_wide(ui, ICON_PLAY_ARROW, "Play", false, button::COZY_HEIGHT)
+                        });
                         shown(ui, "ringed", |ui| {
-                            button::brand_icon(ui, ICON_PLAY_ARROW, "Play", true);
+                            button::brand_icon_wide(ui, ICON_PLAY_ARROW, "Play", true, button::COZY_HEIGHT);
                         });
                         shown(ui, "", |ui| {
                             button::quiet_icon(ui, ICON_FAVORITE, "Favorite", None, 1., false);
@@ -1003,13 +1005,13 @@ fn mockup_states_page() {
 }
 
 // ## Cards and shelves
-// The cards a grid or a shelf is made of, the grey placeholder a loading grid shows, the library
-// tiles, and a shelf of cards. This one is drawn by a page, so its person's photo can come from
+// The cards a grid or a shelf is made of, the grey placeholder a loading grid shows, and a shelf of cards. This one is drawn by a page, so its person's photo can come from
 // the fixture server; the rest of the pictures are the items' blurhashes.
 
 /// The cards
 /// `card::poster`, `landscape`, a person whose photo failed and one without, the placeholder, a chapter
-/// with and without its image, and `library_tile`; then a `shelf`.
+/// with and without its image; then a `shelf`; an episode's `episode_card` (watched,
+/// the next one with its disc, the cursor's) and a show's `season_line`.
 #[test]
 fn mockup_cards_items() {
     let server = FixtureServer::start();
@@ -1021,7 +1023,7 @@ fn mockup_cards_items() {
     );
     Mockup::new("cards.items")
         .themes(Themes::Both)
-        .size(vec2(WIDTH, 915.))
+        .size(vec2(WIDTH, 1420.))
         .behind(|ui| backdrop::fill(ui.painter(), ui.max_rect(), theme::tokens_of(ui)))
         .page(&server, |_| Box::new(Cards::new()));
 }
@@ -1414,21 +1416,24 @@ enum Tab {
 /// person's photo has no blurhash to stand in for it.
 struct Cards {
     movies: Vec<BaseItemDto>,
-    views: Vec<BaseItemDto>,
     people: Vec<BaseItemPerson>,
     chapters: Vec<ChapterInfo>,
+    seasons: Vec<BaseItemDto>,
+    episodes: Vec<BaseItemDto>,
 }
 
 impl Cards {
     fn new() -> Self {
         let movies: QueryResult<BaseItemDto> = fixture_json("items_movies");
-        let views: QueryResult<BaseItemDto> = fixture_json("user_views");
         let movie: BaseItemDto = fixture_json("item_movie");
+        let seasons: QueryResult<BaseItemDto> = fixture_json("seasons");
+        let episodes: QueryResult<BaseItemDto> = fixture_json("episodes");
         Self {
             movies: movies.items,
-            views: views.items,
             people: movie.people,
             chapters: movie.chapters,
+            seasons: seasons.items,
+            episodes: episodes.items,
         }
     }
 }
@@ -1456,14 +1461,14 @@ impl Page for Cards {
                     person.primary_image_tag = Some("gallery".to_owned());
                     person
                 });
-                shown(ui, "card::person, its photo failed", |ui| {
+                shown(ui, "card::person_round, its photo failed", |ui| {
                     if let Some(person) = &photo {
-                        card::person(ui, images, person, 1., false);
+                        card::person_round(ui, images, person, 64., false);
                     }
                 });
                 shown(ui, "without one, on their pastel", |ui| {
                     if let Some(person) = self.people.get(1) {
-                        card::person(ui, images, person, 1., false);
+                        card::person_round(ui, images, person, 64., false);
                     }
                 });
                 shown(ui, "card::placeholder_scaled", |ui| card::placeholder_scaled(ui, 1.));
@@ -1481,15 +1486,6 @@ impl Page for Cards {
                 }
                 shown(ui, "card::poster_scaled", |ui| {
                     card::poster_scaled(ui, images, poster, 0.6, false);
-                });
-                column(ui, 236., |ui| {
-                    ui.label(call(ui, "library_tile::show"));
-                    ui.add_space(4.);
-                    for view in &self.views {
-                        if matches!(view.name.as_str(), "Movies" | "Collections") {
-                            library_tile::show(ui, images, view, false);
-                        }
-                    }
                 });
             });
             ui.add_space(theme::SPACE.md);
@@ -1509,6 +1505,51 @@ impl Page for Cards {
                     }
                 },
             );
+            ui.add_space(theme::SPACE.md);
+            named(ui, "episode_card::show", |ui| {
+                let mut episodes = self.episodes.clone();
+                if let Some(first) = episodes.first_mut() {
+                    first.overview = Some(
+                        "The first two lines of an episode's synopsis, cut with an ellipsis where \
+                         the card runs out of room."
+                            .to_owned(),
+                    );
+                }
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = episode_card::GAP;
+                    let notes = ["watched", "the next one to play, with its disc", "the cursor's"];
+                    for (index, episode) in episodes.iter().enumerate() {
+                        shown(ui, notes[index], |ui| {
+                            episode_card::show(
+                                ui,
+                                images,
+                                episode_card::EpisodeCard {
+                                    episode,
+                                    width: 300.,
+                                    next: index == 1,
+                                    selected: index == 2,
+                                },
+                            );
+                        });
+                    }
+                });
+            });
+            ui.add_space(theme::SPACE.md);
+            named(ui, "season_line::SeasonLine::show", |ui| {
+                let open = self.seasons.get(1).or_else(|| self.seasons.first());
+                let name = open.map_or("Season 1", |season| season.name.as_str());
+                season_line::SeasonLine {
+                    seasons: &self.seasons,
+                    open: open.map(|season| season.id.as_str()),
+                    facts: season_line::Facts {
+                        name,
+                        line: "2024 · 3 episodes · 30m · 1 to watch".to_owned(),
+                        progress: Some(0.4),
+                    },
+                    selected: Some(0),
+                }
+                .show(ui, images);
+            });
         });
     }
 }
@@ -1561,6 +1602,82 @@ fn stepper_colours() -> stepper::Colours {
         hover: over_video::MENU_INSET_HOVER,
         ink: over_video::MENU_INK,
         ink_muted: over_video::MUTED_FOREGROUND,
+    }
+}
+
+// ## Spotlight
+// The desktop's own pieces: the hero at the top of a page, and the buttons over its picture (the
+// floating bar's, and a hero's actions).
+
+/// The hero
+/// `hero::Hero` for a film on the window's backdrop: the picture and its three veils, the
+/// overline, the name as words (the item has no logo art here), the meta line with its star, the
+/// synopsis, `button::brand_note` (Resume, with the time left) and `button::frosted` (Details),
+/// and the progress bar under them. Under it, `button::frosted_round` off, on and ringed, and the
+/// two shapes of `button::frosted` beside the bar's icons.
+#[test]
+fn mockup_hero_item() {
+    Mockup::new("hero.item")
+        .themes(Themes::Both)
+        .size(vec2(WIDTH, 560.))
+        .behind(|ui| backdrop::fill(ui.painter(), ui.max_rect(), theme::tokens_of(ui)))
+        .page(&FixtureServer::start(), |_| Box::new(HeroItem::new()));
+}
+
+struct HeroItem {
+    item: BaseItemDto,
+}
+
+impl HeroItem {
+    fn new() -> Self {
+        let item = serde_json::from_value(serde_json::json!({
+            "Id": "gallery-hero",
+            "Name": "Primetime",
+            "Type": "Movie",
+            "ProductionYear": 2026,
+            "RunTimeTicks": 3_600_000_000i64,
+            "OfficialRating": "R",
+            "CommunityRating": 6.8,
+            "Genres": ["Thriller", "Drama"],
+            "Overview": "In 2006, To Catch a Predator host Chris Hansen sets out to make television \
+                history. When a high stakes operation goes fatally wrong, the show's crew has to \
+                decide what to do with what they've seen.",
+            "UserData": { "PlaybackPositionTicks": 3_000_000_000i64, "PlayedPercentage": 50.0 }
+        }))
+        .expect("the gallery's hero item");
+        Self { item }
+    }
+}
+
+impl Page for HeroItem {
+    fn title(&self) -> String {
+        "Hero".to_owned()
+    }
+
+    fn show(&mut self, ui: &mut Ui, cx: &mut PageCx) {
+        let images = &mut cx.services.images;
+        gallery(ui, |ui| {
+            let item = &self.item;
+            hero::Hero::new(item, 460.)
+                .overline("Continue watching")
+                .tail(hero::genres(item, 2))
+                .progress(0.5)
+                .show(ui, images, |ui| {
+                    button::brand_note(ui, ICON_PLAY_ARROW, "Resume", Some("30m left"), false);
+                    button::frosted(ui, ICON_SEARCH, "Details", false);
+                });
+            ui.add_space(theme::SPACE.md);
+            states(ui, "button::frosted_round", |ui| {
+                for (icon, label, on) in [(ICON_MORE_VERT, "More", None), (ICON_FAVORITE, "Favorite", Some(true))] {
+                    shown(ui, "", |ui| {
+                        button::frosted_round(ui, icon, label, 44., 20., on, false);
+                    });
+                }
+                shown(ui, "ringed", |ui| {
+                    button::frosted_round(ui, ICON_WATCH_LATER, "From start", 44., 20., None, true);
+                });
+            });
+        });
     }
 }
 

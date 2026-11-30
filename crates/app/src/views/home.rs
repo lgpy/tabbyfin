@@ -1,5 +1,5 @@
-//! Home: libraries, Continue Watching, Next Up, Favorites, and Latest per library, in the order
-//! and with the libraries the user set in the web client's Settings → Home.
+//! Home: a hero for what's next, then Continue Watching, Next Up, Favorites and a Latest shelf per
+//! library, in the order and with the libraries the user set in the web client's Settings → Home.
 //!
 //! The page is the exemplar the other pages copy:
 //!
@@ -14,6 +14,11 @@
 //!   carried out here, after the frame's drawing. *Add to playlist…* opens the dialog
 //!   (`views/dialogs.rs`).
 //!
+//! On a desktop (`!layout::compact`, Spotlight) the page opens on the hero
+//! ([`crate::widgets::hero`]): the first Continue Watching item's picture edge to edge, with its
+//! Resume and Details, and *Continue Watching* rising into the hero's bottom edge. There's no
+//! *My Media* on either layout: the bar's tabs (and the phone's bottom bar) are the libraries.
+//!
 //! The shelves come in one after another as the page appears ([`crate::motion`]).
 
 use std::collections::HashMap;
@@ -27,22 +32,37 @@ use crate::i18n::tr;
 use crate::images::ImageCache;
 use crate::item_menu::{is_playable, resume_point};
 use crate::keys::{Action, Scope};
+use crate::layout;
 use crate::motion;
 use crate::nav::{NavRequest, Route};
 use crate::task::Task;
 use crate::views::dialogs::AddToPlaylist;
 use crate::views::{Page, PageCx};
+use crate::widgets::hero::{self, Hero};
 use crate::widgets::menu::{self, MenuAction};
 use crate::widgets::text::Load;
-use crate::widgets::{backdrop, card, library_tile, shelf, state};
+use crate::widgets::{backdrop, button, card, shelf, state};
+use egui_material_icons::icons::{ICON_INFO, ICON_PLAY_ARROW};
 
 /// How many items each shelf asks for.
 const SHELF_LIMIT: u32 = 24;
 const FIELDS: &[ItemField] = &[ItemField::PrimaryImageAspectRatio, ItemField::CanDownload];
+/// Spotlight's hero: 520 points tall, with *Continue Watching* starting inside its bottom edge,
+/// at 394, so the cards rise into its fade.
+const HERO_H: f32 = hero::HEIGHT;
+const HERO_FLOW: f32 = 394.;
+/// Spotlight's cards: the Continue Watching row's are 214 × 120, 18 apart, so four of them sit
+/// beside the hero; the rest of the page keeps Home's bigger cards.
+const CONTINUE_SCALE: f32 = 214. / crate::widgets::text::LANDSCAPE_W;
+const CONTINUE_GAP: f32 = 18.;
 /// Home's cards are larger than the other pages', with more room between them.
 const CARD_SCALE: f32 = 1.2;
 const CARD_GAP: f32 = 24.;
 const COMPACT_CARD_GAP: f32 = 12.;
+/// Spotlight's words start at x 40, as the hero's do; the shelves keep their title row close to
+/// their cards.
+const SPOTLIGHT_PADDING: f32 = 40.;
+const SPOTLIGHT_TITLE_GAP: f32 = 4.;
 /// Home's cards start closer under their shelf's title than the other pages' (8 px).
 const TITLE_GAP: f32 = 8.;
 /// The page's top and bottom padding, and the space between its shelves.
@@ -97,7 +117,6 @@ pub fn home_sections(prefs: &HashMap<String, String>) -> Vec<HomeSection> {
 
 struct HomeData {
     sections: Vec<HomeSection>,
-    views: Vec<BaseItemDto>,
     resume: Vec<BaseItemDto>,
     next_up: Vec<BaseItemDto>,
     favorites: Vec<BaseItemDto>,
@@ -156,12 +175,35 @@ async fn load(client: Client) -> jellyfin::Result<HomeData> {
     }
     Ok(HomeData {
         sections,
-        views: views.items,
         resume: resume.items,
         next_up: next_up.items,
         favorites: favorites.items,
         latest,
     })
+}
+
+/// Where Spotlight's hero takes its item from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HeroFrom {
+    Resume,
+    NextUp,
+    Latest,
+}
+
+/// The item the hero shows, and where it came from: the first Continue Watching item, else Next
+/// Up's first, else the newest of the first Latest shelf. Nothing on a phone, which has no hero.
+fn hero_of(data: &HomeData, spotlight: bool) -> Option<(&BaseItemDto, HeroFrom)> {
+    if !spotlight {
+        return None;
+    }
+    if let Some(item) = data.resume.first() {
+        return Some((item, HeroFrom::Resume));
+    }
+    if let Some(item) = data.next_up.first() {
+        return Some((item, HeroFrom::NextUp));
+    }
+    let (_, items) = data.latest.first()?;
+    Some((items.first()?, HeroFrom::Latest))
 }
 
 /// One row of cards on the page, in display order.
@@ -172,21 +214,23 @@ struct Shelf<'a> {
     cards: Cards,
     /// Where the title leads: a Latest shelf's library.
     link: Option<Route>,
+    /// How big its cards are, and the room between them.
+    scale: f32,
+    gap: f32,
 }
 
 /// How a shelf draws its items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Cards {
-    /// The libraries, as small surfaces ([`library_tile`]).
-    Tiles,
     Landscape,
+    /// Spotlight's Continue Watching: landscape cards with the time left under each.
+    Continue,
     Poster,
 }
 
 /// A shelf's identity, so each row keeps its own scroll position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum ShelfId {
-    Views,
     Resume,
     NextUp,
     Favorites,
@@ -196,9 +240,12 @@ enum ShelfId {
 
 /// The shelves in the user's section order. Favorites, which the web client has no section
 /// for, comes just before the Latest shelves, or last without them. Empty shelves are left out,
-/// so the cursor never stops on a row with nothing in it. Without `my_media` the libraries'
-/// shelf is left out: a phone's bottom bar has them a tap away.
-fn shelves(data: &HomeData, my_media: bool) -> Vec<Shelf<'_>> {
+/// so the cursor never stops on a row with nothing in it. *My Media* is left out in both
+/// layouts: the bar's tabs and the phone's bottom bar are the libraries.
+///
+/// In Spotlight the Continue Watching row leaves out the item the hero shows, and its cards are
+/// smaller and closer together, so four fit beside the hero's words.
+fn shelves(data: &HomeData, spotlight: bool) -> Vec<Shelf<'_>> {
     let favorites = || {
         row(
             ShelfId::Favorites,
@@ -210,16 +257,27 @@ fn shelves(data: &HomeData, my_media: bool) -> Vec<Shelf<'_>> {
     let mut shelves = Vec::new();
     for section in &data.sections {
         match section {
-            HomeSection::MyMedia if my_media => {
-                shelves.push(row(ShelfId::Views, tr!("home-my-media"), &data.views, Cards::Tiles))
-            }
+            // The libraries are the bar's tabs (and the phone's bottom bar): *My Media* would be
+            // a row of the same places.
             HomeSection::MyMedia => {}
-            HomeSection::Resume => shelves.push(row(
-                ShelfId::Resume,
-                tr!("home-continue-watching"),
-                &data.resume,
-                Cards::Landscape,
-            )),
+            HomeSection::Resume => {
+                // The hero is the first item's own page: it doesn't need a card under itself.
+                let items = match data.resume.split_first() {
+                    Some((_, rest)) if spotlight => rest,
+                    _ => &data.resume[..],
+                };
+                let mut shelf = row(
+                    ShelfId::Resume,
+                    tr!("home-continue-watching"),
+                    items,
+                    if spotlight { Cards::Continue } else { Cards::Landscape },
+                );
+                if spotlight {
+                    shelf.scale = CONTINUE_SCALE;
+                    shelf.gap = CONTINUE_GAP;
+                }
+                shelves.push(shelf);
+            }
             HomeSection::NextUp => shelves.push(row(
                 ShelfId::NextUp,
                 tr!("home-next-up"),
@@ -268,6 +326,8 @@ fn row<'a>(id: ShelfId, title: String, items: &'a [BaseItemDto], cards: Cards) -
         items,
         cards,
         link: None,
+        scale: CARD_SCALE,
+        gap: CARD_GAP,
     }
 }
 
@@ -280,9 +340,9 @@ pub struct HomePage {
     cursor: Cursor,
     /// *Add to playlist…* from a card's menu, while it's open.
     add_to_playlist: Option<AddToPlaylist>,
-    /// Whether *My Media* shows: not in the compact layout, whose bottom bar leads to the
-    /// libraries. Set as the page draws, for the cursor's sections too.
-    my_media: bool,
+    /// Whether the page is Spotlight's, with its hero and no *My Media*: everything but a
+    /// phone in portrait. Set as the page draws, for the cursor's sections too.
+    spotlight: bool,
 }
 
 impl Default for HomePage {
@@ -293,7 +353,7 @@ impl Default for HomePage {
             loaded_at: None,
             cursor: Cursor::default(),
             add_to_playlist: None,
-            my_media: true,
+            spotlight: true,
         }
     }
 }
@@ -337,8 +397,8 @@ impl Page for HomePage {
             };
         }
         browse::hide_on_click(&mut self.cursor, ui);
-        self.my_media = !crate::layout::compact(ui.ctx());
-        let my_media = self.my_media;
+        self.spotlight = !crate::layout::compact(ui.ctx());
+        let spotlight = self.spotlight;
 
         match &self.data {
             Load::Loading => state::spinner(ui),
@@ -351,10 +411,10 @@ impl Page for HomePage {
             }
             // The same line shows whenever there's no shelf to draw, whether the server has no
             // libraries or the user hid every section in the web client.
-            Load::Loaded(data) if shelves(data, my_media).is_empty() => {
+            Load::Loaded(data) if hero_of(data, spotlight).is_none() && shelves(data, spotlight).is_empty() => {
                 state::empty(ui, tr!("library-empty"));
             }
-            Load::Loaded(data) => show_shelves(ui, data, my_media, &mut self.cursor, &mut self.add_to_playlist, cx),
+            Load::Loaded(data) => show_page(ui, data, spotlight, &mut self.cursor, &mut self.add_to_playlist, cx),
         }
 
         if let Some(dialog) = &mut self.add_to_playlist
@@ -374,16 +434,20 @@ struct Asked {
     menu: Option<(MenuAction, BaseItemDto)>,
 }
 
-/// The page's shelves, then what they asked for.
-fn show_shelves(
+/// The page's hero (in Spotlight) and shelves, then what they asked for.
+fn show_page(
     ui: &mut egui::Ui,
     data: &HomeData,
-    my_media: bool,
+    spotlight: bool,
     cursor: &mut Cursor,
     dialog: &mut Option<AddToPlaylist>,
     cx: &mut PageCx,
 ) {
-    let rows = shelves(data, my_media);
+    let rows = shelves(data, spotlight);
+    let hero_item = hero_of(data, spotlight);
+    // The hero's two actions are the cursor's first row, so the keyboard reaches Resume and
+    // Details as it does the cards.
+    let hero_section = hero_item.is_some();
     let mut asked = Asked::default();
     // A key moved the cursor this frame: the card scrolls itself into view inside its shelf, and
     // the page scrolls to the whole shelf. The page's target has to wait until every shelf is
@@ -394,40 +458,55 @@ fn show_shelves(
     let mut target = None;
     let area = crate::smooth_scroll::page(ui, egui::ScrollArea::vertical(), |ui| {
         // The page keeps clear of the window's top and bottom edges, and each shelf is inset by
-        // its own padding, so its row scrolls to the window's edge.
+        // its own padding, so its row scrolls to the window's edge. Spotlight's hero is the
+        // page's top, so the page starts there.
         egui::Frame::NONE
             .inner_margin(egui::Margin {
                 left: 0,
                 right: 0,
-                top: PAGE_PADDING as i8,
+                top: if hero_section {
+                    0
+                } else {
+                    // Without a hero the page keeps clear of the floating bar, whose room is part
+                    // of the content here so it scrolls away with the page (0 on a phone).
+                    (PAGE_PADDING + layout::bar_room(ui.ctx())) as i8
+                },
                 bottom: PAGE_PADDING as i8,
             })
             .show(ui, |ui| {
-                let images = &mut cx.services.images;
+                if let Some((item, from)) = hero_item {
+                    show_hero(ui, data, item, from, moved, cursor, cx);
+                }
                 let downloads = &cx.services.downloads;
                 // A phone's shelves sit closer to its edges, their cards closer together.
                 let compact = crate::layout::compact(ui.ctx());
                 let padding = if compact {
                     crate::layout::side(ui.ctx())
+                } else if spotlight {
+                    SPOTLIGHT_PADDING
                 } else {
                     shelf::PADDING
                 };
-                let gap = if compact { COMPACT_CARD_GAP } else { CARD_GAP };
                 for (index, row) in rows.iter().enumerate() {
                     if index > 0 {
                         ui.add_space(SHELF_GAP);
                     }
+                    // The hero's actions are the cursor's first section.
+                    let section = if hero_section { index + 1 } else { index };
                     let mut title_clicked = false;
+                    let gap = if compact { COMPACT_CARD_GAP } else { row.gap };
+                    let title_gap = if spotlight { SPOTLIGHT_TITLE_GAP } else { TITLE_GAP };
                     let shelf = motion::enter(ui, ("shelf", row.id), motion::shelf_delay(index), |ui| {
                         let body = |ui: &mut egui::Ui| {
                             cards(
                                 ui,
                                 row.items,
-                                index,
+                                section,
                                 row.cards,
+                                row.scale,
                                 moved,
                                 &mut *cursor,
-                                &mut *images,
+                                &mut cx.services.images,
                                 downloads,
                                 &mut asked,
                             );
@@ -439,27 +518,32 @@ fn show_shelves(
                                 &row.title,
                                 &mut title_clicked,
                                 gap,
-                                TITLE_GAP,
+                                title_gap,
                                 padding,
                                 body,
                             )
                         } else {
-                            shelf::shelf_with_gaps(ui, row.id, &row.title, gap, TITLE_GAP, padding, body)
+                            shelf::shelf_with_gaps(ui, row.id, &row.title, gap, title_gap, padding, body)
                         }
                     });
                     if title_clicked {
                         asked.open = row.link.clone();
                     }
-                    if moved && selected.is_some_and(|position| position.section == index) {
+                    if moved && selected.is_some_and(|position| position.section == section) {
                         target = Some(shelf);
                     }
                 }
                 if let Some(rect) = target {
-                    ui.scroll_to_rect(rect, None);
+                    crate::layout::reveal(ui, rect, None);
                 }
             });
     });
-    backdrop::scroll_edge(ui, &area);
+    if spotlight {
+        // The hero runs to the window's top: nothing above the content to separate from.
+        backdrop::note_scroll(ui, &area);
+    } else {
+        backdrop::scroll_edge(ui, &area);
+    }
     if let Some(route) = asked.hovered {
         cx.services.prefetch.hover(route);
     }
@@ -471,6 +555,63 @@ fn show_shelves(
     }
 }
 
+/// Spotlight's hero for `item`: its backdrop, its logo or name, the meta line and synopsis, then
+/// Resume (with the time left) and Details, and how far through it is. Its overline says where
+/// the item came from.
+fn show_hero(
+    ui: &mut egui::Ui,
+    data: &HomeData,
+    item: &BaseItemDto,
+    from: HeroFrom,
+    moved: bool,
+    cursor: &mut Cursor,
+    cx: &mut PageCx,
+) {
+    let overline = match from {
+        HeroFrom::Resume => tr!("home-continue-watching"),
+        HeroFrom::NextUp => tr!("home-next-up"),
+        HeroFrom::Latest => data
+            .latest
+            .first()
+            .map(|(view, _)| tr!("home-latest", library = view.name.as_str()))
+            .unwrap_or_default(),
+    };
+    let progress = card::progress(item);
+    let resume = resume_point(item).is_some();
+    let action = play_action(item);
+    let mut build = Hero::new(item, HERO_H)
+        .flow(HERO_FLOW)
+        .overline(overline)
+        .tail(hero::genres(item, 2));
+    if let Some(fraction) = progress {
+        build = build.progress(fraction);
+    }
+    let play = cursor.is_selected(0, 0);
+    let details = cursor.is_selected(0, 1);
+    let mut asked = Asked::default();
+    let out = build.show(ui, &mut cx.services.images, |ui| {
+        if let Some(action) = action {
+            let label = if resume { tr!("item-resume") } else { tr!("item-play") };
+            let note = resume.then(|| hero::time_left(item, item.run_time_ticks)).flatten();
+            if button::brand_note(ui, ICON_PLAY_ARROW, &label, note.as_deref(), play).clicked() {
+                asked.menu = Some((action, item.clone()));
+            }
+        }
+        if button::frosted(ui, ICON_INFO, &tr!("home-details"), details).clicked() {
+            asked.open = Some(Route::for_item(item));
+        }
+    });
+    if moved && (play || details) {
+        crate::layout::reveal(ui, out.rect, None);
+    }
+    if let Some(route) = asked.open {
+        cx.nav.push(NavRequest::Push(route));
+    }
+    if let Some((action, item)) = asked.menu {
+        cx.services.carry_out(action, &item);
+    }
+}
+
 /// What a card's menu asked for: the services play it or mark it, and *Add to playlist…* opens
 /// the dialog, which this page then keeps until it's done.
 fn act(action: MenuAction, item: &BaseItemDto, dialog: &mut Option<AddToPlaylist>, cx: &mut PageCx) {
@@ -479,16 +620,17 @@ fn act(action: MenuAction, item: &BaseItemDto, dialog: &mut Option<AddToPlaylist
     }
 }
 
-/// One shelf's cards (the libraries' tiles in *My Media*), in the cursor's section: a click (or Enter) opens the item's page, the
-/// play button in its middle plays it, and a right-click opens its menu. Home's cards are
-/// [`CARD_SCALE`] times the other pages' size. `moved` says a key moved the cursor this frame,
-/// so the selected card scrolls into view inside its shelf.
+/// One shelf's cards (the libraries' tiles in *My Media*), in the cursor's section: a click (or
+/// Enter) opens the item's page, the play button in its middle plays it, and a right-click opens
+/// its menu. `scale` sizes the cards. `moved` says a key moved the cursor this frame, so the
+/// selected card scrolls into view inside its shelf.
 #[allow(clippy::too_many_arguments)]
 fn cards(
     ui: &mut egui::Ui,
     items: &[BaseItemDto],
     section: usize,
     kind: Cards,
+    scale: f32,
     moved: bool,
     cursor: &mut Cursor,
     images: &mut ImageCache,
@@ -498,9 +640,9 @@ fn cards(
     for (index, item) in items.iter().enumerate() {
         let selected = cursor.is_selected(section, index);
         let response = match kind {
-            Cards::Tiles => library_tile::show(ui, images, item, selected),
-            Cards::Landscape => card::landscape_scaled(ui, images, item, CARD_SCALE, selected),
-            Cards::Poster => card::poster_scaled(ui, images, item, CARD_SCALE, selected),
+            Cards::Landscape => card::landscape_scaled(ui, images, item, scale, selected),
+            Cards::Continue => card::landscape_left(ui, images, item, scale, selected),
+            Cards::Poster => card::poster_scaled(ui, images, item, scale, selected),
         };
         if selected && moved {
             response.scroll_to_me(None);
@@ -540,22 +682,44 @@ impl Browse for HomePage {
         &mut self.cursor
     }
 
-    /// One row per shelf.
+    /// The hero's actions, then one row per shelf.
     fn sections(&self) -> Vec<Section> {
         match &self.data {
-            Load::Loaded(data) => shelves(data, self.my_media)
-                .iter()
-                .map(|shelf| Section::row(shelf.items.len()))
-                .collect(),
+            Load::Loaded(data) => {
+                let hero = hero_of(data, self.spotlight).is_some();
+                let mut sections: Vec<Section> = if hero { vec![Section::row(2)] } else { Vec::new() };
+                sections.extend(
+                    shelves(data, self.spotlight)
+                        .iter()
+                        .map(|shelf| Section::row(shelf.items.len())),
+                );
+                sections
+            }
             _ => Vec::new(),
         }
     }
 
     fn activate(&mut self, position: Position, cx: &mut PageCx) {
-        if let Load::Loaded(data) = &self.data
-            && let Some(item) = shelves(data, self.my_media)
-                .get(position.section)
-                .and_then(|shelf| shelf.items.get(position.index))
+        let Load::Loaded(data) = &self.data else {
+            return;
+        };
+        let hero = hero_of(data, self.spotlight);
+        let offset = usize::from(hero.is_some());
+        if let Some((item, _)) = hero
+            && position.section == 0
+        {
+            if position.index == 0 {
+                if let Some(action) = play_action(item) {
+                    cx.services.carry_out(action, item);
+                }
+            } else {
+                cx.nav.push(NavRequest::Push(Route::for_item(item)));
+            }
+            return;
+        }
+        if let Some(item) = shelves(data, self.spotlight)
+            .get(position.section.saturating_sub(offset))
+            .and_then(|shelf| shelf.items.get(position.index))
         {
             cx.nav.push(NavRequest::Push(Route::for_item(item)));
         }
@@ -568,7 +732,7 @@ mod tests {
 
     use jellyfin::models::BaseItemDto;
 
-    use super::{HomeData, HomeSection, ShelfId, home_sections, shelves};
+    use super::{HomeData, HomeSection, ShelfId, hero_of, home_sections, shelves};
 
     fn item(id: &str) -> BaseItemDto {
         serde_json::from_value(serde_json::json!({ "Id": id, "Name": id, "Type": "Movie" })).expect("item")
@@ -577,7 +741,6 @@ mod tests {
     fn data(sections: Vec<HomeSection>) -> HomeData {
         HomeData {
             sections,
-            views: vec![item("library")],
             resume: vec![item("resume")],
             next_up: vec![item("next")],
             favorites: vec![item("favorite")],
@@ -585,8 +748,8 @@ mod tests {
         }
     }
 
-    fn shown(data: &HomeData) -> Vec<(ShelfId, String)> {
-        shelves(data, true)
+    fn shown(data: &HomeData, spotlight: bool) -> Vec<(ShelfId, String)> {
+        shelves(data, spotlight)
             .into_iter()
             .map(|shelf| (shelf.id, shelf.title))
             .collect()
@@ -632,9 +795,8 @@ mod tests {
     fn favorites_go_just_before_the_latest_shelves() {
         let data = data(home_sections(&HashMap::new()));
         assert_eq!(
-            shown(&data),
+            shown(&data, false),
             [
-                name(ShelfId::Views, "My Media"),
                 name(ShelfId::Resume, "Continue Watching"),
                 name(ShelfId::NextUp, "Next Up"),
                 name(ShelfId::Favorites, "Favorites"),
@@ -647,12 +809,8 @@ mod tests {
     fn favorites_go_last_without_latest() {
         let data = data(vec![HomeSection::NextUp, HomeSection::MyMedia]);
         assert_eq!(
-            shown(&data),
-            [
-                name(ShelfId::NextUp, "Next Up"),
-                name(ShelfId::Views, "My Media"),
-                name(ShelfId::Favorites, "Favorites"),
-            ]
+            shown(&data, false),
+            [name(ShelfId::NextUp, "Next Up"), name(ShelfId::Favorites, "Favorites")]
         );
     }
 
@@ -662,6 +820,47 @@ mod tests {
         data.resume.clear();
         data.favorites.clear();
         data.latest.clear();
-        assert!(shown(&data).is_empty());
+        assert!(shown(&data, false).is_empty());
+    }
+
+    /// Spotlight has no *My Media* (the tabs are the libraries), and its hero takes the first
+    /// Continue Watching item, which its own row then leaves out.
+    #[test]
+    fn spotlight_has_no_my_media_and_the_hero_leads() {
+        let mut data = data(home_sections(&HashMap::new()));
+        // Two resume items: the hero takes the first and the row under it has the second.
+        data.resume.push(item("resume-2"));
+        assert_eq!(
+            shown(&data, true),
+            [
+                name(ShelfId::Resume, "Continue Watching"),
+                name(ShelfId::NextUp, "Next Up"),
+                name(ShelfId::Favorites, "Favorites"),
+                name(ShelfId::Latest(0), "Latest movies"),
+            ]
+        );
+        let (item, from) = hero_of(&data, true).expect("a hero");
+        assert_eq!(item.id, "resume");
+        assert_eq!(from, super::HeroFrom::Resume);
+        // The row under the hero doesn't repeat it: no shelf has the item's id.
+        let mut rows = shelves(&data, true);
+        let row = rows.remove(0);
+        assert_eq!(row.items.len(), 1);
+        assert_eq!(row.items[0].id, "resume-2");
+    }
+
+    #[test]
+    fn the_hero_falls_back_to_next_up_then_latest() {
+        let mut data = data(home_sections(&HashMap::new()));
+        data.resume.clear();
+        let (item, from) = hero_of(&data, true).expect("a hero");
+        assert_eq!(item.id, "next");
+        assert_eq!(from, super::HeroFrom::NextUp);
+        data.next_up.clear();
+        let (item, from) = hero_of(&data, true).expect("a hero");
+        assert_eq!(item.id, "latest");
+        assert_eq!(from, super::HeroFrom::Latest);
+        // A phone has no hero.
+        assert!(hero_of(&data, false).is_none());
     }
 }

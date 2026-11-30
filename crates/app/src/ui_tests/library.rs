@@ -46,11 +46,18 @@ fn movies() -> Vec<BaseItemDto> {
 }
 
 /// Frames until the grid and the toolbar are both there: the item count comes with the first
-/// page, the year picker with the library's filter values.
+/// page, the year pill with the library's filter values.
 fn wait_for_page(ui: &mut PageHarness) {
-    // The year picker is a combo box, so its text is the node's value rather than its label.
+    // The year pill is a combo box, so its text is the node's value rather than its label.
     ui.step_until("the library page", |harness| {
-        harness.query_by_label("2 items").is_some() && harness.query_by_value("Any year").is_some()
+        harness.query_by_label("2 items").is_some() && harness.query_by_value("Year").is_some()
+    });
+}
+
+/// [`wait_for_page`] for [`many_films_server`]'s longer grid.
+fn wait_for_films(ui: &mut PageHarness) {
+    ui.step_until("the library page", |harness| {
+        harness.query_by_label("40 items").is_some() && harness.query_by_value("Year").is_some()
     });
 }
 
@@ -100,12 +107,8 @@ fn up_from_the_grid_reaches_the_toolbar_and_then_the_top_bar() {
         ui.state().handled.last().copied().unwrap_or_default(),
         "Up left the page"
     );
-    // The toolbar ends with the clear button, the sort picker and the order button, six controls
-    // on from the rating picker the cursor came up to: Enter flips the order and the page
-    // remembers it.
-    for _ in 0..6 {
-        ui.press(Key::ArrowRight);
-    }
+    // The toolbar starts with the sort and its order button, so the cursor came up to the order
+    // button: Enter flips the order and the page remembers it.
     ui.press(Key::Enter);
     assert!(saved_view().descending, "Enter on the order button sorted descending");
     // Nothing is above the toolbar's only row: Up goes to the top bar.
@@ -171,17 +174,9 @@ fn the_toolbar_steps_through_its_choices() {
     wait_for_page(&mut ui);
 
     // The first Shift+Tab only shows the cursor on the grid; the second moves it to the
-    // toolbar's first control, the progress picker. Enter steps the filter.
+    // toolbar's first control, the sort picker.
     ui.press_modifiers(Modifiers::SHIFT, Key::Tab);
     ui.press_modifiers(Modifiers::SHIFT, Key::Tab);
-    ui.press(Key::Enter);
-    assert_eq!(saved_view().filter, crate::views::library::FILTERS[1].0);
-
-    // Right six times (rating, genres and tags, year, resolution and *Clear filters*, which
-    // the filter just brought): the sort picker.
-    for _ in 0..6 {
-        ui.press(Key::ArrowRight);
-    }
     ui.press(Key::Enter);
     let view = saved_view();
     assert_eq!(view.sort, crate::views::library::SORTS[1].0, "the sort stepped on");
@@ -207,11 +202,16 @@ fn the_toolbar_steps_through_its_choices() {
     let descending = saved_view().descending;
     ui.press(Key::Enter);
     assert_eq!(saved_view().descending, !descending);
+
+    // Right once more: the progress pill. Enter steps the filter.
+    ui.press(Key::ArrowRight);
+    ui.press(Key::Enter);
+    assert_eq!(saved_view().filter, crate::views::library::FILTERS[1].0);
 }
 
-/// The toolbar's controls name themselves: *Genres and tags* is a select like the pickers,
-/// *Clear filters* is there but disabled with nothing to clear, and the order button says what
-/// a click does. The jump bar marks the letter of the first row, here the first movie's.
+/// The toolbar's controls name themselves: *Genres and tags* is a combo box like the other pills,
+/// *Clear filters* is only there while something is filtered, and the order button says what a
+/// click does. The jump bar marks the letter of the first row, here the first movie's.
 #[test]
 fn the_toolbar_and_the_letters_name_themselves() {
     let _config = ConfigDir::new("library-names");
@@ -223,7 +223,10 @@ fn the_toolbar_and_the_letters_name_themselves() {
     let values = harness.get_by_label("Genres and tags");
     assert_eq!(values.accesskit_node().role(), Role::ComboBox);
     assert_eq!(values.accesskit_node().value().as_deref(), Some("Genres and tags"));
-    assert!(harness.get_by_label("Clear filters").accesskit_node().is_disabled());
+    assert!(
+        harness.query_by_label("Clear filters").is_none(),
+        "nothing to clear yet"
+    );
     harness.get_by_label("Sort descending");
 
     let letter = |letter: char| {
@@ -235,4 +238,159 @@ fn the_toolbar_and_the_letters_name_themselves() {
     assert_eq!(movies()[0].name.chars().next(), Some('S'));
     assert_eq!(letter('S'), Some(Toggled::True), "the first row's letter");
     assert_eq!(letter('T'), Some(Toggled::False));
+}
+
+/// A filter's pill is `brand` (selected, to a screen reader) while its filter is on and says what
+/// it's set to; *Clear filters* appears with it and puts every pill back.
+#[test]
+fn a_filter_pill_is_on_while_its_filter_is_and_clear_resets_it() {
+    let _config = ConfigDir::new("library-pill-on");
+    let server = fixture_server();
+    let mut ui = library_harness(&server, LIBRARY);
+    wait_for_page(&mut ui);
+
+    let on = |ui: &PageHarness, name: &str| {
+        ui.harness().get_by_label(name).accesskit_node().toggled() == Some(Toggled::True)
+    };
+    assert!(!on(&ui, "Progress"), "the progress pill starts off");
+    assert_eq!(
+        ui.harness()
+            .get_by_label("Progress")
+            .accesskit_node()
+            .value()
+            .as_deref(),
+        Some("Progress")
+    );
+
+    // Shift+Tab twice lands on the sort pill; right twice, the progress pill. Enter steps it.
+    ui.press_modifiers(Modifiers::SHIFT, Key::Tab);
+    ui.press_modifiers(Modifiers::SHIFT, Key::Tab);
+    ui.press(Key::ArrowRight);
+    ui.press(Key::ArrowRight);
+    ui.press(Key::Enter);
+    assert_eq!(saved_view().filter, crate::views::library::FILTERS[1].0);
+    ui.step_until("the pill on", |harness| {
+        harness.get_by_label("Progress").accesskit_node().toggled() == Some(Toggled::True)
+    });
+    assert_eq!(
+        ui.harness()
+            .get_by_label("Progress")
+            .accesskit_node()
+            .value()
+            .as_deref(),
+        Some("Unwatched"),
+        "the pill says its choice"
+    );
+    ui.harness().get_by_label("Clear filters");
+
+    ui.harness().get_by_label("Clear filters").click();
+    ui.step_until("the filter cleared", |harness| {
+        harness.query_by_label("Clear filters").is_none()
+    });
+    assert_eq!(saved_view().filter, crate::views::library::FILTERS[0].0);
+    assert!(!on(&ui, "Progress"), "the pill is off again");
+}
+
+/// A mocked library of `count` films named "Film 0", "Film 1", …, for a grid longer than the
+/// window.
+fn many_films_server(count: usize) -> FixtureServer {
+    let server = FixtureServer::start();
+    let mut items: serde_json::Value = fixture_json("items_movies");
+    let first = items["Items"][0].clone();
+    let films: Vec<serde_json::Value> = (0..count)
+        .map(|index| {
+            let mut film = first.clone();
+            film["Id"] = serde_json::json!(format!("film-{index}"));
+            film["Name"] = serde_json::json!(format!("Film {index}"));
+            film
+        })
+        .collect();
+    items["Items"] = serde_json::json!(films);
+    items["TotalRecordCount"] = serde_json::json!(count);
+    server.json_value_now("GET", "/Items", &items);
+    server.json("GET", "/Items/Filters", "item_filters");
+    server
+}
+
+/// Spotlight's title and pills scroll with the grid: Up from a card deep down the page brings
+/// them back (the offset to the page's top) rather than leaving the cursor on a row out of
+/// sight, with the pills hidden under the bar.
+#[test]
+fn up_to_the_toolbar_brings_the_pills_back_into_view() {
+    let _config = ConfigDir::new("library-toolbar-back");
+    let server = many_films_server(40);
+    let mut ui = library_harness(&server, LIBRARY);
+    wait_for_films(&mut ui);
+
+    // Down the grid's rows and back up onto the toolbar: the last Up is the one that has to
+    // scroll the page back to its start.
+    ui.press(Key::Enter);
+    for _ in 0..5 {
+        ui.press(Key::ArrowDown);
+    }
+    for _ in 0..6 {
+        ui.press(Key::ArrowUp);
+    }
+    assert!(
+        ui.state().handled.last().copied().unwrap_or_default(),
+        "Up onto the toolbar"
+    );
+    let pill = ui.harness().get_by_value("Year").rect();
+    assert!(
+        pill.top() >= crate::layout::SPOTLIGHT_BAR_H,
+        "the pills at {:?} are under the bar",
+        pill.top()
+    );
+    let title = ui
+        .harness()
+        .query_all_by_label("Movies")
+        .find(|node| node.accesskit_node().role() == Role::Label)
+        .map(|node| node.rect())
+        .expect("the library's title");
+    assert!(
+        title.top() >= crate::layout::SPOTLIGHT_BAR_H && title.bottom() <= 700.,
+        "the title is in view: {title:?}"
+    );
+}
+
+/// A row the keyboard comes back up to keeps the bar's room above it: the bar returns on any
+/// scroll up, and would sit over the card and its focus ring.
+#[test]
+fn a_row_revealed_from_below_keeps_clear_of_the_bar() {
+    let _config = ConfigDir::new("library-row-room");
+    let server = many_films_server(40);
+    let mut ui = library_harness(&server, LIBRARY);
+    wait_for_films(&mut ui);
+
+    // To the grid's last row, then up until a row is out of sight above: that one is revealed
+    // again, and keeps the bar's room.
+    ui.press(Key::Enter);
+    for _ in 0..5 {
+        ui.press(Key::ArrowDown);
+    }
+    for _ in 0..3 {
+        ui.press(Key::ArrowUp);
+    }
+    let card = ui.harness().get_by_role_and_label(Role::Button, "Film 14").rect();
+    assert!(
+        card.top() >= crate::layout::SPOTLIGHT_BAR_H - 0.5,
+        "the card at {:?} is under the bar",
+        card.top()
+    );
+}
+
+/// Spotlight's bar floats over the window's top: the letters start below its room, so `#` and
+/// `A` aren't drawn beside it.
+#[test]
+fn the_letters_start_below_the_bar() {
+    let _config = ConfigDir::new("library-letters-room");
+    let server = fixture_server();
+    let mut ui = library_harness(&server, LIBRARY);
+    wait_for_page(&mut ui);
+    let letters = ui.harness().get_by_role_and_label(Role::Button, "Jump to #").rect();
+    assert!(
+        letters.top() >= crate::layout::SPOTLIGHT_BAR_H,
+        "the letters start at {:?}",
+        letters.top()
+    );
 }

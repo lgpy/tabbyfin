@@ -17,9 +17,6 @@ pub const LANDSCAPE_H: f32 = 146.;
 pub const CARD_GAP: f32 = 16.;
 /// Height of the text block under a card (title + subtitle lines).
 pub const CARD_TEXT_H: f32 = 44.;
-/// Cast and crew cards' sizes at their default scale.
-pub const PERSON_W: f32 = 120.;
-pub const PERSON_H: f32 = 180.;
 
 /// What a page shows while its data loads, once it's there, or after the request failed (with
 /// the message for the user).

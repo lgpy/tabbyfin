@@ -26,8 +26,13 @@ use crate::widgets::{field, focus, label, sheet};
 /// The opener's width on the desktop, and its height everywhere.
 pub const WIDTH: f32 = 340.;
 pub const HEIGHT: f32 = 40.;
-/// The panel's width on the desktop. With touch it opens as a sheet.
+/// The panel's width on the desktop, narrowed to the room beside an opener near the window's
+/// edge. With touch it opens as a sheet.
 pub const PANEL_WIDTH: f32 = 470.;
+/// The least the desktop panel narrows to beside an opener near the window's edge, and the gap
+/// egui leaves between them.
+const PANEL_MIN_W: f32 = 300.;
+const PANEL_GAP: f32 = 8.;
 
 /// The room left and right of the opener's contents, and the caret's slot.
 const INSET: f32 = 12.;
@@ -102,9 +107,12 @@ struct PickerState {
     search: String,
     /// The row and side the keyboard is on.
     highlight: Option<(usize, Track)>,
-    /// The panel has been drawn since it opened: its first frame takes the search's focus and
-    /// starts with an empty field.
+    /// The panel has been drawn since it opened, and starts with an empty field.
     shown: bool,
+    /// The search field still has to take the keyboard. The pointer's opening frame can give the
+    /// focus up again (egui surrenders a focused widget's focus on a click elsewhere), so it's
+    /// asked for until the field has it at the start of a frame.
+    want_focus: bool,
 }
 
 fn state_id(id: Id) -> Id {
@@ -153,6 +161,7 @@ pub fn show(ui: &mut Ui, id: Id, width: f32, labels: &Labels<'_>, rows: &[Row<'_
     if first {
         state = PickerState {
             shown: true,
+            want_focus: !layout::touch(ui.ctx()),
             ..PickerState::default()
         };
     }
@@ -160,7 +169,15 @@ pub fn show(ui: &mut Ui, id: Id, width: f32, labels: &Labels<'_>, rows: &[Row<'_
     let mut close = false;
     let ctx = ui.ctx().clone();
     let search_id = id.with("search");
-    let field_focused = ctx.memory(|memory| memory.focused()) == Some(search_id);
+    let was_focused = ctx.memory(|memory| memory.focused()) == Some(search_id);
+    // Ask before the field is added, so its own frame gives it the focus (and AccessKit says so).
+    if state.want_focus && !was_focused {
+        ctx.memory_mut(|memory| memory.request_focus(search_id));
+    }
+    if was_focused {
+        state.want_focus = false;
+    }
+    let field_focused = was_focused || state.want_focus;
 
     // The keyboard stays in the panel: the opener's buttons take no focus, so Tab must not move
     // it to a widget behind the panel. Tab toggles between the search field and the rows, so the
@@ -232,17 +249,31 @@ pub fn show(ui: &mut Ui, id: Id, width: f32, labels: &Labels<'_>, rows: &[Row<'_
     // the full list would run past the window. The side with more room wins; the header is
     // measured as it's drawn, so the rows take exactly what it leaves. The sheet has its own
     // pinned layout.
-    let (align, room) = if touch {
-        (egui::RectAlign::BOTTOM_START, ROWS_MAX_H)
+    let (align, room, panel_width) = if touch {
+        (egui::RectAlign::BOTTOM_START, ROWS_MAX_H, PANEL_WIDTH)
     } else {
         let screen = ctx.content_rect();
         let below = screen.bottom() - response.rect.bottom();
         let above = response.rect.top() - screen.top();
-        if above > below {
-            (egui::RectAlign::TOP_START, above)
+        let room_right = screen.right() - response.rect.left() - PANEL_GAP;
+        let room_left = response.rect.right() - screen.left() - PANEL_GAP;
+        // A row's control sits at the column's right edge, so the panel narrows to the room
+        // beside it rather than opening off the window; it goes to the other side only when that
+        // is the wider one.
+        let end = room_right < PANEL_MIN_W && room_left > room_right;
+        let width = if end {
+            PANEL_WIDTH.min(room_left.max(PANEL_MIN_W))
         } else {
-            (egui::RectAlign::BOTTOM_START, below)
-        }
+            PANEL_WIDTH.min(room_right.max(PANEL_MIN_W))
+        };
+        let top = above > below;
+        let align = match (top, end) {
+            (true, false) => egui::RectAlign::TOP_START,
+            (true, true) => egui::RectAlign::TOP_END,
+            (false, false) => egui::RectAlign::BOTTOM_START,
+            (false, true) => egui::RectAlign::BOTTOM_END,
+        };
+        (align, if top { above } else { below }, width)
     };
     if touch {
         // A sheet pins the heading, help, search field and column titles, and only the languages
@@ -254,7 +285,7 @@ pub fn show(ui: &mut Ui, id: Id, width: f32, labels: &Labels<'_>, rows: &[Row<'_
             None,
             popup::PANEL_PAD,
             popup::PANEL_PAD,
-            |ui| panel_header(ui, id, labels, rows, search, first, true, &mut close),
+            |ui| panel_header(ui, id, labels, rows, search, true, &mut close),
             |ui, header| {
                 panel_rows(
                     ui,
@@ -271,9 +302,9 @@ pub fn show(ui: &mut Ui, id: Id, width: f32, labels: &Labels<'_>, rows: &[Row<'_
             },
         );
     } else {
-        popup::panel(id, &response, align, PANEL_WIDTH, popup::OnTouch::Sheet(None), |ui| {
+        popup::panel(id, &response, align, panel_width, popup::OnTouch::Sheet(None), |ui| {
             let before = ui.cursor().top();
-            let header = panel_header(ui, id, labels, rows, search, first, false, &mut close);
+            let header = panel_header(ui, id, labels, rows, search, false, &mut close);
             // The heading, the help line (which wraps) and the search field all grow with the
             // text size, so their height is measured rather than assumed.
             let rows_max = (room - (ui.cursor().top() - before) - PANEL_FIXED_H).clamp(120., ROWS_MAX_H);
@@ -461,14 +492,12 @@ struct PanelHeader {
 /// The panel's heading, help line, search field and column titles, all pinned above the rows on
 /// a touch sheet. On a sheet `done` puts the Done button in the heading's row, at the right; on
 /// the desktop the caller draws it under the list.
-#[expect(clippy::too_many_arguments, reason = "the panel's header is all of it")]
 fn panel_header(
     ui: &mut Ui,
     id: Id,
     labels: &Labels<'_>,
     rows: &[Row<'_>],
     search: &mut String,
-    first: bool,
     done: bool,
     close: &mut bool,
 ) -> PanelHeader {
@@ -514,9 +543,6 @@ fn panel_header(
         response.request_focus();
     }
     field::shown(&response, crate::keyboard::Kind::Search);
-    if first && !layout::touch(&ctx) {
-        response.request_focus();
-    }
     field::leading(ui, &response, ICON_SEARCH);
     ui.add_space(theme::SPACE.sm);
     let changed = response.changed();

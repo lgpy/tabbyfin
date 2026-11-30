@@ -45,3 +45,11 @@ pub fn overline(ui: &Ui, line: &str) -> RichText {
         .color(theme::tokens_of(ui).ink_muted)
         .strong()
 }
+
+/// Spotlight's page title (the library's name, *Favorites*, *Downloads*): 34 points in `ink`, a
+/// fixed size like the hero's name, which the text size setting doesn't scale.
+pub fn page_title(ui: &Ui, line: impl Into<String>) -> RichText {
+    RichText::new(line)
+        .font(egui::FontId::proportional(34.))
+        .color(theme::tokens_of(ui).ink)
+}

@@ -145,6 +145,10 @@ pub struct Config {
     /// Sort and filter per library, by library id.
     #[serde(default)]
     pub library_views: BTreeMap<String, LibraryView>,
+    /// What was searched for lately, newest first, for the search page's recent pills
+    /// ([`RECENT_SEARCHES`] at most).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent_searches: Vec<String>,
     /// The main window's last placement (frame position, content size and scale factor);
     /// restored at launch when it still lands on a display.
     #[serde(default)]
@@ -448,7 +452,23 @@ fn path() -> PathBuf {
     dir().join("config.toml")
 }
 
+/// How many searches the config remembers.
+pub const RECENT_SEARCHES: usize = 6;
+
 impl Config {
+    /// Notes that `term` was searched for: first in the recent searches, any earlier copy of it
+    /// (whatever its case) gone, and only the last [`RECENT_SEARCHES`] kept.
+    pub fn remember_search(&mut self, term: &str) {
+        let term = term.trim();
+        if term.is_empty() {
+            return;
+        }
+        let lower = term.to_lowercase();
+        self.recent_searches.retain(|recent| recent.to_lowercase() != lower);
+        self.recent_searches.insert(0, term.to_owned());
+        self.recent_searches.truncate(RECENT_SEARCHES);
+    }
+
     /// Whether downloads wait for Wi-Fi: the setting on Android, never elsewhere.
     pub fn download_wifi_only(&self) -> bool {
         cfg!(target_os = "android") && self.download_wifi_only.unwrap_or(true)
