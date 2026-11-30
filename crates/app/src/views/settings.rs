@@ -35,7 +35,7 @@
 //!
 //! On the desktop (not `layout::Size::Compact`) the page is Spotlight's (`docs/DESIGN.md`): a
 //! brand wash behind the top, the title and the search field, the menu at the left with each
-//! section's summary, the rows straight on the backdrop in a column of 760, and a preview pane
+//! section's name, the rows straight on the backdrop in a column of 760, and a preview pane
 //! beside it ([`preview`]) for the row under the pointer or the keyboard's focus. A window too
 //! narrow for the pane drops it, and the rows then say all of their description.
 //!
@@ -355,25 +355,6 @@ impl Section {
         }
     }
 
-    /// What the section has, under its title in a phone's list of sections.
-    fn summary(self) -> String {
-        match self {
-            Section::Appearance => tr!("settings-section-appearance-summary"),
-            Section::Playback => tr!("settings-section-playback-summary"),
-            Section::TrackLanguages => tr!("settings-section-track-languages-summary"),
-            Section::Audio => tr!("settings-section-audio-summary"),
-            Section::Subtitles => tr!("settings-section-subtitles-summary"),
-            Section::Downloads => tr!("settings-section-downloads-summary"),
-            Section::Storage => tr!("settings-section-storage-summary"),
-            Section::About => tr!("settings-section-about-summary"),
-            Section::SubtitleSync => tr!("settings-section-subtitle-sync-summary"),
-            Section::IntroSkipper => tr!("settings-section-intro-skipper-summary"),
-            Section::Account => tr!("settings-section-account-summary"),
-            Section::Languages => tr!("settings-section-languages-summary"),
-            Section::Home => tr!("settings-section-home-summary"),
-        }
-    }
-
     fn icon(self) -> MaterialIcon {
         match self {
             Section::Appearance => ICON_PALETTE,
@@ -490,10 +471,6 @@ fn spoilers_row() -> Row {
         tr!("settings-spoilers-unset"),
     )
     .with_detail(tr!("settings-spoilers-detail"))
-}
-
-fn tracks_note_row() -> Row {
-    note_row(Section::Playback, tr!("settings-tracks-note"))
 }
 
 fn track_languages_note_row() -> Row {
@@ -727,14 +704,10 @@ fn audio_exclusive_row() -> Row {
 fn subtitles_note_row() -> Row {
     note_row(Section::Subtitles, tr!("settings-subtitles-note"))
 }
-fn subtitle_tracks_note_row() -> Row {
-    note_row(Section::Subtitles, tr!("settings-subtitle-tracks-note"))
-}
 fn subtitle_color_row() -> Row {
-    setting(
+    plain(
         Section::Subtitles,
         tr!("settings-subtitle-color"),
-        tr!("settings-subtitle-color-description"),
         "subtitle_color",
         tr!("settings-subtitle-color-unset"),
     )
@@ -761,10 +734,9 @@ fn subtitle_size_row() -> Row {
 }
 
 fn subtitle_position_row() -> Row {
-    setting(
+    plain(
         Section::Subtitles,
         tr!("settings-subtitle-position"),
-        tr!("settings-subtitle-position-description"),
         "subtitle_position",
         tr!("settings-subtitle-position-unset"),
     )
@@ -971,7 +943,6 @@ fn all_rows() -> Vec<Row> {
         animations_row(),
         spoilers_row(),
         language_row(),
-        tracks_note_row(),
         known_languages_row(),
         track_languages_note_row(),
         autoplay_row(),
@@ -995,7 +966,6 @@ fn all_rows() -> Vec<Row> {
         passthrough_truehd_row(),
         audio_exclusive_row(),
         subtitles_note_row(),
-        subtitle_tracks_note_row(),
         subtitle_color_row(),
         subtitle_style_row(),
         subtitle_size_row(),
@@ -2175,10 +2145,6 @@ impl SettingsPage {
     }
 
     fn playback(&mut self, ui: &mut Ui, cx: &mut PageCx) {
-        if note(ui, &self.search, tracks_note_row(), Some(Section::TrackLanguages)) {
-            self.open(ui.ctx(), Section::TrackLanguages);
-        }
-
         let current = self.config.autoplay_next_episode.unwrap_or(true);
         if let Some(edit) = toggle(ui, &self.search, autoplay_row(), current, Some(true)) {
             self.save(|config| config.autoplay_next_episode = edit.or_unset());
@@ -2567,14 +2533,6 @@ impl SettingsPage {
 
     fn subtitles(&mut self, ui: &mut Ui, cx: &mut PageCx) {
         note(ui, &self.search, subtitles_note_row(), None);
-        if note(
-            ui,
-            &self.search,
-            subtitle_tracks_note_row(),
-            Some(Section::TrackLanguages),
-        ) {
-            self.open(ui.ctx(), Section::TrackLanguages);
-        }
 
         let current = self.config.subtitle_color.unwrap_or_default();
         let picked = self.pickers.choose_looking(
@@ -3278,18 +3236,14 @@ fn menu_heading(ui: &mut Ui, store: Store, inset: f32) {
     ui.add_space(HEADING_GAP);
 }
 
-/// A section in Spotlight's menu, 42 tall at least: its icon (18), its name (`sm`, `ink`) over
-/// what it holds (`xs`, `ink_muted`, one line), on an `inset_hover` pill while it's open (with a
-/// `brand` bar at its left end and its icon in `brand`) or under the pointer or the keyboard.
-/// While searching, `matches` is how many of its rows the search finds, shown at the right end;
-/// one with none is greyed.
+/// A section in Spotlight's menu, 42 tall at least: its icon (18) and its name (`sm`, `ink`), on an
+/// `inset_hover` pill while it's open (with a `brand` bar at its left end and its icon in `brand`)
+/// or under the pointer or the keyboard. While searching, `matches` is how many of its rows the
+/// search finds, shown at the right end; one with none is greyed.
 fn menu_entry(ui: &mut Ui, section: Section, selected: bool, matches: Option<usize>) -> egui::Response {
     let tokens = theme::tokens_of(ui);
     let title_font = text::font(ui, "sm");
-    let summary_font = text::font(ui, "xs");
-    let (title_h, summary_h) = ui.fonts_mut(|fonts| (fonts.row_height(&title_font), fonts.row_height(&summary_font)));
-    let lines = title_h + summary_h;
-    let height = (lines + 12.).max(MENU_ROW_H);
+    let height = MENU_ROW_H;
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let title = section.title();
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &title));
@@ -3317,17 +3271,14 @@ fn menu_entry(ui: &mut Ui, section: Section, selected: bool, matches: Option<usi
     let count = matches.filter(|&count| count > 0);
     let left = rect.left() + 44.;
     let width = (rect.right() - left - if count.is_some() { 36. } else { 10. }).max(0.);
-    let line = |text: String, font: egui::FontId, colour| {
-        let mut job = egui::text::LayoutJob::simple_singleline(text, font, colour);
+    let title_galley = {
+        let mut job = egui::text::LayoutJob::simple_singleline(title.clone(), title_font, name_color);
         job.wrap = egui::text::TextWrapping::truncate_at_width(width);
         ui.fonts_mut(|fonts| fonts.layout_job(job))
     };
-    let title_galley = line(title.clone(), title_font, name_color);
-    let summary_galley = line(section.summary(), summary_font, tokens.ink_muted);
-    let top = rect.center().y - lines / 2.;
+    let top = rect.center().y - title_galley.size().y / 2.;
     let painter = ui.painter();
     painter.galley(pos2(left, top), title_galley, name_color);
-    painter.galley(pos2(left, top + title_h), summary_galley, tokens.ink_muted);
     if let Some(count) = count {
         painter.text(
             pos2(rect.right() - 12., rect.center().y),
@@ -3346,10 +3297,8 @@ fn menu_entry(ui: &mut Ui, section: Section, selected: bool, matches: Option<usi
 fn section_entry(ui: &mut Ui, section: Section) -> egui::Response {
     let tokens = theme::tokens_of(ui);
     let title_font = text::font(ui, "base");
-    let summary_font = text::font(ui, "sm");
-    let (title_h, summary_h) = ui.fonts_mut(|fonts| (fonts.row_height(&title_font), fonts.row_height(&summary_font)));
-    let lines = title_h + summary_h;
-    let height = (lines + 2. * ROW_PAD).max(64.);
+    let title_h = ui.fonts_mut(|fonts| fonts.row_height(&title_font));
+    let height = (title_h + 2. * ROW_PAD).max(56.);
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let title = section.title();
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &title));
@@ -3376,8 +3325,6 @@ fn section_entry(ui: &mut Ui, section: Section) -> egui::Response {
         ui.fonts_mut(|fonts| fonts.layout_job(job))
     };
     let title_galley = line(&title, title_font, tokens.ink);
-    let summary = section.summary();
-    let summary_galley = line(&summary, summary_font, tokens.ink_muted);
     let painter = ui.painter();
     painter.text(
         pos2(icon_x, rect.center().y),
@@ -3393,9 +3340,8 @@ fn section_entry(ui: &mut Ui, section: Section) -> egui::Response {
         icon,
         tokens.ink_muted,
     );
-    let top = rect.center().y - lines / 2.;
+    let top = rect.center().y - title_h / 2.;
     painter.galley(pos2(left, top), title_galley, tokens.ink);
-    painter.galley(pos2(left, top + title_h), summary_galley, tokens.ink_muted);
     response
 }
 

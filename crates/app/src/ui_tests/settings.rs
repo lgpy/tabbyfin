@@ -1452,8 +1452,8 @@ fn the_subtitle_position_saves_to_the_config() {
     let mut ui = settings_harness(&server);
     ui.step();
 
-    // The word is in this row's description only among the device's settings.
-    ui.search("how high");
+    // This row's key is in no other row, so its section is the only one shown.
+    ui.search("subtitle_position");
     ui.step_until("the position row", |harness| {
         harness.query_all_by_label("Position").next().is_some() && harness.query_all_by_label("Theme").next().is_none()
     });
