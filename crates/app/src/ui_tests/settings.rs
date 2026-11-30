@@ -290,12 +290,15 @@ fn the_movie_tracks_picker_is_usable_from_the_keyboard() {
     assert!(ui.harness().query_by_label("Use Original audio").is_some());
     assert!(ui.harness().get_by_role(Role::TextInput).is_focused());
     // The desktop panel stays beside its opener rather than being pushed to the card's left.
+    let headings: Vec<_> = ui
+        .harness()
+        .query_all_by_label("Movie tracks")
+        .filter(|node| node.accesskit_node().role() == Role::Label)
+        .map(|node| node.rect())
+        .collect();
     assert!(
-        ui.harness()
-            .query_all_by_label("Movie tracks")
-            .filter(|node| node.accesskit_node().role() == Role::Label)
-            .any(|node| node.rect().left() >= opener_rect.left()),
-        "the panel's heading sits beside the opener"
+        headings.iter().any(|rect| rect.left() >= opener_rect.left()),
+        "the panel's heading sits beside the opener {opener_rect:?}: {headings:?}"
     );
     // The two column headings keep room between them, so they don't read as one word.
     let audio = ui.harness().get_by_role_and_label(Role::Label, "Audio").rect();
@@ -517,6 +520,43 @@ fn the_phone_track_picker_pins_its_header_and_done() {
         column_before
     );
     assert!(headings_visible(&ui) >= 2, "the sheet's heading stayed put");
+}
+
+/// A tablet's two-pane column is too narrow for the picker beside the text, so the row stacks it
+/// under the description and the opener shrinks to the room it has, inside the card and window.
+#[test]
+fn a_tablet_track_picker_fits_the_column() {
+    let _config = ConfigDir::new("settings-track-tablet");
+    let server = FixtureServer::start();
+    serve_the_users_settings(&server);
+    let mut ui = settings_harness(&server);
+    crate::layout::set_touch(&ui.harness().ctx, true);
+    ui.harness_mut().set_size(egui::vec2(600., 800.));
+    ui.step();
+    // The two-pane page: the menu stays beside the column, so the column is only part of the
+    // window. (A section opened as its own page gets the whole width and never needs this.)
+    click_menu_entry(&mut ui, "Playback languages");
+    ui.step_until("the section at the top", |harness| {
+        section_state(harness, "Playback languages").0 < 80.
+    });
+
+    let opener = ui.harness().get_by_role_and_label(Role::ComboBox, "Movie tracks");
+    let rect = opener.rect();
+    assert!(
+        rect.width() < crate::widgets::track_picker::WIDTH,
+        "narrower than the full picker: {rect:?}"
+    );
+    assert!(rect.width() > 250., "still readable: {rect:?}");
+    assert!(rect.left() >= 0. && rect.right() <= 600., "inside the window: {rect:?}");
+    // The row stacked it under the text rather than running it off the card.
+    let label = ui.harness().get_by_role_and_label(Role::Label, "Movie tracks").rect();
+    assert!(rect.top() >= label.bottom(), "{label:?} vs {rect:?}");
+
+    click_picker(&mut ui, "Movie tracks");
+    assert!(
+        ui.harness().query_by_label("Use Original audio").is_some(),
+        "the picker still opens"
+    );
 }
 
 /// A search that names one media type's row leaves the other two out.
