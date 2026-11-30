@@ -30,6 +30,10 @@ pub enum Route {
     /// The user's libraries, the phone's bottom bar's second place.
     Libraries,
     Search,
+    /// What the user marked favorite, the desktop bar's last tab.
+    Favorites,
+    /// What the user marked favorite of one kind, as a grid (Favorites' *See all*).
+    FavoritesOf(BaseItemKind),
     /// What's downloaded and on its way, from the account menu.
     Downloads,
     Settings,

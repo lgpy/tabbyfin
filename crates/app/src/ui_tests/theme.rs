@@ -31,8 +31,8 @@ fn pages_draw_in_the_cozy_palette() {
             "{theme:?} control radius"
         );
     }
-    // The page drew in it: the search page's hint is on screen.
-    assert!(ui.harness().query_by_label_contains("search").is_some());
+    // The page drew in it: the search page's field is on screen.
+    assert!(ui.harness().query_by_role(egui::accesskit::Role::TextInput).is_some());
 }
 
 /// Whether the last frame drew [`backdrop::scroll_edge`]'s hairline: a horizontal line in
@@ -51,39 +51,70 @@ fn hairline(harness: &Harness<'static, PageRun>) -> bool {
     })
 }
 
-/// The top bar has no fill of its own, so a page marks its top edge once it scrolls under the
-/// bar, and not while it's at its top, where there's nothing under the bar to separate.
+/// A phone's page draws its top edge once it scrolls under its top bar; Spotlight's pages don't:
+/// the bar floats over the page, with nothing fixed above the content, and the page's room for
+/// the bar scrolls away with its content.
 #[test]
-fn a_page_draws_its_top_edge_only_once_it_scrolls() {
+fn a_phone_draws_its_top_edge_once_it_scrolls_and_a_desktop_never_does() {
     let _config = ConfigDir::new("theme-scroll-edge");
     let server = FixtureServer::start();
-    let id = "129db440ee6554a42e5d8f1350516bab";
-    server.json("GET", "/Items/129db440ee6554a42e5d8f1350516bab", "item_series");
-    server.json("GET", "/Shows/129db440ee6554a42e5d8f1350516bab/Seasons", "seasons");
-    server.json("GET", "/Shows/129db440ee6554a42e5d8f1350516bab/Episodes", "episodes");
-    let mut ui = PageHarness::new(session(&server), move |cx| {
+    // Enough films to scroll: 40 of the fixture's first one, each with its own id.
+    let mut items: serde_json::Value = crate::ui_tests::fixture_json("items_movies");
+    let first = items["Items"][0].clone();
+    let films: Vec<serde_json::Value> = (0..40)
+        .map(|index| {
+            let mut film = first.clone();
+            film["Id"] = serde_json::json!(format!("film-{index}"));
+            film["Name"] = serde_json::json!(format!("Film {index}"));
+            film
+        })
+        .collect();
+    items["Items"] = serde_json::json!(films);
+    items["TotalRecordCount"] = serde_json::json!(40);
+    server.json_value_now("GET", "/Items", &items);
+    server.json("GET", "/Items/Filters", "item_filters");
+    let open = |cx: &mut crate::views::PageCx| {
         crate::views::open(
-            Route::Item {
-                id: id.to_owned(),
-                name: "Test Show".into(),
+            Route::Library {
+                id: "theme-library".into(),
+                name: "Movies".into(),
+                collection_type: Some(jellyfin::models::CollectionType::Movies),
+                newest_first: false,
             },
             cx,
         )
-    });
-    ui.step_until("the series' seasons", |harness| {
-        harness.query_by_label("Seasons").is_some()
-    });
-    ui.step();
-    assert!(!hairline(ui.harness()), "an edge on a page at its top");
+    };
+    let scroll = |ui: &mut PageHarness| {
+        let middle = ui.harness().ctx.content_rect().center();
+        ui.harness_mut().hover_at(middle);
+        ui.harness_mut().input_mut().events.push(Event::MouseWheel {
+            unit: MouseWheelUnit::Point,
+            delta: vec2(0., -200.),
+            phase: TouchPhase::Move,
+            source: MouseWheelSource::Unknown,
+            modifiers: Modifiers::NONE,
+        });
+        ui.step();
+    };
 
-    let middle = ui.harness().ctx.content_rect().center();
-    ui.harness_mut().hover_at(middle);
-    ui.harness_mut().input_mut().events.push(Event::MouseWheel {
-        unit: MouseWheelUnit::Point,
-        delta: vec2(0., -200.),
-        phase: TouchPhase::Move,
-        source: MouseWheelSource::Unknown,
-        modifiers: Modifiers::NONE,
+    let mut phone = PageHarness::compact(egui::vec2(369., 760.), session(&server), open);
+    phone.step_until("the library's grid", |harness| {
+        harness.query_by_label("40 items").is_some()
     });
-    ui.step_until("the page's edge once it scrolled", hairline);
+    assert!(!hairline(phone.harness()), "an edge on a page at its top");
+    scroll(&mut phone);
+    phone.step_until("the page's edge once it scrolled", hairline);
+
+    let mut desktop = PageHarness::new(session(&server), open);
+    desktop.step_until("the library's grid", |harness| {
+        harness.query_by_label("40 items").is_some()
+    });
+    scroll(&mut desktop);
+    for _ in 0..3 {
+        desktop.step();
+    }
+    assert!(
+        !hairline(desktop.harness()),
+        "no line under a bar that floats over the page"
+    );
 }

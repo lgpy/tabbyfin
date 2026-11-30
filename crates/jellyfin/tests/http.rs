@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use jellyfin::{
     Client, ClientInfo, Download, Error, PlayMethod, PlaybackInfoRequest, PlaybackOrder, PlaybackReport, RepeatMode,
-    Ticks,
+    SyncOutcome, Ticks,
 };
 use serde_json::{Value, json};
 use wiremock::matchers::{header, method, path, query_param};
@@ -651,4 +651,227 @@ async fn a_range_past_the_end_is_told_apart() {
         .expect("an error");
     assert!(err.is_range_not_satisfiable(), "{err:?}");
     assert!(!Error::NotFound.is_range_not_satisfiable());
+}
+
+#[tokio::test]
+async fn lapse_lists_subtitles_with_nullable_metadata() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/Lapse/Items/item1/Subtitles"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {
+                "Path": "/media/movie.eng.srt", "DisplayName": "English", "Language": "eng",
+                "Format": "srt", "NeedsConversion": false, "Supported": true, "TextBased": true,
+                "IsEmbedded": false, "Codec": null, "Synced": true
+            },
+            { "Path": "embedded:5", "Language": null, "Supported": null, "IsEmbedded": true, "Codec": "ass" }
+        ])))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let listed = client(&server).await.lapse_subtitles("item1").await.unwrap();
+    let [external, embedded] = listed.as_slice() else {
+        panic!("expected an external and an embedded subtitle");
+    };
+    assert_eq!(external.path.as_deref(), Some("/media/movie.eng.srt"));
+    assert_eq!(external.display_name.as_deref(), Some("English"));
+    assert_eq!(external.language.as_deref(), Some("eng"));
+    assert_eq!(external.format.as_deref(), Some("srt"));
+    assert_eq!(external.needs_conversion, Some(false));
+    assert_eq!(external.supported, Some(true));
+    assert_eq!(external.text_based, Some(true));
+    assert_eq!(external.is_embedded, Some(false));
+    assert_eq!(external.codec, None);
+    assert_eq!(external.synced, Some(true));
+    assert_eq!(embedded.display_name, None);
+    assert_eq!(embedded.language, None);
+    assert_eq!(embedded.supported, None);
+    assert_eq!(embedded.is_embedded, Some(true));
+    assert_eq!(embedded.codec.as_deref(), Some("ass"));
+}
+
+#[tokio::test]
+async fn lapse_sync_uses_auto_and_a_backed_up_sidecar_then_can_rescan() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/Lapse/Sync"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "Success": true, "OffsetMs": 1200, "Slope": 1.0, "Intercept": 1.2,
+            "PartOffsetsMs": [1200, 1320], "PartStarts": [42], "Confidence": 0.9,
+            "Verdict": "solid", "LowConfidence": false, "Forced": false, "Skipped": false,
+            "AlreadyInSync": false, "Unconfirmed": false, "InputPath": "/media/movie.eng.srt",
+            "OutputPath": "/media/movie.eng.shifted.srt", "Error": null, "EngineId": "lapse",
+            "CountsAsSynced": false
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/Lapse/Items/item1/Rescan"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let client = client(&server).await;
+    let result = client.lapse_sync("item1", "/media/movie.eng.srt").await.unwrap();
+    assert_eq!(result.outcome(), SyncOutcome::Solid);
+    assert_eq!(result.offset_ms, Some(1200));
+    assert_eq!(result.slope, Some(1.0));
+    assert_eq!(result.intercept, Some(1.2));
+    assert_eq!(result.part_offsets_ms.as_deref(), Some(&[1200, 1320][..]));
+    assert_eq!(result.part_starts.as_deref(), Some(&[42][..]));
+    assert_eq!(result.confidence, Some(0.9));
+    assert_eq!(result.verdict.as_deref(), Some("solid"));
+    assert_eq!(result.engine_id.as_deref(), Some("lapse"));
+    assert_eq!(result.input_path.as_deref(), Some("/media/movie.eng.srt"));
+    assert_eq!(result.output_path.as_deref(), Some("/media/movie.eng.shifted.srt"));
+    assert_eq!(result.error, None);
+    client.lapse_rescan("item1").await.unwrap();
+
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!(
+        body(&requests[0]),
+        json!({
+            "ItemId": "item1", "SubtitlePath": "/media/movie.eng.srt",
+            "EngineId": "lapse", "Mode": "Auto", "OutputMode": "SidecarWithBackup"
+        })
+    );
+    for request in requests {
+        let auth = request.headers.get("Authorization").unwrap().to_str().unwrap();
+        assert!(auth.contains(&format!("Token=\"{TOKEN}\"")));
+    }
+}
+
+#[tokio::test]
+async fn lapse_access_reads_permissions_and_tolerates_missing_fields() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/Lapse/Access"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "CanEditSubtitles": true, "IsAdministrator": false
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let access = client(&server).await.lapse_access().await.unwrap();
+    assert!(access.can_edit_subtitles);
+    assert!(!access.is_administrator);
+
+    // Access turned off for the account: the plugin still answers 200 with the flag false.
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/Lapse/Access"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "CanEditSubtitles": false })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let access = client(&server).await.lapse_access().await.unwrap();
+    assert!(!access.can_edit_subtitles);
+    assert!(!access.is_administrator, "a missing field defaults to false");
+}
+
+#[tokio::test]
+async fn lapse_access_maps_a_missing_plugin_and_denied_tokens() {
+    for (status, expected) in [(404, "not found"), (401, "not authorized"), (403, "access denied")] {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/Lapse/Access"))
+            .respond_with(ResponseTemplate::new(status))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let err = client(&server).await.lapse_access().await.expect_err("an error");
+        assert_eq!(err.to_string(), expected, "{status}");
+        match status {
+            404 => assert!(matches!(err, Error::NotFound)),
+            401 => assert!(matches!(err, Error::Unauthorized)),
+            _ => assert!(matches!(err, Error::Forbidden)),
+        }
+    }
+}
+
+#[tokio::test]
+async fn lapse_maps_missing_plugin_and_permission_denials() {
+    let server = MockServer::start().await;
+    for (verb, route, status) in [
+        ("GET", "/Lapse/Items/item1/Subtitles", 404),
+        ("POST", "/Lapse/Sync", 403),
+        ("POST", "/Lapse/Items/item1/Rescan", 403),
+    ] {
+        Mock::given(method(verb))
+            .and(path(route))
+            .respond_with(ResponseTemplate::new(status))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let client = client(&server).await;
+    assert!(matches!(client.lapse_subtitles("item1").await, Err(Error::NotFound)));
+    assert!(matches!(client.lapse_sync("item1", "sub").await, Err(Error::Forbidden)));
+    assert!(matches!(client.lapse_rescan("item1").await, Err(Error::Forbidden)));
+}
+
+/// `/Plugins` lists each plugin with the status it's in, and a shorter entry an older server
+/// writes still decodes, with the fields it leaves out at their defaults.
+#[tokio::test]
+async fn installed_plugins_read_each_plugins_status() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/Plugins"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {
+                "Name": "Intro Skipper",
+                "Version": "1.10.0.0",
+                "Id": "c83d86bb-a1e0-4c35-a113-e2101cf4ee6b",
+                "Status": "Active",
+                "Description": "Analyzes episodes for intros and credits.",
+                "ConfigurationFileName": "IntroSkipper.xml",
+                "CanUninstall": true,
+                "HasImage": true
+            },
+            {
+                "Name": "Intro Skipper",
+                "Id": "c83d86bb-a1e0-4c35-a113-e2101cf4ee6b",
+                "Status": "Disabled"
+            }
+        ])))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let plugins = client(&server).await.installed_plugins().await.expect("the list");
+    assert_eq!(plugins.len(), 2);
+    let active = &plugins[0];
+    assert_eq!(active.name, "Intro Skipper");
+    assert_eq!(active.version, "1.10.0.0");
+    assert_eq!(active.id, "c83d86bb-a1e0-4c35-a113-e2101cf4ee6b");
+    assert_eq!(active.status, "Active");
+    assert_eq!(
+        active.description.as_deref(),
+        Some("Analyzes episodes for intros and credits.")
+    );
+    assert_eq!(active.configuration_file_name.as_deref(), Some("IntroSkipper.xml"));
+    assert!(active.can_uninstall && active.has_image);
+
+    let disabled = &plugins[1];
+    assert_eq!(disabled.status, "Disabled");
+    assert_eq!(disabled.version, "");
+    assert_eq!(disabled.description, None);
+    assert!(!disabled.can_uninstall && !disabled.has_image);
+}
+
+/// `/Plugins` is the administrator's: an account without the right is refused, which is how a
+/// caller knows it can't tell an installed plugin from a missing one.
+#[tokio::test]
+async fn installed_plugins_maps_a_refused_account() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/Plugins"))
+        .respond_with(ResponseTemplate::new(403))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let err = client(&server).await.installed_plugins().await.expect_err("an error");
+    assert!(matches!(err, Error::Forbidden));
 }

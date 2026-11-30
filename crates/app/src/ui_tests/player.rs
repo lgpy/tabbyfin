@@ -955,6 +955,38 @@ fn a_second_subtitle_is_picked_and_cleared() {
     assert_eq!(harness.state().now_playing().unwrap().secondary_subtitle, None);
 }
 
+/// Picking the track already playing is still the user's choice: it stops being an automatic
+/// override and reaches the session's reports through the idempotent command, without a restart.
+#[test]
+fn picking_the_active_track_clears_its_automatic_override() {
+    use crate::playback::SubtitleChoice;
+
+    let _config = ConfigDir::new("player-active-track");
+    let server = FixtureServer::start();
+    let mut harness = desktop_player(&server);
+    harness.state_mut().commands();
+    let state = harness.state_mut().now_playing_mut().expect("the session");
+    state.audio = Some(1);
+    state.subtitle = SubtitleChoice::Off;
+    state.stream.language_overrides.audio = true;
+    state.stream.language_overrides.subtitle = true;
+
+    {
+        let services = harness.state_mut().services_mut().expect("the services");
+        services.change_audio(1);
+        services.change_subtitle(SubtitleChoice::Off);
+    }
+    let state = harness.state().now_playing().expect("the session");
+    assert!(!state.stream.language_overrides.audio);
+    assert!(!state.stream.language_overrides.subtitle);
+    assert_eq!(state.audio, Some(1));
+    assert_eq!(state.subtitle, SubtitleChoice::Off);
+    let sent = harness.state_mut().commands();
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert!(matches!(sent[0], UiCommand::Audio(1)), "{sent:?}");
+    assert!(matches!(sent[1], UiCommand::Subtitle(SubtitleChoice::Off)), "{sent:?}");
+}
+
 /// The seek step setting is how far the arrow keys jump, in both directions.
 #[test]
 fn the_seek_step_setting_sets_how_far_the_arrows_jump() {

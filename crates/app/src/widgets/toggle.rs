@@ -23,7 +23,12 @@ const ROW_PADDING: Vec2 = vec2(12., 9.);
 /// A switch for `on`, called `name` for screen readers. Returns its response, `changed()` when a
 /// click or key flipped it.
 pub fn switch(ui: &mut Ui, on: &mut bool, name: &str) -> Response {
-    let (rect, response) = ui.allocate_exact_size(SIZE, Sense::click());
+    switch_sized(ui, on, name, SIZE)
+}
+
+/// [`switch`] with a track of another `size` (Spotlight's Settings rows draw 44 × 24).
+pub fn switch_sized(ui: &mut Ui, on: &mut bool, name: &str, size: Vec2) -> Response {
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let mut response = crate::layout::grow(ui, response, Sense::click());
     if response.clicked() {
         *on = !*on;

@@ -1,34 +1,44 @@
-//! The signed-in frame: a top bar and a navigation stack of pages.
+//! The signed-in frame: a bar and a navigation stack of pages.
 //!
 //! Pages stay alive while they're on the stack, so going back keeps their data and scroll
 //! position.
 //!
-//! The bar has the app's icon, Back when there's a page to go back to, the page's title, and
-//! on the right the search box, SyncPlay, Settings and the account menu. The keyboard walks
-//! it: Up past a page's first row moves into the bar, Left and Right move along, Enter presses,
-//! Down or Esc goes back to the page with its cursor where it was. The account menu is a
-//! [`PopupMenu`]; the SyncPlay panel is drawn and driven here: its keys are read before egui's
-//! focus pass can hand them to a button or card behind it.
+//! A desktop window (`!layout::compact`) has Spotlight's floating bar: drawn over the page, it
+//! takes no room, so a page's picture runs up behind it. At the left Back (when there's a page to
+//! go back to) and the app's icon, in the middle a frosted pill of tabs — Home, each of the
+//! user's library views in the server's order, Favorites — and at the right Search, SyncPlay, the
+//! cast button and the account. The open tab is the brand pill; none is open on Search, a person,
+//! Settings or Downloads. The search box and Settings left the bar: Search is a page with a field
+//! of its own (`Page::focus_search_field`), as Settings is (a phone's top bar keeps a box for
+//! the page that filters itself, `Page::own_search`), and Settings is in the account menu. The
+//! bar slides up out of the window
+//! while the page scrolls down and comes back as it scrolls up, by the same run of scroll as the
+//! phone's bottom bar. A phone in portrait keeps its own top and bottom bars.
+//!
+//! The keyboard walks the bar: Up past a page's first row moves into it, Left and Right move
+//! along, Enter presses, Down or Esc goes back to the page with its cursor where it was. The
+//! account menu and the SyncPlay panel are panels drawn and driven here: their keys are read
+//! before egui's focus pass can hand them to a button or card behind them.
 //!
 //! The SyncPlay panel lists the server's groups to join, or the group this session is in: its
 //! state, its members and the group's queue, which the keyboard can play, move, remove and
 //! toggle.
 //!
-//! The cast button sits just left of SyncPlay once a Chromecast has been found (or while
+//! The cast button sits just right of SyncPlay once a Chromecast has been found (or while
 //! casting). Its panel lists the TVs on the network, with what plays on the TV and its controls
 //! on top while casting, and *Stop casting* under the list with the link that leaves the TV
 //! playing; the keyboard walks it as it does the SyncPlay panel. While a cast goes on and the
 //! player is closed, the now-casting bar floats over the pages, which keep room under their
 //! last row for it, and brings the player back (`views::casting`).
 //!
-//! The search box is the bar's only text field: typing opens the results page (or comes back
-//! to it from a page opened from them), clearing it closes them, and Enter or Down moves into
+//! On a phone the search box is the app's one text field: typing opens the results page (or comes
+//! back to it from a page opened from them), clearing it closes them, and Enter or Down moves into
 //! the results, which hand Up and Shift+Tab back to the box; Esc gives the keyboard back to the
-//! page. It is always in the middle of the bar, with no button to open it first. Over a page
-//! that searches itself (`Page::own_search`, Settings) it filters that page instead, and the
-//! results' term comes back when the page goes.
+//! page. On a desktop the search page has its own field and keys, and the shell's box floats
+//! under the bar over a page that searches itself (Settings), which it filters instead; Ctrl/Cmd+F
+//! reaches the page's field, or that box, from anywhere.
 //!
-//! While a playback session shows, [`views::player::PlayerPage`] takes the window: no top bar,
+//! While a playback session shows, [`views::player::PlayerPage`] takes the window: no bar,
 //! the video and its controls filling it, and the player's keys working. Going back stops
 //! playback; the player closing leaves fullscreen.
 
@@ -38,9 +48,11 @@ use egui::{
 };
 use egui_material_icons::MaterialIcon;
 use egui_material_icons::icons::{
-    ICON_ARROW_BACK, ICON_CAST, ICON_CAST_CONNECTED, ICON_CLOSE, ICON_CLOUD_OFF, ICON_GROUPS, ICON_HOME, ICON_REPEAT,
-    ICON_REPEAT_ONE, ICON_SEARCH, ICON_SETTINGS, ICON_SHUFFLE, ICON_VIDEO_LIBRARY,
+    ICON_ARROW_BACK, ICON_CAST, ICON_CAST_CONNECTED, ICON_CLOSE, ICON_CLOUD_OFF, ICON_DOWNLOAD, ICON_EXPAND_MORE,
+    ICON_GROUPS, ICON_HOME, ICON_LOGOUT, ICON_PHONELINK, ICON_REPEAT, ICON_REPEAT_ONE, ICON_SEARCH, ICON_SETTINGS,
+    ICON_SHUFFLE, ICON_SWAP_HORIZ, ICON_VIDEO_LIBRARY,
 };
+use jellyfin::models::BaseItemDto;
 use jellyfin::{GroupInfo, GroupState, PlayQueue, RepeatMode, ShuffleMode};
 
 use crate::browse::Move;
@@ -61,23 +73,37 @@ use crate::toasts::{Toast, ToastAction};
 use crate::update::{self, Update};
 use crate::views::casting::{self, CastEntry, GroupAction, StopCastFirst};
 use crate::views::{self, Page, PageCx, UnderBar, dialogs, player};
+use crate::widgets::avatar;
 use crate::widgets::avatar_row::{self, AvatarRow};
 use crate::widgets::button::{self, Focus, State};
 use crate::widgets::focus::{self, Place};
 use crate::widgets::list_row::{self, Handle, Handles, Leading, ListRow, ListRowResponse};
-use crate::widgets::popup::{self, Entry, Opened, PopupMenu};
+use crate::widgets::popup;
+use crate::widgets::popup::PopupMenu;
 use crate::widgets::round_button::RoundButton;
-use crate::widgets::{backdrop, field, state, surface};
+use crate::widgets::{backdrop, field, label, state, surface};
 
-/// The bar's height, inside the panel's own margin.
-/// 72 points tall, 40-point buttons with 24-point icons.
-const BAR_H: f32 = 72.;
 /// The size of the bar's buttons, and of the slot each takes (so the right-hand side lines up
 /// whatever the icon is).
 const BAR_BUTTON: f32 = 40.;
 const BAR_ICON: f32 = 24.;
+/// Spotlight's bar draws its glyphs a little smaller than a phone's top bar.
+const BAR_GLYPH: f32 = 22.;
+/// Spotlight's floating bar: 76 points tall over the page, its contents centred, 32 from the
+/// window's sides.
+const FLOATING_H: f32 = layout::SPOTLIGHT_BAR_H;
+const FLOATING_INSET: f32 = 32.;
+/// The tabs' pill over the bar's middle: 42 tall, 4 inside, and each tab's room either side of
+/// its label.
+const TAB_H: f32 = 42.;
+const TAB_INSET: f32 = 4.;
+const TAB_PAD: f32 = 16.;
+/// The room between the tab pill and each cluster beside it.
+const TAB_SIDE_GAP: f32 = 16.;
+/// The room *More*'s caret takes after its word.
+const MORE_CARET_ROOM: f32 = 18.;
 /// The app icon's size in the bar.
-const LOGO: f32 = 40.;
+const FLOATING_LOGO: f32 = 32.;
 /// The compact layout's top bar (a phone in portrait): shorter, with the app's icon smaller.
 const COMPACT_BAR_H: f32 = 56.;
 const COMPACT_LOGO: f32 = 32.;
@@ -90,13 +116,15 @@ const PLACES: [(MaterialIcon, fn() -> String); 2] = [
     (ICON_HOME, || tr!("shell-home")),
     (ICON_VIDEO_LIBRARY, || tr!("shell-libraries")),
 ];
-/// The open search box's width, when the window has room for it.
-const SEARCH_BOX_W: f32 = 400.;
 /// The search box's id: it gives its focus back when the keyboard leaves it.
 const SEARCH_ID: &str = "top_bar_search";
 /// The account menu's width, and its id.
-const ACCOUNT_MENU_W: f32 = 240.;
+const ACCOUNT_MENU_W: f32 = 276.;
+/// A phone's account menu, which hangs from the avatar as it always has.
+const COMPACT_ACCOUNT_MENU_W: f32 = 240.;
 const ACCOUNT_MENU: &str = "account_menu";
+/// The account menu's rows: 40 tall with their icon and line.
+const ACCOUNT_ROW_H: f32 = 40.;
 /// The SyncPlay panel's width: room for its avatar rows and padding.
 const SYNCPLAY_PANEL_W: f32 = 340.;
 /// The SyncPlay panel's id in egui's popup memory (egui keeps the keyboard while it's open
@@ -144,73 +172,142 @@ impl Highlight {
     }
 }
 
-/// The top bar's controls, in the order the keyboard walks them from the left.
+/// The bar's controls, in the order the keyboard walks them from the left: Back, the tabs (Home,
+/// each library, Favorites), then Search, SyncPlay, the cast button and the account.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BarItem {
     Back,
+    /// The tab at this index, in the tabs' order.
+    Tab(usize),
+    /// The hidden libraries' tab, between the last one that fits and Favorites: it opens a menu
+    /// of them.
+    More,
     Search,
+    SyncPlay,
     /// Only once a Chromecast has been found, or while casting.
     Cast,
-    SyncPlay,
-    Settings,
     Account,
 }
 
-/// The bar's items, in order; Back only while there's a page to go back to, Cast only while
-/// there's a TV to cast to.
-const BAR: [BarItem; 6] = [
-    BarItem::Back,
-    BarItem::Search,
-    BarItem::Cast,
-    BarItem::SyncPlay,
-    BarItem::Settings,
-    BarItem::Account,
-];
+/// How the bar's tabs fit their pill: how many of the libraries show after Home, and whether the
+/// rest collapsed into the last *More* tab before Favorites.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct TabFit {
+    shown: usize,
+    more: bool,
+}
+
+impl TabFit {
+    /// Every library shows: what a bar with room for them all draws.
+    fn all(libs: usize) -> Self {
+        Self {
+            shown: libs,
+            more: false,
+        }
+    }
+}
+
+/// Where a bar item sits in the bar's order, `tabs` being how many tabs it has and `fit` which of
+/// them show, so an item that has left the bar (Back on the first page, a tab while its library
+/// is gone) steps from where it was rather than from either end.
+fn bar_place(item: BarItem, tabs: usize, fit: TabFit) -> usize {
+    match item {
+        BarItem::Back => 0,
+        BarItem::Tab(index) => 1 + index.min(tabs.saturating_sub(1)),
+        // After the libraries that show, before Favorites (the tabs' last).
+        BarItem::More => 1 + fit.shown,
+        BarItem::Search => 1 + tabs,
+        BarItem::SyncPlay => 2 + tabs,
+        BarItem::Cast => 3 + tabs,
+        BarItem::Account => 4 + tabs,
+    }
+}
 
 /// The bar's items on a page that can go back or not, online or not, with the cast button or
-/// not. Offline there's nothing to search, no group to join and nothing to cast.
-fn bar_items(can_go_back: bool, online: bool, cast: bool) -> Vec<BarItem> {
-    BAR.into_iter()
-        .filter(|item| match item {
-            BarItem::Back => can_go_back,
-            BarItem::Search | BarItem::SyncPlay => online,
-            BarItem::Cast => online && cast,
-            _ => true,
-        })
-        .collect()
+/// not, and `tabs` tabs of which `fit` shows.
+fn bar_items(can_go_back: bool, online: bool, cast: bool, tabs: usize, fit: TabFit) -> Vec<BarItem> {
+    let mut items = Vec::new();
+    if can_go_back {
+        items.push(BarItem::Back);
+    }
+    if online && tabs > 0 {
+        items.push(BarItem::Tab(0));
+        // The libraries, then the ones that didn't fit behind *More*, then Favorites.
+        let libs = tabs.saturating_sub(2);
+        for index in 1..=fit.shown.min(libs) {
+            items.push(BarItem::Tab(index));
+        }
+        if fit.more && fit.shown < libs {
+            items.push(BarItem::More);
+        }
+        if tabs >= 2 {
+            items.push(BarItem::Tab(tabs - 1));
+        }
+    }
+    if online {
+        items.push(BarItem::Search);
+        items.push(BarItem::SyncPlay);
+    }
+    if online && cast {
+        items.push(BarItem::Cast);
+    }
+    items.push(BarItem::Account);
+    items
 }
 
 /// Where `item` sits among `items`: its own place, or the place of the first item to its right
 /// in the bar's order when it has left the bar (Back on the first page), so a step from it
 /// lands next to where it was rather than starting over.
-fn bar_position(items: &[BarItem], item: BarItem) -> usize {
-    let order = |item: BarItem| BAR.iter().position(|entry| *entry == item).unwrap_or(0);
-    let target = order(item);
+fn bar_position(items: &[BarItem], item: BarItem, tabs: usize, fit: TabFit) -> usize {
+    let target = bar_place(item, tabs, fit);
     items
         .iter()
-        .position(|entry| order(*entry) >= target)
+        .position(|entry| bar_place(*entry, tabs, fit) >= target)
         .unwrap_or(items.len().saturating_sub(1))
 }
 
 /// One step along `items` from `current`: Left and Right stop at either end, and without a
 /// current item this is where the keyboard enters the bar.
-fn bar_step(items: &[BarItem], current: Option<BarItem>, step: i32) -> Option<BarItem> {
+fn bar_step(items: &[BarItem], current: Option<BarItem>, step: i32, tabs: usize, fit: TabFit) -> Option<BarItem> {
     if items.is_empty() {
         return None;
     }
-    let index = current.map_or(0, |item| bar_position(items, item)) as i32;
+    let index = current.map_or(0, |item| bar_position(items, item, tabs, fit)) as i32;
     let last = items.len() as i32 - 1;
     items.get((index + step).clamp(0, last) as usize).copied()
 }
 
-/// What an account-menu entry after the saved accounts does.
-#[derive(Clone, Copy)]
+/// Whether two routes lead to the same tab: a library's page whatever it first sorts by (a
+/// *Latest* shelf's title opens it newest first), and Home or Favorites as they are.
+fn same_tab(one: &Route, other: &Route) -> bool {
+    match (one, other) {
+        (Route::Library { id: one, .. }, Route::Library { id: other, .. }) => one == other,
+        (one, other) => one == other,
+    }
+}
+
+/// What an account-menu entry does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AccountAction {
     Downloads,
-    AuthoriseDevice,
-    AddAccount,
     Settings,
+    AuthoriseDevice,
+    /// The sign-in screen, which lists the saved accounts: another user, or another server.
+    SwitchUser,
+    /// A saved account to switch to now (a phone's menu lists them, the desktop's doesn't).
+    Account(usize),
+    /// Adding one: the sign-in screen, with this session parked behind it.
+    AddAccount,
     SignOut,
+}
+
+/// One row of the account menu: its icon, what it says, a muted line at its end (a saved
+/// account's server), and what picking it does.
+struct AccountEntry {
+    icon: MaterialIcon,
+    label: String,
+    detail: Option<String>,
+    action: AccountAction,
 }
 
 pub struct Shell {
@@ -230,10 +327,18 @@ pub struct Shell {
         Task<jellyfin::Result<jellyfin::models::BaseItemDto>>,
         playback::PlayOptions,
     )>,
-    /// The saved accounts, read from the config when the account menu opens.
-    accounts: Vec<SavedServer>,
+    /// The user's library views, the bar's tabs after Home. Loaded once when the shell opens;
+    /// the tabs are just Home and Favorites until they arrive (or if they fail).
+    views: Vec<BaseItemDto>,
+    views_load: Option<Task<jellyfin::Result<Vec<BaseItemDto>>>>,
     /// The bar item the keyboard is on; `None` while the page has the keyboard.
     bar_key: Option<BarItem>,
+    /// The account menu's keyboard highlight, a row of [`AccountAction`]'s list; `None` when a
+    /// click opened the menu, until an arrow key picks a row.
+    account_highlight: Option<usize>,
+    /// A phone's account menu: the saved accounts to switch to, read from the config when the
+    /// menu opens (the desktop's menu offers *Switch user* instead).
+    accounts: Vec<SavedServer>,
     /// The search box's text.
     search_text: String,
     /// The page on top that the box searches (`Page::own_search`), by its serial, with the
@@ -264,14 +369,22 @@ pub struct Shell {
     authorise: Option<dialogs::AuthoriseDevice>,
     /// The app icon at the start of the bar.
     logo: Option<egui::TextureHandle>,
-    /// The compact layout's bottom bar, hidden while the page scrolls down.
-    bottom_bar: BottomBar,
+    /// The bar that slides away while the page scrolls down: the phone's bottom bar, and
+    /// Spotlight's floating bar on the desktop.
+    hiding: HidingBar,
+    /// How the bar's tabs fitted its last drawing: which libraries showed, and whether the rest
+    /// collapsed into *More*. The keyboard's walk of the bar follows what was drawn.
+    tab_fit: Option<TabFit>,
+    /// Whether the window was a phone's layout last frame (`layout::Size::Compact`): a window
+    /// turned over rebuilds the pages whose own layout the app picks as they open.
+    compact: Option<bool>,
 }
 
-/// Whether the phone's bottom bar is out of the way: it slides down as the page scrolls down,
-/// back up as it scrolls up, at the page's top, and when another page comes up.
+/// Whether a bar that rides on the scroll is out of the way: the phone's bottom bar slides down
+/// as the page scrolls down and back up as it scrolls up; Spotlight's floating bar does the same
+/// upwards. Both come back at the page's top, and when another page comes up.
 #[derive(Default)]
-struct BottomBar {
+struct HidingBar {
     hidden: bool,
     /// How far the page has scrolled in one direction since it last turned, in points: positive
     /// down the page. A small jiggle doesn't move the bar.
@@ -280,16 +393,19 @@ struct BottomBar {
     page: Option<u64>,
 }
 
-impl BottomBar {
-    /// The scroll it takes in one direction to move the bar.
+impl HidingBar {
+    /// The scroll it takes in one direction to slide the bar away.
     const RUN: f32 = 24.;
-    /// More than the bar and the gesture bar under it give back to the page as it goes.
-    const ROOM: f32 = 2. * NAV_H;
+    /// The scroll up that brings it back: any real movement, where sliding away takes a longer
+    /// run down.
+    const RETURN: f32 = 4.;
     /// How long it takes to slide, in seconds.
     const SLIDE: f32 = 0.2;
 
-    /// Follows the page on top, `page`, and how it scrolled last frame.
-    fn follow(&mut self, page: u64, scroll: Option<layout::PageScroll>) {
+    /// Follows the page on top, `page`, and how it scrolled last frame. `room` is how far a page
+    /// must scroll at all before the bar moves: one that would fit once the bar's room is given
+    /// back would scroll back to its top and bring it up again.
+    fn follow(&mut self, page: u64, scroll: Option<layout::PageScroll>, room: f32) {
         if self.page != Some(page) {
             *self = Self {
                 page: Some(page),
@@ -314,11 +430,9 @@ impl BottomBar {
             self.run = 0.;
         }
         self.run += scroll.delta;
-        // Only a page with room to spare hides it: one that would fit once the bar's room is
-        // given back would scroll back to its top and bring the bar up again.
-        if self.run > Self::RUN && scroll.max > Self::ROOM {
+        if self.run > Self::RUN && scroll.max > room {
             self.hidden = true;
-        } else if self.run < -Self::RUN {
+        } else if self.run < -Self::RETURN {
             self.hidden = false;
         }
     }
@@ -349,8 +463,17 @@ impl Shell {
             player: None,
             #[cfg(debug_assertions)]
             debug_play: None,
-            accounts: Vec::new(),
+            views: Vec::new(),
+            views_load: online.then(|| {
+                let client = cx.services.session.client.clone();
+                Task::spawn(
+                    cx.ctx,
+                    async move { client.user_views().await.map(|views| views.items) },
+                )
+            }),
             bar_key: None,
+            account_highlight: None,
+            accounts: Vec::new(),
             search_text: String::new(),
             own_search: None,
             want_search_focus: false,
@@ -369,7 +492,9 @@ impl Shell {
             }),
             authorise: None,
             logo: load_logo(cx.ctx),
-            bottom_bar: BottomBar::default(),
+            hiding: HidingBar::default(),
+            tab_fit: None,
+            compact: None,
         };
         // A new session starts with no menu left over from the last one.
         egui::Popup::close_id(cx.ctx, account_menu_id());
@@ -385,13 +510,51 @@ impl Shell {
         self.quick_connect.is_some()
     }
 
+    /// Whether the bar that rides on the scroll has slid out of the window (tests).
+    #[cfg(test)]
+    pub(crate) fn bar_hidden(&self) -> bool {
+        self.hiding.hidden
+    }
+
+    /// The bar item the keyboard is on, as its debug name (tests): `"Back"`, `"Tab(0)"`,
+    /// `"Search"`, `"SyncPlay"`, `"Cast"` or `"Account"`.
+    #[cfg(test)]
+    pub(crate) fn bar_item(&self) -> Option<String> {
+        self.bar_key.map(|item| format!("{item:?}"))
+    }
+
+    /// The kind of bar item the keyboard is on (tests), with no tab's index.
+    #[cfg(test)]
+    pub(crate) fn bar_focus(&self) -> Option<&'static str> {
+        self.bar_key.map(|item| match item {
+            BarItem::Back => "Back",
+            BarItem::Tab(_) => "Tab",
+            BarItem::More => "More",
+            BarItem::Search => "Search",
+            BarItem::SyncPlay => "SyncPlay",
+            BarItem::Cast => "Cast",
+            BarItem::Account => "Account",
+        })
+    }
+
     /// The scopes whose keys the app takes from egui (`keys.rs`): the top page's, then the
     /// shell's.
-    pub fn scopes(&self) -> Vec<Scope> {
+    pub fn scopes(&self, ctx: &egui::Context) -> Vec<Scope> {
         if self.player.is_some() {
             return vec![Scope::Player, Scope::Shell];
         }
-        self.top().scope().into_iter().chain([Scope::Shell]).collect()
+        // The bar borrows the cursor's keys while it has the keyboard, whatever the page.
+        if self.bar_key.is_some() {
+            return vec![Scope::Browse, Scope::Shell];
+        }
+        match self.top().scope() {
+            Some(scope) => vec![scope, Scope::Shell],
+            // No cursor of its own: Up (and Shift+Tab) leaves for the bar.
+            None if !layout::compact(ctx) => vec![Scope::BarEntry, Scope::Shell],
+            // A phone has no floating bar for Up to reach: its top and bottom bars are egui's
+            // own controls, which Tab walks, as they always have.
+            None => vec![Scope::Shell],
+        }
     }
 
     /// A playback session started (`AppEvent::PlaybackStarted`): the player opens, or a new
@@ -457,50 +620,75 @@ impl Shell {
                 .frame(egui::Frame::NONE.fill(fill))
                 .show(ui, |ui| player.show(ui, cx));
         } else {
+            self.poll_views(cx);
             // One backdrop under the bar and the page, as on sign-in: neither panel has a fill,
             // and a page that scrolls under the bar draws its own edge (`backdrop::scroll_edge`).
             backdrop::fill_window(ui, theme::tokens_of(ui));
-            // Between the backdrop and the bar's contents: where a page paints what runs up
-            // behind the bar. The bar's rectangle is only known once it's laid out.
-            let mut under_bar = UnderBar::reserve(ui.painter());
-            // The bar keeps its contents 24 points from the window's edges; the pages own
-            // their own 24 (or less, for a grid's own padding), so the panel adds none. A
-            // phone's bar has round buttons at its ends, whose circles bring them in far enough.
             let compact = layout::compact(ui.ctx());
-            let margin = if compact { 4 } else { 24 };
-            let bar = egui::Panel::top("top_bar")
-                .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(margin, 0)))
-                .show_separator_line(false)
-                .show(ui, |ui| self.top_bar(ui, cx))
-                .response
-                .rect;
-            under_bar.bar = bar;
-            // The bottom bar goes while the soft keyboard is up, as an Android app's does: the
-            // keyboard would push it up over the page. It slides away while the page scrolls
-            // down, by last frame's scroll (the page draws after it).
+            self.follow_layout(compact, cx);
+            // The bar's keys, read before anything of the page draws, so egui's focus pass can't
+            // hand them to a button or a card behind the bar.
+            self.sync_own_search(compact);
+            self.search_box_keys(cx);
+            self.syncplay_panel_keys(cx);
+            self.cast_panel_keys(cx);
+            self.account_menu_keys(cx);
+            // The bar slides out of the way while the page scrolls down: the phone's bottom bar
+            // at the floor, Spotlight's floating bar at the top, both by last frame's scroll (the
+            // page draws after it). A bar the keyboard is in stays.
             let serial = self.stack.last().expect("the page stack is never empty").serial;
-            self.bottom_bar.follow(serial, layout::take_page_scroll(ui.ctx()));
+            let room = if compact { 2. * NAV_H } else { 2. * FLOATING_H };
+            self.hiding.follow(serial, layout::take_page_scroll(ui.ctx()), room);
+            if self.bar_key.is_some() || self.search_focused || self.want_search_focus {
+                self.hiding.hidden = false;
+            }
             let slide = if theme::animations(ui.ctx()) {
-                BottomBar::SLIDE
+                HidingBar::SLIDE
             } else {
                 0.
             };
             let shown = ui.ctx().animate_bool_with_time_and_easing(
-                Id::unique("bottom_bar_shown"),
-                !self.bottom_bar.hidden,
+                Id::unique(if compact {
+                    "bottom_bar_shown"
+                } else {
+                    "floating_bar_shown"
+                }),
+                !self.hiding.hidden,
                 slide,
                 egui::emath::easing::cubic_out,
             );
-            if compact && self.online && !layout::keyboard_open(ui.ctx()) && shown > 0. {
-                // As it slides it leaves the page more room, all of it once it's below the
-                // window's edge (the gesture bar's inset under it too).
-                let inset = ui.ctx().viewport_rect().bottom() - ui.max_rect().bottom();
-                let height = NAV_H * shown - inset * (1. - shown);
-                egui::Panel::bottom("bottom_bar")
-                    .exact_size(height.max(0.))
-                    .frame(egui::Frame::NONE)
+            // Between the backdrop and the bar's contents: where a page paints what runs up
+            // behind the bar (its picture, and a wash for the bar over it). The bar's rectangle
+            // is only known once it's laid out.
+            let mut under_bar = UnderBar::reserve(ui.painter());
+            if compact {
+                // A phone's bar keeps its round buttons 4 from the edges, whose circles bring
+                // them in far enough.
+                let bar = egui::Panel::top("top_bar")
+                    .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 0)))
                     .show_separator_line(false)
-                    .show(ui, |ui| self.bottom_bar(ui, shown, cx));
+                    .show(ui, |ui| self.compact_top_bar(ui, cx))
+                    .response
+                    .rect;
+                under_bar.bar = bar;
+                // The bottom bar goes while the soft keyboard is up, as an Android app's does:
+                // the keyboard would push it up over the page.
+                if self.online && !layout::keyboard_open(ui.ctx()) && shown > 0. {
+                    // As it slides it leaves the page more room, all of it once it's below the
+                    // window's edge (the gesture bar's inset under it too).
+                    let inset = ui.ctx().viewport_rect().bottom() - ui.max_rect().bottom();
+                    let height = NAV_H * shown - inset * (1. - shown);
+                    egui::Panel::bottom("bottom_bar")
+                        .exact_size(height.max(0.))
+                        .frame(egui::Frame::NONE)
+                        .show_separator_line(false)
+                        .show(ui, |ui| self.bottom_bar(ui, shown, cx));
+                }
+            } else {
+                // Spotlight's bar floats over the page, so the page starts at the window's top
+                // and its picture runs behind the bar; the bar's own rectangle is the room the
+                // page may paint into.
+                under_bar.bar = Rect::from_min_size(ui.max_rect().min, vec2(ui.max_rect().width(), FLOATING_H));
             }
             cx.under_bar = Some(under_bar);
             // While the now-casting bar floats over the page, the page keeps room under its last
@@ -511,10 +699,15 @@ impl Shell {
             } else {
                 0.
             };
+            // A page whose own picture heads it starts at the window's top (Home's hero, an
+            // item's banner, Settings' brand wash); the rest keep clear of the floating bar by
+            // the bar's height, which they add inside their own content (and scroll away with
+            // the page).
+            let top: f32 = 0.;
             let frame = egui::Frame::NONE.inner_margin(egui::Margin {
                 left: 0,
                 right: 0,
-                top: 0,
+                top: top.round() as i8,
                 bottom: room.round() as i8,
             });
             egui::CentralPanel::default().frame(frame).show(ui, |ui| {
@@ -530,6 +723,11 @@ impl Shell {
                 });
             });
             cx.under_bar = None;
+            // The floating bar goes over the page, in a layer of its own: drawn here so it is
+            // over everything the page painted, including what it put in the under-bar slot.
+            if !compact {
+                self.floating_bar(ui, shown, cx);
+            }
             // Just above the bottom bar on a phone, where it is now.
             let floor = if compact {
                 ui.ctx().content_rect().bottom() - NAV_H * shown
@@ -541,12 +739,105 @@ impl Shell {
         self.navigate(cx);
     }
 
+    /// Rebuilds the pages whose own layout the app picks as they open when the window turns from
+    /// a phone's to a desktop's or back: a person's page is a phone's library grid and a desktop's
+    /// Spotlight page, so the one on screen must be the layout the window now asks for. Their
+    /// state (a scroll position) goes with the page that had it; nothing else changes.
+    fn follow_layout(&mut self, compact: bool, cx: &mut PageCx) {
+        if self.compact == Some(compact) {
+            return;
+        }
+        self.compact = Some(compact);
+        for entry in &mut self.stack {
+            if matches!(entry.route, Route::Person { .. }) {
+                entry.page = views::open(entry.route.clone(), cx);
+            }
+        }
+    }
+
+    /// Takes the bar's library views when they arrive: the tabs after Home, in the server's
+    /// order. Without them (or if the request fails) the bar has Home and Favorites only.
+    fn poll_views(&mut self, _cx: &mut PageCx) {
+        let Some(result) = self.views_load.as_mut().and_then(Task::poll) else {
+            return;
+        };
+        self.views_load = None;
+        match result {
+            Ok(views) => self.views = views,
+            Err(err) => tracing::warn!("couldn't read the library views for the bar's tabs: {err}"),
+        }
+    }
+
+    /// The tabs of Spotlight's bar, in order: Home, each of the user's library views, Favorites.
+    fn tabs(&self) -> Vec<(String, Route)> {
+        if !self.online {
+            return Vec::new();
+        }
+        let mut tabs = vec![(tr!("shell-home"), Route::Home)];
+        tabs.extend(self.views.iter().map(|view| (view.name.clone(), Route::for_item(view))));
+        tabs.push((tr!("home-favorites"), Route::Favorites));
+        tabs
+    }
+
+    /// How many tabs the bar has: none on a phone or offline, where the bar has no tabs.
+    fn tab_count(&self, ctx: &egui::Context) -> usize {
+        if layout::compact(ctx) {
+            return 0;
+        }
+        self.tabs().len()
+    }
+
+    /// How the tabs fit the bar's last drawing: all of them until it has drawn.
+    fn tab_fit(&self, tabs: usize) -> TabFit {
+        self.tab_fit.unwrap_or_else(|| TabFit::all(tabs.saturating_sub(2)))
+    }
+
+    /// The route of the tab that's open, if any: Home on Home, a library's while the page on top
+    /// is its grid or a page opened from it, Favorites on Favorites. Nothing on Search, a person,
+    /// Settings, Downloads or the libraries' page.
+    fn open_tab(&self) -> Option<Route> {
+        let top = &self.stack.last().expect("the page stack is never empty").route;
+        match top {
+            Route::Home => Some(Route::Home),
+            Route::Favorites | Route::FavoritesOf(_) => Some(Route::Favorites),
+            Route::Library { .. } => Some(top.clone()),
+            // From a library's, Favorites' or Home's cards, that tab (or Home's) stays open; from
+            // the results or a person, none does: the page below the item's own chain of item
+            // pages (a series, a season, an episode) is what opened it.
+            Route::Item { .. } => self
+                .stack
+                .iter()
+                .rev()
+                .skip(1)
+                .find(|entry| !matches!(entry.route, Route::Item { .. }))
+                .and_then(|entry| match &entry.route {
+                    Route::Library { .. } | Route::Favorites | Route::Home => Some(entry.route.clone()),
+                    Route::FavoritesOf(_) => Some(Route::Favorites),
+                    _ => None,
+                }),
+            Route::Search
+            | Route::Person { .. }
+            | Route::Libraries
+            | Route::Settings
+            | Route::SettingsSection(_)
+            | Route::Downloads => None,
+        }
+    }
+
     /// A key the app took, in the routing order: the top bar while the keyboard is in it, then
     /// the page, then the shell's own.
     fn on_key(&mut self, press: Press, cx: &mut PageCx) {
         // An item the bar lost with a page (Back on the first page) can't keep the keyboard.
         if self.bar_key.is_some_and(|item| {
-            !bar_items(self.can_go_back(), self.online, cx.services.cast.has_devices()).contains(&item)
+            let tabs = self.tab_count(cx.ctx);
+            !bar_items(
+                self.can_go_back(),
+                self.online,
+                cx.services.cast.has_devices(),
+                tabs,
+                self.tab_fit(tabs),
+            )
+            .contains(&item)
         }) {
             self.bar_key = None;
         }
@@ -563,13 +854,13 @@ impl Shell {
         }
         if self.bar_key.is_some() {
             // The bar has the keys, so the page keeps still even for the ones the bar ignores.
-            if let Some(action) = self.top().scope().and_then(|scope| press.action(scope)) {
+            if let Some(action) = press.action(Scope::Browse) {
                 self.bar_key_action(action, cx);
             } else if let Some(action) = press.action(Scope::Shell) {
                 // Esc goes back to the page, not a page back.
                 match action {
                     Action::Back => self.leave_top_bar(cx),
-                    Action::OpenSearch => self.focus_search(cx),
+                    Action::OpenSearch => self.open_search(cx),
                     _ => {}
                 }
             }
@@ -588,19 +879,39 @@ impl Shell {
                 }
                 // Up past the page's first row moves into the top bar.
                 Action::Move(Move::Up) => {
-                    self.enter_top_bar(cx.services.cast.has_devices());
+                    let tabs = self.tab_count(cx.ctx);
+                    self.enter_top_bar(cx.services.cast.has_devices(), tabs);
                     return;
                 }
                 _ => {}
             }
         }
+        // A page with no keyboard cursor of its own (Settings, Downloads) has nothing for Up to
+        // reach first: it goes into the bar, which is how the bar's Back, tabs and buttons are
+        // reached from there. A phone has no floating bar to go into (its bars are egui's own
+        // focus walk's). A field or picker with egui's focus keeps the arrows (`keys::take`
+        // leaves them with egui), so typing is never taken over.
+        if !layout::compact(cx.ctx)
+            && self.page_has_no_cursor()
+            && let Some(Action::Move(Move::Up | Move::PrevSection)) = press.action(Scope::BarEntry)
+        {
+            let tabs = self.tab_count(cx.ctx);
+            self.enter_top_bar(cx.services.cast.has_devices(), tabs);
+            return;
+        }
         if let Some(action) = press.action(Scope::Shell) {
             match action {
                 Action::Back => cx.nav.push(NavRequest::Back),
-                Action::OpenSearch => self.focus_search(cx),
+                Action::OpenSearch => self.open_search(cx),
                 _ => {}
             }
         }
+    }
+
+    /// Whether the top page has no keyboard cursor of its own (Settings, Downloads): its keys are
+    /// egui's focus walk's, and Up from it moves into the bar.
+    fn page_has_no_cursor(&self) -> bool {
+        self.top().scope().is_none()
     }
 
     /// Text typed while the app has the keyboard goes to the top page (`Page::on_text`), for
@@ -630,11 +941,19 @@ impl Shell {
     /// A key in the top bar (`keys.rs`'s `Scope::Browse`, which the bar borrows): along it,
     /// pressing what it's on, or back down to the page.
     fn bar_key_action(&mut self, action: Action, cx: &mut PageCx) {
-        let items = bar_items(self.can_go_back(), self.online, cx.services.cast.has_devices());
+        let tabs = self.tab_count(cx.ctx);
+        let fit = self.tab_fit(tabs);
+        let items = bar_items(
+            self.can_go_back(),
+            self.online,
+            cx.services.cast.has_devices(),
+            tabs,
+            fit,
+        );
         let items = items.as_slice();
         match action {
-            Action::Move(Move::Left) => self.bar_key = bar_step(items, self.bar_key, -1),
-            Action::Move(Move::Right) => self.bar_key = bar_step(items, self.bar_key, 1),
+            Action::Move(Move::Left) => self.bar_key = bar_step(items, self.bar_key, -1, tabs, fit),
+            Action::Move(Move::Right) => self.bar_key = bar_step(items, self.bar_key, 1, tabs, fit),
             Action::Move(Move::Down) => self.leave_top_bar(cx),
             // Up stays in the bar and Tab isn't the bar's; both are swallowed rather than
             // moving the page's cursor behind the bar's highlight.
@@ -648,9 +967,17 @@ impl Shell {
         }
     }
 
-    /// Moves the keyboard into the top bar, from Up past the page's first row.
-    fn enter_top_bar(&mut self, cast: bool) {
-        self.bar_key = bar_step(&bar_items(self.can_go_back(), self.online, cast), self.bar_key, 0);
+    /// Moves the keyboard into the top bar, from Up past the page's first row; the floating bar
+    /// comes back into the window for it.
+    fn enter_top_bar(&mut self, cast: bool, tabs: usize) {
+        self.bar_key = bar_step(
+            &bar_items(self.can_go_back(), self.online, cast, tabs, self.tab_fit(tabs)),
+            self.bar_key,
+            0,
+            tabs,
+            self.tab_fit(tabs),
+        );
+        self.hiding.hidden = false;
     }
 
     /// Back to the page from the bar or the search box, with its cursor shown where it was:
@@ -670,12 +997,47 @@ impl Shell {
                 self.bar_key = None;
                 cx.nav.push(NavRequest::Back);
             }
-            BarItem::Search => self.focus_search(cx),
+            BarItem::Tab(index) => {
+                if let Some((_, route)) = self.tabs().get(index) {
+                    self.go_to_tab(route.clone(), cx);
+                }
+            }
+            BarItem::More => {
+                popup::PopupMenu::open(cx.ctx, more_menu_id(), popup::Opened::Keyboard);
+            }
+            BarItem::Search => self.open_search(cx),
             BarItem::Cast => self.open_cast_panel(true, cx),
             BarItem::SyncPlay => self.open_syncplay_panel(true, cx),
-            BarItem::Settings => self.toggle_settings(cx),
             BarItem::Account => self.open_account_menu(cx.ctx),
         }
+    }
+
+    /// Opens the tab at `route`: Home closes every page above it, a library or Favorites goes
+    /// back to it (its first page) if it's already open, otherwise opens it on top of Home.
+    fn go_to_tab(&mut self, route: Route, cx: &mut PageCx) {
+        self.bar_key = None;
+        let root = self.stack[0].route.clone();
+        let keep = if route == root {
+            1
+        } else if self.stack.get(1).is_some_and(|entry| same_tab(&entry.route, &route)) {
+            2
+        } else {
+            1
+        };
+        if self
+            .stack
+            .iter()
+            .skip(keep)
+            .any(|entry| matches!(entry.route, Route::Search))
+        {
+            self.search_text.clear();
+            self.leave_search(cx.ctx);
+        }
+        self.stack.truncate(keep);
+        if keep == 1 && route != root {
+            self.push(route, cx);
+        }
+        cx.ctx.request_repaint();
     }
 
     /// The SyncPlay panel's keys, which egui keeps while its popup is open (it closes on Esc
@@ -911,10 +1273,28 @@ impl Shell {
         let casting = cx.services.is_casting();
         let icon = if casting { ICON_CAST_CONNECTED } else { ICON_CAST };
         let label = casting::button_label(cx.services);
-        let button = bar_button(icon, &label, highlighted)
-            .on(casting)
-            .enabled(casting || !cx.services.in_group())
-            .show(ui);
+        // A cast button is one of the bar's: frosted round like Search and SyncPlay, and off
+        // (saying why) while a SyncPlay group has the room.
+        let enabled = casting || !cx.services.in_group();
+        let button = match layout::compact(ui.ctx()) {
+            // A phone's top bar keeps its own round button.
+            true => bar_button(icon, &label, highlighted)
+                .on(casting)
+                .enabled(enabled)
+                .show(ui),
+            // Spotlight's is one of the bar's frosted round buttons, off (saying why) while a
+            // SyncPlay group has the room.
+            false if enabled => button::frosted_round(
+                ui,
+                icon,
+                &label,
+                BAR_BUTTON,
+                BAR_GLYPH,
+                casting.then_some(true),
+                highlighted,
+            ),
+            false => button::frosted_round_disabled(ui, icon, &label, BAR_BUTTON, BAR_GLYPH),
+        };
         if button.clicked() {
             self.bar_key = None;
             self.toggle_cast_panel(cx);
@@ -958,11 +1338,13 @@ impl Shell {
         }
     }
 
-    /// Opens the account menu from the keyboard, its first entry highlighted, loading the saved
-    /// accounts.
+    /// Opens the account menu from the keyboard, its first row highlighted.
     fn open_account_menu(&mut self, ctx: &egui::Context) {
-        self.accounts = Config::load().accounts;
-        PopupMenu::open(ctx, account_menu_id(), Opened::Keyboard);
+        self.account_highlight = Some(0);
+        if layout::compact(ctx) {
+            self.accounts = Config::load().accounts;
+        }
+        egui::Popup::open_id(ctx, account_menu_id());
         ctx.request_repaint();
     }
 
@@ -972,9 +1354,18 @@ impl Shell {
         if !self.online {
             return;
         }
+        // A desktop's search page has its own field, which takes the keyboard itself.
+        if !layout::compact(cx.ctx) && self.own_search.is_none() && self.top_mut().focus_search_field(cx.ctx) {
+            self.bar_key = None;
+            self.top_mut().hide_cursor();
+            self.hiding.hidden = false;
+            return;
+        }
         self.want_search_focus = true;
         self.bar_key = None;
         self.top_mut().hide_cursor();
+        // The box rides with the bar, which must be in the window for it.
+        self.hiding.hidden = false;
         cx.ctx.request_repaint();
     }
 
@@ -982,23 +1373,6 @@ impl Shell {
     fn leave_search(&mut self, ctx: &egui::Context) {
         ctx.memory_mut(|memory| memory.surrender_focus(Id::unique(SEARCH_ID)));
         ctx.request_repaint();
-    }
-
-    /// The Settings button: opens Settings, or closes it (back to the page before) when it's on
-    /// top.
-    fn toggle_settings(&mut self, cx: &mut PageCx) {
-        self.bar_key = None;
-        let on_top = self
-            .stack
-            .last()
-            .is_some_and(|entry| matches!(entry.route, Route::Settings));
-        let request = if on_top {
-            NavRequest::Back
-        } else {
-            NavRequest::Push(Route::Settings)
-        };
-        cx.nav.push(request);
-        cx.ctx.request_repaint();
     }
 
     fn can_go_back(&self) -> bool {
@@ -1026,9 +1400,15 @@ impl Shell {
     /// Hands the box to the page on top when it searches itself, showing its filter (which the
     /// page can change too: a Settings menu entry clears it), and gives the box its text from
     /// before back once that page isn't on top.
-    fn sync_own_search(&mut self) {
+    fn sync_own_search(&mut self, compact: bool) {
         let entry = self.stack.last().expect("the page stack is never empty");
-        let owner = entry.page.own_search().map(|text| (entry.serial, text.to_owned()));
+        // Only a phone's bar has a box to hand over: on the desktop a page that filters itself
+        // (Settings) has a field of its own.
+        let owner = entry
+            .page
+            .own_search()
+            .filter(|_| compact)
+            .map(|text| (entry.serial, text.to_owned()));
         let same = owner.as_ref().map(|(serial, _)| *serial) == self.own_search.as_ref().map(|(serial, _)| *serial);
         if !same && let Some((_, before)) = self.own_search.take() {
             self.search_text = before;
@@ -1037,6 +1417,25 @@ impl Shell {
             let before = std::mem::replace(&mut self.search_text, text);
             if !same {
                 self.own_search = Some((serial, before));
+            }
+        }
+        // A phone's box shows the search page's own query: a window turned from a desktop's
+        // layout to a phone's has the term in the page's field, which the box now covers.
+        if compact
+            && self.own_search.is_none()
+            && !self.search_focused
+            && !self.want_search_focus
+            && self.top_is_search()
+        {
+            let query = self
+                .stack
+                .last()
+                .and_then(|entry| entry.page.search_query())
+                .map(str::to_owned);
+            if let Some(query) = query
+                && query != self.search_text
+            {
+                self.search_text = query;
             }
         }
     }
@@ -1136,50 +1535,72 @@ impl Shell {
         }
     }
 
-    /// Draws the bar, a fixed height of it: the icon, Back and the title on the left, the
-    /// buttons on the right, and the search box between them, always there.
-    fn top_bar(&mut self, ui: &mut egui::Ui, cx: &mut PageCx) {
-        self.sync_own_search();
-        self.search_box_keys(cx);
-        self.syncplay_panel_keys(cx);
-        self.cast_panel_keys(cx);
-        if layout::compact(ui.ctx()) {
-            self.compact_top_bar(ui, cx);
-            return;
-        }
-        let can_go_back = self.can_go_back();
+    /// Spotlight's bar, over the page: Back (when there's somewhere to go) and the app's icon at
+    /// the left, the tabs in a frosted pill in the middle (Home, each library, Favorites), and
+    /// Search, SyncPlay, the cast button and the account at the right, all frosted round buttons.
+    /// It takes no room from the page: `shown` is how far it has slid up out of the window as the
+    /// page scrolled down (1 in place), and it only takes clicks in place.
+    fn floating_bar(&mut self, ui: &mut egui::Ui, shown: f32, cx: &mut PageCx) {
+        let window = ui.ctx().content_rect();
+        let rect = Rect::from_min_size(
+            egui::pos2(window.left(), window.top() - FLOATING_H * (1. - shown)),
+            vec2(window.width(), FLOATING_H),
+        );
+        egui::Area::new(Id::unique("floating_bar"))
+            .fixed_pos(rect.min)
+            .order(egui::Order::Middle)
+            .interactable(shown >= 0.98)
+            .movable(false)
+            .show(ui.ctx(), |ui| {
+                ui.set_min_size(rect.size());
+                ui.set_max_size(rect.size());
+                self.floating_bar_contents(ui, rect, cx);
+                // A click on the page takes the keyboard out of the bar, as it hides the page's
+                // cursor.
+                let pressed_outside = ui.input(|input| input.pointer.any_pressed())
+                    && !ui
+                        .input(|input| input.pointer.interact_pos())
+                        .is_some_and(|pos| rect.contains(pos));
+                if pressed_outside {
+                    self.bar_key = None;
+                }
+            });
+    }
+
+    /// [`Self::floating_bar`]'s contents, in the bar's `rect`: the left cluster, the tabs' pill
+    /// and the right cluster, each centred on the bar's middle.
+    fn floating_bar_contents(&mut self, ui: &mut egui::Ui, rect: Rect, cx: &mut PageCx) {
+        let tokens = theme::tokens_of(ui);
         let keyboard = self.bar_key;
-        let in_group = cx.services.in_group();
-        let title = self.top().title();
+        let gap = 8.;
+        let can_go_back = self.can_go_back();
         let logo = self.logo.clone();
-        let gap = ui.spacing().item_spacing.x;
+        let tabs = self.tabs();
+        let open = self.open_tab();
+        let tabs = tabs.as_slice();
 
-        let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), BAR_H), Sense::hover());
-        // The right-hand side: the account, Settings, SyncPlay and the cast button.
-        let buttons = if cx.services.cast.has_devices() { 4. } else { 3. };
-        let buttons_w = buttons * BAR_BUTTON + (buttons - 1.) * gap;
-        // Both sides grow alike, which keeps the box in the middle of the bar. It shrinks when the window or the zoom leaves no room for one next to the icon, Back
-        // and a title on the left and the buttons on the right.
-        let icon_and_back = LOGO + BAR_BUTTON + 2. * gap;
-        let box_w = (bar.width() * 0.5)
-            .min(SEARCH_BOX_W)
-            .min(bar.width() - 2. * buttons_w - 4. * gap)
-            .min(bar.width() - 2. * (icon_and_back + 60.) - 4. * gap)
-            .max(120.);
-        let side = ((bar.width() - box_w) * 0.5 - 2. * gap).max(0.);
-        let right_w = side.max(buttons_w);
-
-        let left = Rect::from_min_size(bar.min, vec2(side, bar.height()));
+        // The left: Back, when there's a page to go back to, and the app's icon.
+        let left_w = if can_go_back { BAR_BUTTON + gap } else { 0. } + FLOATING_LOGO;
+        let left = Rect::from_min_size(
+            egui::pos2(rect.left() + FLOATING_INSET, rect.top()),
+            vec2(left_w, rect.height()),
+        );
         ui.scope_builder(
             UiBuilder::new()
                 .max_rect(left)
                 .layout(Layout::left_to_right(Align::Center)),
             |ui| {
                 ui.spacing_mut().item_spacing.x = gap;
-                logo_image(ui, logo.as_ref(), LOGO);
                 if can_go_back {
-                    let back =
-                        bar_button(ICON_ARROW_BACK, &tr!("shell-back"), keyboard == Some(BarItem::Back)).show(ui);
+                    let back = button::frosted_round(
+                        ui,
+                        ICON_ARROW_BACK,
+                        &tr!("shell-back"),
+                        BAR_BUTTON,
+                        BAR_GLYPH,
+                        None,
+                        keyboard == Some(BarItem::Back),
+                    );
                     if back.clicked() {
                         // A mouse click leaves no keyboard in the bar, since going back focuses
                         // the page.
@@ -1187,14 +1608,17 @@ impl Shell {
                         cx.nav.push(NavRequest::Back);
                     }
                 }
-                // The bar's title: `text_xl` semibold.
-                ui.add(egui::Label::new(RichText::new(title).font(text::font(ui, "xl")).strong()).truncate());
+                logo_image(ui, logo.as_ref(), FLOATING_LOGO);
             },
         );
 
+        // The right: Search, SyncPlay, the cast button and the account.
+        let buttons = 2. + if cx.services.cast.has_devices() { 1. } else { 0. };
+        // Every button's slot and the gap between each pair (the account is the last one).
+        let right_w = (buttons + 1.) * BAR_BUTTON + buttons * gap;
         let right = Rect::from_min_size(
-            egui::pos2(bar.right() - right_w, bar.top()),
-            vec2(right_w, bar.height()),
+            egui::pos2(rect.right() - FLOATING_INSET - right_w, rect.top()),
+            vec2(right_w, rect.height()),
         );
         ui.scope_builder(
             UiBuilder::new()
@@ -1203,22 +1627,20 @@ impl Shell {
             |ui| {
                 ui.spacing_mut().item_spacing.x = gap;
                 self.account_button(ui, cx, keyboard == Some(BarItem::Account));
-                let settings = bar_button(
-                    ICON_SETTINGS,
-                    &tr!("shell-settings"),
-                    keyboard == Some(BarItem::Settings),
-                )
-                .show(ui);
-                if settings.clicked() {
-                    self.toggle_settings(cx);
-                }
                 if !self.online {
                     return;
                 }
+                self.cast_button(ui, cx, keyboard == Some(BarItem::Cast));
                 // On while in a group.
-                let syncplay = bar_button(ICON_GROUPS, &tr!("shell-syncplay"), keyboard == Some(BarItem::SyncPlay))
-                    .on(in_group)
-                    .show(ui);
+                let syncplay = button::frosted_round(
+                    ui,
+                    ICON_GROUPS,
+                    &tr!("shell-syncplay"),
+                    BAR_BUTTON,
+                    BAR_GLYPH,
+                    Some(cx.services.in_group()),
+                    keyboard == Some(BarItem::SyncPlay),
+                );
                 if syncplay.clicked() {
                     // A click leaves no keyboard in the bar (the panel's keys are
                     // `syncplay_panel_keys`').
@@ -1226,24 +1648,243 @@ impl Shell {
                     self.toggle_syncplay_panel(cx);
                 }
                 self.syncplay_panel(&syncplay, cx);
-                self.cast_button(ui, cx, keyboard == Some(BarItem::Cast));
+                let search = button::frosted_round(
+                    ui,
+                    ICON_SEARCH,
+                    &tr!("shell-search"),
+                    BAR_BUTTON,
+                    BAR_GLYPH,
+                    None,
+                    keyboard == Some(BarItem::Search),
+                );
+                if search.clicked() {
+                    self.open_search(cx);
+                }
             },
         );
 
-        if self.online {
-            let rect = Rect::from_center_size(bar.center(), vec2(box_w, BAR_BUTTON));
-            self.search_box(ui, rect, keyboard == Some(BarItem::Search), cx);
-        } else {
-            offline_tag(ui, bar.center());
+        // The tabs, in a frosted pill over the middle: the room between the two clusters, less
+        // 16 a side. The pill is centred on the window, so the nearer cluster is what caps it.
+        // The tabs that don't fit fold into a last *More* before Favorites, which opens a menu of
+        // them.
+        if tabs.is_empty() {
+            return;
         }
+        let left_edge = rect.left() + FLOATING_INSET + left_w;
+        let right_edge = rect.right() - FLOATING_INSET - right_w;
+        let centre = rect.center().x;
+        let nearer = (centre - left_edge).min(right_edge - centre).max(0.);
+        let room = (2. * nearer - 2. * TAB_SIDE_GAP).max(0.);
+        let fit = self.fit_tabs(ui, tabs, room);
+        self.tab_fit = Some(fit);
+        let libs = tabs.len().saturating_sub(2);
+        // What the pill draws, left to right: Home, the libraries that fit, *More* while some
+        // are hidden, then Favorites.
+        let mut drawn: Vec<(Option<usize>, String)> = Vec::new();
+        drawn.push((Some(0), tabs[0].0.clone()));
+        drawn.extend(
+            tabs.iter()
+                .take(fit.shown.min(libs) + 1)
+                .skip(1)
+                .enumerate()
+                .map(|(at, (name, _))| (Some(at + 1), name.clone())),
+        );
+        if fit.more && fit.shown < libs {
+            drawn.push((None, tr!("shell-more-tabs")));
+        }
+        if tabs.len() >= 2 {
+            drawn.push((Some(tabs.len() - 1), tabs[tabs.len() - 1].0.clone()));
+        }
+        let inset = 2. * TAB_INSET;
+        let natural: f32 = drawn
+            .iter()
+            .map(|(tab, name)| match tab {
+                Some(_) => tab_label_width(ui, name),
+                None => more_tab_width(ui, name),
+            })
+            .sum::<f32>()
+            + inset;
+        let pill_w = natural.min(room);
+        // A bar too narrow even for Home, *More* and Favorites shrinks the labels together: the
+        // cells never reach past the pill.
+        let widths_room = (pill_w - inset).max(0.);
+        let mut widths: Vec<f32> = drawn
+            .iter()
+            .map(|(tab, name)| match tab {
+                Some(_) => tab_label_width(ui, name),
+                None => more_tab_width(ui, name),
+            })
+            .collect();
+        let total: f32 = widths.iter().sum();
+        if total > widths_room && total > 0. {
+            let scale = widths_room / total;
+            for width in &mut widths {
+                *width *= scale;
+            }
+        }
+        let pill = Rect::from_center_size(egui::pos2(rect.center().x, rect.center().y), vec2(pill_w, TAB_H));
+        ui.painter().rect(
+            pill,
+            egui::CornerRadius::same((TAB_H / 2.) as u8),
+            button::frost(tokens),
+            egui::Stroke::new(1., tokens.surface_border),
+            egui::StrokeKind::Inside,
+        );
+        let mut x = pill.left() + TAB_INSET;
+        let mut more_button = None;
+        let radius = (TAB_H / 2. - TAB_INSET) as u8;
+        for (at, (tab, name)) in drawn.iter().enumerate() {
+            let width = widths.get(at).copied().unwrap_or(0.);
+            let cell = Rect::from_min_size(
+                egui::pos2(x, pill.top() + TAB_INSET),
+                vec2(width, TAB_H - 2. * TAB_INSET),
+            );
+            x += width;
+            let on = tab
+                .and_then(|index| tabs.get(index))
+                .is_some_and(|(_, route)| open.as_ref().is_some_and(|open| same_tab(open, route)));
+            let focused = match tab {
+                Some(index) => keyboard == Some(BarItem::Tab(*index)),
+                None => keyboard == Some(BarItem::More),
+            };
+            let response = ui.interact(cell, Id::unique(("tab", at)), Sense::CLICK);
+            response.widget_info(|| egui::WidgetInfo::selected(egui::accesskit::Role::Tab, true, on, name.as_str()));
+            if on {
+                ui.painter()
+                    .rect_filled(cell, egui::CornerRadius::same(radius), tokens.brand);
+            } else if response.hovered() || focused {
+                ui.painter()
+                    .rect_filled(cell, egui::CornerRadius::same(radius), tokens.inset_hover);
+            }
+            if focused {
+                // The keyboard's focus reads as it does on the bar's round buttons.
+                focus::ring(ui, cell, radius as f32, Place::Outside);
+            }
+            let font = text::font(ui, "sm");
+            let colour = if on { tokens.brand_foreground } else { tokens.ink };
+            let mut job = egui::text::LayoutJob::single_section(name.clone(), egui::TextFormat::simple(font, colour));
+            // *More*'s caret follows its word; the label takes what's left of the cell.
+            let caret_room = match tab {
+                Some(_) => 0.,
+                None => MORE_CARET_ROOM,
+            };
+            job.wrap.max_width = (width - TAB_PAD - caret_room).max(0.);
+            job.wrap.max_rows = 1;
+            let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+            let text_x = cell.center().x - (galley.size().x + caret_room) / 2.;
+            ui.painter().galley(
+                egui::pos2(text_x, cell.center().y - galley.size().y / 2.),
+                galley,
+                colour,
+            );
+            if tab.is_none() {
+                let caret = text::icon(ui, ICON_EXPAND_MORE.font_family());
+                ui.painter().text(
+                    egui::pos2(
+                        cell.center().x + (cell.width() - TAB_PAD - MORE_CARET_ROOM) / 2. + 2.,
+                        cell.center().y,
+                    ),
+                    egui::Align2::LEFT_CENTER,
+                    ICON_EXPAND_MORE.codepoint,
+                    caret,
+                    colour,
+                );
+                more_button = Some(response.clone());
+            }
+            if response.clicked() {
+                match tab {
+                    Some(index) => {
+                        if let Some((_, route)) = tabs.get(*index) {
+                            self.go_to_tab(route.clone(), cx);
+                        }
+                    }
+                    None => self.toggle_more_menu(cx),
+                }
+            }
+        }
+        if let Some(anchor) = more_button {
+            self.more_menu(&anchor, tabs, fit, open.as_ref(), cx);
+        }
+    }
 
-        // A click on the page takes the keyboard out of the bar, as it hides the page's cursor.
-        let pressed_outside = ui.input(|input| input.pointer.any_pressed())
-            && !ui
-                .input(|input| input.pointer.interact_pos())
-                .is_some_and(|pos| bar.contains(pos));
-        if pressed_outside {
-            self.bar_key = None;
+    /// The tab pill's fit inside `room`: every library while they fit, otherwise as many as fit
+    /// after Home with *More* for the rest, Favorites always last. A room too narrow even for
+    /// Home, *More* and Favorites still shows those three (their labels are shrunk to the pill).
+    fn fit_tabs(&self, ui: &egui::Ui, tabs: &[(String, Route)], room: f32) -> TabFit {
+        let libs = tabs.len().saturating_sub(2);
+        let home = tab_label_width(ui, &tabs[0].0);
+        let favorites = tabs.last().map_or(0., |(name, _)| tab_label_width(ui, name));
+        let more = more_tab_width(ui, &tr!("shell-more-tabs"));
+        let inset = 2. * TAB_INSET;
+        let lib_widths: Vec<f32> = tabs
+            .iter()
+            .skip(1)
+            .take(libs)
+            .map(|(name, _)| tab_label_width(ui, name))
+            .collect();
+        let all: f32 = home + lib_widths.iter().sum::<f32>() + favorites + inset;
+        if all <= room {
+            return TabFit::all(libs);
+        }
+        for shown in (0..libs).rev() {
+            let width = home + lib_widths[..shown].iter().sum::<f32>() + more + favorites + inset;
+            if width <= room {
+                return TabFit { shown, more: true };
+            }
+        }
+        TabFit { shown: 0, more: true }
+    }
+
+    /// Opens or closes the menu of the tabs *More* holds.
+    fn toggle_more_menu(&mut self, cx: &mut PageCx) {
+        let id = more_menu_id();
+        let opened = !egui::Popup::is_id_open(cx.ctx, id);
+        self.bar_key = None;
+        if opened {
+            popup::PopupMenu::open(cx.ctx, id, popup::Opened::Pointer);
+        } else {
+            popup::PopupMenu::close(cx.ctx, id);
+        }
+        cx.ctx.request_repaint();
+    }
+
+    /// The menu under *More*: the libraries the bar had no room for, the open one marked. A pick
+    /// opens that library's page.
+    fn more_menu(
+        &mut self,
+        anchor: &Response,
+        tabs: &[(String, Route)],
+        fit: TabFit,
+        open: Option<&Route>,
+        cx: &mut PageCx,
+    ) {
+        let libs = tabs.len().saturating_sub(2);
+        let hidden: Vec<usize> = (fit.shown + 1..=libs).collect();
+        if hidden.is_empty() {
+            return;
+        }
+        let entries: Vec<popup::Entry> = hidden
+            .iter()
+            .map(|&index| {
+                let (name, route) = &tabs[index];
+                let checked = open.is_some_and(|open| same_tab(open, route));
+                // Keyed by the tab, not the row: a window resized while the menu is open hides
+                // or shows libraries, and the highlight must stay on the library it was on (or go
+                // once that library is a tab again).
+                popup::Entry::new(name.clone())
+                    .keyed(format!("tab:{index}"))
+                    .checked(checked)
+            })
+            .collect();
+        let shown = popup::PopupMenu::new(more_menu_id())
+            .title(&tr!("shell-more-tabs"))
+            .width(ACCOUNT_MENU_W)
+            .show(anchor, &entries);
+        if let Some(chosen) = shown.chosen
+            && let Some(&index) = hidden.get(chosen)
+            && let Some((_, route)) = tabs.get(index)
+        {
+            self.go_to_tab(route.clone(), cx);
         }
     }
 
@@ -1321,10 +1962,12 @@ impl Shell {
         );
     }
 
-    /// The compact bar's Search button: the box over a page that searches itself, otherwise
-    /// the results page with the keyboard in its box.
+    /// The Search button and Ctrl/Cmd+F: the box (a phone's) or the field (a desktop page's, as
+    /// Settings has) of a page that searches itself, otherwise the results page with the
+    /// keyboard in its box.
     fn open_search(&mut self, cx: &mut PageCx) {
-        if self.own_search.is_none() && !self.top_is_search() {
+        let own = self.own_search.is_some() || (!layout::compact(cx.ctx) && self.top().own_search().is_some());
+        if !own && !self.top_is_search() {
             self.push(Route::Search, cx);
         }
         self.focus_search(cx);
@@ -1416,110 +2059,285 @@ impl Shell {
         cx.ctx.request_repaint();
     }
 
-    /// The user's button and menu: the saved accounts to switch to (the current one checked),
-    /// adding one, Settings in the compact layout (whose bar has no button for it), and signing
-    /// out. The app carries the choice out after the frame.
+    /// The account button and its menu: the user's pastel avatar, opening a panel under it with
+    /// who's signed in and on which server, then Downloads, Settings, *Authorise a device…* (when
+    /// the server has Quick Connect), *Switch user* and *Sign out*. A phone's menu lists the saved
+    /// accounts to switch between instead of *Switch user*, as it did before Spotlight. The app
+    /// carries the account events out after the frame, and a page already on the stack isn't
+    /// opened twice.
     fn account_button(&mut self, ui: &mut egui::Ui, cx: &mut PageCx, highlighted: bool) {
         let name = cx.services.session.user.name.clone();
         let tooltip = match &cx.services.session.server.server_name {
             Some(server) => tr!("shell-account-on", name = name.as_str(), server = server.as_str()),
             None => name.clone(),
         };
-        // The user's avatar, in the colour the sign-in screen gives the same name.
-        let response = RoundButton::avatar(&name, &tooltip)
+        // The user's avatar, in the colour the sign-in screen gives the same name. Spotlight's
+        // bar draws it at the button's full 20-point radius; a phone's keeps its 4 points inside.
+        let avatar = RoundButton::avatar(&name, &tooltip)
             .size(BAR_BUTTON, BAR_ICON)
-            .ringed(highlighted)
-            .show(ui);
+            .ringed(highlighted);
+        let avatar = match layout::compact(ui.ctx()) {
+            true => avatar,
+            false => avatar.avatar_filled(),
+        };
+        let response = avatar.show(ui);
         let id = account_menu_id();
+        let compact = layout::compact(ui.ctx());
         if response.clicked() {
             // A click leaves no keyboard in the bar; the menu takes it from here.
             self.bar_key = None;
-            if !PopupMenu::is_open(ui.ctx(), id) {
-                self.accounts = Config::load().accounts;
+            if egui::Popup::is_id_open(ui.ctx(), id) {
+                egui::Popup::close_id(ui.ctx(), id);
+                self.account_highlight = None;
+            } else {
+                self.account_highlight = None;
+                if compact {
+                    self.accounts = Config::load().accounts;
+                }
+                egui::Popup::open_id(ui.ctx(), id);
             }
-            PopupMenu::toggle(ui.ctx(), id, Opened::Pointer);
+            ui.ctx().request_repaint();
         }
 
-        // The saved accounts, the current one checked and each with its server at the end, then
-        // adding one and signing out.
+        if compact {
+            self.compact_account_menu(&response, id, cx);
+            return;
+        }
+        let actions = self.account_actions();
         let current = cx.services.session.account_key();
-        let mut entries: Vec<Entry> = self
-            .accounts
+        let checked: Vec<bool> = actions
             .iter()
-            .map(|account| {
-                let server = account.server_name.as_deref().unwrap_or(&account.url);
-                Entry::new(account.username.as_str())
-                    .detail(server)
-                    .checked(account.credential_account() == current)
+            .map(|entry| match entry.action {
+                AccountAction::Account(index) => self
+                    .accounts
+                    .get(index)
+                    .is_some_and(|account| account.credential_account() == current),
+                _ => false,
             })
             .collect();
-        // What follows the accounts, in order; the menu returns an index into the whole list.
-        let mut actions = vec![AccountAction::Downloads];
-        entries.push(Entry::new(tr!("shell-downloads")).checked(false).separated());
-        // Needs the server: Downloads is what an offline session has.
-        if self.online && self.quick_connect == Some(true) {
-            actions.push(AccountAction::AuthoriseDevice);
-            entries.push(Entry::new(tr!("shell-authorise-device")).checked(false));
-        }
-        actions.push(AccountAction::AddAccount);
-        entries.push(Entry::new(tr!("shell-add-account")).checked(false).separated());
-        if layout::compact(ui.ctx()) {
-            actions.push(AccountAction::Settings);
-            entries.push(Entry::new(tr!("shell-settings")).checked(false).separated());
-        }
-        actions.push(AccountAction::SignOut);
-        entries.push(Entry::new(tr!("shell-sign-out")).checked(false));
-        let shown = PopupMenu::new(id)
-            .hung()
-            .align(RectAlign::BOTTOM_END)
-            .width(ACCOUNT_MENU_W)
-            .show(&response, &entries);
-        if shown.search {
-            self.focus_search(cx);
-        }
-        if let Some(index) = shown.chosen {
-            self.choose_account(index, &actions, cx);
+        let highlight = self.account_highlight;
+        let entries = popup::panel(
+            id,
+            &response,
+            RectAlign::BOTTOM_END,
+            ACCOUNT_MENU_W,
+            popup::OnTouch::Hung,
+            |ui| {
+                let name = cx.services.session.user.name.clone();
+                let server = cx.services.session.server.server_name.clone();
+                let handle = server.as_deref().unwrap_or(&name);
+                // The signed-in account: its avatar, the name and the server under it.
+                ui.allocate_ui_with_layout(
+                    egui::vec2(ui.available_width(), 44.),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        let (rect, _) = ui.allocate_exact_size(vec2(44., 44.), Sense::hover());
+                        avatar::paint(ui, egui::pos2(rect.left() + 22., rect.center().y), 18., name.as_str());
+                        ui.spacing_mut().item_spacing.x = 14.;
+                        ui.vertical(|ui| {
+                            ui.label(label::title(ui, name.clone()));
+                            ui.label(label::note(ui, handle.to_owned()));
+                        });
+                    },
+                );
+                ui.add_space(theme::SPACE.xs);
+                let line = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 1.));
+                ui.painter().hline(
+                    line.x_range(),
+                    line.center().y,
+                    egui::Stroke::new(1., theme::tokens_of(ui).surface_border),
+                );
+                ui.add_space(theme::SPACE.sm);
+                let mut chosen = None;
+                for (index, entry) in actions.iter().enumerate() {
+                    if matches!(
+                        entry.action,
+                        AccountAction::SwitchUser | AccountAction::AddAccount | AccountAction::SignOut
+                    ) && index > 0
+                    {
+                        ui.add_space(theme::SPACE.xs);
+                    }
+                    let checked = checked.get(index).copied().unwrap_or(false);
+                    if account_row(
+                        ui,
+                        entry.icon,
+                        &entry.label,
+                        entry.detail.as_deref(),
+                        checked,
+                        highlight == Some(index),
+                    )
+                    .clicked()
+                    {
+                        chosen = Some(entry.action);
+                    }
+                }
+                chosen
+            },
+        )
+        .flatten();
+        if let Some(action) = entries {
+            self.choose_account(action, cx);
         }
     }
 
-    /// Does what an account-menu entry says: switch to that account, or one of `actions`, which
-    /// follow the accounts. The app carries the account events out after the frame.
-    fn choose_account(&mut self, index: usize, actions: &[AccountAction], cx: &mut PageCx) {
-        // A page already on the stack isn't opened twice.
-        let mut open = |route: Route, shell: &mut Self| {
-            if !shell.stack.iter().any(|entry| entry.route == route) {
-                shell.bar_key = None;
-                cx.nav.push(NavRequest::Push(route));
-            }
-        };
-        let accounts = self.accounts.len();
-        if index < accounts {
-            let account = self.accounts[index].clone();
-            // Choosing the account already signed in just closes the menu: switching to it
-            // would end the session and lose the page stack. The keyboard stays in the bar,
-            // like a menu that closed without a choice.
-            if account.credential_account() != cx.services.session.account_key() {
-                self.bar_key = None;
-                cx.services.events.push(AppEvent::SwitchAccount(account));
-            }
-            return;
+    /// A phone's account menu, hung from the avatar as the phone's layout always had it: the saved
+    /// accounts to switch to (the one signed in marked, its server beside it), then Downloads,
+    /// *Authorise a device…* where the server has it, adding an account, Settings and signing out.
+    /// A long list scrolls, and filters by name.
+    fn compact_account_menu(&mut self, anchor: &Response, id: Id, cx: &mut PageCx) {
+        let current = cx.services.session.account_key();
+        let mut actions: Vec<AccountAction> = Vec::new();
+        let mut entries: Vec<popup::Entry<'_>> = Vec::new();
+        for (index, account) in self.accounts.iter().enumerate() {
+            let server = account.server_name.as_deref().unwrap_or(&account.url);
+            entries.push(
+                popup::Entry::new(account.username.as_str())
+                    .detail(server)
+                    .checked(account.credential_account() == current),
+            );
+            actions.push(AccountAction::Account(index));
         }
-        match actions[index - accounts] {
-            AccountAction::Downloads => open(Route::Downloads, self),
-            AccountAction::Settings => open(Route::Settings, self),
+        entries.push(popup::Entry::new(tr!("shell-downloads")).checked(false).separated());
+        actions.push(AccountAction::Downloads);
+        if self.online && self.quick_connect == Some(true) {
+            entries.push(popup::Entry::new(tr!("shell-authorise-device")).checked(false));
+            actions.push(AccountAction::AuthoriseDevice);
+        }
+        entries.push(popup::Entry::new(tr!("shell-add-account")).checked(false).separated());
+        actions.push(AccountAction::AddAccount);
+        entries.push(popup::Entry::new(tr!("shell-settings")).checked(false).separated());
+        actions.push(AccountAction::Settings);
+        entries.push(popup::Entry::new(tr!("shell-sign-out")).checked(false));
+        actions.push(AccountAction::SignOut);
+        let shown = PopupMenu::new(id)
+            .hung()
+            .align(RectAlign::BOTTOM_END)
+            .width(COMPACT_ACCOUNT_MENU_W)
+            .show(anchor, &entries);
+        if shown.search {
+            self.focus_search(cx);
+        }
+        if let Some(index) = shown.chosen
+            && let Some(action) = actions.get(index).copied()
+        {
+            self.choose_account(action, cx);
+        }
+    }
+
+    /// What the account menu lists, in order: the icon, the line and what it does. *Authorise a
+    /// device…* is there only while the server says it has Quick Connect on.
+    fn account_actions(&self) -> Vec<AccountEntry> {
+        let mut actions = vec![
+            AccountEntry {
+                icon: ICON_DOWNLOAD,
+                label: tr!("shell-downloads"),
+                detail: None,
+                action: AccountAction::Downloads,
+            },
+            AccountEntry {
+                icon: ICON_SETTINGS,
+                label: tr!("shell-settings"),
+                detail: None,
+                action: AccountAction::Settings,
+            },
+        ];
+        if self.online && self.quick_connect == Some(true) {
+            actions.push(AccountEntry {
+                icon: ICON_PHONELINK,
+                label: tr!("shell-authorise-device"),
+                detail: None,
+                action: AccountAction::AuthoriseDevice,
+            });
+        }
+        actions.push(AccountEntry {
+            icon: ICON_SWAP_HORIZ,
+            label: tr!("shell-switch-user"),
+            detail: None,
+            action: AccountAction::SwitchUser,
+        });
+        actions.push(AccountEntry {
+            icon: ICON_LOGOUT,
+            label: tr!("shell-sign-out"),
+            detail: None,
+            action: AccountAction::SignOut,
+        });
+        actions
+    }
+
+    /// Does what an account-menu entry says. The app carries the account events out after the
+    /// frame; a page already on the stack isn't opened twice.
+    fn choose_account(&mut self, action: AccountAction, cx: &mut PageCx) {
+        egui::Popup::close_id(cx.ctx, account_menu_id());
+        self.account_highlight = None;
+        self.bar_key = None;
+        match action {
+            AccountAction::Account(index) => {
+                let Some(account) = self.accounts.get(index).cloned() else {
+                    return;
+                };
+                // Choosing the account already signed in just closes the menu: switching to it
+                // would end the session and lose the page stack.
+                if account.credential_account() != cx.services.session.account_key() {
+                    cx.services.events.push(AppEvent::SwitchAccount(account));
+                }
+            }
+            AccountAction::Downloads => self.open_once(Route::Downloads, cx),
+            AccountAction::Settings => self.open_once(Route::Settings, cx),
             AccountAction::AuthoriseDevice => {
-                self.bar_key = None;
                 self.authorise = Some(dialogs::AuthoriseDevice::new());
             }
             // The screen changes: the bar's keyboard goes with it.
-            AccountAction::AddAccount => {
-                self.bar_key = None;
+            AccountAction::SwitchUser | AccountAction::AddAccount => {
                 cx.services.events.push(AppEvent::AddAccount);
             }
-            AccountAction::SignOut => {
-                self.bar_key = None;
-                cx.services.events.push(AppEvent::SignOut);
-            }
+            AccountAction::SignOut => cx.services.events.push(AppEvent::SignOut),
+        }
+        cx.ctx.request_repaint();
+    }
+
+    /// Opens `route` on the stack, unless it's there already.
+    fn open_once(&mut self, route: Route, cx: &mut PageCx) {
+        if !self.stack.iter().any(|entry| entry.route == route) {
+            self.push(route, cx);
+        }
+    }
+
+    /// The account menu's keys, read before anything in the bar draws as the SyncPlay panel's
+    /// are: Up and Down walk its rows, Enter picks one, and Esc, Backspace or Alt+Left close it.
+    fn account_menu_keys(&mut self, cx: &mut PageCx) {
+        // A phone's menu is a list of rows that reads its own keys (`popup::PopupMenu`).
+        if layout::compact(cx.ctx) || !egui::Popup::is_id_open(cx.ctx, account_menu_id()) {
+            self.account_highlight = None;
+            return;
+        }
+        let ctx = cx.ctx;
+        if keys::take_exact(ctx, Modifiers::NONE, Key::Tab) | keys::take_exact(ctx, Modifiers::SHIFT, Key::Tab) {
+            cancel_focus(ctx);
+        }
+        take_horizontal_keys(ctx);
+        if keys::take_exact(ctx, Modifiers::NONE, Key::Backspace)
+            | keys::take_exact(ctx, Modifiers::ALT, Key::ArrowLeft)
+        {
+            egui::Popup::close_id(ctx, account_menu_id());
+            self.account_highlight = None;
+            ctx.request_repaint();
+            return;
+        }
+        let actions = self.account_actions();
+        let down = keys::take_exact(ctx, Modifiers::NONE, Key::ArrowDown);
+        let up = keys::take_exact(ctx, Modifiers::NONE, Key::ArrowUp);
+        if down | up {
+            let step = if down { 1 } else { -1 };
+            self.account_highlight = highlight_step(self.account_highlight, step, actions.len());
+            cancel_focus(ctx);
+        }
+        if keys::take_exact(ctx, Modifiers::NONE, Key::Enter)
+            && let Some(action) = self
+                .account_highlight
+                .and_then(|index| actions.get(index))
+                .map(|entry| entry.action)
+        {
+            self.choose_account(action, cx);
         }
     }
 
@@ -1711,7 +2529,7 @@ impl Shell {
             match request {
                 NavRequest::Push(route) => self.push(route, cx),
                 NavRequest::Back => self.back(cx),
-                NavRequest::OpenSearch => self.focus_search(cx),
+                NavRequest::OpenSearch => self.open_search(cx),
             }
         }
         // The new top page draws on the next frame.
@@ -1725,6 +2543,13 @@ impl Shell {
             route,
             page,
         });
+    }
+
+    /// Opens `route` on the stack, for a test that would otherwise walk a long way to it (a
+    /// person's page from a film's cast, say).
+    #[cfg(test)]
+    pub(crate) fn push_for_test(&mut self, route: Route, cx: &mut PageCx) {
+        self.push(route, cx);
     }
 
     /// Closes the top page, unless it's Home. Leaving the results clears the box they were
@@ -1787,6 +2612,10 @@ impl Shell {
                 self.search_text = term;
                 self.want_search_focus = true;
                 self.search_changed(cx);
+                // A desktop's search page has its own field, which shows the term.
+                if !layout::compact(cx.ctx) {
+                    self.want_search_focus = false;
+                }
             }
             Some(Start::Play {
                 id,
@@ -1876,6 +2705,67 @@ fn bar_button(icon: MaterialIcon, label: &str, highlighted: bool) -> RoundButton
     RoundButton::icon(icon, label)
         .size(BAR_BUTTON, BAR_ICON)
         .ringed(highlighted)
+}
+
+/// A row of the account menu: its icon and line, [`ACCOUNT_ROW_H`] tall, filled with
+/// `inset_hover` under the pointer or while the menu's keyboard is on it. A button to AccessKit.
+fn account_row(
+    ui: &mut egui::Ui,
+    icon: MaterialIcon,
+    label: &str,
+    detail: Option<&str>,
+    checked: bool,
+    highlighted: bool,
+) -> Response {
+    let tokens = theme::tokens_of(ui);
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ACCOUNT_ROW_H), Sense::CLICK);
+    response.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, label));
+    if highlighted || response.hovered() {
+        ui.painter().rect_filled(rect, 10., tokens.inset_hover);
+    }
+    crate::widgets::round_button::glyph(
+        ui,
+        egui::pos2(rect.left() + 22., rect.center().y),
+        icon,
+        20.,
+        if highlighted { tokens.ink } else { tokens.ink_muted },
+    );
+    // The row's right end: its detail (a saved account's server), and a tick on the account
+    // that's signed in.
+    let mut right = rect.right() - 16.;
+    if checked {
+        crate::widgets::round_button::glyph(
+            ui,
+            egui::pos2(right - 10., rect.center().y),
+            egui_material_icons::icons::ICON_CHECK,
+            18.,
+            tokens.brand,
+        );
+        right -= 24.;
+    }
+    if let Some(detail) = detail {
+        let mut job = egui::text::LayoutJob::single_section(
+            detail.to_owned(),
+            egui::TextFormat::simple(text::font(ui, "xs"), tokens.ink_muted),
+        );
+        job.wrap = egui::text::TextWrapping::truncate_at_width((right - rect.left() - 46.).max(0.));
+        let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+        ui.painter().galley(
+            egui::pos2(right - galley.size().x, rect.center().y - galley.size().y / 2.),
+            galley,
+            tokens.ink_muted,
+        );
+    }
+    ui.painter().text(
+        egui::pos2(rect.left() + 46., rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        text::font(ui, "sm"),
+        tokens.ink,
+    );
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(label)
 }
 
 /// The SyncPlay panel's id in egui's popup memory, where `Popup::is_any_open` looks for it.
@@ -2180,16 +3070,28 @@ impl egui::Widget for OfflineTag {
     }
 }
 
-/// [`OfflineTag`] centred on `center`.
-fn offline_tag(ui: &mut egui::Ui, center: egui::Pos2) {
-    ui.put(
-        Rect::from_center_size(center, vec2(SEARCH_BOX_W, BAR_BUTTON)),
-        OfflineTag,
-    );
-}
-
 fn account_menu_id() -> Id {
     Id::unique(ACCOUNT_MENU)
+}
+
+/// The menu of the tabs *More* holds, in egui's popup memory.
+fn more_menu_id() -> Id {
+    Id::unique("bar_more_tabs")
+}
+
+/// How wide a tab's cell is for `name`: its label with [`TAB_PAD`] either side.
+fn tab_label_width(ui: &egui::Ui, name: &str) -> f32 {
+    ui.fonts_mut(|fonts| {
+        fonts
+            .layout_no_wrap(name.to_owned(), text::font(ui, "sm"), egui::Color32::WHITE)
+            .size()
+            .x
+    }) + 2. * TAB_PAD
+}
+
+/// How wide *More*'s cell is: its label, the space and the caret after it.
+fn more_tab_width(ui: &egui::Ui, name: &str) -> f32 {
+    tab_label_width(ui, name) + MORE_CARET_ROOM
 }
 
 /// The app icon at the start of the bar: the 128 px copy rather than the 512 px one the
@@ -2212,10 +3114,16 @@ mod tests {
     use egui::{Event, Key, Modifiers, RawInput};
 
     use super::{
-        BarItem, BottomBar, Highlight, MenuEntry, bar_items, bar_step, highlight_step, move_target, resolve_highlight,
-        syncplay_entries, take_horizontal_keys,
+        BarItem, HidingBar, Highlight, MenuEntry, TabFit, bar_items, bar_step, highlight_step, move_target,
+        resolve_highlight, syncplay_entries, take_horizontal_keys,
     };
     use crate::layout::PageScroll;
+
+    /// A bar whose four tabs all fit: Home, two libraries, Favorites.
+    const ALL: TabFit = TabFit { shown: 2, more: false };
+
+    /// A bar that hides needs the page to have somewhere to go.
+    const ROOM: f32 = 2. * super::NAV_H;
 
     fn scrolled(delta: f32, offset: f32) -> Option<PageScroll> {
         Some(PageScroll {
@@ -2228,32 +3136,34 @@ mod tests {
 
     #[test]
     fn the_bottom_bar_hides_while_the_page_scrolls_down() {
-        let mut bar = BottomBar::default();
-        bar.follow(1, None);
+        let mut bar = HidingBar::default();
+        bar.follow(1, None, ROOM);
         // A small jiggle doesn't move it, a run down does.
-        bar.follow(1, scrolled(10., 100.));
+        bar.follow(1, scrolled(10., 100.), ROOM);
         assert!(!bar.hidden);
-        bar.follow(1, scrolled(20., 120.));
+        bar.follow(1, scrolled(20., 120.), ROOM);
         assert!(bar.hidden);
-        // A run back up brings it back.
-        bar.follow(1, scrolled(-10., 110.));
+        // A few points up is still a jiggle; more than that brings the bar back at once.
+        bar.follow(1, scrolled(40., 160.), ROOM);
         assert!(bar.hidden);
-        bar.follow(1, scrolled(-20., 90.));
+        bar.follow(1, scrolled(-3., 157.), ROOM);
+        assert!(bar.hidden);
+        bar.follow(1, scrolled(-6., 151.), ROOM);
         assert!(!bar.hidden);
         // So does the page's top, and another page.
-        bar.follow(1, scrolled(40., 130.));
+        bar.follow(1, scrolled(40., 130.), ROOM);
         assert!(bar.hidden);
-        bar.follow(1, scrolled(-1., 0.));
+        bar.follow(1, scrolled(-1., 0.), ROOM);
         assert!(!bar.hidden);
-        bar.follow(1, scrolled(40., 130.));
-        bar.follow(2, None);
+        bar.follow(1, scrolled(40., 130.), ROOM);
+        bar.follow(2, None, ROOM);
         assert!(!bar.hidden);
     }
 
     #[test]
     fn the_bottom_bar_stays_for_short_pages_and_the_end() {
-        let mut bar = BottomBar::default();
-        bar.follow(1, None);
+        let mut bar = HidingBar::default();
+        bar.follow(1, None, ROOM);
         // A page that would fit without the bar keeps it.
         let short = PageScroll {
             delta: 60.,
@@ -2261,10 +3171,10 @@ mod tests {
             at_end: true,
             max: 60.,
         };
-        bar.follow(1, Some(short));
+        bar.follow(1, Some(short), ROOM);
         assert!(!bar.hidden);
         // At the end, the offset moving back as the page grows isn't a scroll up.
-        bar.follow(1, scrolled(40., 400.));
+        bar.follow(1, scrolled(40., 400.), ROOM);
         assert!(bar.hidden);
         let grown = PageScroll {
             delta: -50.,
@@ -2272,51 +3182,71 @@ mod tests {
             at_end: true,
             max: 350.,
         };
-        bar.follow(1, Some(grown));
+        bar.follow(1, Some(grown), ROOM);
         assert!(bar.hidden);
     }
 
     #[test]
-    fn the_bar_starts_on_back_or_search() {
-        let items = &bar_items(true, true, false);
+    fn the_bar_starts_on_back_or_the_first_tab() {
+        let items = &bar_items(true, true, false, 4, ALL);
         assert_eq!(items.first(), Some(&BarItem::Back));
-        assert_eq!(bar_step(items, None, 0), Some(BarItem::Back));
-        // With nowhere to go back to, Back isn't there.
-        let items = &bar_items(false, true, false);
-        assert_eq!(bar_step(items, None, 0), Some(BarItem::Search));
+        assert_eq!(bar_step(items, None, 0, 4, ALL), Some(BarItem::Back));
+        // With nowhere to go back to, Back isn't there: the tabs lead.
+        let items = &bar_items(false, true, false, 4, ALL);
+        assert_eq!(bar_step(items, None, 0, 4, ALL), Some(BarItem::Tab(0)));
+        // A phone has no tabs: Search is first.
+        let items = &bar_items(false, true, false, 0, ALL);
+        assert_eq!(bar_step(items, None, 0, 0, ALL), Some(BarItem::Search));
     }
 
     #[test]
-    fn left_and_right_stop_at_the_ends() {
-        let items = &bar_items(true, true, false);
-        assert_eq!(bar_step(items, Some(BarItem::Back), -1), Some(BarItem::Back));
-        assert_eq!(bar_step(items, Some(BarItem::Account), 1), Some(BarItem::Account));
-        assert_eq!(bar_step(items, Some(BarItem::Search), 1), Some(BarItem::SyncPlay));
-        assert_eq!(bar_step(items, Some(BarItem::SyncPlay), -1), Some(BarItem::Search));
+    fn left_and_right_walk_the_tabs_and_stop_at_the_ends() {
+        let items = &bar_items(true, true, false, 4, ALL);
+        assert_eq!(bar_step(items, Some(BarItem::Back), -1, 4, ALL), Some(BarItem::Back));
+        assert_eq!(
+            bar_step(items, Some(BarItem::Account), 1, 4, ALL),
+            Some(BarItem::Account)
+        );
+        // Home, three libraries, then Search: one step right from the last tab is Search.
+        assert_eq!(bar_step(items, Some(BarItem::Tab(3)), 1, 4, ALL), Some(BarItem::Search));
+        assert_eq!(
+            bar_step(items, Some(BarItem::Tab(3)), -1, 4, ALL),
+            Some(BarItem::Tab(2))
+        );
+        assert_eq!(
+            bar_step(items, Some(BarItem::Search), 1, 4, ALL),
+            Some(BarItem::SyncPlay)
+        );
+        assert_eq!(
+            bar_step(items, Some(BarItem::SyncPlay), -1, 4, ALL),
+            Some(BarItem::Search)
+        );
     }
 
     #[test]
-    fn the_cast_button_sits_between_search_and_syncplay_once_there_is_a_tv() {
-        let items = &bar_items(false, true, true);
-        assert_eq!(bar_step(items, Some(BarItem::Search), 1), Some(BarItem::Cast));
-        assert_eq!(bar_step(items, Some(BarItem::Cast), 1), Some(BarItem::SyncPlay));
+    fn the_cast_button_sits_between_syncplay_and_the_account_once_there_is_a_tv() {
+        let items = &bar_items(false, true, true, 4, ALL);
+        assert_eq!(bar_step(items, Some(BarItem::SyncPlay), 1, 4, ALL), Some(BarItem::Cast));
+        assert_eq!(bar_step(items, Some(BarItem::Cast), 1, 4, ALL), Some(BarItem::Account));
         // The TV went away under the keyboard: it steps on from where the button was.
-        let items = &bar_items(false, true, false);
-        assert_eq!(bar_step(items, Some(BarItem::Cast), 0), Some(BarItem::SyncPlay));
+        let items = &bar_items(false, true, false, 4, ALL);
+        assert_eq!(bar_step(items, Some(BarItem::Cast), 0, 4, ALL), Some(BarItem::Account));
         // Offline there's no cast button even with a TV found.
-        assert!(!bar_items(false, false, true).contains(&BarItem::Cast));
+        assert!(!bar_items(false, false, true, 4, ALL).contains(&BarItem::Cast));
     }
 
     #[test]
     fn a_missing_item_steps_from_its_nearest_place() {
-        // Back left the bar with the first page; Search is where it was.
-        let without_back = &bar_items(false, true, false);
-        assert_eq!(bar_step(without_back, Some(BarItem::Back), 0), Some(BarItem::Search));
-        // A hole in the middle (not possible today, but the bar's order decides): Settings
-        // gone, Account is the nearest place, not the bar's first item.
-        let hole = [BarItem::Search, BarItem::Account];
-        assert_eq!(bar_step(&hole, Some(BarItem::Settings), 0), Some(BarItem::Account));
-        assert_eq!(bar_step(&[], Some(BarItem::Back), 0), None);
+        // Back left the bar with the first page; the first tab is where it was.
+        let without_back = &bar_items(false, true, false, 4, ALL);
+        assert_eq!(
+            bar_step(without_back, Some(BarItem::Back), 0, 4, ALL),
+            Some(BarItem::Tab(0))
+        );
+        // A tab that has gone (its library left the server) steps from the nearest tab there.
+        let fewer = &bar_items(false, true, false, 2, ALL);
+        assert_eq!(bar_step(fewer, Some(BarItem::Tab(3)), 0, 2, ALL), Some(BarItem::Tab(1)));
+        assert_eq!(bar_step(&[], Some(BarItem::Back), 0, 0, ALL), None);
     }
 
     fn group(id: &str) -> GroupInfo {

@@ -1260,7 +1260,7 @@ fn press(harness: &mut Harness<'static, ShellRun>, key: egui::Key) {
         .state()
         .shell
         .as_ref()
-        .map(crate::views::shell::Shell::scopes)
+        .map(|shell| shell.scopes(&ctx))
         .unwrap_or_else(|| vec![Scope::Shell]);
     {
         let input = harness.input_mut();
@@ -1288,7 +1288,7 @@ fn bar_label(movie: &BaseItemDto) -> String {
 /// there and so is the panel's card.
 fn cast_and_leave(harness: &mut Harness<'static, ShellRun>) -> BaseItemDto {
     super::step_until(harness, "Home's shelves", |harness| {
-        harness.query_by_label("My Media").is_some()
+        harness.query_by_role_and_label(Role::Button, "Resume").is_some()
     });
     harness.state_mut().services().start_cast("fake-tv");
     super::step_until(harness, "the receiver to connect", |harness| {
@@ -1410,11 +1410,22 @@ fn enter_on_the_cards_now_playing_opens_the_player() {
     let _config = ConfigDir::new("cast-panel-now-playing");
     let mut harness = shell();
     cast_and_leave(&mut harness);
-    // Enter shows the page's cursor, Up goes into the bar, Right along to Cast, Enter opens the
-    // panel on the card.
+    // Enter shows the page's cursor, Up goes into the bar, then Right along to Cast, whatever
+    // the tabs before it are; Enter opens the panel on the card.
     press(&mut harness, egui::Key::Enter);
     press(&mut harness, egui::Key::ArrowUp);
-    press(&mut harness, egui::Key::ArrowRight);
+    for _ in 0..16 {
+        let on_cast = harness
+            .state()
+            .shell
+            .as_ref()
+            .and_then(crate::views::shell::Shell::bar_focus)
+            == Some("Cast");
+        if on_cast {
+            break;
+        }
+        press(&mut harness, egui::Key::ArrowRight);
+    }
     press(&mut harness, egui::Key::Enter);
     super::step_until(&mut harness, "the cast panel", |harness| {
         harness.query_by_label("Stop casting").is_some()

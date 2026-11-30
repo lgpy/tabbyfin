@@ -19,6 +19,33 @@ pub struct PublicSystemInfo {
     pub startup_wizard_completed: Option<bool>,
 }
 
+/// A plugin the server has installed ([`crate::Client::installed_plugins`]). Only the fields
+/// the app reads: a status check for an integration, which matches by id or name. An older
+/// server may leave any of them out.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct InstalledPlugin {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub version: String,
+    #[serde(default)]
+    pub id: String,
+    /// The server's own status: `Active`, `Restart`, `Disabled`, `Malfunctioned`,
+    /// `NotSupported` or `Superseded`.
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub configuration_file_name: Option<String>,
+    /// Whether the signed-in administrator may remove it.
+    #[serde(default)]
+    pub can_uninstall: bool,
+    #[serde(default)]
+    pub has_image: bool,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct AuthenticationResult {
@@ -259,11 +286,16 @@ pub struct BaseItemDto {
     pub parent_id: Option<String>,
 
     pub overview: Option<String>,
+    /// Only present when requested with [`crate::models::ItemField::Taglines`].
+    #[serde(default, deserialize_with = "nullable")]
+    pub taglines: Vec<String>,
     pub production_year: Option<i32>,
     pub premiere_date: Option<String>,
     pub official_rating: Option<String>,
     pub community_rating: Option<f32>,
     pub run_time_ticks: Option<Ticks>,
+    /// The production's original language, when the server and metadata provider expose it.
+    pub original_language: Option<String>,
     #[serde(default, deserialize_with = "nullable")]
     pub genres: Vec<String>,
 
@@ -324,6 +356,10 @@ pub struct BaseItemDto {
     /// Only present when requested with [`crate::models::ItemField::Tags`].
     #[serde(default, deserialize_with = "nullable")]
     pub tags: Vec<String>,
+    /// Where it was filmed, or for a person where they were born. Only present when requested
+    /// with [`crate::models::ItemField::ProductionLocations`].
+    #[serde(default, deserialize_with = "nullable")]
+    pub production_locations: Vec<String>,
     /// Trailers on the web (usually YouTube). Only present when requested with
     /// [`crate::models::ItemField::RemoteTrailers`].
     #[serde(default, deserialize_with = "nullable")]
@@ -473,6 +509,9 @@ pub struct MediaStream {
     pub is_default: bool,
     #[serde(default, deserialize_with = "nullable")]
     pub is_forced: bool,
+    /// The file marks this stream as original. Older servers omit it.
+    #[serde(default, deserialize_with = "nullable")]
+    pub is_original: bool,
     #[serde(default, deserialize_with = "nullable")]
     pub is_external: bool,
     #[serde(default, deserialize_with = "nullable")]
@@ -498,6 +537,15 @@ pub struct MediaStream {
     pub average_frame_rate: Option<f32>,
     /// `SDR`, `HDR10`, `HDR10Plus`, `HLG`, `DOVI`…
     pub video_range_type: Option<String>,
+}
+
+impl MediaStream {
+    /// Whether this stream is a file beside the media, which the app loads or downloads itself.
+    /// Jellyfin and LAPSE can report one with `Path` set and `IsExternal` false, notably a
+    /// subtitle in a `Subs` folder, so the path counts as well as the flag.
+    pub fn is_external_file(&self) -> bool {
+        self.is_external || self.path.is_some()
+    }
 }
 
 /// Defines an enum that decodes from Jellyfin's string values, maps anything unrecognized to
@@ -613,6 +661,7 @@ wire_enum!(
         RemoteTrailers = "RemoteTrailers",
         CanDelete = "CanDelete",
         CanDownload = "CanDownload",
+        ProductionLocations = "ProductionLocations",
     }
 );
 
@@ -717,5 +766,21 @@ mod tests {
         let streams = &item.media_sources[0].media_streams;
         assert_eq!(streams[0].kind, MediaStreamType::Video);
         assert_eq!(streams[1].kind, MediaStreamType::Other);
+    }
+
+    /// Jellyfin (and LAPSE through it) can list a subtitle file in a `Subs` folder with its
+    /// `Path` set but `IsExternal` false; it's still a file beside the media, not an embedded
+    /// track, so the app loads it as one.
+    #[test]
+    fn a_path_makes_a_subtitle_a_file() {
+        let json = r#"{"Index": 2, "Type": "Subtitle", "IsExternal": false,
+            "Path": "/media/Movies/Film/Subs/Film.eng.srt"}"#;
+        let stream: MediaStream = serde_json::from_str(json).unwrap();
+        assert!(stream.is_external_file());
+        let flag_only: MediaStream =
+            serde_json::from_str(r#"{"Index": 3, "Type": "Subtitle", "IsExternal": true}"#).unwrap();
+        assert!(flag_only.is_external_file());
+        let embedded: MediaStream = serde_json::from_str(r#"{"Index": 4, "Type": "Subtitle"}"#).unwrap();
+        assert!(!embedded.is_external_file());
     }
 }

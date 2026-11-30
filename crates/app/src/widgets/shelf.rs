@@ -61,7 +61,34 @@ pub fn shelf_with_gaps(
     padding: f32,
     cards: impl FnOnce(&mut Ui),
 ) -> Rect {
-    shelf_inner(ui, id, title, None, gap, title_gap, padding, cards)
+    shelf_inner(ui, id, title, None, None, gap, title_gap, padding, cards)
+}
+
+/// A link written at the right of a shelf's title row, for the page that lists everything the
+/// shelf is a part of (Favorites' *See all*).
+pub struct SeeAll<'a> {
+    /// What it says, and what it's named to AccessKit (a page with several says which).
+    pub label: &'a str,
+    pub name: &'a str,
+    /// Set when it's clicked.
+    pub opened: &'a mut bool,
+    /// The keyboard cursor is on it: it takes the focus ring, as the cards do.
+    pub selected: bool,
+}
+
+/// [`shelf_with_gaps`] with a [`SeeAll`] link at the title row's right end, before the arrows.
+#[allow(clippy::too_many_arguments)]
+pub fn shelf_see_all(
+    ui: &mut Ui,
+    id: impl Hash + std::fmt::Debug,
+    title: &str,
+    see_all: SeeAll<'_>,
+    gap: f32,
+    title_gap: f32,
+    padding: f32,
+    cards: impl FnOnce(&mut Ui),
+) -> Rect {
+    shelf_inner(ui, id, title, None, Some(see_all), gap, title_gap, padding, cards)
 }
 
 /// [`shelf_with_gaps`] with a title that is a link: `opened` is set when it's clicked, for a
@@ -77,7 +104,7 @@ pub fn shelf_linked(
     padding: f32,
     cards: impl FnOnce(&mut Ui),
 ) -> Rect {
-    shelf_inner(ui, id, title, Some(opened), gap, title_gap, padding, cards)
+    shelf_inner(ui, id, title, Some(opened), None, gap, title_gap, padding, cards)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -86,6 +113,7 @@ fn shelf_inner(
     id: impl Hash + std::fmt::Debug,
     title: &str,
     opened: Option<&mut bool>,
+    see_all: Option<SeeAll<'_>>,
     gap: f32,
     title_gap: f32,
     padding: f32,
@@ -151,25 +179,52 @@ fn shelf_inner(
             }
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            // With touch the row is dragged instead: the arrows are for a pointer.
-            if !arrows.shown || crate::layout::touch(ui.ctx()) {
-                return;
-            }
             if padding > 0. {
                 ui.add_space(padding);
             }
-            ui.spacing_mut().item_spacing.x = 4.;
-            if arrow(ICON_CHEVRON_RIGHT, &tr!("widget-scroll-right"), !arrows.at_end)
-                .show(ui)
-                .clicked()
-            {
-                distance = page;
+            // With touch the row is dragged instead: the arrows are for a pointer.
+            if arrows.shown && !crate::layout::touch(ui.ctx()) {
+                ui.spacing_mut().item_spacing.x = 4.;
+                if arrow(ICON_CHEVRON_RIGHT, &tr!("widget-scroll-right"), !arrows.at_end)
+                    .show(ui)
+                    .clicked()
+                {
+                    distance = page;
+                }
+                if arrow(ICON_CHEVRON_LEFT, &tr!("widget-scroll-left"), !arrows.at_start)
+                    .show(ui)
+                    .clicked()
+                {
+                    distance = -page;
+                }
+                ui.add_space(4.);
             }
-            if arrow(ICON_CHEVRON_LEFT, &tr!("widget-scroll-left"), !arrows.at_start)
-                .show(ui)
-                .clicked()
-            {
-                distance = -page;
+            // *See all* sits to the left of the arrows.
+            if let Some(see_all) = see_all {
+                let tokens = theme::tokens_of(ui);
+                let label = egui::RichText::new(see_all.label)
+                    .font(text::font(ui, "sm"))
+                    .color(tokens.brand);
+                let response = ui
+                    .add(egui::Label::new(label).sense(egui::Sense::click()))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Link, true, see_all.name));
+                if see_all.selected {
+                    crate::widgets::focus::ring(
+                        ui,
+                        response.rect.expand(4.),
+                        6.,
+                        crate::widgets::focus::Place::Outside,
+                    );
+                    response.scroll_to_me(None);
+                }
+                if response.hovered() {
+                    let y = response.rect.bottom() - 1.;
+                    ui.painter()
+                        .hline(response.rect.x_range(), y, egui::Stroke::new(1., tokens.brand));
+                }
+                *see_all.opened |= response.clicked();
+                ui.add_space(12.);
             }
         });
     });

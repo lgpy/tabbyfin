@@ -52,6 +52,14 @@ pub struct Config {
     /// the player's menu, like the size.
     #[serde(default)]
     pub subtitle_position: Option<u8>,
+    /// After a LAPSE sync, select the corrected track and remember it for the next play of the
+    /// item. `None` means yes.
+    #[serde(default)]
+    pub subtitle_sync_auto_select: Option<bool>,
+    /// Clear a manual subtitle delay when the corrected track is selected. `None` means yes: the
+    /// delay made up for the old file's timing. Audio delay is never touched.
+    #[serde(default)]
+    pub subtitle_sync_reset_delay: Option<bool>,
     /// The player on Android: Media3 or mpv. `None` means Media3. mpv everywhere else.
     #[serde(default)]
     pub android_player: Option<AndroidPlayer>,
@@ -124,6 +132,9 @@ pub struct Config {
     /// The interface's language. `None` follows the system's (`i18n.rs`).
     #[serde(default)]
     pub language: Option<crate::i18n::Language>,
+    /// Language defaults for tracks on this device, independent of the interface language.
+    #[serde(default)]
+    pub track_languages: crate::track_languages::TrackLanguages,
     /// UI zoom from Ctrl+= and Ctrl+-, 1.0 being 100%. `None` means 1.0.
     #[serde(default)]
     pub ui_zoom: Option<f32>,
@@ -134,6 +145,10 @@ pub struct Config {
     /// Sort and filter per library, by library id.
     #[serde(default)]
     pub library_views: BTreeMap<String, LibraryView>,
+    /// What was searched for lately, newest first, for the search page's recent pills
+    /// ([`RECENT_SEARCHES`] at most).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent_searches: Vec<String>,
     /// The main window's last placement (frame position, content size and scale factor);
     /// restored at launch when it still lands on a display.
     #[serde(default)]
@@ -437,10 +452,36 @@ fn path() -> PathBuf {
     dir().join("config.toml")
 }
 
+/// How many searches the config remembers.
+pub const RECENT_SEARCHES: usize = 6;
+
 impl Config {
+    /// Notes that `term` was searched for: first in the recent searches, any earlier copy of it
+    /// (whatever its case) gone, and only the last [`RECENT_SEARCHES`] kept.
+    pub fn remember_search(&mut self, term: &str) {
+        let term = term.trim();
+        if term.is_empty() {
+            return;
+        }
+        let lower = term.to_lowercase();
+        self.recent_searches.retain(|recent| recent.to_lowercase() != lower);
+        self.recent_searches.insert(0, term.to_owned());
+        self.recent_searches.truncate(RECENT_SEARCHES);
+    }
+
     /// Whether downloads wait for Wi-Fi: the setting on Android, never elsewhere.
     pub fn download_wifi_only(&self) -> bool {
         cfg!(target_os = "android") && self.download_wifi_only.unwrap_or(true)
+    }
+
+    /// Whether a sync's corrected track is selected and kept for later plays. The default is on.
+    pub fn subtitle_sync_auto_select(&self) -> bool {
+        self.subtitle_sync_auto_select.unwrap_or(true)
+    }
+
+    /// Whether selecting a corrected track clears the manual subtitle delay. The default is on.
+    pub fn subtitle_sync_reset_delay(&self) -> bool {
+        self.subtitle_sync_reset_delay.unwrap_or(true)
     }
 
     /// The audio output's settings for a player.
@@ -489,13 +530,32 @@ impl Config {
         for view in config.library_views.values_mut() {
             view.upgrade();
         }
-        if config.device_id.is_empty() {
+        let seeded_languages = config.seed_known_languages(sys_locale::get_locales);
+        let needs_device_id = config.device_id.is_empty();
+        if needs_device_id {
             config.device_id = uuid::Uuid::new_v4().simple().to_string();
-            if let Err(err) = config.save() {
-                tracing::warn!("failed to save config: {err:#}");
-            }
+        }
+        if (needs_device_id || seeded_languages)
+            && let Err(err) = config.save()
+        {
+            tracing::warn!("failed to save config: {err:#}");
         }
         config
+    }
+
+    fn seed_known_languages<I: IntoIterator<Item = String>>(&mut self, locales: impl FnOnce() -> I) -> bool {
+        if self.track_languages.known.is_some() {
+            return false;
+        }
+        let known = crate::track_languages::known_from_locales(locales());
+        if known.is_empty() {
+            // No usable locale (`LANG=C`, or Android's property is missing): leave the list
+            // unset so a later launch can try again. A list the user cleared is `Some(Vec::new())`
+            // and stays that way.
+            return false;
+        }
+        self.track_languages.known = Some(known);
+        true
     }
 
     /// The old switch for skipping intros and recaps automatically becomes those two kinds'
@@ -554,6 +614,45 @@ impl Config {
 mod tests {
     use super::{Config, LibraryView, SavedServer, SkipAction};
     use crate::markers::SegmentKind;
+    use crate::track_languages::Preference;
+
+    #[test]
+    fn a_config_seeds_known_languages_only_when_the_list_is_missing() {
+        let mut config: Config = toml::from_str("device_id = \"existing\"\nvolume = 37.0").unwrap();
+        assert!(config.track_languages.known.is_none());
+        assert!(config.seed_known_languages(|| ["pt-PT".into(), "en-US".into(), "pt-BR".into()]));
+        assert_eq!(config.track_languages.known.as_deref().unwrap(), ["pt", "en"]);
+        assert_eq!(config.device_id, "existing");
+        assert_eq!(config.volume, Some(37.));
+        assert!(config.track_languages.movie.audio.is_none());
+        assert!(config.track_languages.series.subtitles.is_none());
+        assert!(config.track_languages.anime.audio.is_none());
+        assert!(!config.seed_known_languages::<Vec<_>>(|| panic!("already seeded")));
+    }
+
+    #[test]
+    fn empty_and_edited_playback_languages_survive_reloading() {
+        let mut config = Config::default();
+        assert!(
+            !config.seed_known_languages(|| ["C".into(), "POSIX".into()]),
+            "nothing usable to seed from"
+        );
+        assert_eq!(config.track_languages.known, None, "a later launch can retry");
+        config.track_languages.known = Some(Vec::new());
+        config.track_languages.movie.audio = Some(Preference::Original);
+        config.track_languages.series.audio = Some(Preference::Language("fr".into()));
+        config.track_languages.anime.subtitles = Some(Preference::Off);
+        let saved = toml::to_string(&config).unwrap();
+        let mut read: Config = toml::from_str(&saved).unwrap();
+        assert!(!read.seed_known_languages::<Vec<_>>(|| panic!("the saved list is empty")));
+        assert_eq!(read.track_languages.known, Some(Vec::new()));
+        assert_eq!(read.track_languages.movie.audio, Some(Preference::Original));
+        assert_eq!(
+            read.track_languages.series.audio,
+            Some(Preference::Language("fr".into()))
+        );
+        assert_eq!(read.track_languages.anime.subtitles, Some(Preference::Off));
+    }
 
     #[test]
     fn the_old_auto_skip_switch_becomes_the_intro_and_recap_actions() {
@@ -658,6 +757,31 @@ volume = 80.0
         assert_eq!(settings.channels, player::Channels::Surround5_1);
         assert_eq!(settings.passthrough.mpv(), "eac3,truehd");
         assert!(settings.exclusive);
+    }
+
+    /// Both LAPSE sync choices are on while the file leaves them out, and either can be turned
+    /// off and read back.
+    #[test]
+    fn the_subtitle_sync_choices_default_to_on_and_save() {
+        let config: Config = toml::from_str("device_id = \"d\"\n").expect("parses");
+        assert!(config.subtitle_sync_auto_select());
+        assert!(config.subtitle_sync_reset_delay());
+        assert_eq!(config.subtitle_sync_auto_select, None);
+        assert_eq!(config.subtitle_sync_reset_delay, None);
+
+        let off = Config {
+            subtitle_sync_auto_select: Some(false),
+            subtitle_sync_reset_delay: Some(false),
+            ..Default::default()
+        };
+        assert!(!off.subtitle_sync_auto_select());
+        assert!(!off.subtitle_sync_reset_delay());
+        let saved = toml::to_string(&off).expect("serializes");
+        assert!(saved.contains("subtitle_sync_auto_select = false"), "{saved}");
+        assert!(saved.contains("subtitle_sync_reset_delay = false"), "{saved}");
+        let read: Config = toml::from_str(&saved).expect("parses");
+        assert_eq!(read.subtitle_sync_auto_select, Some(false));
+        assert_eq!(read.subtitle_sync_reset_delay, Some(false));
     }
 
     #[test]

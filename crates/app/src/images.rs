@@ -30,6 +30,7 @@ use std::time::{Duration, Instant};
 use anyhow::Context as _;
 use egui::{ColorImage, TextureFilter, TextureHandle, TextureOptions};
 use futures_util::FutureExt as _;
+use jellyfin::models::ImageType;
 use jellyfin::{Client, ImageRequest};
 
 use crate::runtime;
@@ -58,6 +59,9 @@ pub struct ImageCache {
     /// Finished loads, for [`ImageCache::tick`] to upload.
     loaded: Receiver<Loaded>,
     loading_from: Sender<Loaded>,
+    /// Logos measured as white when they loaded ([`is_white_logo`]): the light theme draws those
+    /// in its ink, since a white logo would disappear on it.
+    white_logos: HashMap<Key, bool>,
 }
 
 /// Downloads and decodes at once.
@@ -98,6 +102,25 @@ enum Entry {
 /// every scroll.
 fn retry_after(failures: u32) -> Duration {
     Duration::from_secs(30 << failures.saturating_sub(1).min(3))
+}
+
+/// Whether an image is mostly white art: 60 % of its opaque pixels bright and nearly grey, as
+/// title logos are (each studio's lettering is white on nothing). A coloured logo falls well
+/// under it, and so does a photo, which has few bright pixels that are also grey.
+fn mostly_white(image: &ColorImage) -> bool {
+    let (mut opaque, mut white) = (0u32, 0u32);
+    for pixel in &image.pixels {
+        if pixel.a() <= 128 {
+            continue;
+        }
+        opaque += 1;
+        let [r, g, b, _] = pixel.to_array();
+        let (high, low) = (r.max(g).max(b), r.min(g).min(b));
+        if low > 170 && high - low < 40 {
+            white += 1;
+        }
+    }
+    opaque > 0 && white * 10 > opaque * 6
 }
 
 /// What a texture is held for: a server image (with its disk cache), or a file on disk, such as
@@ -153,6 +176,7 @@ impl ImageCache {
             pump_scheduled: false,
             loaded,
             loading_from,
+            white_logos: HashMap::new(),
         }
     }
 
@@ -190,6 +214,13 @@ impl ImageCache {
     /// What draws a download's poster where the server can't be reached calls this.
     pub fn get_file(&mut self, path: &Path) -> Option<TextureHandle> {
         self.get_key(Key::File(path.to_path_buf()))
+    }
+
+    /// Whether the logo at `req` is white, as measured when it loaded: mostly bright, nearly
+    /// grey pixels. `None` until it has (or if it failed). The hero draws a white logo in the
+    /// light theme's ink, where white art would be lost on the pale backdrop.
+    pub fn is_white_logo(&self, req: &ImageRequest) -> Option<bool> {
+        self.white_logos.get(&Key::Server(req.clone())).copied()
     }
 
     fn get_key(&mut self, key: Key) -> Option<TextureHandle> {
@@ -242,6 +273,10 @@ impl ImageCache {
                 Ok(image) => {
                     let size = image.pixels.len() * 4;
                     self.failures.remove(&key);
+                    if matches!(&key, Key::Server(req) if req.image_type == ImageType::Logo) {
+                        let white = mostly_white(&image);
+                        self.white_logos.insert(key.clone(), white);
+                    }
                     (Entry::Ready(self.ctx.load_texture(name, image, TEXTURE_OPTIONS)), size)
                 }
                 Err(err) => {

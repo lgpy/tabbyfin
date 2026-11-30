@@ -8,12 +8,13 @@
 //! header and its actions, `children.rs` the seasons and rows, `shelves.rs` the shelves under
 //! them.
 //!
-//! A series shows its seasons as inset rows, and the season chosen lists its episodes under
-//! them; a season's page and a playlist's list their children as rows with the image, heading,
-//! runtime, three lines of overview and the Watched toggle. A playlist's rows also move and
-//! remove their entry: on screen at once, then on the server one edit at a time in the order
-//! they were made. The queue is the services' (`item_menu.rs`), so leaving the page doesn't lose
-//! an edit on its way.
+//! A series shows its seasons as inset rows on a phone, and the season chosen lists its episodes
+//! under them; on a desktop a show's page is Spotlight's (the hero, the season line and the
+//! open season's grid, `series.rs`). A season's page and a playlist's list their children as rows
+//! on a phone, with the image, heading, runtime, three lines of overview and the Watched toggle.
+//! A playlist's rows also move and remove their entry: on screen at once, then on the server one
+//! edit at a time in the order they were made. The queue is the services' (`item_menu.rs`), so
+//! leaving the page doesn't lose an edit on its way.
 //!
 //! Watched and Favorite show at once and go back if the server refuses: the services remember
 //! the refusal in a numbered log (`Services::refused_marks`) and the page takes the change back
@@ -27,14 +28,20 @@ mod children;
 mod compact;
 mod header;
 pub mod prefetch;
+mod series;
 mod shelves;
+mod spotlight;
 
-use egui::{Align, Id, Margin, RectAlign, Response, Ui};
-use egui_material_icons::icons::{ICON_DELETE, ICON_EDIT, ICON_PLAYLIST_ADD, ICON_SUBTITLES};
+use egui::{Align, Id, Margin, Rect, RectAlign, Response, Ui};
+use egui_material_icons::icons::{
+    ICON_CHECK, ICON_CHECK_CIRCLE, ICON_DELETE, ICON_EDIT, ICON_FAVORITE, ICON_PLAYLIST_ADD, ICON_REPLAY,
+    ICON_SUBTITLES, ICON_SYNC,
+};
 use jellyfin::models::{BaseItemDto, BaseItemKind, ChapterInfo, ItemField, ItemSortBy};
 use jellyfin::{Client, ItemsQuery, Ticks};
 
 use crate::browse::{self, Browse, Cursor, Position, Section};
+use crate::config::Config;
 use crate::i18n::{self, tr};
 use crate::item_menu::{
     Mark, PlaylistEdit, can_add_to_playlist, can_search_subtitles, episodes_of, first_unwatched, is_favorite,
@@ -42,15 +49,19 @@ use crate::item_menu::{
 };
 use crate::keys::{Action, Scope};
 use crate::nav::{NavRequest, Route};
-use crate::playback::PlayOptions;
+use crate::playback::{PlayOptions, SubtitleChoice};
 use crate::task::Task;
 use crate::toasts::Toast;
+use crate::tracks;
 use crate::views::dialogs::{AddToPlaylist, DeletePlaylist, EditPlaylist};
+use crate::views::item::header::DownloadLook;
 use crate::views::subtitle_search::{Finished, SubtitleSearch};
+use crate::views::subtitle_sync::{self, SubtitleSync};
 use crate::views::{Page, PageCx};
+use crate::widgets::episode_card;
 use crate::widgets::menu::{MenuAction, RefusedMarks};
 use crate::widgets::popup::{Entry, Opened, PopupMenu};
-use crate::widgets::text::{Load, episode_label, runtime_text};
+use crate::widgets::text::{Load, POSTER_W, episode_label, runtime_text};
 use crate::widgets::{backdrop, media_row, state};
 use crate::{motion, theme};
 use children::{band_reveal, with_gap_above};
@@ -136,6 +147,7 @@ pub enum ItemAction {
     /// Opens the subtitle search ([`SubtitleSearch`]): movies and episodes, for users who may
     /// manage subtitles.
     SearchSubtitles,
+    SyncSubtitles,
     /// Rename or share. Offered on every playlist; the server refuses other users' ones.
     EditPlaylist,
     /// Only offered when the server says the user may delete it.
@@ -171,28 +183,79 @@ pub fn item_actions(item: &BaseItemDto, up_next: Option<&BaseItemDto>, subtitles
     actions.push(ItemAction::ToggleFavorite);
     // Offered whatever the download is doing, so the buttons after it keep their places as it
     // goes; a series' or season's own `CanDownload` is always false, its episodes say.
-    let downloadable = match item.kind {
-        BaseItemKind::Series | BaseItemKind::Season => true,
-        BaseItemKind::Movie | BaseItemKind::Episode | BaseItemKind::Video => item.can_download,
-        _ => false,
-    };
-    if downloadable {
+    if downloadable(item) {
         actions.push(ItemAction::Download);
     }
-    if !more_actions(item, subtitles).is_empty() {
+    if !more_actions(item, up_next, subtitles, false).is_empty() {
         actions.push(ItemAction::More);
     }
     actions
 }
 
-/// What the More menu offers, in order. `subtitles`: the user may manage subtitles.
-pub fn more_actions(item: &BaseItemDto, subtitles: bool) -> Vec<ItemAction> {
+/// Whether the item's own Download button is offered: a series or a season downloads its
+/// episodes, whatever its own `CanDownload` says.
+fn downloadable(item: &BaseItemDto) -> bool {
+    match item.kind {
+        BaseItemKind::Series | BaseItemKind::Season => true,
+        BaseItemKind::Movie | BaseItemKind::Episode | BaseItemKind::Video => item.can_download,
+        _ => false,
+    }
+}
+
+/// [`item_actions`] as Spotlight's hero shows them. A collection and a playlist have Play all,
+/// Shuffle and More rather than the header's Watched and Favorite, which say nothing about a list;
+/// a show's hero has the Resume (or Play) with its Shuffle, and its Watched, Favorite and More,
+/// which keep *From start* and Download for the menu. Either way nothing is lost: what leaves the
+/// row goes into More.
+pub fn hero_actions(item: &BaseItemDto, up_next: Option<&BaseItemDto>, subtitles: bool) -> Vec<ItemAction> {
+    let list = matches!(item.kind, BaseItemKind::BoxSet | BaseItemKind::Playlist);
+    let show = matches!(item.kind, BaseItemKind::Series | BaseItemKind::Season);
+    let mut actions: Vec<ItemAction> = item_actions(item, up_next, subtitles)
+        .into_iter()
+        .filter(|action| match action {
+            ItemAction::TogglePlayed | ItemAction::ToggleFavorite => !list,
+            ItemAction::PlayFromStart | ItemAction::Download => !show,
+            ItemAction::More => false,
+            _ => true,
+        })
+        .collect();
+    if !more_actions(item, up_next, subtitles, true).is_empty() {
+        actions.push(ItemAction::More);
+    }
+    actions
+}
+
+/// What the More menu offers, in order. `subtitles`: the user may manage subtitles. `hero`: the
+/// page is Spotlight's, whose hero left some of the item's actions out of its row (a list's
+/// Watched and Favorite, a show's From start and Download), so they're here instead.
+pub fn more_actions(item: &BaseItemDto, up_next: Option<&BaseItemDto>, subtitles: bool, hero: bool) -> Vec<ItemAction> {
     let mut actions = Vec::new();
+    if hero {
+        match item.kind {
+            BaseItemKind::BoxSet | BaseItemKind::Playlist => {
+                actions.push(ItemAction::TogglePlayed);
+                actions.push(ItemAction::ToggleFavorite);
+            }
+            BaseItemKind::Series | BaseItemKind::Season => {
+                let resume = up_next.map_or_else(|| resume_point(item), resume_point);
+                if resume.is_some() {
+                    actions.push(ItemAction::PlayFromStart);
+                }
+                if downloadable(item) {
+                    actions.push(ItemAction::Download);
+                }
+            }
+            _ => {}
+        }
+    }
     if can_add_to_playlist(item) {
         actions.push(ItemAction::AddToPlaylist);
     }
     if subtitles && can_search_subtitles(item) {
         actions.push(ItemAction::SearchSubtitles);
+    }
+    if is_playable(item) {
+        actions.push(ItemAction::SyncSubtitles);
     }
     if item.kind == BaseItemKind::Playlist {
         actions.push(ItemAction::EditPlaylist);
@@ -214,22 +277,40 @@ struct ItemData {
     similar: Vec<BaseItemDto>,
     /// The episode a series' or season's Play starts ([`item_menu::first_unwatched`]).
     up_next: Option<BaseItemDto>,
+    /// A season's series, whose picture, logo and facts its page leads with.
+    series: Option<BaseItemDto>,
+    /// A season page's series' seasons, the line under its hero. A series' own are its
+    /// `children`.
+    seasons: Vec<BaseItemDto>,
+}
+
+impl ItemData {
+    /// The show a page leads with: a season's series, or the item itself.
+    fn series_item(&self) -> &BaseItemDto {
+        self.series.as_ref().unwrap_or(&self.item)
+    }
+
+    /// A show's seasons: a series' own children, or the ones a season's page loaded for it.
+    fn seasons(&self) -> &[BaseItemDto] {
+        match self.item.kind {
+            BaseItemKind::Series => &self.children,
+            _ => &self.seasons,
+        }
+    }
+
+    /// A season's page loaded without its series and their seasons, which only Spotlight's page
+    /// leads with: it was asked for under a phone's layout (or a load started then was taken).
+    fn lacks_series(&self) -> bool {
+        self.item.kind == BaseItemKind::Season && self.item.series_id.is_some() && self.series.is_none()
+    }
 }
 
 /// How many items "More like this" shows.
 const SIMILAR_LIMIT: u32 = 12;
-/// The backdrop's height: the header's content starts [`BACKDROP_H`] − 160 down, so the poster
-/// reaches under it.
-const BACKDROP_H: f32 = 420.;
-/// The width the backdrop is fetched at. A fixed width keeps the image cache key
-/// (and so the download and its cache entry) the same while the window is resized, maximised or
-/// zoomed; it is scaled to the band it fills.
+/// The width the backdrop is fetched at. A fixed width keeps the image cache key (and so the
+/// download and its cache entry) the same while the window is resized, maximised or zoomed; it
+/// is scaled to the band it fills.
 const BACKDROP_FILL_W: u32 = 1280;
-/// The narrowest the title gets beside the actions before they move under it.
-const TITLE_MIN_W: f32 = 280.;
-/// The widest the synopsis and the tags run, for a readable line in a wide window. Only a cap:
-/// `set_max_width` would widen a narrower column past the window's edge.
-const TEXT_MAX_W: f32 = 820.;
 const DETAIL_POSTER_W: f32 = 200.;
 const DETAIL_POSTER_H: f32 = 300.;
 /// An episode's still in the header, as tall as two thirds of the poster.
@@ -241,13 +322,11 @@ const PICKER_LABEL_W: f32 = 90.;
 /// Between the page's sections.
 const SECTION_GAP: f32 = 24.;
 const BOTTOM_PADDING: f32 = 32.;
+/// Between a shelf's title and its cards.
+const SHELF_TITLE_GAP: f32 = 16.;
 /// Cast & crew, "More like this" and the seasons: larger cards, further apart, like Home's.
 const BIG_CARD_SCALE: f32 = 1.2;
 const BIG_CARD_GAP: f32 = 24.;
-/// Between a shelf's title and its cards.
-const SHELF_TITLE_GAP: f32 = 16.;
-/// The item's title: a fixed 40-point size, which doesn't follow the text size.
-const TITLE_SIZE: f32 = 40.;
 /// A phone's header (`layout::Size::Compact`): the backdrop dimmed in a band this tall, the
 /// poster (or an episode's still, as wide as the page) centred on it this far below its top, and
 /// the title centred under it at this size.
@@ -269,30 +348,95 @@ const COMPACT_SEASON_SCALE: f32 = 0.6;
 const COMPACT_CARD_GAP: f32 = 12.;
 /// A phone's cast: round faces this wide.
 const COMPACT_FACE: f32 = 64.;
-/// Between the action buttons: room for the cursor's ring outside each (`focus::GAP` and its
-/// width) with a little to spare.
-const ACTION_GAP: f32 = 10.;
+/// Spotlight's page margin, the hero's words' 40 points.
+pub(super) const SPOTLIGHT_PADDING: f32 = 40.;
+/// Spotlight's posters on an item's page: 112 wide, 21 apart in a collection (the library grid's
+/// size), and 18 apart in More like this.
+pub(super) const SPOTLIGHT_POSTER_SCALE: f32 = 112. / POSTER_W;
+pub(super) const SPOTLIGHT_POSTER_GAP: f32 = 21.;
+pub(super) const SPOTLIGHT_SIMILAR_GAP: f32 = 18.;
+/// Spotlight's cast: round faces 88 across in 108-wide cells, 8 apart (116 to the next face's
+/// left edge), as the picked mockup has them.
+pub(super) const SPOTLIGHT_FACE: f32 = 88.;
+pub(super) const SPOTLIGHT_FACE_GAP: f32 = 8.;
 /// The More menu's width.
 const MENU_W: f32 = 220.;
 
-/// Cursor sections, top to bottom.
+/// Cursor sections, top to bottom. The picks and the actions are the page's first two whatever
+/// the layout; the rest sit in the order [`Slots`] gives.
 const ACTIONS: usize = 0;
 /// The version picker; Left and Right change it.
 const PICKERS: usize = 1;
-const CHAPTERS: usize = 2;
-/// A series' seasons grid, or a season's or playlist's rows.
-const CHILDREN: usize = 3;
-/// The open season's episodes.
-const EPISODES: usize = 4;
-const PEOPLE: usize = 5;
-const EXTRAS: usize = 6;
-const SIMILAR: usize = 7;
+
+/// Where the rest of the page's sections sit: Spotlight leads with the cast and More like this
+/// (the item's own cards above them where it has any) and keeps the chapters and the extras for
+/// after them; a phone has the chapters and the item's own cards first, as it always has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Slots {
+    pub chapters: usize,
+    pub children: usize,
+    /// The open season's episodes.
+    pub episodes: usize,
+    pub people: usize,
+    pub extras: usize,
+    pub similar: usize,
+}
+
+impl Slots {
+    pub(super) fn of(hero_page: bool) -> Self {
+        match hero_page {
+            // The item's own cards first (a collection's films, a show's season line and its
+            // episodes), then the cast, More like this, the chapters and the extras.
+            true => Self {
+                children: 2,
+                episodes: 3,
+                people: 4,
+                similar: 5,
+                chapters: 6,
+                extras: 7,
+            },
+            false => Self {
+                chapters: 2,
+                children: 3,
+                episodes: 4,
+                people: 5,
+                extras: 6,
+                similar: 7,
+            },
+        }
+    }
+}
+
+/// The item's own shelves, as a page draws them in order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shelf {
+    Chapters,
+    Children,
+    People,
+    Similar,
+    Extras,
+}
 
 /// A series' season opened on its page, and its episodes once loaded.
 struct OpenSeason {
     id: String,
     name: String,
     episodes: Load<Vec<BaseItemDto>>,
+}
+
+/// An open season's episodes as the page draws them: a season page's own are its `children`, a
+/// season opened on a series' page is loaded when it opens.
+enum Episodes<'a> {
+    Loading,
+    Loaded(&'a [BaseItemDto]),
+    Failed(&'a str),
+}
+
+/// The season line's two buttons: play the open season's episodes shuffled, or mark it watched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SeasonAction {
+    Shuffle,
+    MarkWatched,
 }
 
 /// The band of a season the keyboard just opened, and what its reveal still has to do: it's
@@ -371,6 +515,10 @@ pub struct ItemPage {
     /// The `services.user_data` the data was loaded at; `None` before the first load or after
     /// Retry.
     loaded_at: Option<u64>,
+    /// The load the page holds asked for a season's series, which only Spotlight's page shows
+    /// (`ItemData::lacks_series`). A page opened or loaded under a phone's layout starts without
+    /// them, and asks once when the layout turns to a desktop.
+    series_asked: bool,
     /// The Watched and Favorite icons fill in when the item turns watched or favorite.
     fills: Fills,
     /// The chosen media source, an index into the item's versions. Used only when there is
@@ -391,10 +539,15 @@ pub struct ItemPage {
     /// opens below the fold at the default window size, so without this the key looks like a
     /// no-op until the next one.
     reveal_band: Option<BandReveal>,
-    /// The open season's episodes request; the next season's replaces it, which cancels it.
-    episodes: Option<Task<jellyfin::Result<Vec<BaseItemDto>>>>,
+    /// The open season's episodes request, and the season it's for: one that arrives after
+    /// another season opened (or the page's own season came back) is dropped with it.
+    episodes: Option<(String, Task<jellyfin::Result<Vec<BaseItemDto>>>)>,
     /// A phone shows the whole synopsis rather than its first lines (*More*).
     overview_open: bool,
+    /// The page is Spotlight's, with the hero at its top (a film, an episode, a collection or a
+    /// playlist on a desktop): its actions are [`hero_actions`]'. Set as the page draws, for the
+    /// cursor's sections too.
+    hero_page: bool,
     /// The More menu was asked for this frame, by the button or by Enter on the cursor (which
     /// starts its highlight on the first entry): its popup opens before the frame draws it.
     more_requested: Option<Opened>,
@@ -404,6 +557,8 @@ pub struct ItemPage {
     marks_seen: u64,
     add_to_playlist: Option<AddToPlaylist>,
     subtitle_search: Option<SubtitleSearch>,
+    subtitle_sync: Option<SubtitleSync>,
+    synced_subtitle: Option<String>,
     /// The signed-in user may search for subtitles; read from the services as the page draws.
     can_search_subtitles: bool,
     edit_playlist: Option<EditPlaylist>,
@@ -422,6 +577,7 @@ impl ItemPage {
             loading: None,
             prefetched: false,
             loaded_at: None,
+            series_asked: false,
             fills: Fills::default(),
             version: 0,
             cursor: Cursor::default(),
@@ -432,10 +588,13 @@ impl ItemPage {
             reveal_band: None,
             episodes: None,
             overview_open: false,
+            hero_page: false,
             more_requested: None,
             marks_seen,
             add_to_playlist: None,
             subtitle_search: None,
+            subtitle_sync: None,
+            synced_subtitle: None,
             can_search_subtitles: false,
             edit_playlist: None,
             delete_playlist: None,
@@ -451,25 +610,52 @@ impl ItemPage {
             return;
         }
         self.loaded_at = Some(cx.services.user_data);
+        // A phone's season page doesn't ask for its series: that's Spotlight's page. A load
+        // started ahead of the page under the other layout isn't taken for one that needs them.
+        let with_series = !crate::layout::compact(cx.ctx);
         // Hovering its card may have started this already.
-        let started = cx.services.prefetch.take(&self.item_id, cx.services.user_data);
+        let started = cx
+            .services
+            .prefetch
+            .take(&self.item_id, cx.services.user_data, with_series);
         self.prefetched = started.is_some();
+        self.series_asked = with_series;
         self.loading = Some(started.unwrap_or_else(|| {
             let client = cx.services.session.client.clone();
-            Task::spawn(cx.ctx, load(client, self.item_id.clone()))
+            Task::spawn(cx.ctx, load(client, self.item_id.clone(), with_series))
         }));
     }
 
     /// Plays the item, a series' or season's next episode, or from `start` (a chapter) with the
-    /// chosen version's tracks left to the server's defaults.
+    /// chosen version's tracks left to the server's defaults unless a subtitle was synced here
+    /// and automatic selection is on.
     fn play(&mut self, start: Option<Ticks>, cx: &mut PageCx) {
         let Load::Loaded(data) = &self.data else {
             return;
         };
         let item = data.up_next.clone().unwrap_or_else(|| data.item.clone());
+        let media_source_id = self.selected_version(&data.item);
+        let subtitle = self
+            .synced_subtitle
+            .as_deref()
+            .and_then(|path| {
+                if matches!(
+                    cx.services.downloads.state(&item.id),
+                    Some(crate::downloads::DownloadState::Done { .. })
+                ) {
+                    return None;
+                }
+                item.media_sources
+                    .iter()
+                    .find(|source| media_source_id.is_none_or(|id| source.id == id))
+                    .and_then(|source| tracks::external_subtitle(source, path))
+                    .map(|stream| SubtitleChoice::Stream(stream.index))
+            })
+            .unwrap_or_default();
         let options = PlayOptions {
             start,
-            media_source_id: self.selected_version(&data.item).map(str::to_owned),
+            media_source_id: media_source_id.map(str::to_owned),
+            subtitle,
             ..Default::default()
         };
         cx.services.play(&item, options);
@@ -506,6 +692,7 @@ impl ItemPage {
         };
         for item in std::iter::once(&mut data.item)
             .chain(data.children.iter_mut())
+            .chain(data.seasons.iter_mut())
             .chain(episodes.into_iter().flatten())
             .filter(|item| item.id == item_id)
         {
@@ -546,6 +733,77 @@ impl ItemPage {
         opened
     }
 
+    /// Opens `season`'s episodes in the season line, without closing it if it's already open: the
+    /// line always shows one season. They load as it opens, unless they're the page's own (a
+    /// season's page already has them).
+    fn open_season_episodes(&mut self, season: &BaseItemDto, cx: &mut PageCx) {
+        if self.open_season.as_ref().is_some_and(|open| open.id == season.id) {
+            return;
+        }
+        let own = matches!(&self.data, Load::Loaded(data) if data.item.kind == BaseItemKind::Season && season.id == data.item.id);
+        self.open_season = Some(OpenSeason {
+            id: season.id.clone(),
+            name: season.name.clone(),
+            episodes: match own {
+                true => Load::Loaded(Vec::new()),
+                false => Load::Loading,
+            },
+        });
+        self.closing_season = None;
+        match own {
+            // Its own episodes came with the page: a sibling's request still on its way goes,
+            // and its result with it.
+            true => self.episodes = None,
+            false => self.load_episodes(cx),
+        }
+        cx.ctx.request_repaint();
+    }
+
+    /// A show's page opens one season from the start: a season's page its own, a series' the one
+    /// its next episode is in (or the first).
+    fn open_season_for_page(&mut self, cx: &mut PageCx) {
+        let Load::Loaded(data) = &self.data else {
+            return;
+        };
+        match data.item.kind {
+            BaseItemKind::Season => {
+                // The page opens on its own season; a season picked from the line afterwards
+                // is the reader's, and stays open rather than being reset here every frame.
+                if self.open_season.is_some() {
+                    return;
+                }
+                self.open_season = Some(OpenSeason {
+                    id: data.item.id.clone(),
+                    name: data.item.name.clone(),
+                    episodes: Load::Loaded(Vec::new()),
+                });
+            }
+            BaseItemKind::Series => {
+                if self.open_season.is_some() || data.children.is_empty() {
+                    return;
+                }
+                let next = data.up_next.as_ref().and_then(|episode| episode.season_id.as_deref());
+                let season = data
+                    .children
+                    .iter()
+                    .find(|season| Some(season.id.as_str()) == next)
+                    .or_else(|| data.children.first())
+                    .cloned();
+                if let Some(season) = season {
+                    self.open_season_episodes(&season, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A series' season opened from the keyboard: its episodes are below the fold at the app's
+    /// window sizes, so the page scrolls them into view.
+    fn activate_season(&mut self, season: &BaseItemDto, cx: &mut PageCx) {
+        self.open_season_episodes(season, cx);
+        self.reveal_band = Some(BandReveal::Opening);
+    }
+
     /// A phone's series has a season open from the start, as its shelf of seasons is a picker:
     /// the one its next episode is in, or the first.
     fn open_first_season(&mut self, cx: &mut PageCx) {
@@ -573,25 +831,79 @@ impl ItemPage {
         let Some(open) = &self.open_season else {
             return;
         };
+        let Load::Loaded(data) = &self.data else {
+            return;
+        };
+        // A season's page leads with its series, so its seasons are fetched under the series'
+        // id; a series' own page is the series.
+        let series_id = match data.item.kind {
+            BaseItemKind::Season => data
+                .series
+                .as_ref()
+                .map(|series| series.id.clone())
+                .or_else(|| data.item.series_id.clone())
+                .unwrap_or_else(|| data.item.id.clone()),
+            _ => data.item.id.clone(),
+        };
         let client = cx.services.session.client.clone();
-        let series_id = self.item_id.clone();
         let season_id = open.id.clone();
-        self.episodes = Some(Task::spawn(cx.ctx, async move {
-            season_episodes(&client, &series_id, &season_id).await
-        }));
+        let asked = season_id.clone();
+        self.episodes = Some((
+            season_id,
+            Task::spawn(
+                cx.ctx,
+                async move { season_episodes(&client, &series_id, &asked).await },
+            ),
+        ));
     }
 
     /// The open season's episodes, once loaded.
     fn open_episodes(&self) -> &[BaseItemDto] {
-        match self.open_season.as_ref().map(|open| &open.episodes) {
-            Some(Load::Loaded(episodes)) => episodes,
+        match self.episodes_state() {
+            Episodes::Loaded(episodes) => episodes,
             _ => &[],
         }
     }
 
-    /// The children's layout: a series' or collection's cards and a season's episodes in the
-    /// grids last shown, and a playlist's entries one per row.
+    /// The open season's episodes as the page draws them: a season page's own episodes are what
+    /// it loaded for the season itself, a season opened on a series' page is fetched as it opens.
+    fn episodes_state(&self) -> Episodes<'_> {
+        let Load::Loaded(data) = &self.data else {
+            return Episodes::Loading;
+        };
+        if data.item.kind == BaseItemKind::Season
+            && self.open_season.as_ref().is_some_and(|open| open.id == data.item.id)
+        {
+            return Episodes::Loaded(&data.children);
+        }
+        match self.open_season.as_ref().map(|open| &open.episodes) {
+            Some(Load::Loaded(episodes)) => Episodes::Loaded(episodes),
+            Some(Load::Failed(message)) => Episodes::Failed(message),
+            _ => Episodes::Loading,
+        }
+    }
+
+    /// The actions the page's buttons row shows: Spotlight's hero has its own (a collection's and
+    /// a playlist's leave Watched and Favorite out), the header the rest.
+    fn actions(&self, data: &ItemData) -> Vec<ItemAction> {
+        match self.hero_page {
+            true => hero_actions(&data.item, data.up_next.as_ref(), self.can_search_subtitles),
+            false => item_actions(&data.item, data.up_next.as_ref(), self.can_search_subtitles),
+        }
+    }
+
+    /// Where the page's sections sit in the layout it draws: Spotlight's leads with the cast and
+    /// More like this, a phone's with the item's own shelves.
+    fn slots(&self) -> Slots {
+        Slots::of(self.hero_page)
+    }
+
+    /// The children's layout: a show page's season line, a series' or collection's cards, a
+    /// season's episodes and a playlist's entries in the grids last shown.
     fn children_section(&self, data: &ItemData) -> Section {
+        if self.hero_page && series::heads(data.item.kind) {
+            return Section::row(series::line_len(data));
+        }
         match data.item.kind {
             BaseItemKind::Series | BaseItemKind::BoxSet => Section::grid(data.children.len(), self.columns),
             BaseItemKind::Season => Section::grid(data.children.len(), self.episode_columns),
@@ -607,6 +919,7 @@ impl ItemPage {
         let Load::Loaded(data) = &mut self.data else {
             return None;
         };
+        let children = Slots::of(self.hero_page).children;
         if data.item.kind != BaseItemKind::Playlist || index >= data.children.len() {
             return None;
         }
@@ -619,9 +932,9 @@ impl ItemPage {
                 data.children.remove(index);
                 // The cursor stays on the row that took this one's place.
                 let len = data.children.len();
-                if self.cursor.is_selected(CHILDREN, index) && len > 0 {
+                if self.cursor.is_selected(children, index) && len > 0 {
                     self.cursor.show_at(Position {
-                        section: CHILDREN,
+                        section: children,
                         index: index.min(len - 1),
                     });
                 }
@@ -630,9 +943,9 @@ impl ItemPage {
         };
         let entry = data.children.remove(index);
         data.children.insert(to, entry);
-        if self.cursor.is_selected(CHILDREN, index) {
+        if self.cursor.is_selected(children, index) {
             self.cursor.show_at(Position {
-                section: CHILDREN,
+                section: children,
                 index: to,
             });
         }
@@ -665,7 +978,8 @@ impl ItemPage {
         let Some(position) = self.cursor.selected() else {
             return false;
         };
-        if position.section == EPISODES && action == Action::ToggleWatched {
+        let slots = self.slots();
+        if position.section == slots.episodes && action == Action::ToggleWatched {
             let Some(episode) = self.open_episodes().get(position.index) else {
                 return false;
             };
@@ -673,14 +987,20 @@ impl ItemPage {
             self.set_played(id, !played, cx);
             return true;
         }
-        if position.section != CHILDREN {
+        if position.section != slots.children {
             return false;
         }
         let Load::Loaded(data) = &self.data else {
             return false;
         };
         if action == Action::ToggleWatched {
-            let Some(child) = data.children.get(position.index) else {
+            // A show's line marks the season it names watched; elsewhere the rows are episodes
+            // or entries.
+            let child = match self.hero_page && series::heads(data.item.kind) {
+                true => data.seasons().get(position.index),
+                false => data.children.get(position.index),
+            };
+            let Some(child) = child else {
                 return false;
             };
             let (id, played) = (child.id.clone(), is_played(child));
@@ -788,6 +1108,9 @@ impl ItemPage {
             ItemAction::SearchSubtitles => {
                 self.subtitle_search = Some(SubtitleSearch::new(cx, &data.item));
             }
+            ItemAction::SyncSubtitles => {
+                self.subtitle_sync = Some(SubtitleSync::new(cx, &data.item, None));
+            }
             ItemAction::EditPlaylist => {
                 self.edit_playlist = Some(EditPlaylist::new(cx, &data.item));
             }
@@ -805,8 +1128,17 @@ impl ItemPage {
         let Load::Loaded(data) = &self.data else {
             return None;
         };
-        let actions = more_actions(&data.item, self.can_search_subtitles);
-        let entries: Vec<Entry> = actions.iter().map(|&action| more_entry(action)).collect();
+        let actions = more_actions(
+            &data.item,
+            data.up_next.as_ref(),
+            self.can_search_subtitles,
+            self.hero_page,
+        );
+        let download = header::download_look(&cx.services.downloads, &data.item);
+        let entries: Vec<Entry> = actions
+            .iter()
+            .map(|&action| more_entry(action, &data.item, &download))
+            .collect();
         let shown = PopupMenu::new(id)
             .title(&data.item.name)
             .align(RectAlign::BOTTOM_END)
@@ -848,30 +1180,73 @@ impl ItemPage {
     fn show_content(&mut self, ui: &mut egui::Ui, cx: &mut PageCx) {
         let more_id = more_menu_id(ui);
         let versions_id = versions_menu_id(ui);
+        let compact = crate::layout::compact(ui.ctx());
+        let kind = match &self.data {
+            Load::Loaded(data) => data.item.kind,
+            _ => return,
+        };
+        // A phone's season page shows its own season, as it always has; a sibling picked on a
+        // desktop (or before the window turned) isn't a band of its own.
+        if compact && kind == BaseItemKind::Season {
+            self.open_season = None;
+            self.closing_season = None;
+            self.episodes = None;
+        }
+        // Spotlight heads every item's page with the hero, at the page's 40-point margin; a
+        // phone has its own layout for them. A show's page (a series' or a season's) has its own
+        // layout over the same hero.
+        let hero_page = !compact;
+        self.hero_page = hero_page;
+        let slots = Slots::of(hero_page);
+        // A show's page (a series' or a season's) opens one season from the start, and the page
+        // always shows the open season's episodes.
+        let show_page = hero_page && series::heads(kind);
+        if show_page {
+            self.open_season_for_page(cx);
+        }
         let Load::Loaded(data) = &self.data else {
             return;
         };
         // The seasons' (or a collection's posters') column count comes from the page's width,
         // which the padded content area has; the keys then use the layout the page last showed.
-        let padding = crate::layout::side(ui.ctx());
+        let padding = match hero_page {
+            true => SPOTLIGHT_PADDING,
+            false => crate::layout::side(ui.ctx()),
+        };
         let width = (ui.available_width() - 2. * padding).max(1.);
         // A phone's seasons are one shelf: a single row as long as there are seasons.
-        let compact = crate::layout::compact(ui.ctx());
         let season_shelf = compact && data.item.kind == BaseItemKind::Series;
         let columns = match season_shelf {
             true => data.children.len().max(1),
-            false => children::grid_columns(data.item.kind, width),
+            false => children::grid_columns(data.item.kind, width, compact),
         };
         self.columns = columns;
-        let episode_columns = media_row::episode_columns(width);
+        let episode_columns = match show_page {
+            true => episode_card::columns(width),
+            false => media_row::episode_columns(width),
+        };
         self.episode_columns = episode_columns;
-        let actions = item_actions(&data.item, data.up_next.as_ref(), self.can_search_subtitles);
+        let actions = match hero_page {
+            true => hero_actions(&data.item, data.up_next.as_ref(), self.can_search_subtitles),
+            false => item_actions(&data.item, data.up_next.as_ref(), self.can_search_subtitles),
+        };
         let version = self.version;
         let open = self.open_season.as_ref().map(|season| season.id.clone());
+        let season = self.open_season.as_ref();
+        let episodes = if data.item.kind == BaseItemKind::Season && season.is_some_and(|open| open.id == data.item.id) {
+            Episodes::Loaded(&data.children)
+        } else {
+            match season.map(|open| &open.episodes) {
+                Some(Load::Loaded(episodes)) => Episodes::Loaded(episodes),
+                Some(Load::Failed(message)) => Episodes::Failed(message),
+                _ => Episodes::Loading,
+            }
+        };
         // A playlist's rows are the only children one per line.
-        let children_columns = match data.item.kind {
-            BaseItemKind::Series | BaseItemKind::BoxSet => columns,
-            BaseItemKind::Season => episode_columns,
+        let children_columns = match (show_page, data.item.kind) {
+            (true, _) => series::line_len(data).max(1),
+            (false, BaseItemKind::Series | BaseItemKind::BoxSet) => columns,
+            (false, BaseItemKind::Season) => episode_columns,
             _ => 1,
         };
         let moved = self.cursor.take_reveal();
@@ -892,6 +1267,17 @@ impl ItemPage {
 
         // A fling, from a shelf or the page, goes on here (`smooth_scroll::Coast`).
         let area = crate::smooth_scroll::page(ui, egui::ScrollArea::vertical(), |ui| {
+            // The hero is the page's top, edge to edge; everything under it keeps the margin.
+            let mut hero = None;
+            if show_page {
+                hero = Some(series::hero(
+                    ui, data, &actions, selected, fills, &download, images, &mut asked,
+                ));
+            } else if hero_page {
+                hero = Some(spotlight::top(
+                    ui, data, &actions, selected, fills, &download, version, images, &mut asked,
+                ));
+            }
             egui::Frame::NONE
                 .inner_margin(Margin {
                     left: padding as i8,
@@ -900,139 +1286,229 @@ impl ItemPage {
                     bottom: 0,
                 })
                 .show(ui, |ui| {
-                    let header = header::header(
-                        ui,
-                        data,
-                        &actions,
-                        selected,
-                        fills,
-                        &download,
-                        images,
-                        under_bar,
-                        overview_open,
-                        &mut asked,
-                    );
-                    let mut pickers = None;
-                    if data.item.media_sources.len() > 1 {
-                        ui.add_space(SECTION_GAP);
-                        pickers = Some(header::pickers_row(ui, data, selected, version, &mut asked));
-                    }
-                    let mut chapters_row = None;
-                    if !chapters(&data.item).is_empty() {
-                        ui.add_space(SECTION_GAP);
-                        chapters_row = Some(shelves::chapters_shelf(ui, data, moved, cursor, images, &mut asked));
-                    }
-                    let mut children_title = None;
-                    let mut children_row = None;
-                    if season_shelf && !data.children.is_empty() {
-                        ui.add_space(SECTION_GAP);
-                        children_row = Some(children::season_shelf(
+                    let header = match hero {
+                        Some(rect) => rect,
+                        None => header::header(
                             ui,
                             data,
-                            open.as_deref(),
-                            moved,
-                            cursor,
+                            &actions,
+                            selected,
+                            fills,
+                            &download,
                             images,
-                            downloads,
+                            under_bar,
+                            overview_open,
                             &mut asked,
-                        ));
-                    } else if let Some(title) = children::children_heading(data) {
-                        ui.add_space(SECTION_GAP);
-                        children_title = Some(children::heading(ui, &title));
-                        ui.add_space(children::HEADING_GAP);
-                        children_row = match data.item.kind {
-                            BaseItemKind::Series => children::seasons(
-                                ui,
-                                data,
-                                columns,
-                                open.as_deref(),
-                                cursor,
-                                images,
-                                downloads,
-                                &mut asked,
-                            ),
-                            BaseItemKind::BoxSet => {
-                                children::posters(ui, data, columns, cursor, images, downloads, &mut asked)
-                            }
-                            kind => {
-                                let playlist = kind == BaseItemKind::Playlist;
-                                let rows = children::rows(
-                                    ui,
-                                    &data.children,
-                                    CHILDREN,
-                                    playlist,
-                                    episode_columns,
-                                    None,
-                                    cursor,
-                                    images,
-                                    downloads,
-                                    &mut asked,
-                                );
-                                rows.selected
-                            }
-                        };
-                    }
+                        ),
+                    };
+                    let mut pickers = None;
+                    let mut chapters_row = None;
+                    let mut show_body = None;
+                    let mut children_title = None;
+                    let mut children_row = None;
                     let mut band = None;
                     let mut band_settled = true;
-                    let shown_band = match (&self.open_season, &self.closing_season) {
-                        (Some(open), _) => Some((open, true)),
-                        (None, Some(closing)) => Some((closing, false)),
-                        (None, None) => None,
-                    };
-                    if let Some((season, open)) = shown_band {
-                        // The episodes unfold under the seasons, and fold away when it closes.
-                        // The gap above is the band's, so it goes with it.
-                        let unfolded = motion::unfold(ui, "season-band", open, |ui| {
-                            ui.add_space(SECTION_GAP);
-                            if open {
-                                children::episodes_band(
-                                    ui,
-                                    season,
-                                    episode_columns,
-                                    cursor,
-                                    images,
-                                    downloads,
-                                    &mut asked,
-                                )
-                            } else {
-                                // A closing band is only drawn: it has no cursor and takes no
-                                // clicks.
-                                let mut cursor = Cursor::default();
-                                let mut asked = Asked::default();
-                                children::episodes_band(
-                                    ui,
-                                    season,
-                                    episode_columns,
-                                    &mut cursor,
-                                    images,
-                                    downloads,
-                                    &mut asked,
-                                )
-                            }
-                        });
-                        band_settled = unfolded.settled;
-                        if open {
-                            band = Some(unfolded.inner);
-                        } else if unfolded.settled {
-                            folded = true;
-                        }
-                    }
                     let mut people_row = None;
-                    if !data.item.people.is_empty() {
-                        ui.add_space(SECTION_GAP);
-                        people_row = Some(shelves::people_shelf(ui, data, moved, cursor, images, &mut asked));
-                    }
                     let mut extras_row = None;
-                    if !data.extras.is_empty() {
-                        ui.add_space(SECTION_GAP);
-                        extras_row = Some(shelves::extras_shelf(ui, data, moved, cursor, images, &mut asked));
-                    }
                     let mut similar_row = None;
-                    if !data.similar.is_empty() {
-                        ui.add_space(SECTION_GAP);
-                        similar_row = Some(shelves::similar_shelf(
-                            ui, data, moved, cursor, images, downloads, &mut asked,
+                    if show_page {
+                        show_body = Some(series::body(
+                            ui, data, season, episodes, moved, slots, cursor, images, downloads, &mut asked,
                         ));
+                    } else if data.item.media_sources.len() > 1 {
+                        ui.add_space(SECTION_GAP);
+                        pickers = Some(header::pickers_row(ui, data, selected, version, hero_page, &mut asked));
+                    }
+                    // The shelves in the layout's order: Spotlight leads with the item's own cards
+                    // where it has any (a collection's films under its hero) and then the cast and
+                    // More like this, keeping the chapters and the extras for after them; a phone
+                    // has the chapters and the cards first, as it always has.
+                    let order: &[Shelf] = match hero_page {
+                        true => &[
+                            Shelf::Children,
+                            Shelf::People,
+                            Shelf::Similar,
+                            Shelf::Chapters,
+                            Shelf::Extras,
+                        ],
+                        false => &[
+                            Shelf::Chapters,
+                            Shelf::Children,
+                            Shelf::People,
+                            Shelf::Extras,
+                            Shelf::Similar,
+                        ],
+                    };
+                    for shelf in order {
+                        match shelf {
+                            Shelf::Chapters => {
+                                if !show_page && !chapters(&data.item).is_empty() {
+                                    ui.add_space(SECTION_GAP);
+                                    chapters_row = Some(shelves::chapters_shelf(
+                                        ui,
+                                        data,
+                                        slots.chapters,
+                                        moved,
+                                        cursor,
+                                        images,
+                                        &mut asked,
+                                    ));
+                                }
+                            }
+                            Shelf::Children => {
+                                if show_page {
+                                    continue;
+                                }
+                                if season_shelf && !data.children.is_empty() {
+                                    ui.add_space(SECTION_GAP);
+                                    children_row = Some(children::season_shelf(
+                                        ui,
+                                        data,
+                                        open.as_deref(),
+                                        slots.children,
+                                        moved,
+                                        cursor,
+                                        images,
+                                        downloads,
+                                        &mut asked,
+                                    ));
+                                } else if let Some(title) = children::children_heading(data) {
+                                    // Spotlight's hero already says what the page is (COLLECTION,
+                                    // PLAYLIST): its films and entries follow it without a second heading.
+                                    if !hero_page {
+                                        ui.add_space(SECTION_GAP);
+                                        children_title = Some(children::heading(ui, &title));
+                                        ui.add_space(children::HEADING_GAP);
+                                    }
+                                    children_row = match data.item.kind {
+                                        BaseItemKind::Series => children::seasons(
+                                            ui,
+                                            data,
+                                            columns,
+                                            open.as_deref(),
+                                            slots.children,
+                                            cursor,
+                                            images,
+                                            downloads,
+                                            &mut asked,
+                                        ),
+                                        BaseItemKind::BoxSet => children::posters(
+                                            ui,
+                                            data,
+                                            columns,
+                                            slots.children,
+                                            cursor,
+                                            images,
+                                            downloads,
+                                            &mut asked,
+                                        ),
+                                        kind => {
+                                            let playlist = kind == BaseItemKind::Playlist;
+                                            let rows = children::rows(
+                                                ui,
+                                                &data.children,
+                                                slots.children,
+                                                playlist,
+                                                episode_columns,
+                                                None,
+                                                cursor,
+                                                images,
+                                                downloads,
+                                                &mut asked,
+                                            );
+                                            rows.selected
+                                        }
+                                    };
+                                }
+                                if let Some((season, open)) = match (&self.open_season, &self.closing_season) {
+                                    (Some(open), _) => Some((open, true)),
+                                    (None, Some(closing)) => Some((closing, false)),
+                                    (None, None) => None,
+                                } {
+                                    // The episodes unfold under the seasons, and fold away when it
+                                    // closes. The gap above is the band's, so it goes with it.
+                                    let unfolded = motion::unfold(ui, "season-band", open, |ui| {
+                                        ui.add_space(SECTION_GAP);
+                                        if open {
+                                            children::episodes_band(
+                                                ui,
+                                                season,
+                                                episode_columns,
+                                                slots.episodes,
+                                                cursor,
+                                                images,
+                                                downloads,
+                                                &mut asked,
+                                            )
+                                        } else {
+                                            // A closing band is only drawn: it has no cursor and
+                                            // takes no clicks.
+                                            let mut cursor = Cursor::default();
+                                            let mut asked = Asked::default();
+                                            children::episodes_band(
+                                                ui,
+                                                season,
+                                                episode_columns,
+                                                slots.episodes,
+                                                &mut cursor,
+                                                images,
+                                                downloads,
+                                                &mut asked,
+                                            )
+                                        }
+                                    });
+                                    band_settled = unfolded.settled;
+                                    if open {
+                                        band = Some(unfolded.inner);
+                                    } else if unfolded.settled {
+                                        folded = true;
+                                    }
+                                }
+                            }
+                            Shelf::People => {
+                                if !data.item.people.is_empty() {
+                                    ui.add_space(SECTION_GAP);
+                                    people_row = Some(shelves::people_shelf(
+                                        ui,
+                                        data,
+                                        slots.people,
+                                        moved,
+                                        cursor,
+                                        images,
+                                        &mut asked,
+                                    ));
+                                }
+                            }
+                            Shelf::Similar => {
+                                if !data.similar.is_empty() {
+                                    ui.add_space(SECTION_GAP);
+                                    similar_row = Some(shelves::similar_shelf(
+                                        ui,
+                                        data,
+                                        slots.similar,
+                                        moved,
+                                        cursor,
+                                        images,
+                                        downloads,
+                                        &mut asked,
+                                    ));
+                                }
+                            }
+                            Shelf::Extras => {
+                                if !data.extras.is_empty() {
+                                    ui.add_space(SECTION_GAP);
+                                    extras_row = Some(shelves::extras_shelf(
+                                        ui,
+                                        data,
+                                        slots.extras,
+                                        moved,
+                                        cursor,
+                                        images,
+                                        &mut asked,
+                                    ));
+                                }
+                            }
+                        }
                     }
                     ui.add_space(BOTTOM_PADDING);
 
@@ -1043,31 +1519,53 @@ impl ItemPage {
                         target = match selected {
                             Some(position) if position.section == ACTIONS => Some((header, Some(Align::TOP))),
                             Some(position) if position.section == PICKERS => pickers.map(|rect| (rect, None)),
-                            Some(position) if position.section == CHAPTERS => chapters_row.map(|rect| (rect, None)),
-                            // The heading comes into view with their first row: the least
-                            // scroll that shows both, rather than pushing the header away.
-                            Some(position) if position.section == CHILDREN => children_row.map(|row| {
-                                let first_row = position.index / children_columns.max(1) == 0;
-                                let rect = match children_title {
-                                    Some(title) if first_row => title.union(row),
-                                    _ => row,
-                                };
-                                (rect, None)
-                            }),
+                            Some(position) if position.section == slots.chapters => {
+                                chapters_row.map(|rect| (rect, None))
+                            }
+                            // The season line is one row: the cursor's poster scrolls into view
+                            // inside it (`season_line`), and the line into the page's.
+                            Some(position) if position.section == slots.children => {
+                                if show_page {
+                                    Some((show_body.as_ref().map_or(Rect::NOTHING, |body| body.seasons), None))
+                                } else {
+                                    children_row.map(|row| {
+                                        let first_row = position.index / children_columns.max(1) == 0;
+                                        let rect = match children_title {
+                                            Some(title) if first_row => title.union(row),
+                                            _ => row,
+                                        };
+                                        (rect, None)
+                                    })
+                                }
+                            }
                             // The first row of episodes comes with the season's name above it and
                             // the section's gap; the others alone, scrolled as little as shows them.
-                            Some(position) if position.section == EPISODES => band.as_ref().and_then(|band| {
-                                let rect = match position.index < episode_columns {
-                                    true => with_gap_above(band.top, SECTION_GAP),
-                                    false => band.selected?,
-                                };
-                                Some((rect, None))
-                            }),
-                            Some(position) if position.section == PEOPLE => people_row.map(|rect| (rect, None)),
-                            Some(position) if position.section == EXTRAS => extras_row.map(|rect| (rect, None)),
-                            Some(position) if position.section == SIMILAR => similar_row.map(|rect| (rect, None)),
+                            Some(position) if position.section == slots.episodes => match &show_body {
+                                Some(body) => Some(match body.selected {
+                                    Some(card) => (card, None),
+                                    None => (body.episodes, None),
+                                }),
+                                None => band.as_ref().and_then(|band| {
+                                    let rect = match position.index < episode_columns {
+                                        true => with_gap_above(band.top, SECTION_GAP),
+                                        false => band.selected?,
+                                    };
+                                    Some((rect, None))
+                                }),
+                            },
+                            Some(position) if position.section == slots.people => people_row.map(|rect| (rect, None)),
+                            Some(position) if position.section == slots.extras => extras_row.map(|rect| (rect, None)),
+                            Some(position) if position.section == slots.similar => similar_row.map(|rect| (rect, None)),
                             _ => None,
                         };
+                    } else if self.reveal_band.is_some()
+                        && show_page
+                        && let Some(body) = &show_body
+                    {
+                        // Enter opened a season: the grid's top comes into view, as it starts
+                        // below the fold at the app's window sizes.
+                        target = Some((body.episodes, Some(Align::TOP)));
+                        self.reveal_band = None;
                     } else if let Some(reveal) = self.reveal_band
                         && let Some(band) = &band
                         && reveal != BandReveal::Waiting
@@ -1093,11 +1591,15 @@ impl ItemPage {
                         }
                     }
                     if let Some((rect, align)) = target {
-                        ui.scroll_to_rect(rect, align);
+                        crate::layout::reveal(ui, rect, align);
                     }
                 });
         });
-        backdrop::scroll_edge(ui, &area);
+        match hero_page {
+            // The hero runs to the window's top: nothing above the content to separate from.
+            true => backdrop::note_scroll(ui, &area),
+            false => backdrop::scroll_edge(ui, &area),
+        }
         if folded {
             self.closing_season = None;
         }
@@ -1125,12 +1627,24 @@ impl ItemPage {
             cx.nav.push(NavRequest::Push(route));
         }
         if let Some(season) = asked.season {
-            // A click leaves the band where it opens: only the keyboard's Enter scrolls to it,
-            // and a click that moved the page under the pointer would surprise. A phone's shelf
-            // always has a season open, so its open one stays open.
-            let is_open = self.open_season.as_ref().is_some_and(|open| open.id == season.id);
-            if !(season_shelf && is_open) {
-                self.toggle_season(&season, cx);
+            if show_page {
+                // The season line always shows one season: a click opens that one in place, and
+                // clicking the open one leaves it open.
+                self.open_season_episodes(&season, cx);
+            } else {
+                // A click leaves the band where it opens: only the keyboard's Enter scrolls to
+                // it, and a click that moved the page under the pointer would surprise. A
+                // phone's shelf always has a season open, so its open one stays open.
+                let is_open = self.open_season.as_ref().is_some_and(|open| open.id == season.id);
+                if !(season_shelf && is_open) {
+                    self.toggle_season(&season, cx);
+                }
+            }
+        }
+        if let Some((action, season)) = asked.season_action {
+            match action {
+                SeasonAction::Shuffle => cx.services.play_shuffled(&season),
+                SeasonAction::MarkWatched => self.set_played(season.id.clone(), true, cx),
             }
         }
         if asked.toggle_overview {
@@ -1190,6 +1704,8 @@ struct Asked {
     play_from_here: Option<Vec<BaseItemDto>>,
     /// A season card was clicked: its episodes open under the seasons, or close.
     season: Option<BaseItemDto>,
+    /// The season line's Shuffle or *Mark watched*: the open season, and the button.
+    season_action: Option<(SeasonAction, BaseItemDto)>,
     /// A playlist entry's buttons were used: move or remove the entry at the index.
     entry: Option<(usize, EntryAction)>,
     /// An entry's Watched toggle was pressed: the item and the state to show.
@@ -1203,10 +1719,29 @@ struct Asked {
 }
 
 /// A More menu row. Deleting a playlist can't be taken back, so it's set apart and in red.
-fn more_entry(action: ItemAction) -> Entry<'static> {
+fn more_entry(action: ItemAction, item: &BaseItemDto, download: &DownloadLook) -> Entry<'static> {
     match action {
+        // A show's hero leaves these two to its menu; the download says where it stands.
+        ItemAction::PlayFromStart => Entry::new(tr!("item-from-start")).icon(ICON_REPLAY),
+        ItemAction::Download => Entry::new(download.tooltip.clone()).icon(download.icon),
+        // A collection's or a playlist's hero has no Watched or Favorite toggle of its own.
+        ItemAction::TogglePlayed => Entry::new(tr!("item-watched"))
+            .icon(if is_played(item) {
+                ICON_CHECK_CIRCLE
+            } else {
+                ICON_CHECK.outlined()
+            })
+            .toggled(is_played(item)),
+        ItemAction::ToggleFavorite => Entry::new(tr!("item-favorite"))
+            .icon(if is_favorite(item) {
+                ICON_FAVORITE
+            } else {
+                ICON_FAVORITE.outlined()
+            })
+            .toggled(is_favorite(item)),
         ItemAction::AddToPlaylist => Entry::new(tr!("item-add-to-playlist")).icon(ICON_PLAYLIST_ADD),
         ItemAction::SearchSubtitles => Entry::new(tr!("item-search-subtitles")).icon(ICON_SUBTITLES),
+        ItemAction::SyncSubtitles => Entry::new(tr!("subtitle-sync-entry")).icon(ICON_SYNC),
         ItemAction::EditPlaylist => Entry::new(tr!("item-edit")).icon(ICON_EDIT),
         _ => Entry::new(tr!("item-delete-playlist"))
             .icon(ICON_DELETE)
@@ -1270,9 +1805,14 @@ impl Page for ItemPage {
                         if !data.item.name.is_empty() {
                             self.name = data.item.name.clone();
                         }
+                        // Its episodes' watched state and progress may have changed too; a
+                        // season page's own episodes came with the page.
+                        let reload_episodes = self
+                            .open_season
+                            .as_ref()
+                            .is_some_and(|open| !(data.item.kind == BaseItemKind::Season && open.id == data.item.id));
                         self.data = Load::Loaded(data);
-                        // Its episodes' watched state and progress may have changed too.
-                        if self.open_season.is_some() {
+                        if reload_episodes {
                             self.load_episodes(cx);
                         }
                     }
@@ -1281,18 +1821,36 @@ impl Page for ItemPage {
                 }
             }
         }
-        if let Some(result) = self.episodes.as_mut().and_then(Task::poll) {
+        // A season's page loaded under a phone's layout (or from a load started then) lacks its
+        // series and their seasons, which Spotlight's page leads with: drawn on a desktop, it
+        // asks for them once, the page on screen meanwhile.
+        if !crate::layout::compact(cx.ctx)
+            && !self.series_asked
+            && self.loading.is_none()
+            && matches!(&self.data, Load::Loaded(data) if data.lacks_series())
+        {
+            self.reload(cx);
+        }
+        // A season's episodes that arrive after another season opened (or after the page's own
+        // came back) are dropped with the request that was replaced.
+        let answered = self
+            .episodes
+            .as_mut()
+            .and_then(|(season, task)| task.poll().map(|result| (season.clone(), result)));
+        if let Some((season, result)) = answered {
             self.episodes = None;
-            if let Some(open) = &mut self.open_season {
+            if let Some(open) = &mut self.open_season
+                && open.id == season
+            {
                 open.episodes = match result {
                     Ok(episodes) => Load::Loaded(episodes),
                     Err(err) => Load::Failed(cx.services.handle_error(&err)),
                 };
-            }
-            // The band's height is final now, so the reveal that waited for the episodes can
-            // scroll it into view with its season's row.
-            if self.reveal_band == Some(BandReveal::Waiting) {
-                self.reveal_band = Some(BandReveal::Loaded);
+                // The band's height is final now, so the reveal that waited for the episodes can
+                // scroll it into view with its season's row.
+                if self.reveal_band == Some(BandReveal::Waiting) {
+                    self.reveal_band = Some(BandReveal::Loaded);
+                }
             }
         }
         // Marks the server refused: take back what the page showed ahead of it, however long
@@ -1339,6 +1897,49 @@ impl Page for ItemPage {
                 }
             }
         }
+        if let Some(dialog) = &mut self.subtitle_sync {
+            match dialog.show(cx) {
+                subtitle_sync::Finished::Open => {}
+                subtitle_sync::Finished::Closed => self.subtitle_sync = None,
+                subtitle_sync::Finished::Unchanged => {
+                    self.subtitle_sync = None;
+                    cx.services.toast(Toast::info(tr!("subtitle-sync-unchanged")));
+                }
+                subtitle_sync::Finished::Synced { sources, output_path } => {
+                    self.subtitle_sync = None;
+                    let mut on_selected = false;
+                    if let Load::Loaded(data) = &mut self.data {
+                        let selected_id = data
+                            .item
+                            .media_sources
+                            .get(self.version)
+                            .map(|source| source.id.clone());
+                        data.item.media_sources = sources;
+                        if let Some(id) = selected_id
+                            && let Some(index) = data.item.media_sources.iter().position(|source| source.id == id)
+                        {
+                            self.version = index;
+                        }
+                        on_selected = data
+                            .item
+                            .media_sources
+                            .get(self.version)
+                            .is_some_and(|source| tracks::external_subtitle(source, &output_path).is_some());
+                    }
+                    // The path stays for the version picker: another version may hold the
+                    // corrected file, and playing it there selects it. With automatic selection
+                    // off, the refreshed list shows the track for the viewer to pick instead.
+                    self.synced_subtitle = Config::load().subtitle_sync_auto_select().then_some(output_path);
+                    cx.services.user_data += 1;
+                    let toast = if on_selected {
+                        Toast::success(tr!("subtitle-sync-added"))
+                    } else {
+                        Toast::info(tr!("subtitle-sync-other-version"))
+                    };
+                    cx.services.toast(toast);
+                }
+            }
+        }
         if let Some(dialog) = &mut self.edit_playlist
             && !dialog.show(cx)
         {
@@ -1357,33 +1958,42 @@ impl Browse for ItemPage {
         &mut self.cursor
     }
 
-    /// The sections in the order they appear on the page: a series' or collection's children as
-    /// the grid last shown, and the open season's episodes in theirs.
+    /// The sections in the order they appear on the page (a phone's top to bottom, or
+    /// Spotlight's, which leads with the cast and More like this): a series' or collection's
+    /// children as the grid last shown, and the open season's episodes in theirs.
     fn sections(&self) -> Vec<Section> {
         let Load::Loaded(data) = &self.data else {
             return Vec::new();
         };
-        let actions = item_actions(&data.item, data.up_next.as_ref(), self.can_search_subtitles).len();
-        let pickers = usize::from(data.item.media_sources.len() > 1);
-        vec![
-            Section::row(actions),
-            Section::grid(pickers, 1),
-            Section::row(chapters(&data.item).len()),
-            self.children_section(data),
-            Section::grid(self.open_episodes().len(), self.episode_columns),
-            Section::row(data.item.people.len()),
-            Section::row(data.extras.len()),
-            Section::row(data.similar.len()),
-        ]
+        let slots = self.slots();
+        let mut sections = vec![
+            (ACTIONS, Section::row(self.actions(data).len())),
+            (
+                PICKERS,
+                Section::grid(usize::from(data.item.media_sources.len() > 1), 1),
+            ),
+            (slots.chapters, Section::row(chapters(&data.item).len())),
+            (slots.children, self.children_section(data)),
+            (
+                slots.episodes,
+                Section::grid(self.open_episodes().len(), self.episode_columns),
+            ),
+            (slots.people, Section::row(data.item.people.len())),
+            (slots.extras, Section::row(data.extras.len())),
+            (slots.similar, Section::row(data.similar.len())),
+        ];
+        sections.sort_by_key(|(slot, _)| *slot);
+        sections.into_iter().map(|(_, section)| section).collect()
     }
 
     fn activate(&mut self, position: Position, cx: &mut PageCx) {
         let Load::Loaded(data) = &self.data else {
             return;
         };
+        let slots = self.slots();
         match position.section {
             ACTIONS => {
-                let actions = item_actions(&data.item, data.up_next.as_ref(), self.can_search_subtitles);
+                let actions = self.actions(data);
                 if let Some(&action) = actions.get(position.index) {
                     // Opened from the keyboard, the menu highlights its first entry.
                     if action == ItemAction::More {
@@ -1398,13 +2008,13 @@ impl Browse for ItemPage {
                     self.version = (self.version + 1) % count;
                 }
             }
-            CHAPTERS => {
+            section if section == slots.chapters => {
                 if let Some(chapter) = chapters(&data.item).get(position.index) {
                     let start = chapter.start_position_ticks;
                     self.play(Some(start), cx);
                 }
             }
-            PEOPLE => {
+            section if section == slots.people => {
                 if let Some(person) = data.item.people.get(position.index) {
                     cx.nav.push(NavRequest::Push(Route::Person {
                         id: person.id.clone(),
@@ -1412,21 +2022,46 @@ impl Browse for ItemPage {
                     }));
                 }
             }
-            EXTRAS => {
+            section if section == slots.extras => {
                 if let Some(extra) = data.extras.get(position.index) {
                     let extra = extra.clone();
                     cx.services.play(&extra, PlayOptions::default());
                 }
             }
-            SIMILAR => {
+            section if section == slots.similar => {
                 if let Some(item) = data.similar.get(position.index) {
                     cx.nav.push(NavRequest::Push(Route::for_item(item)));
                 }
             }
             // A season card opens its episodes under the seasons; a collection's card, a
             // season's episode and a playlist's entry open their pages.
-            CHILDREN => {
-                if let Some(child) = data.children.get(position.index) {
+            section if section == slots.children => {
+                if self.hero_page && series::heads(data.item.kind) {
+                    // The season line: a poster opens its season in place (the grid switches to
+                    // it), then its Shuffle and Mark watched.
+                    let seasons = data.seasons();
+                    let open = self
+                        .open_season
+                        .as_ref()
+                        .and_then(|open| seasons.iter().find(|season| season.id == open.id))
+                        .cloned();
+                    match position.index {
+                        index if index < seasons.len() => {
+                            let season = seasons[index].clone();
+                            self.activate_season(&season, cx);
+                        }
+                        index if index == seasons.len() => {
+                            if let Some(season) = open {
+                                cx.services.play_shuffled(&season);
+                            }
+                        }
+                        _ => {
+                            if let Some(season) = open {
+                                self.set_played(season.id, true, cx);
+                            }
+                        }
+                    }
+                } else if let Some(child) = data.children.get(position.index) {
                     if child.kind == BaseItemKind::Season {
                         let child = child.clone();
                         // The band opens below the fold at the default window size: the key
@@ -1439,7 +2074,7 @@ impl Browse for ItemPage {
                     }
                 }
             }
-            EPISODES => {
+            section if section == slots.episodes => {
                 if let Some(episode) = self.open_episodes().get(position.index) {
                     cx.nav.push(NavRequest::Push(Route::for_item(episode)));
                 }
@@ -1468,7 +2103,7 @@ impl Browse for ItemPage {
     }
 }
 
-async fn load(client: Client, item_id: String) -> jellyfin::Result<ItemData> {
+async fn load(client: Client, item_id: String, with_series: bool) -> jellyfin::Result<ItemData> {
     let item = client
         .item(
             &item_id,
@@ -1479,6 +2114,7 @@ async fn load(client: Client, item_id: String) -> jellyfin::Result<ItemData> {
                 ItemField::People,
                 ItemField::Studios,
                 ItemField::Tags,
+                ItemField::Taglines,
                 ItemField::RemoteTrailers,
                 ItemField::CanDelete,
                 ItemField::CanDownload,
@@ -1508,12 +2144,47 @@ async fn load(client: Client, item_id: String) -> jellyfin::Result<ItemData> {
         similar(&client, &item),
         up_next(&client, &item, &children)
     );
+    // A season's page leads with its series, as a show's does: the series' picture, logo and
+    // facts, and its seasons for the line under the hero. Without them (a server that won't say)
+    // the page falls back to the season's own.
+    let (series, seasons) = match item.kind {
+        // A phone's season page leads with the season itself, as it always has: its series and
+        // the series' seasons are Spotlight's, so only a desktop asks for them.
+        BaseItemKind::Season if with_series => match item.series_id.clone() {
+            Some(series_id) => {
+                let series = client
+                    .item(
+                        &series_id,
+                        &[
+                            ItemField::Overview,
+                            ItemField::Genres,
+                            ItemField::Studios,
+                            ItemField::Taglines,
+                        ],
+                    )
+                    .await
+                    .inspect_err(|err| tracing::warn!("couldn't load a season's series: {err}"))
+                    .ok();
+                let seasons = client
+                    .seasons(&series_id, &[])
+                    .await
+                    .inspect_err(|err| tracing::warn!("couldn't load a season's series' seasons: {err}"))
+                    .map(|result| result.items)
+                    .unwrap_or_default();
+                (series, seasons)
+            }
+            None => (None, Vec::new()),
+        },
+        _ => (None, Vec::new()),
+    };
     Ok(ItemData {
         item,
         children,
         extras,
         similar,
         up_next,
+        series,
+        seasons,
     })
 }
 
@@ -1598,7 +2269,10 @@ mod tests {
     use jellyfin::Ticks;
     use jellyfin::models::BaseItemDto;
 
-    use super::{CHILDREN, EntryAction, ItemAction, ItemData, ItemPage, band_reveal, item_actions, own_episodes};
+    use super::{
+        EntryAction, ItemAction, ItemData, ItemPage, Slots, band_reveal, hero_actions, item_actions, more_actions,
+        own_episodes,
+    };
     use crate::browse::{self, Position, Section};
     use crate::item_menu::{Mark, PlaylistEdit, is_favorite, is_played};
     use crate::keys::Action;
@@ -1618,6 +2292,107 @@ mod tests {
             },
         }))
         .expect("movie")
+    }
+
+    /// A collection, for the hero's row: Play all and Shuffle, with nothing to play itself.
+    fn collection() -> BaseItemDto {
+        serde_json::from_value(serde_json::json!({
+            "Id": "collection",
+            "Name": "Collection",
+            "Type": "BoxSet",
+            "UserData": { "Played": false, "PlaybackPositionTicks": 0, "IsFavorite": false },
+        }))
+        .expect("collection")
+    }
+
+    /// A show with a next episode to resume, so its hero has a Resume with From start behind it.
+    fn show() -> (BaseItemDto, BaseItemDto) {
+        let series: BaseItemDto = serde_json::from_value(serde_json::json!({
+            "Id": "series",
+            "Name": "Show",
+            "Type": "Series",
+            "UserData": { "Played": false, "PlaybackPositionTicks": 0, "IsFavorite": false },
+        }))
+        .expect("series");
+        let episode: BaseItemDto = serde_json::from_value(serde_json::json!({
+            "Id": "episode",
+            "Name": "Episode",
+            "Type": "Episode",
+            "SeriesId": "series",
+            "UserData": { "Played": false, "PlaybackPositionTicks": 10_000_000, "IsFavorite": false },
+        }))
+        .expect("episode");
+        (series, episode)
+    }
+
+    /// What leaves Spotlight's hero goes into its More menu, so it has everything the header's row
+    /// has: a collection's Watched and Favorite (which is why a collection always has a More), a
+    /// show's From start and Download.
+    #[test]
+    fn the_heros_row_keeps_what_its_more_menu_takes() {
+        let collection = collection();
+        let row = hero_actions(&collection, None, false);
+        assert_eq!(
+            row,
+            [ItemAction::PlayAll, ItemAction::Shuffle, ItemAction::More],
+            "a list's Watched and Favorite go to More"
+        );
+        let more = more_actions(&collection, None, false, true);
+        assert_eq!(more, [ItemAction::TogglePlayed, ItemAction::ToggleFavorite]);
+
+        let (series, episode) = show();
+        let row = hero_actions(&series, Some(&episode), false);
+        assert_eq!(
+            row,
+            [
+                ItemAction::Resume(Ticks(10_000_000)),
+                ItemAction::Shuffle,
+                ItemAction::TogglePlayed,
+                ItemAction::ToggleFavorite,
+                ItemAction::More,
+            ],
+            "a show's From start and Download go to More"
+        );
+        let more = more_actions(&series, Some(&episode), false, true);
+        assert_eq!(
+            more,
+            [
+                ItemAction::PlayFromStart,
+                ItemAction::Download,
+                ItemAction::AddToPlaylist
+            ]
+        );
+        // A phone's header keeps them in its own row, so its menu doesn't repeat them.
+        assert_eq!(
+            more_actions(&series, Some(&episode), false, false),
+            [ItemAction::AddToPlaylist]
+        );
+        assert!(item_actions(&series, Some(&episode), false).contains(&ItemAction::PlayFromStart));
+    }
+
+    /// The sections' order: Spotlight leads with the item's own cards, then the cast and More like
+    /// this, and keeps the chapters and the extras for after them; a phone has the chapters and
+    /// the cards first, as it always has.
+    #[test]
+    fn the_sections_follow_the_layouts_order() {
+        let spotlight = Slots::of(true);
+        assert_eq!(
+            [
+                spotlight.children,
+                spotlight.episodes,
+                spotlight.people,
+                spotlight.similar,
+                spotlight.chapters
+            ],
+            [2, 3, 4, 5, 6],
+            "cast and More like this before the chapters on a desktop"
+        );
+        let phone = Slots::of(false);
+        assert_eq!(
+            [phone.chapters, phone.children, phone.episodes, phone.people],
+            [2, 3, 4, 5],
+            "a phone keeps its own shelves first"
+        );
     }
 
     #[test]
@@ -1666,6 +2441,8 @@ mod tests {
             extras: Vec::new(),
             similar: Vec::new(),
             up_next: None,
+            series: None,
+            seasons: Vec::new(),
         });
         page
     }
@@ -1724,6 +2501,8 @@ mod tests {
             extras: Vec::new(),
             similar: Vec::new(),
             up_next: None,
+            series: None,
+            seasons: Vec::new(),
         });
         page
     }
@@ -1805,7 +2584,7 @@ mod tests {
 
         // A highlighted entry's cursor follows it, and the move brings it back into view.
         page.cursor.show_at(Position {
-            section: CHILDREN,
+            section: Slots::of(false).children,
             index: 1,
         });
         page.cursor.take_reveal();
@@ -1820,7 +2599,7 @@ mod tests {
         assert_eq!(
             page.cursor.selected(),
             Some(Position {
-                section: CHILDREN,
+                section: Slots::of(false).children,
                 index: 2,
             })
         );
@@ -1835,7 +2614,7 @@ mod tests {
         assert_eq!(
             page.cursor.selected(),
             Some(Position {
-                section: CHILDREN,
+                section: Slots::of(false).children,
                 index: 1,
             })
         );
