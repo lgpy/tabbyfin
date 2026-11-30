@@ -140,6 +140,8 @@ const ROW_PAD: f32 = 12.;
 /// The undo button left of a changed setting's control, and its icon.
 const RESET_W: f32 = 30.;
 const RESET_ICON: f32 = 18.;
+/// The least room a row leaves its text before the control goes under it instead.
+const TEXT_MIN_W: f32 = 120.;
 /// The storage rows' buttons.
 const ROW_BUTTON_W: f32 = 132.;
 
@@ -2105,12 +2107,10 @@ impl SettingsPage {
         };
         let mut pressed = None;
         let reset_clicked = row_wide(ui, row, reset, track_picker::WIDTH, |ui| {
-            let width = if crate::layout::compact(ui.ctx()) {
-                let reserved = if reset.is_some() { RESET_W + SPACE.sm } else { 0. };
-                (ui.available_width() - reserved).max(120.)
-            } else {
-                track_picker::WIDTH
-            };
+            // The room the row left for it: the control's column beside the text, or the whole
+            // card when the row stacked. Below the full width the opener takes its compact form.
+            let reserved = if reset.is_some() { RESET_W + SPACE.sm } else { 0. };
+            let width = (ui.available_width() - reserved).clamp(TEXT_MIN_W, track_picker::WIDTH);
             pressed = track_picker::show(ui, ui.make_persistent_id(key), width, &labels, &rows);
         });
 
@@ -2632,13 +2632,14 @@ fn row_with_width(
     let full = ui.available_rect_before_wrap();
     let top = full.top() + ROW_PAD;
     // The text keeps clear of the widest control and its undo button, so every row of a card
-    // wraps at the same width.
-    // A phone's column is too narrow for both: the control goes under the text, at the right.
-    let compact = crate::layout::compact(ui.ctx());
-    let text_w = if compact {
+    // wraps at the same width. A row too narrow for both puts the control under the text: a
+    // phone's column, a tablet's, or a window the control wouldn't fit in beside the text.
+    let stacked =
+        crate::layout::compact(ui.ctx()) || full.width() < control_width + RESET_W + TEXT_MIN_W + 2. * SPACE.sm;
+    let text_w = if stacked {
         full.width()
     } else {
-        (full.width() - control_width - RESET_W - 2. * SPACE.sm).max(120.)
+        (full.width() - control_width - RESET_W - 2. * SPACE.sm).max(TEXT_MIN_W)
     };
     let text_rect = Rect::from_min_size(pos2(full.left(), top), vec2(text_w, f32::INFINITY));
     let text = ui
@@ -2665,7 +2666,7 @@ fn row_with_width(
         })
         .response
         .rect;
-    let controls = if compact {
+    let controls = if stacked {
         let below = text.bottom() + SPACE.sm;
         Rect::from_min_max(
             pos2(full.left(), below),
@@ -2816,21 +2817,6 @@ impl Pickers {
         current: T,
         default: Option<T>,
     ) -> Option<Edit<T>> {
-        self.choose_grouped(ui, search, row, id, options, current, default, &[])
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn choose_grouped<T: Copy + PartialEq, L: AsRef<str>>(
-        &mut self,
-        ui: &mut Ui,
-        search: &Search,
-        row: Row,
-        id: &'static str,
-        options: &[(T, L)],
-        current: T,
-        default: Option<T>,
-        group_breaks: &[usize],
-    ) -> Option<Edit<T>> {
         if !search.shows(&row) {
             return None;
         }
@@ -2857,14 +2843,7 @@ impl Pickers {
             let entries: Vec<_> = labels
                 .iter()
                 .enumerate()
-                .map(|(at, &label)| {
-                    let entry = Entry::new(label).checked(at == index);
-                    if group_breaks.contains(&at) {
-                        entry.separated()
-                    } else {
-                        entry
-                    }
-                })
+                .map(|(at, &label)| Entry::new(label).checked(at == index))
                 .collect();
             let value = labels.get(index).copied().unwrap_or_default();
             let (response, chosen) = select::menu(ui, menu, PICKER_W, &name, value, &entries, true);

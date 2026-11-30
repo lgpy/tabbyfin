@@ -161,7 +161,8 @@ backdrop (no glow)
       xl title in ink + pill::icon_tag (the store's icon and name), left-aligned,
         centred on each other
       rows: base label in ink with its control at the right (select, switch, quiet button),
-        sm muted description, xs monospace key
+        sm muted description, xs monospace key; a row too narrow for both (a phone's column, a
+        small tablet's) puts the control under the text, at the right
 ```
 
 The account section shows the user, server and address as one `AvatarRow` that isn't a button target, with the server's version under it.
