@@ -1,6 +1,7 @@
-//! A library's or person's items as a poster grid, with sort and filter: the toolbar's filters
-//! on the left (progress, rating, genres and tags, year, resolution) and the sort on the right,
-//! the values the filters offer, and where the jump bar's letters scroll to. Rows are
+//! A library's or person's items as a poster grid, with sort and filter: the sort and the filters
+//! (progress, rating, genres and tags, year, resolution) as a row of pills under the library's
+//! name (a phone's: a strip with the filters in a dialog), the values the filters offer, and where
+//! the jump bar's letters scroll to. Rows are
 //! virtualised (`ScrollArea::show_rows`) and pages of [`PAGE_SIZE`] are fetched as their rows
 //! scroll into view, with placeholders until they arrive.
 //!
@@ -13,6 +14,10 @@
 //!   While any are set, the page first lists
 //!   the ids of every item the other filters leave and drops those with an excluded value
 //!   ([`order`]); the grid's pages are then fetched by id from that list.
+//! - On a desktop (Spotlight) the library's name is 34 under the bar, the pills (inset, 36 tall, a
+//!   caret on those that open a menu, `brand` while the filter is on) and the item count follow it,
+//!   and the grid fills the width: as many posters across as sit near 112 wide (more on a wider
+//!   window), the jump bar at the window's right edge.
 //! - The keyboard: the toolbar row, then the grid. Enter on a picker steps it to its next
 //!   choice; on the order button it flips the order, on the genres and tags button it opens
 //!   the popover, and on *Clear filters* it clears them. Typing a letter while sorted by name
@@ -48,13 +53,23 @@ use crate::widgets::focus;
 use crate::widgets::frosted::Frosted;
 use crate::widgets::menu::{self, MenuAction};
 use crate::widgets::round_button::RoundButton;
-use crate::widgets::text::{CARD_GAP, POSTER_H, POSTER_W};
-use crate::widgets::{backdrop, button, card, dialog, label, select, state, surface};
+use crate::widgets::text::{POSTER_H, POSTER_W};
+use crate::widgets::{backdrop, button, card, dialog, label, pill, select, state, surface};
 
 /// Items per request: rows show placeholders until the page holding them arrives.
 const PAGE_SIZE: usize = 100;
-/// The padding around the toolbar and the grid.
-const GRID_PADDING: f32 = 24.;
+/// Spotlight's grid: the page's left padding, the posters' width at a 1000-point window (they grow
+/// with a wider one, up to half again) and the room between them, and the letter bar's room at the
+/// window's right edge.
+const SPOTLIGHT_PADDING: f32 = 40.;
+const SPOTLIGHT_CARD_W: f32 = 112.;
+const SPOTLIGHT_GAP: f32 = 21.;
+const SPOTLIGHT_LETTERS_EDGE: f32 = 4.;
+/// What the grid keeps clear of its scroll bar, at its right.
+const SPOTLIGHT_RIGHT: f32 = 12.;
+/// Under the title, and between the pills and the grid, on a desktop.
+const TITLE_GAP: f32 = 15.;
+const PILLS_GAP: f32 = 22.;
 /// The narrowest a phone's grid makes a card: three across a phone in portrait.
 const COMPACT_CARD_MIN_W: f32 = 84.;
 const COMPACT_CARD_GAP: f32 = 12.;
@@ -215,7 +230,11 @@ pub enum Source {
         /// Start sorted by date added, newest first, rather than the remembered sort.
         newest_first: bool,
     },
-    /// Movies and shows a person appears in.
+    /// What the user marked favorite of one kind (Favorites' *See all*): the same grid, sorted and
+    /// filtered by progress, with no genres or years to offer.
+    Favorites { kind: BaseItemKind },
+    /// What a person is in, newest first: a phone opens this grid for a person, as it did before
+    /// Spotlight's person page (which lives on the desktop).
     Person { id: String },
 }
 
@@ -291,6 +310,8 @@ pub struct LibraryPage {
     view_key: String,
     view: LibraryView,
     base_query: ItemsQuery,
+    /// The filters the page always has (a favorites grid's), which the progress filter adds to.
+    fixed_filters: Vec<ItemFilter>,
     filter_scope: Option<FilterScope>,
     /// `None` until the first page arrives.
     total: Option<usize>,
@@ -335,6 +356,13 @@ pub struct LibraryPage {
     /// so a card that isn't can't scroll itself into view; the page moves the offset itself for
     /// the cursor and the letter jumps.
     offset: f32,
+    /// Spotlight's title and pills are the top of the scrolled content, under the floating bar's
+    /// room; this is how tall they were last frame, for the rows' place.
+    header_h: f32,
+    /// How far the grid scrolls, as the scroll area itself clamped it last frame: the keys and
+    /// the letter jumps keep within it, rather than a figure of their own that could disagree
+    /// with egui's and pull the page back up at its end.
+    scroll_max: f32,
     sort_index: usize,
     filter_index: usize,
     rating_index: usize,
@@ -350,14 +378,13 @@ pub struct LibraryPage {
 
 impl LibraryPage {
     pub fn new(cx: &mut PageCx, source: Source, title: String) -> Self {
-        let mut newest = false;
-        let (view_key, base_query, filter_scope) = match source {
+        let (view_key, base_query, filter_scope, newest) = match source {
             Source::Folder {
                 id,
                 collection_type,
                 newest_first,
             } => {
-                newest = newest_first;
+                let newest = newest_first;
                 let (include_item_types, recursive) = match collection_type {
                     Some(CollectionType::Movies) => (vec![BaseItemKind::Movie], true),
                     Some(CollectionType::TvShows) => (vec![BaseItemKind::Series], true),
@@ -374,7 +401,21 @@ impl LibraryPage {
                     recursive,
                     ..Default::default()
                 };
-                (id, query, scope)
+                (id, query, scope, newest)
+            }
+            Source::Favorites { kind } => {
+                let query = ItemsQuery {
+                    include_item_types: vec![kind],
+                    recursive: true,
+                    filters: vec![ItemFilter::IsFavorite],
+                    ..Default::default()
+                };
+                (
+                    format!("favorites-{}", kind.as_str().unwrap_or_default()),
+                    query,
+                    None,
+                    false,
+                )
             }
             Source::Person { id } => {
                 let query = ItemsQuery {
@@ -383,9 +424,11 @@ impl LibraryPage {
                     recursive: true,
                     ..Default::default()
                 };
-                ("person".to_owned(), query, None)
+                ("person".to_owned(), query, None, false)
             }
         };
+        // What the page lists whatever the progress filter says.
+        let fixed_filters = base_query.filters.clone();
         let base_query = ItemsQuery {
             fields: vec![ItemField::PrimaryImageAspectRatio, ItemField::CanDownload],
             limit: Some(PAGE_SIZE as u32),
@@ -430,6 +473,7 @@ impl LibraryPage {
             view_key,
             view,
             base_query,
+            fixed_filters,
             filter_scope,
             total: None,
             items: Vec::new(),
@@ -453,6 +497,8 @@ impl LibraryPage {
             cursor: Cursor::starting_at(GRID_START),
             columns: 1,
             offset: 0.,
+            header_h: 0.,
+            scroll_max: 0.,
             sort_index,
             filter_index,
             rating_index,
@@ -626,7 +672,7 @@ impl LibraryPage {
             .iter()
             .find(|(key, ..)| *key == self.view.filter)
             .unwrap_or(&FILTERS[0]);
-        self.base_query.filters = filter.2.into_iter().collect();
+        self.base_query.filters = self.fixed_filters.iter().copied().chain(filter.2).collect();
         let Some(scope) = &self.filter_scope else {
             return;
         };
@@ -919,15 +965,13 @@ impl LibraryPage {
         self.view.exclude_tags.clear();
         self.change_view(cx);
         // The Clear button is gone now; from the keyboard, land on the control before it.
-        if self
-            .cursor
-            .selected()
-            .is_some_and(|position| position.section == TOOLBAR)
+        if let Some(position) = self.cursor.selected()
+            && position.section == TOOLBAR
         {
-            let before = self.tools().iter().position(|tool| *tool == Tool::Sort).unwrap_or(1);
+            let last = self.tools().len().saturating_sub(1);
             self.cursor.show_at(Position {
                 section: TOOLBAR,
-                index: before.saturating_sub(1),
+                index: position.index.min(last),
             });
         }
     }
@@ -1006,8 +1050,13 @@ impl LibraryPage {
         if self.compact {
             return vec![Tool::Filters, Tool::Sort, Tool::Order];
         }
-        let mut tools = self.filter_tools();
-        tools.extend([Tool::Sort, Tool::Order]);
+        // Spotlight's pills: the sort and its order, then the filters, *Clear filters* last and
+        // only while something is filtered.
+        let mut tools = vec![Tool::Sort, Tool::Order];
+        tools.extend(self.filter_tools().into_iter().filter(|tool| match tool {
+            Tool::Clear => self.filtered(),
+            _ => true,
+        }));
         tools
     }
 
@@ -1032,51 +1081,39 @@ impl LibraryPage {
         tools
     }
 
-    /// The toolbar on its strip (`surface::strip`), as wide as the grid's padding leaves: the
-    /// filters and the count at the left, the sort at the right.
+    /// The title, sorts and filters: Spotlight's pills on a desktop, a strip on a phone.
     fn toolbar(&mut self, ui: &mut Ui, cx: &mut PageCx) {
-        let compact = layout::compact(ui.ctx());
-        self.compact = compact;
+        self.compact = layout::compact(ui.ctx());
+        if self.compact {
+            self.strip_toolbar(ui, cx);
+        } else {
+            self.pills(ui, cx);
+        }
+    }
+
+    /// Spotlight's controls: the library's name at 34, then one row of pills (the sort and its
+    /// order, the filters, *Clear filters* while something is filtered) with the item count after
+    /// them. The popover of genres and tags hangs from its pill.
+    fn pills(&mut self, ui: &mut Ui, cx: &mut PageCx) {
         let tools = self.tools();
-        let split = tools.iter().position(|tool| *tool == Tool::Sort).unwrap_or(tools.len());
         let mut action = None;
         let mut values_button = None;
-        let padding = layout::side(ui.ctx());
         ui.horizontal(|ui| {
-            ui.add_space(padding);
-            let width = ui.available_width() - padding;
-            surface::strip(ui).show(ui, |ui| {
-                ui.set_width(width - 2. * f32::from(surface::STRIP_PAD[0]));
-                if compact {
-                    // A phone's: the filters' button and the count at the left, the sort at the
-                    // right.
-                    ui.horizontal(|ui| {
-                        let selected = self.cursor.is_selected(TOOLBAR, 0);
-                        let (_, control) = self.tool(ui, Tool::Filters, selected);
-                        action = action.or(control);
-                        if let Some(total) = self.total {
-                            ui.add_space(4.);
-                            ui.label(label::muted(ui, item_count(total)));
-                        }
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            for index in (split..tools.len()).rev() {
-                                let selected = self.cursor.is_selected(TOOLBAR, index);
-                                let (response, control) = self.tool(ui, tools[index], selected);
-                                action = action.or(control);
-                                if selected && tools[index] != Tool::Order {
-                                    focus::ring_widget(ui, &response);
-                                }
-                            }
-                        });
-                    });
-                    return;
-                }
-                ui.horizontal(|ui| {
-                    for (index, tool) in tools[..split].iter().copied().enumerate() {
+            ui.add_space(SPOTLIGHT_PADDING);
+            ui.label(label::page_title(ui, &self.title));
+        });
+        ui.add_space(TITLE_GAP);
+        // The pills wrap onto a second line in a window too narrow for all of them.
+        egui::Frame::NONE
+            .inner_margin(egui::Margin::symmetric(SPOTLIGHT_PADDING as i8, 0))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(8., 8.);
+                    for (index, tool) in tools.iter().copied().enumerate() {
                         let selected = self.cursor.is_selected(TOOLBAR, index);
-                        let (response, control) = self.tool(ui, tool, selected);
+                        let (response, control) = self.pill_tool(ui, tool, selected);
                         action = action.or(control);
-                        if selected && tool != Tool::Order {
+                        if selected && tool == Tool::Clear {
                             focus::ring_widget(ui, &response);
                         }
                         if tool == Tool::Values {
@@ -1087,8 +1124,109 @@ impl LibraryPage {
                         ui.add_space(8.);
                         ui.label(label::muted(ui, item_count(total)));
                     }
+                });
+            });
+        if let Some(anchor) = values_button
+            && self.value_filters.show(&anchor, &self.values, &mut self.view)
+        {
+            self.change_view(cx);
+        }
+        if let Some(action) = action {
+            self.apply_tool(action, cx);
+        }
+    }
+
+    /// One of [`Self::pills`]: its response and what it asked for when clicked. A pill that
+    /// filters is `brand` while its filter is on; the sort never is. `selected` is the page's
+    /// cursor on it.
+    fn pill_tool(&self, ui: &mut Ui, tool: Tool, selected: bool) -> (Response, Option<ToolAction>) {
+        let view = &self.view;
+        match tool {
+            Tool::Sort => {
+                let labels: Vec<String> = SORTS.iter().map(|(_, label, ..)| label()).collect();
+                let pill = Pill::new("library_sort", tr!("library-filter-sort"), &labels, self.sort_index);
+                let (response, index) = pill.show(ui, selected);
+                (response, index.map(ToolAction::Sort))
+            }
+            Tool::Show => {
+                let labels: Vec<String> = FILTERS.iter().map(|(_, label, ..)| label()).collect();
+                let pill = Pill::new(
+                    "library_show",
+                    tr!("library-filter-progress"),
+                    &labels,
+                    self.filter_index,
+                )
+                .filtering(self.filter_index > 0);
+                let (response, index) = pill.show(ui, selected);
+                (response, index.map(ToolAction::Show))
+            }
+            Tool::Rating => {
+                let mut labels = vec![tr!("library-any-rating")];
+                labels.extend(self.values.ratings.iter().cloned());
+                let pill = Pill::new(
+                    "library_rating",
+                    tr!("library-filter-rating"),
+                    &labels,
+                    self.rating_index,
+                )
+                .filtering(view.rating.is_some());
+                let (response, index) = pill.show(ui, selected);
+                (response, index.map(ToolAction::Rating))
+            }
+            Tool::Year => {
+                let mut labels = vec![tr!("library-any-year")];
+                labels.extend(self.years.iter().cloned());
+                let pill = Pill::new("library_year", tr!("library-filter-year"), &labels, self.year_index)
+                    .filtering(view.year.is_some());
+                let (response, index) = pill.show(ui, selected);
+                (response, index.map(ToolAction::Year))
+            }
+            Tool::Resolution => {
+                let labels: Vec<String> = RESOLUTIONS.iter().map(|(_, label, ..)| label()).collect();
+                let pill = Pill::new(
+                    "library_resolution",
+                    tr!("library-filter-resolution"),
+                    &labels,
+                    self.resolution_index,
+                )
+                .filtering(self.resolution_index > 0);
+                let (response, index) = pill.show(ui, selected);
+                (response, index.map(ToolAction::Resolution))
+            }
+            Tool::Values => {
+                let label = value_filters::summary(view);
+                let name = tr!("library-filter-values");
+                let on = value_filters::chosen_count(view) > 0;
+                let response = pill::control_as(ui, &label, &name, Some(&label), on, true, selected);
+                let action = response.clicked().then_some(ToolAction::OpenValues);
+                (response, action)
+            }
+            // The order button, *Clear filters* and a phone's button are the same as the strip's.
+            Tool::Order | Tool::Clear | Tool::Filters => self.tool(ui, tool, selected),
+        }
+    }
+
+    /// A phone's toolbar on its strip (`surface::strip`), as wide as the grid's padding leaves:
+    /// the filters' button and the count at the left, the sort at the right.
+    fn strip_toolbar(&mut self, ui: &mut Ui, cx: &mut PageCx) {
+        let tools = self.tools();
+        let split = tools.iter().position(|tool| *tool == Tool::Sort).unwrap_or(tools.len());
+        let mut action = None;
+        let padding = layout::side(ui.ctx());
+        ui.horizontal(|ui| {
+            ui.add_space(padding);
+            let width = ui.available_width() - padding;
+            surface::strip(ui).show(ui, |ui| {
+                ui.set_width(width - 2. * f32::from(surface::STRIP_PAD[0]));
+                ui.horizontal(|ui| {
+                    let selected = self.cursor.is_selected(TOOLBAR, 0);
+                    let (_, control) = self.tool(ui, Tool::Filters, selected);
+                    action = action.or(control);
+                    if let Some(total) = self.total {
+                        ui.add_space(4.);
+                        ui.label(label::muted(ui, item_count(total)));
+                    }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        // Right to left: the order button, the sort picker, then its label.
                         for index in (split..tools.len()).rev() {
                             let selected = self.cursor.is_selected(TOOLBAR, index);
                             let (response, control) = self.tool(ui, tools[index], selected);
@@ -1097,16 +1235,10 @@ impl LibraryPage {
                                 focus::ring_widget(ui, &response);
                             }
                         }
-                        ui.label(label::muted(ui, tr!("library-filter-sort")));
                     });
                 });
             });
         });
-        if let Some(anchor) = values_button
-            && self.value_filters.show(&anchor, &self.values, &mut self.view)
-        {
-            self.change_view(cx);
-        }
         if let Some(action) = action {
             self.apply_tool(action, cx);
         }
@@ -1207,8 +1339,9 @@ impl LibraryPage {
                 } else {
                     tr!("library-sort-descending")
                 };
+                let diameter = if self.compact { ORDER_BUTTON } else { pill::CONTROL_H };
                 let response = RoundButton::icon(icon, &tooltip)
-                    .size(ORDER_BUTTON, 20.)
+                    .size(diameter, 20.)
                     .ringed(selected)
                     .focus(button::Focus::Skip)
                     .show(ui);
@@ -1239,11 +1372,20 @@ impl LibraryPage {
     /// each letter it passes, with the letter under the finger in a `brand` bubble beside the
     /// bar, since the finger covers the bar's own.
     fn letters(&mut self, ui: &mut Ui, current: Option<char>, cx: &mut PageCx) {
-        // The letters spread down the whole grid, at 12 px each.
+        // The letters spread down the whole grid, at 12 px each. Spotlight's bar floats over the
+        // window's top: they begin below its room, so the first of them isn't drawn beside it (a
+        // phone's bar is a panel, and its room is 0).
+        let room = layout::bar_room(ui.ctx());
+        let height = ui.available_height();
+        let (allocated, _) = ui.allocate_exact_size(vec2(LETTER_BAR_W, height), Sense::hover());
+        let bar = egui::Rect::from_min_size(
+            allocated.min + vec2(0., room),
+            vec2(LETTER_BAR_W, (height - room).max(0.)),
+        );
+        let scrub = ui.interact(bar, ui.make_persistent_id("jump_bar"), Sense::DRAG);
         let count = LETTERS.chars().count();
         let line = 12.;
-        let gap = ((ui.available_height() - line * count as f32) / (count as f32 - 1.)).clamp(0., 16.);
-        let (bar, scrub) = ui.allocate_exact_size(vec2(LETTER_BAR_W, ui.available_height()), Sense::DRAG);
+        let gap = ((bar.height() - line * count as f32) / (count as f32 - 1.)).clamp(0., 16.);
         let letter_rect = |index: usize| {
             egui::Rect::from_min_size(
                 egui::pos2(bar.left(), bar.top() + index as f32 * (line + gap)),
@@ -1329,7 +1471,9 @@ impl LibraryPage {
     /// The letter of the first row in view (the first whose cards are at least half on
     /// screen), by its first card's name; `None` until that card has arrived.
     fn current_letter(&self, card_height: f32, pitch: f32) -> Option<char> {
-        let row = ((self.offset - card_height / 2.) / pitch).ceil().max(0.) as usize;
+        let row = ((self.offset - self.header_h - card_height / 2.) / pitch)
+            .ceil()
+            .max(0.) as usize;
         let item = self.items.get(row * self.columns)?.as_ref()?;
         Some(letter_of(&item.name))
     }
@@ -1337,47 +1481,77 @@ impl LibraryPage {
     fn grid(&mut self, ui: &mut Ui, cx: &mut PageCx) {
         let total = self.total.unwrap_or(0);
         let letters = self.letters_shown();
-        let bar = if letters {
-            LETTER_BAR_W + ui.spacing().item_spacing.x
+        let compact = layout::compact(ui.ctx());
+        // Spotlight keeps the room of the letter bar at the window's right edge whether it shows
+        // or not, so the columns don't change as the sort does.
+        let bar = if letters || !compact {
+            LETTER_BAR_W + ui.spacing().item_spacing.x + if compact { 0. } else { SPOTLIGHT_LETTERS_EDGE }
         } else {
             0.
         };
-        let grid_width = (ui.available_width() - bar).max(1.);
-        let padding = layout::side(ui.ctx());
-        // With touch the cards grow to fill the row, as many as fit at their narrowest; the
-        // desktop keeps them at their size, as many as fit.
-        let compact = layout::compact(ui.ctx());
-        let gap = if compact { COMPACT_CARD_GAP } else { CARD_GAP };
-        let (columns, scale) = if layout::touch(ui.ctx()) {
-            let narrowest = if compact { COMPACT_CARD_MIN_W } else { POSTER_W };
-            touch_columns(grid_width, padding, narrowest, gap)
+        let window = ui.available_width();
+        let grid_width = (window - bar).max(1.);
+        let padding = if compact {
+            layout::side(ui.ctx())
         } else {
-            (columns(grid_width), 1.)
+            SPOTLIGHT_PADDING
         };
+        // The cards grow to fill the row: on a phone as many as fit at their narrowest, in
+        // Spotlight as many as sit near the poster width its window asks for.
+        let gap = if compact { COMPACT_CARD_GAP } else { SPOTLIGHT_GAP };
+        let (columns, scale) = if compact {
+            touch_columns(grid_width, padding, COMPACT_CARD_MIN_W, gap)
+        } else {
+            spotlight_columns(grid_width - padding - SPOTLIGHT_RIGHT, window)
+        };
+        let top_gap = if compact { 16. } else { PILLS_GAP };
         self.columns = columns;
         let rows = total.div_ceil(columns);
         let card_height = POSTER_H * scale + card::text_height(ui);
         let pitch = card_height + gap;
-        // The grid sits 16 points under the toolbar, so it has that much less room.
-        let viewport = (ui.available_height() - 16.).max(0.);
-        // `show_rows` leaves out the last row's gap below it.
-        let max_offset = (rows as f32 * pitch - gap - viewport).max(0.);
+        // Spotlight's grid scrolls the whole page (its room and toolbar with it), so its
+        // viewport is the window; a phone's grid sits under the toolbar, so it has that much less
+        // room.
+        let viewport = (ui.available_height() - if compact { top_gap } else { 0. }).max(0.);
+        // The header's height comes from the last frame: it's drawn below, at the top of the
+        // same scroll.
+        let header = if compact { 0. } else { self.header_h };
+        // The scroll area's own end. A phone's grid sums its rows, as it always has; Spotlight's
+        // takes egui's figure from the last frame it drew, since its header is only measured as
+        // it draws, and a figure of its own that disagreed would pull the page back at its end.
+        let max_offset = match compact {
+            true => (rows as f32 * pitch - gap - viewport).max(0.),
+            false => self.scroll_max,
+        };
+        // Spotlight's bar floats over the page's top: a row or a jump scrolled up to it keeps
+        // the bar's room above, which comes back with any scroll up and would cover the row and
+        // its focus ring. A phone's toolbar is above the grid, so its scroll needs no room.
+        let room = layout::bar_room(ui.ctx());
         if let Some(index) = self.scroll_to.take() {
-            self.offset = (index / columns) as f32 * pitch;
+            let top = header + (index / columns) as f32 * pitch;
+            // A jump down leaves the bar away; one up brings it back over the row.
+            self.offset = if top < self.offset { (top - room).max(0.) } else { top };
         }
         if self.cursor.take_reveal()
             && let Some(position) = self.cursor.selected()
-            && position.section == GRID
         {
-            scroll_to_row(
-                position.index,
-                &mut self.offset,
-                columns,
-                viewport,
-                card_height,
-                pitch,
-                max_offset,
-            );
+            match position.section {
+                GRID => scroll_to_row(
+                    position.index,
+                    &mut self.offset,
+                    columns,
+                    viewport,
+                    card_height,
+                    pitch,
+                    header,
+                    max_offset,
+                    room,
+                ),
+                // Spotlight's title and pills are the top of the grid's scroll: the cursor going
+                // up to them brings the page back to its start, where they are.
+                TOOLBAR if !compact => self.offset = 0.,
+                _ => {}
+            }
         }
         self.offset = self.offset.clamp(0., max_offset);
         let previous_pages = std::mem::take(&mut self.visible_pages);
@@ -1385,8 +1559,9 @@ impl LibraryPage {
         let mut missing = Vec::new();
         let mut opened = None;
         let mut chosen = None;
-        // 16 points between the toolbar and the grid.
-        ui.add_space(16.);
+        if compact {
+            ui.add_space(top_gap);
+        }
         ui.horizontal_top(|ui| {
             let size = vec2(grid_width, viewport);
             ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
@@ -1396,49 +1571,61 @@ impl LibraryPage {
                 let out = egui::ScrollArea::vertical()
                     .id_salt("library_grid")
                     .auto_shrink([false, false])
-                    .vertical_scroll_offset(self.offset)
-                    .show_rows(ui, card_height, rows, |ui, visible| {
-                        for row in visible {
-                            let start = row * columns;
-                            let end = (start + columns).min(total);
-                            visible_pages.insert(start / PAGE_SIZE);
-                            visible_pages.insert((end - 1) / PAGE_SIZE);
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = gap;
-                                ui.add_space(padding);
-                                for (column, slot) in self.items[start..end].iter().enumerate() {
-                                    let index = start + column;
-                                    let selected = self.cursor.is_selected(GRID, index);
-                                    match slot {
-                                        Some(item) => {
-                                            let response =
-                                                card::poster_scaled(ui, &mut cx.services.images, item, scale, selected);
-                                            if response.hovered() {
-                                                cx.services.prefetch.hover(Route::for_item(item));
-                                            }
-                                            if response.clicked() {
-                                                opened = Some(Route::for_item(item));
-                                            }
-                                            if let Some(action) =
-                                                menu::item_menu(&response, item, &cx.services.downloads)
-                                            {
-                                                chosen = Some((action, item.clone()));
-                                            }
-                                        }
-                                        None => {
-                                            let page = index / PAGE_SIZE;
-                                            if !missing.contains(&page) {
-                                                missing.push(page);
-                                            }
-                                            card::placeholder_scaled(ui, scale);
-                                        }
-                                    }
-                                }
-                            });
-                        }
+                    .vertical_scroll_offset(self.offset);
+                if compact {
+                    let out = out.show_rows(ui, card_height, rows, |ui, visible| {
+                        self.grid_rows(
+                            ui,
+                            cx,
+                            visible,
+                            columns,
+                            gap,
+                            padding,
+                            scale,
+                            &mut missing,
+                            &mut visible_pages,
+                            &mut opened,
+                            &mut chosen,
+                        );
                     });
-                self.offset = out.state.clamped_offset().y;
-                backdrop::scroll_edge(ui, &out);
+                    self.offset = out.state.clamped_offset().y;
+                    self.scroll_max = (out.content_size.y - out.inner_rect.height()).max(0.);
+                    backdrop::scroll_edge(ui, &out);
+                } else {
+                    // Spotlight: the bar's room, the title and the pills are the content's top,
+                    // drawn here so they scroll away with the page.
+                    let out = out.show_viewport(ui, |ui, viewport| {
+                        let start = ui.cursor().min.y;
+                        ui.add_space(layout::bar_room(ui.ctx()) + 16.);
+                        self.toolbar(ui, cx);
+                        ui.add_space(top_gap);
+                        let rows_top = ui.cursor().min.y - start;
+                        self.header_h = rows_top;
+                        ui.spacing_mut().item_spacing.y = gap;
+                        ui.set_min_height(rows_top + rows as f32 * pitch);
+                        let first = ((viewport.min.y - rows_top) / pitch).floor().max(0.) as usize;
+                        let last = ((((viewport.max.y - rows_top) / pitch).ceil()).max(0.) as usize + 1).min(rows);
+                        if first > 0 {
+                            ui.add_space(first as f32 * pitch);
+                        }
+                        self.grid_rows(
+                            ui,
+                            cx,
+                            first..last,
+                            columns,
+                            gap,
+                            padding,
+                            scale,
+                            &mut missing,
+                            &mut visible_pages,
+                            &mut opened,
+                            &mut chosen,
+                        );
+                    });
+                    self.offset = out.state.clamped_offset().y;
+                    self.scroll_max = (out.content_size.y - out.inner_rect.height()).max(0.);
+                    backdrop::scroll_edge(ui, &out);
+                }
             });
             if letters {
                 let current = self.current_letter(card_height, pitch);
@@ -1458,6 +1645,65 @@ impl LibraryPage {
         }
         if let Some((action, item)) = chosen {
             self.carry_out(action, &item, cx);
+        }
+    }
+
+    /// The cards of rows `rows` of the grid, in the scroll area that's drawing: what's on screen
+    /// is asked for, and what isn't there yet is put down as a placeholder (its page fetched when
+    /// the row first shows). A card's click opens it or its menu.
+    #[allow(clippy::too_many_arguments)]
+    fn grid_rows(
+        &mut self,
+        ui: &mut Ui,
+        cx: &mut PageCx,
+        rows: std::ops::Range<usize>,
+        columns: usize,
+        gap: f32,
+        padding: f32,
+        scale: f32,
+        missing: &mut Vec<usize>,
+        visible_pages: &mut HashSet<usize>,
+        opened: &mut Option<Route>,
+        chosen: &mut Option<(MenuAction, BaseItemDto)>,
+    ) {
+        let total = self.items.len();
+        for row in rows {
+            let start = row * columns;
+            let end = (start + columns).min(total);
+            if start >= end {
+                continue;
+            }
+            visible_pages.insert(start / PAGE_SIZE);
+            visible_pages.insert((end - 1) / PAGE_SIZE);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                ui.add_space(padding);
+                for (column, slot) in self.items[start..end].iter().enumerate() {
+                    let index = start + column;
+                    let selected = self.cursor.is_selected(GRID, index);
+                    match slot {
+                        Some(item) => {
+                            let response = card::poster_scaled(ui, &mut cx.services.images, item, scale, selected);
+                            if response.hovered() {
+                                cx.services.prefetch.hover(Route::for_item(item));
+                            }
+                            if response.clicked() {
+                                *opened = Some(Route::for_item(item));
+                            }
+                            if let Some(action) = menu::item_menu(&response, item, &cx.services.downloads) {
+                                *chosen = Some((action, item.clone()));
+                            }
+                        }
+                        None => {
+                            let page = index / PAGE_SIZE;
+                            if !missing.contains(&page) {
+                                missing.push(page);
+                            }
+                            card::placeholder_scaled(ui, scale);
+                        }
+                    }
+                }
+            });
         }
     }
 
@@ -1662,9 +1908,21 @@ impl Page for LibraryPage {
             self.refresh(cx);
         }
         browse::hide_on_click(&mut self.cursor, ui);
-        // 16 points over the toolbar.
-        ui.add_space(16.);
-        self.toolbar(ui, cx);
+        let compact = layout::compact(ui.ctx());
+        // Spotlight's title and pills are the top of the grid's scroll, below the floating bar's
+        // room: they go away with the page, so no band is left under a bar that slid away. A
+        // phone's toolbar and a page with nothing to scroll keep them at the top.
+        let scrolls_header = !compact && self.total.is_some_and(|total| total > 0);
+        // 16 points over the toolbar, or the title. Spotlight lays out by its own gaps.
+        if !scrolls_header {
+            ui.add_space(layout::bar_room(ui.ctx()) + 16.);
+        }
+        if !compact {
+            ui.spacing_mut().item_spacing.y = 0.;
+        }
+        if !scrolls_header {
+            self.toolbar(ui, cx);
+        }
 
         if self.total.is_none() {
             match &self.error {
@@ -1786,6 +2044,52 @@ fn values_row(ui: &mut Ui, summary: &str) -> Response {
     response
 }
 
+/// A sort or filter pill that opens a menu of `labels`, `chosen` checked. A sort says its choice;
+/// a filter says what it filters by (`name`) until it's [`Pill::filtering`], then the choice, in
+/// `brand`.
+struct Pill<'a> {
+    id: &'static str,
+    name: String,
+    labels: &'a [String],
+    chosen: usize,
+    /// A filter rather than a sort, and whether it's applied.
+    filter: bool,
+    on: bool,
+}
+
+impl<'a> Pill<'a> {
+    fn new(id: &'static str, name: String, labels: &'a [String], chosen: usize) -> Self {
+        Self {
+            id,
+            name,
+            labels,
+            chosen,
+            filter: false,
+            on: false,
+        }
+    }
+
+    fn filtering(self, on: bool) -> Self {
+        Self {
+            filter: true,
+            on,
+            ..self
+        }
+    }
+
+    /// The pill and the index of the line picked in its menu.
+    fn show(self, ui: &mut Ui, selected: bool) -> (Response, Option<usize>) {
+        let value = if self.filter && !self.on {
+            self.name.clone()
+        } else {
+            self.labels.get(self.chosen).cloned().unwrap_or_default()
+        };
+        let lines: Vec<&str> = self.labels.iter().map(String::as_str).collect();
+        let id = ui.make_persistent_id(self.id);
+        select::pill(ui, id, &self.name, &value, &lines, self.chosen, self.on, selected)
+    }
+}
+
 /// A select over `labels`, with `selected` shown: its response and the line picked. It takes no
 /// focus: the toolbar is on the page's cursor, and Enter there steps it instead.
 fn picker(
@@ -1877,14 +2181,21 @@ fn touch_columns(width: f32, padding: f32, narrowest: f32, gap: f32) -> (usize, 
     (columns, (card / POSTER_W).max(0.1))
 }
 
-/// Cards per row that fit `width`, with the toolbar's padding on both sides.
-fn columns(width: f32) -> usize {
-    let inner = (width - 2. * GRID_PADDING).max(0.);
-    (((inner + CARD_GAP) / (POSTER_W + CARD_GAP)).floor() as usize).max(1)
+/// Spotlight's cards per row across `inner` points, and how much bigger than a 150-point poster
+/// card they are to fill the row: as many as sit nearest the poster width the window asks for,
+/// [`SPOTLIGHT_CARD_W`] at a 1000-point window and up to half again as much at a wider one, so a
+/// big window shows bigger posters and no strip of it is left empty.
+fn spotlight_columns(inner: f32, window: f32) -> (usize, f32) {
+    let inner = inner.max(0.);
+    let target = SPOTLIGHT_CARD_W * layout::wide_scale(window);
+    let columns = (((inner + SPOTLIGHT_GAP) / (target + SPOTLIGHT_GAP)).round() as usize).max(1);
+    let card = (inner - SPOTLIGHT_GAP * (columns - 1) as f32) / columns as f32;
+    (columns, (card / POSTER_W).max(0.1))
 }
 
 /// Scrolls the cursor's row into view when a key moved it, keeping the scroll where the mouse
-/// left it otherwise.
+/// left it otherwise. A row above the viewport keeps `room` points above it, for the bar a scroll
+/// up brings back.
 #[allow(clippy::too_many_arguments)]
 fn scroll_to_row(
     index: usize,
@@ -1893,12 +2204,14 @@ fn scroll_to_row(
     viewport: f32,
     card_height: f32,
     pitch: f32,
+    header: f32,
     max_offset: f32,
+    room: f32,
 ) {
     let row = index / columns;
-    let top = row as f32 * pitch;
+    let top = header + row as f32 * pitch;
     if top < *offset {
-        *offset = top;
+        *offset = (top - room).max(0.);
     } else if top + card_height > *offset + viewport {
         *offset = top + card_height - viewport;
     }
@@ -1912,7 +2225,7 @@ fn item_count(total: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        GRID_PADDING, Jump, chosen, columns, item_count, jump_target, letter_of, touch_columns, year_choices, years_of,
+        Jump, chosen, item_count, jump_target, letter_of, spotlight_columns, touch_columns, year_choices, years_of,
     };
 
     #[test]
@@ -1965,15 +2278,23 @@ mod tests {
     }
 
     #[test]
-    fn the_grid_fits_as_many_posters_as_the_width_has_room_for() {
+    fn spotlight_fits_seven_posters_across_a_thousand_points_and_more_across_a_wider_window() {
+        // 1000 wide: 40 on the left, the letters' 40 and the scroll bar's 12 on the right.
+        let (columns, scale) = spotlight_columns(1000. - 40. - 40. - 12., 1000.);
+        assert_eq!(columns, 7);
+        assert!(
+            (scale * 150. - 112.).abs() < 2.,
+            "posters near 112 wide: {}",
+            scale * 150.
+        );
+        // 1920 wide fills the row with bigger posters rather than a strip of nothing.
+        let (columns, scale) = spotlight_columns(1920. - 40. - 40. - 12., 1920.);
+        assert!(columns >= 9, "{columns}");
+        assert!(scale * 150. > 150. && scale * 150. < 190., "{}", scale * 150.);
+        let used = columns as f32 * scale * 150. + (columns - 1) as f32 * 21.;
+        assert!((used - (1920. - 92.)).abs() < 0.5, "the row is full: {used}");
         // No room at all is still one column.
-        assert_eq!(columns(0.), 1);
-        assert_eq!(columns(150.), 1);
-        // Two posters and the gap between them, plus the grid's padding on both sides.
-        assert_eq!(columns(2. * 150. + 16. + 2. * GRID_PADDING), 2);
-        assert_eq!(columns(3. * 150. + 2. * 16. + 2. * GRID_PADDING), 3);
-        // A poster and a bit doesn't fit a second.
-        assert_eq!(columns(2. * 150. + 16. + 2. * GRID_PADDING - 1.), 1);
+        assert_eq!(spotlight_columns(0., 100.).0, 1);
     }
 
     #[test]

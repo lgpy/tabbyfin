@@ -4,11 +4,11 @@
 
 ## browse
 home-title = Inicio
-home-my-media = Mis medios
 home-continue-watching = Seguir viendo
 home-next-up = A continuación
 home-favorites = Favoritos
 home-latest = Novedades en { $library }
+home-details = Detalles
 library-empty = Tu servidor aún no tiene bibliotecas.
 library-title = Bibliotecas
 library-count-movies = { $count ->
@@ -84,7 +84,26 @@ search-type-to-search = Escribe en el cuadro de búsqueda para buscar.
 search-no-results = No hay resultados.
 search-movies = Películas
 search-shows = Series
-search-episodes = Episodios
+search-field-hint = Películas, series, episodios, personas
+search-recent = Búsquedas recientes
+search-recently-added = Añadido recientemente
+search-kind-all = Todo
+search-kind-titles = Películas y series
+search-kind-episodes = Episodios
+search-kind-people = Personas
+search-clear-recent = Borrar las búsquedas recientes
+favorites-films = Películas
+favorites-shows = Series
+favorites-episodes = Episodios
+favorites-see-all = Ver todo
+favorites-see-all-films = Ver todas las películas favoritas
+favorites-see-all-shows = Ver todas las series favoritas
+favorites-see-all-episodes = Ver todos los episodios favoritos
+favorites-count-shows = { $count ->
+    [one] { $count } serie
+   *[other] { $count } series
+    }
+favorites-empty = Aún no hay nada aquí. Marca una película, serie o episodio como favorito y aparecerá aquí.
 item-seasons = Temporadas
 item-in-this-collection = En esta colección
 item-playlist = Lista de reproducción
@@ -93,6 +112,12 @@ item-episode-count = { $count ->
     [one] { $count } episodio
    *[other] { $count } episodios
     }
+item-season-count = { $count ->
+    [one] { $count } temporada
+   *[other] { $count } temporadas
+    }
+item-under-way = { $count } en curso
+item-mark-watched = Marcar como visto
 item-to-watch = { $count } por ver
 item-watched = Visto
 item-no-episodes = No hay episodios en esta temporada.
@@ -192,6 +217,34 @@ item-director = Dirección
 item-writers = Guion
 item-studio = Estudio
 item-playlist-not-yours = Esta lista es de otra persona; no se puede cambiar.
+item-ends-at = Termina a las { $time }
+item-film-count = { $count ->
+    [one] { $count } película
+   *[other] { $count } películas
+    }
+item-facts-genres = Géneros
+item-facts-studio = Estudio
+item-facts-audio = Audio
+item-facts-subtitles = Subtítulos
+item-collection = Colección
+item-playlist-overline = Lista
+person-actor = Actor
+person-born = Nacido el { $date }
+person-born-in = Nacido el { $date } en { $place }
+person-in-library = En tu biblioteca · { $count }
+date-format = { $day } de { $month } de { $year }
+date-january = enero
+date-february = febrero
+date-march = marzo
+date-april = abril
+date-may = mayo
+date-june = junio
+date-july = julio
+date-august = agosto
+date-september = septiembre
+date-october = octubre
+date-november = noviembre
+date-december = diciembre
 widget-back = Atrás
 widget-cancel = Cancelar
 widget-retry = Reintentar
@@ -538,6 +591,9 @@ settings-signed-in-as = Sesión iniciada como { $user } en { $server }
 settings-key-config = { $key } en el archivo de configuración
 settings-key-config-unset = { $key } en el archivo de configuración · sin definir: { $unset }
 settings-key-profile = { $key } en tu perfil de Jellyfin
+settings-preview = Vista previa · { $name }
+settings-preview-show = Serie de ejemplo
+settings-preview-subtitle = Así se ven tus subtítulos.
 settings-reset-default = Volver al valor predeterminado
 settings-reset-default-tooltip = Volver al valor predeterminado: { $default }
 settings-on = Activado
@@ -569,6 +625,8 @@ menu-no-matches = Nada coincide con «{ $search }».
 shell-account-on = { $name } en { $server }
 shell-downloads = Descargas
 shell-add-account = Añadir cuenta…
+shell-switch-user = Cambiar de usuario
+shell-more-tabs = Más
 shell-authorise-device = Autorizar un dispositivo…
 shell-sign-out = Cerrar sesión
 
@@ -712,6 +770,22 @@ dialog-playlist-forbidden = Esta lista es de otra persona; no se puede cambiar.
 
 # Las descargas, y el aviso que la plataforma muestra de ellas (la notificación de Android).
 downloads-title = Descargas
+downloads-on-device = En este dispositivo
+downloads-delete = Eliminar
+downloads-pause = Pausar
+downloads-resume = Reanudar
+downloads-summary-space = { $count ->
+    [one] { $count } elemento
+   *[other] { $count } elementos
+    } · { $size } en este dispositivo · { $free } libres
+downloads-summary-size = { $count ->
+    [one] { $count } elemento
+   *[other] { $count } elementos
+    } · { $size } en este dispositivo
+downloads-percent = { $percent }%
+downloads-percent-left = { $percent }% · { $time }
+downloads-time-minutes = { $count } min
+downloads-time-seconds = { $count } s
 downloads-empty = Aún no hay nada descargado. Descarga una película o un episodio desde su página o su menú.
 downloads-summary-done = { $count ->
     [one] { $count } descargado, { $size }

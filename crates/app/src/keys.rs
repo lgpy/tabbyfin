@@ -38,6 +38,10 @@ pub enum Scope {
     Shell,
     /// A page with the browse cursor (`browse::Browse`).
     Browse,
+    /// A page without a cursor of its own (Settings, Downloads): Up (and Shift+Tab) leaves it for
+    /// the bar, which is how the bar is reached from there. Only those keys: egui keeps the rest
+    /// of its focus walk.
+    BarEntry,
     /// The player page.
     Player,
 }
@@ -134,6 +138,10 @@ pub const BINDINGS: &[Binding] = {
         bind(Browse, NONE, Key::Tab, Move(Move::NextSection)),
         bind(Browse, Modifiers::SHIFT, Key::Tab, Move(Move::PrevSection)),
         bind(Browse, NONE, Key::Enter, Activate),
+        // A page without a cursor of its own: the first Up into the bar, as a cursor page's is
+        // its last Up.
+        bind(BarEntry, NONE, Key::ArrowUp, Move(Move::Up)),
+        bind(BarEntry, Modifiers::SHIFT, Key::Tab, Move(Move::PrevSection)),
         // The item page's rows (`views/item/`); other pages leave these unused.
         bind(Browse, NONE, Key::W, ToggleWatched),
         bind(Browse, Modifiers::ALT, Key::ArrowUp, MoveEntryUp),

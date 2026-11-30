@@ -259,6 +259,9 @@ pub struct BaseItemDto {
     pub parent_id: Option<String>,
 
     pub overview: Option<String>,
+    /// Only present when requested with [`crate::models::ItemField::Taglines`].
+    #[serde(default, deserialize_with = "nullable")]
+    pub taglines: Vec<String>,
     pub production_year: Option<i32>,
     pub premiere_date: Option<String>,
     pub official_rating: Option<String>,
@@ -324,6 +327,10 @@ pub struct BaseItemDto {
     /// Only present when requested with [`crate::models::ItemField::Tags`].
     #[serde(default, deserialize_with = "nullable")]
     pub tags: Vec<String>,
+    /// Where it was filmed, or for a person where they were born. Only present when requested
+    /// with [`crate::models::ItemField::ProductionLocations`].
+    #[serde(default, deserialize_with = "nullable")]
+    pub production_locations: Vec<String>,
     /// Trailers on the web (usually YouTube). Only present when requested with
     /// [`crate::models::ItemField::RemoteTrailers`].
     #[serde(default, deserialize_with = "nullable")]
@@ -613,6 +620,7 @@ wire_enum!(
         RemoteTrailers = "RemoteTrailers",
         CanDelete = "CanDelete",
         CanDownload = "CanDownload",
+        ProductionLocations = "ProductionLocations",
     }
 );
 

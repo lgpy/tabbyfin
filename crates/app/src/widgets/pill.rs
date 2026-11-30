@@ -1,11 +1,13 @@
 //! A fully round pill, sunk like an inset: a tag on the item page ([`tag`] and [`icon_tag`], small
-//! and static) and a value in the library's filters ([`filter`], regular and clickable).
+//! and static), a value in the library's filters ([`filter`], regular and clickable), and
+//! Spotlight's control pills ([`control`]: 36 tall, the library's sorts and filters, a search's
+//! kinds and recent terms).
 
 use egui::accesskit::Role;
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{Align2, Color32, CornerRadius, Rect, Response, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use egui_material_icons::MaterialIcon;
-use egui_material_icons::icons::{ICON_CHECK, ICON_REMOVE};
+use egui_material_icons::icons::{ICON_CHECK, ICON_EXPAND_MORE, ICON_REMOVE};
 
 use crate::i18n::tr;
 use crate::theme::{self, text};
@@ -162,4 +164,153 @@ pub fn filter(ui: &mut Ui, label: &str, mark: Mark, highlighted: bool) -> Respon
     let galley = painter.layout_job(job);
     painter.galley(pos2(x, rect.center().y - galley.size().y / 2.), galley, color);
     response
+}
+
+/// A control pill's height and radius, and the room either side of its label: 16, or 16 and 36 where
+/// a caret follows it.
+pub const CONTROL_H: f32 = 36.;
+const CONTROL_PAD: f32 = 16.;
+const CONTROL_CARET_ROOM: f32 = 36.;
+
+/// How wide [`control`] draws `label`.
+pub fn control_width(ui: &Ui, label: &str, caret: bool) -> f32 {
+    let font = text::font(ui, "sm");
+    let text = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font, Color32::WHITE)
+        .size()
+        .x;
+    text + CONTROL_PAD + if caret { CONTROL_CARET_ROOM } else { CONTROL_PAD }
+}
+
+/// A control pill of Spotlight's pages: `inset` with a `surface_border` outline, or `brand` while
+/// it's `on` (a filter is applied, the kind is chosen), `sm` text and, where it opens a menu, a
+/// caret. `ringed` is the page's cursor on it. A click is the caller's.
+pub fn control(ui: &mut Ui, label: &str, on: bool, caret: bool, ringed: bool) -> Response {
+    control_as(ui, label, label, None, on, caret, ringed)
+}
+
+/// [`control`] named `name` to AccessKit; with a `value` it's a combo box showing it (the menu a
+/// select opens), otherwise a button.
+pub fn control_as(
+    ui: &mut Ui,
+    label: &str,
+    name: &str,
+    value: Option<&str>,
+    on: bool,
+    caret: bool,
+    ringed: bool,
+) -> Response {
+    control_with(ui, label, name, value, on, caret, ringed, Options::default())
+}
+
+/// How a control pill differs from the library's: whether egui's focus can rest on it (Tab, and
+/// Enter or Space press it), for a page without a cursor of its own (Settings), the widest
+/// it grows, its label ending in an ellipsis past that, and whether it's disabled (muted, and
+/// taking no clicks: a search kind with nothing in it).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Options {
+    pub focusable: bool,
+    pub max_width: Option<f32>,
+    pub disabled: bool,
+}
+
+/// [`control_as`] with [`Options`].
+#[allow(clippy::too_many_arguments)]
+pub fn control_with(
+    ui: &mut Ui,
+    label: &str,
+    name: &str,
+    value: Option<&str>,
+    on: bool,
+    caret: bool,
+    ringed: bool,
+    options: Options,
+) -> Response {
+    let tokens = theme::tokens_of(ui);
+    let font = text::font(ui, "sm");
+    let width = control_width(ui, label, caret).min(options.max_width.unwrap_or(f32::INFINITY));
+    let sense = if options.disabled {
+        Sense::hover()
+    } else if options.focusable {
+        Sense::click()
+    } else {
+        Sense::CLICK
+    };
+    let (rect, response) = ui.allocate_exact_size(vec2(width, CONTROL_H), sense);
+    let response = match options.disabled {
+        true => response,
+        false => crate::layout::grow(ui, response, sense),
+    };
+    response.widget_info(|| match value {
+        Some(value) => {
+            let mut info = WidgetInfo::new(Role::ComboBox);
+            info.enabled = !options.disabled && ui.is_enabled();
+            info.label = Some(name.to_owned());
+            info.current_text_value = Some(value.to_owned());
+            // A filter that's applied says so, as the `brand` fill does.
+            info.selected = on.then_some(true);
+            info
+        }
+        None if on => WidgetInfo::selected(Role::Button, true, true, name),
+        None => {
+            let mut info = WidgetInfo::labeled(Role::Button, !options.disabled, name);
+            info.enabled = !options.disabled && ui.is_enabled();
+            info
+        }
+    });
+    let hovered = response.hovered() && !options.disabled;
+    let (fill, stroke, color) = if on {
+        (
+            if hovered { tokens.brand_hover } else { tokens.brand },
+            Stroke::NONE,
+            tokens.brand_foreground,
+        )
+    } else if options.disabled {
+        (
+            tokens.inset,
+            Stroke::new(1., tokens.surface_border),
+            tokens.ink_muted.gamma_multiply(0.6),
+        )
+    } else {
+        (
+            if hovered { tokens.inset_hover } else { tokens.inset },
+            Stroke::new(1., tokens.surface_border),
+            tokens.ink,
+        )
+    };
+    shape(ui, rect, fill, stroke);
+    if ringed || ui.memory(|memory| memory.has_focus(response.id)) {
+        focus::ring(ui, rect, CONTROL_H / 2., Place::Outside);
+    }
+    let room = rect.width() - CONTROL_PAD - if caret { CONTROL_CARET_ROOM } else { CONTROL_PAD };
+    let mut job = LayoutJob::single_section(
+        label.to_owned(),
+        TextFormat {
+            font_id: font,
+            color,
+            ..Default::default()
+        },
+    );
+    job.wrap = TextWrapping::truncate_at_width(room.max(0.));
+    let galley = ui.painter().layout_job(job);
+    ui.painter().galley(
+        pos2(rect.left() + CONTROL_PAD, rect.center().y - galley.size().y / 2.),
+        galley,
+        color,
+    );
+    if caret {
+        round_button::glyph(
+            ui,
+            pos2(rect.right() - 20., rect.center().y),
+            ICON_EXPAND_MORE,
+            18.,
+            color,
+        );
+    }
+    if options.disabled {
+        response
+    } else {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    }
 }

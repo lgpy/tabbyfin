@@ -45,6 +45,52 @@ fn row(cards: usize) -> Harness<'static, ()> {
     harness
 }
 
+/// A shelf with *See all*: its link sits to the left of the paging arrows, in the title's row.
+#[test]
+fn see_all_sits_before_the_arrows() {
+    let mut harness = Harness::builder()
+        .with_size(SIZE)
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .with_context_setup(|ctx| {
+            egui_material_icons::initialize(ctx);
+            crate::theme::apply(ctx, &crate::config::Config::default());
+        })
+        .build_ui(|ui| {
+            let mut opened = false;
+            shelf::shelf_see_all(
+                ui,
+                "favorites",
+                "Films",
+                shelf::SeeAll {
+                    label: "See all",
+                    name: "See all films",
+                    opened: &mut opened,
+                    selected: false,
+                },
+                12.,
+                8.,
+                shelf::PADDING,
+                |ui| {
+                    for index in 0..12 {
+                        ui.label(format!("card {index}"));
+                    }
+                },
+            );
+        });
+    harness.step();
+    harness.step();
+    let see_all = harness.get_by_label("See all films").rect();
+    let next = harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Scroll right")
+        .rect();
+    assert!(
+        see_all.right() <= next.left(),
+        "See all at {see_all:?} sits left of the arrow at {next:?}"
+    );
+    assert!((see_all.center().y - next.center().y).abs() < 2., "on the same line");
+}
+
 /// How far the row has scrolled left of where it started: the cards are laid out without the
 /// row's offset, so the first one moves as it scrolls.
 fn offset(harness: &Harness<'static>, start: f32) -> f32 {

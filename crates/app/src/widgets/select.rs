@@ -19,8 +19,8 @@ use egui_material_icons::icons::ICON_ARROW_DROP_DOWN;
 
 use crate::keys;
 use crate::theme::{self, text};
-use crate::widgets::focus;
 use crate::widgets::popup::{Entry, Opened, PopupMenu};
+use crate::widgets::{focus, pill};
 
 /// The caret's size, and the room left and right of the name and caret.
 const CARET: f32 = 16.;
@@ -42,6 +42,64 @@ pub fn select(
     let current = labels.get(selected).copied().unwrap_or_default();
     let size = vec2(width, ui.spacing().interact_size.y);
     let response = button(ui, size, current, name, focusable);
+    menu(ui, id, name, labels, selected, response)
+}
+
+/// A select as a Spotlight control pill ([`pill::control_as`]): `value` is what it says (the
+/// chosen name, or what the filter is called while nothing is chosen), `on` makes it `brand` while
+/// a filter is applied, and `ringed` is the page's cursor on it. It takes no focus: the pages
+/// with pills have a cursor, and Enter there steps it instead.
+#[allow(clippy::too_many_arguments)]
+pub fn pill(
+    ui: &mut Ui,
+    id: Id,
+    name: &str,
+    value: &str,
+    labels: &[&str],
+    selected: usize,
+    on: bool,
+    ringed: bool,
+) -> (Response, Option<usize>) {
+    pill_with(
+        ui,
+        id,
+        name,
+        value,
+        labels,
+        selected,
+        on,
+        ringed,
+        pill::Options::default(),
+    )
+}
+
+/// [`pill`] with [`pill::Options`]: Settings' pickers take egui's focus and stay within a width.
+#[allow(clippy::too_many_arguments)]
+pub fn pill_with(
+    ui: &mut Ui,
+    id: Id,
+    name: &str,
+    value: &str,
+    labels: &[&str],
+    selected: usize,
+    on: bool,
+    ringed: bool,
+    options: pill::Options,
+) -> (Response, Option<usize>) {
+    let response = pill::control_with(ui, value, name, Some(value), on, true, ringed, options);
+    menu(ui, id, name, labels, selected, response)
+}
+
+/// `response`'s menu of `labels`, opened by a click, with `selected` checked: the line picked.
+fn menu(
+    ui: &mut Ui,
+    id: Id,
+    name: &str,
+    labels: &[&str],
+    selected: usize,
+    response: Response,
+) -> (Response, Option<usize>) {
+    let width = response.rect.width();
     let by_pointer = response.is_pointer_button_down_on() || response.hovered();
     // The box keeps egui's focus while its menu is open, so Enter or Space there would also
     // click it: those are the menu's, to pick a row, not the box's, to close it.
@@ -76,6 +134,16 @@ pub fn select(
 /// The select's box alone, `size` big, showing `value`; `name` is what AccessKit calls it. For
 /// a page that opens and draws its own menu from it.
 pub fn button(ui: &mut Ui, size: Vec2, value: &str, name: &str, focusable: bool) -> Response {
+    boxed(ui, size, value, name, focusable, false)
+}
+
+/// [`button`] frosted, as the hero's actions are: the item page's version picker, in the row
+/// under its hero.
+pub fn frosted(ui: &mut Ui, size: Vec2, value: &str, name: &str, focusable: bool) -> Response {
+    boxed(ui, size, value, name, focusable, true)
+}
+
+fn boxed(ui: &mut Ui, size: Vec2, value: &str, name: &str, focusable: bool, over_picture: bool) -> Response {
     let sense = if focusable { Sense::click() } else { Sense::CLICK };
     let (rect, response) = ui.allocate_exact_size(size, sense);
     let response = crate::layout::grow(ui, response, sense);
@@ -87,18 +155,19 @@ pub fn button(ui: &mut Ui, size: Vec2, value: &str, name: &str, focusable: bool)
         info
     });
     // Sunk like a text field: `inset` with the field's outline, which darkens under the pointer
-    // as a field's does. The keyboard gets the shared ring.
+    // as a field's does. Frosted instead where the caller's row is a hero's.
     let tokens = theme::tokens_of(ui);
-    let outline = if response.hovered() {
-        tokens.ink_muted
-    } else {
-        tokens.surface_border
+    let (fill, outline) = match (over_picture, response.hovered()) {
+        (false, false) => (tokens.inset, tokens.surface_border),
+        (false, true) => (tokens.inset, tokens.ink_muted),
+        (true, false) => (crate::widgets::button::frost(tokens), tokens.surface_border),
+        (true, true) => (tokens.surface, tokens.ink_muted),
     };
     let radius = tokens.radius_control;
     ui.painter().rect(
         rect,
         CornerRadius::same(radius),
-        tokens.inset,
+        fill,
         Stroke::new(1., outline),
         StrokeKind::Inside,
     );

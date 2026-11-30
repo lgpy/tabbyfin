@@ -1,5 +1,5 @@
-//! The user's libraries as a page of their own: the phone's bottom bar leads here, where the
-//! desktop has Home's *My Media* row. Each library is a [`library_banner`] as wide as its column,
+//! The user's libraries as a page of their own: the phone's bottom bar leads here (a desktop's
+//! bar has a tab per library). Each library is a [`library_banner`] as wide as its column,
 //! one column on a phone and more where the window has room, with how much it holds under its
 //! name once the server has counted it.
 
@@ -92,6 +92,8 @@ impl Page for LibrariesPage {
         let side = layout::side(ui.ctx());
         let mut opened = None;
         let area = egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            // Spotlight's bar's room, at the top of the content so it scrolls away with it.
+            ui.add_space(layout::bar_room(ui.ctx()));
             egui::Frame::NONE
                 .inner_margin(egui::Margin {
                     left: side as i8,

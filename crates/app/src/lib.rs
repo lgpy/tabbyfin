@@ -23,6 +23,7 @@ mod keys;
 mod layout;
 mod live;
 mod local_queue;
+mod localtime;
 mod markers;
 mod motion;
 mod nav;

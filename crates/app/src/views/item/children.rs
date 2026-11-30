@@ -14,8 +14,8 @@ use egui::{Layout, Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use jellyfin::models::{BaseItemDto, BaseItemKind};
 
 use super::{
-    Asked, BIG_CARD_GAP, BIG_CARD_SCALE, CHILDREN, COMPACT_CARD_GAP, COMPACT_SEASON_SCALE, EPISODES, EntryAction,
-    ItemData, OpenSeason, SECTION_GAP,
+    Asked, BIG_CARD_GAP, BIG_CARD_SCALE, COMPACT_CARD_GAP, COMPACT_SEASON_SCALE, EntryAction, ItemData, OpenSeason,
+    SECTION_GAP, SPOTLIGHT_POSTER_GAP, SPOTLIGHT_POSTER_SCALE,
 };
 use crate::browse::Cursor;
 use crate::downloads::Downloads;
@@ -57,13 +57,18 @@ pub(super) fn heading(ui: &mut Ui, title: &str) -> Rect {
 }
 
 /// How many children a row of `available` points holds: a series' season rows, or a
-/// collection's poster cards at [`BIG_CARD_SCALE`], [`BIG_CARD_GAP`] apart.
-pub(super) fn grid_columns(kind: BaseItemKind, available: f32) -> usize {
+/// collection's poster cards at [`BIG_CARD_SCALE`] ([`SPOTLIGHT_POSTER_SCALE`] on Spotlight's
+/// pages), [`BIG_CARD_GAP`] apart ([`SPOTLIGHT_POSTER_GAP`]).
+pub(super) fn grid_columns(kind: BaseItemKind, available: f32, compact: bool) -> usize {
     if kind == BaseItemKind::Series {
         return media_row::season_columns(available);
     }
-    let card = POSTER_W * BIG_CARD_SCALE;
-    (((available + BIG_CARD_GAP) / (card + BIG_CARD_GAP)).floor() as usize).max(1)
+    let (scale, gap) = match compact {
+        true => (BIG_CARD_SCALE, BIG_CARD_GAP),
+        false => (SPOTLIGHT_POSTER_SCALE, SPOTLIGHT_POSTER_GAP),
+    };
+    let card = POSTER_W * scale;
+    (((available + gap) / (card + gap)).floor() as usize).max(1)
 }
 
 /// `rect` with `gap` points added above it, for a scroll that leaves the section's gap.
@@ -92,6 +97,7 @@ pub(super) fn seasons(
     data: &ItemData,
     columns: usize,
     open: Option<&str>,
+    section: usize,
     cursor: &mut Cursor,
     images: &mut ImageCache,
     downloads: &Downloads,
@@ -109,7 +115,7 @@ pub(super) fn seasons(
             ui.spacing_mut().item_spacing.x = gap;
             for (column, season) in children.iter().enumerate() {
                 let index = row * columns + column;
-                let selected = cursor.is_selected(CHILDREN, index);
+                let selected = cursor.is_selected(section, index);
                 let response = media_row::season(
                     ui,
                     images,
@@ -152,27 +158,36 @@ fn season_line(season: &BaseItemDto) -> String {
 /// A collection's items as poster cards in rows of `columns`, opening their pages, with the
 /// item menu. Returns the row holding the cursor, for the page to scroll into view with its
 /// heading.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn posters(
     ui: &mut Ui,
     data: &ItemData,
     columns: usize,
+    section: usize,
     cursor: &mut Cursor,
     images: &mut ImageCache,
     downloads: &Downloads,
     asked: &mut Asked,
 ) -> Option<Rect> {
     let columns = columns.max(1);
+    let (scale, gap) = match crate::layout::compact(ui.ctx()) {
+        true => (BIG_CARD_SCALE, BIG_CARD_GAP),
+        false => (SPOTLIGHT_POSTER_SCALE, SPOTLIGHT_POSTER_GAP),
+    };
     let selected_row = cursor
         .selected()
-        .filter(|position| position.section == CHILDREN)
+        .filter(|position| position.section == section)
         .map(|position| position.index / columns);
     let mut row_rect = None;
     for (row, children) in data.children.chunks(columns).enumerate() {
+        if row > 0 {
+            ui.add_space(gap);
+        }
         let drawn = ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = BIG_CARD_GAP;
+            ui.spacing_mut().item_spacing.x = gap;
             for (column, child) in children.iter().enumerate() {
-                let selected = cursor.is_selected(CHILDREN, row * columns + column);
-                let response = card::poster_scaled(ui, images, child, BIG_CARD_SCALE, selected);
+                let selected = cursor.is_selected(section, row * columns + column);
+                let response = card::poster_scaled(ui, images, child, scale, selected);
                 if response.hovered() {
                     asked.hovered = Some(Route::for_item(child));
                 }
@@ -187,7 +202,6 @@ pub(super) fn posters(
         if selected_row == Some(row) {
             row_rect = Some(drawn.response.rect);
         }
-        ui.add_space(BIG_CARD_GAP);
     }
     row_rect
 }
@@ -264,6 +278,44 @@ fn row(
     let len = items.len();
     let selected = cursor.is_selected(section, index);
     let phone = !playlist && crate::layout::compact(ui.ctx());
+    // Spotlight's playlist entry: its place, poster, name, runtime and handles, rather than the
+    // full row's picture and synopsis. A phone keeps its rows as they are.
+    if playlist && !crate::layout::compact(ui.ctx()) {
+        let moves = Handles {
+            up: index > 0,
+            down: index + 1 < len,
+        };
+        let response = media_row::entry(ui, images, item, index + 1, &entry_detail(item), Some(moves), selected);
+        if index == 0 {
+            drawn.first = Some(response.row.rect);
+        }
+        if selected {
+            drawn.selected = Some(response.row.rect);
+        }
+        if response.row.hovered() {
+            asked.hovered = Some(Route::for_item(item));
+        }
+        if let Some(handle) = response.handle {
+            let action = match handle {
+                Handle::Up => EntryAction::Up,
+                Handle::Down => EntryAction::Down,
+                Handle::Remove => EntryAction::Remove,
+            };
+            asked.entry = Some((index, action));
+        } else if response.watched.clicked() {
+            asked.played = Some((item.id.clone(), !is_played(item)));
+        } else if response.row.clicked() {
+            asked.open = Some(Route::for_item(item));
+        }
+        if let Some(action) = menu::item_menu_in(&response.row, item, downloads, true) {
+            if matches!(action, menu::MenuAction::PlayFromHere) {
+                asked.play_from_here = Some(items[index..].to_vec());
+            } else {
+                asked.menu = Some((action, item.clone()));
+            }
+        }
+        return;
+    }
     let (heading, detail) = if phone { phone_row_text(item) } else { row_text(item) };
     // An unwatched episode's summary waits behind spoiler protection, as its picture does.
     let overview = item
@@ -359,6 +411,25 @@ fn phone_row_text(item: &BaseItemDto) -> (String, String) {
     (heading, item.run_time_ticks.map(runtime_text).unwrap_or_default())
 }
 
+/// A playlist entry's line under its name: its year and its genres (`2013 · Drama, Romance`),
+/// or its episode label for an episode.
+fn entry_detail(item: &BaseItemDto) -> String {
+    let mut parts = Vec::new();
+    if item.kind == BaseItemKind::Episode {
+        let label = episode_label(item);
+        if !label.is_empty() {
+            parts.push(label);
+        }
+    } else if let Some(year) = item.production_year {
+        parts.push(year.to_string());
+    }
+    let genres = item.genres.iter().take(2).cloned().collect::<Vec<_>>().join(", ");
+    if !genres.is_empty() {
+        parts.push(genres);
+    }
+    parts.join(" · ")
+}
+
 /// A phone's seasons: a shelf of their posters, the open one ringed in `brand` with its name in
 /// `brand`, each with how many episodes are left under its name. A tap opens a season's
 /// episodes under the shelf; a long press gives the item menu. Returns the shelf's rectangle.
@@ -367,6 +438,7 @@ pub(super) fn season_shelf(
     ui: &mut Ui,
     data: &ItemData,
     open: Option<&str>,
+    section: usize,
     moved: bool,
     cursor: &mut Cursor,
     images: &mut ImageCache,
@@ -383,7 +455,7 @@ pub(super) fn season_shelf(
         0.,
         |ui| {
             for (index, season) in data.children.iter().enumerate() {
-                let selected = cursor.is_selected(CHILDREN, index);
+                let selected = cursor.is_selected(section, index);
                 let response = season_card(ui, images, season, size, open == Some(season.id.as_str()), selected);
                 if selected && moved {
                     response.scroll_to_me(None);
@@ -480,10 +552,12 @@ pub(super) struct Band {
 /// The open season's episodes under the seasons: the season's name, then its episodes as rows
 /// in rows of `columns`,
 /// the mascot while they load or a line when there are none.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn episodes_band(
     ui: &mut Ui,
     open: &OpenSeason,
     columns: usize,
+    section: usize,
     cursor: &mut Cursor,
     images: &mut ImageCache,
     downloads: &Downloads,
@@ -507,7 +581,7 @@ pub(super) fn episodes_band(
         Load::Loaded(episodes) if !episodes.is_empty() => {
             let stagger = animations.then(|| motion::appear(&ctx, ("season-rows", open.id.as_str())));
             let drawn = rows(
-                ui, episodes, EPISODES, false, columns, stagger, cursor, images, downloads, asked,
+                ui, episodes, section, false, columns, stagger, cursor, images, downloads, asked,
             );
             (drawn.first, drawn.selected)
         }
@@ -528,7 +602,7 @@ pub(super) fn episodes_band(
 
 /// A note where the episodes go, at least a row's height: the page's loader (the mascot in its
 /// glow) while they load, or a message (`widgets::state`).
-fn band_note(ui: &mut Ui, message: &str, loading: bool) -> Rect {
+pub(super) fn band_note(ui: &mut Ui, message: &str, loading: bool) -> Rect {
     ui.allocate_ui_with_layout(
         vec2(ui.available_width(), LANDSCAPE_H),
         Layout::top_down(egui::Align::Center),

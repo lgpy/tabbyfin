@@ -33,7 +33,7 @@
 //! network, and one that's downloading when the phone leaves Wi-Fi stops and puts its item back
 //! at the front of the queue, to resume from its `.part`.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io::{SeekFrom, Write};
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
@@ -276,6 +276,10 @@ struct Queue {
     /// At most [`MAX_TRANSFERS`].
     workers: Vec<Worker>,
     next_worker: usize,
+    /// Each item's transfer generation, counted afresh as a worker takes it and as one is
+    /// stopped: a report from a transfer that was stopped, paused or queued again since carries
+    /// the generation it started at, and the entry it would have touched no longer hears it.
+    generations: HashMap<String, u64>,
     /// The workers are waiting for an unmetered network.
     held: bool,
     /// When the platform's notice last heard of the downloads, to tell it at most every
@@ -392,19 +396,51 @@ impl Queue {
         notice(self.activity().as_ref());
     }
 
+    /// Puts `item` back at the front of the queue for worker `id`, which is waiting for Wi-Fi
+    /// again. Only a worker still on the list has an item to hand back: a Pause or a Cancel took
+    /// the others off it, and settled the item themselves — its Resume starts afresh, so putting
+    /// it back here would leave two copies waiting for one download.
+    fn return_to_waiting(&mut self, id: usize, item: BaseItemDto) -> bool {
+        if self.worker(id).is_none() {
+            return false;
+        }
+        self.waiting.push_front(item);
+        self.tell(true);
+        true
+    }
+
     fn worker(&mut self, id: usize) -> Option<&mut Worker> {
         self.workers.iter_mut().find(|worker| worker.id == id)
     }
 
-    /// The next item for worker `id`, or `None` when nothing waits, in which case the worker
-    /// is gone from the list at once: [`Downloads::start_transfers`] counting it while it
-    /// winds down would leave an item queued after it with no worker.
-    fn take(&mut self, id: usize) -> Option<BaseItemDto> {
+    /// Gives `item_id`'s next transfer a generation of its own, so reports from the one before
+    /// it (stopped, paused, queued again) are told apart from its own.
+    fn next_generation(&mut self, item_id: &str) -> u64 {
+        let generation = self.generations.entry(item_id.to_owned()).or_insert(0);
+        *generation += 1;
+        *generation
+    }
+
+    /// Whether `generation`, a transfer's, is still the one `item_id` is on: a stop, a pause or a
+    /// fresh queueing has given the item a newer one.
+    fn current_generation(&self, item_id: &str, generation: u64) -> bool {
+        self.generations.get(item_id).copied() == Some(generation)
+    }
+
+    /// The next item for worker `id` and the generation of the transfer that takes it, or `None`
+    /// when nothing waits, in which case the worker is gone from the list at once:
+    /// [`Downloads::start_transfers`] counting it while it winds down would leave an item queued
+    /// after it with no worker. A worker taken off the list (a Pause removed it) claims nothing:
+    /// the item it would have taken stays waiting for the worker that replaces it.
+    fn take(&mut self, id: usize) -> Option<(BaseItemDto, u64)> {
+        // A worker taken off the list claims nothing.
+        self.worker(id)?;
         let Some(item) = self.waiting.pop_front() else {
             self.workers.retain(|worker| worker.id != id);
             self.tell(true);
             return None;
         };
+        let generation = self.next_generation(&item.id);
         if let Some(worker) = self.worker(id) {
             worker.current = Some(Current {
                 item_id: item.id.clone(),
@@ -414,7 +450,7 @@ impl Queue {
             });
         }
         self.tell(true);
-        Some(item)
+        Some((item, generation))
     }
 }
 
@@ -440,10 +476,21 @@ struct Reporter {
     updates: task::Sender<Update>,
     queue: Arc<Mutex<Queue>>,
     worker: usize,
+    /// The item the transfer is on and the generation it took it at: once the item is stopped,
+    /// paused or queued again, `next_generation` gives it a newer one and this transfer's reports
+    /// are dropped rather than landing in an entry that isn't theirs any more.
+    item_id: String,
+    generation: u64,
 }
 
 impl Reporter {
     fn send(&self, mut update: Update) {
+        let mut queue = lock(&self.queue);
+        // A transfer that was stopped, paused or replaced is off the queue's list (or its item is
+        // on a newer generation): what it reports as it ends has nothing to say about the entry.
+        if queue.worker(self.worker).is_none() || !queue.current_generation(&self.item_id, self.generation) {
+            return;
+        }
         if let Update::Progress { done, total, .. } = &mut update {
             // A total the bytes have passed was wrong (`PlaybackInfo`'s size, with the server
             // saying none of its own): the transfer has no total to show, rather than a bar
@@ -453,13 +500,13 @@ impl Reporter {
             }
         }
         if let Update::Progress { done, total, .. } = &update {
-            let mut queue = lock(&self.queue);
             if let Some(current) = queue.worker(self.worker).and_then(|worker| worker.current.as_mut()) {
                 current.done = *done;
                 current.total = *total;
             }
             queue.tell(false);
         }
+        drop(queue);
         let _ = self.updates.send(update);
     }
 }
@@ -710,12 +757,16 @@ impl Downloads {
         }
     }
 
-    /// Stops a transfer and deletes what it wrote. For a finished download that's
-    /// [`Downloads::remove`].
-    pub fn cancel(&mut self, item_id: &str) {
+    /// Takes `item_id` out of the queue and stops its transfer, if one is running. The item gets
+    /// a new transfer generation either way, so a stopped transfer's reports (its progress, its
+    /// failure, a finish that lands as it winds down) are no longer the entry's. A worker that
+    /// hasn't kept its abort handle yet is off the list all the same, and claims nothing when it
+    /// runs: `Queue::take` finds it gone.
+    fn stop_transfer(&mut self, item_id: &str) {
         let abort = {
             let mut queue = lock(&self.queue);
             queue.waiting.retain(|item| item.id != item_id);
+            queue.next_generation(item_id);
             let running = queue.workers.iter().position(|worker| {
                 worker
                     .current
@@ -728,8 +779,67 @@ impl Downloads {
         if let Some(abort) = abort {
             abort.abort();
         }
+    }
+
+    /// Stops a transfer and deletes what it wrote. For a finished download that's
+    /// [`Downloads::remove`].
+    pub fn cancel(&mut self, item_id: &str) {
+        self.stop_transfer(item_id);
         self.entries.retain(|entry| entry.item.id != item_id);
         delete_dir(item_dir(&self.account, item_id));
+        self.save();
+    }
+
+    /// Stops a queued or running download but keeps what it wrote, for [`Downloads::resume_item`]
+    /// to carry on from; the queue leaves it alone meanwhile. A transfer that had already put its
+    /// file in place (the rename committed, its `Update::Done` still on its way) settles as
+    /// finished: pausing it would strand a whole file as paused, and Resume would start it again.
+    pub fn pause_item(&mut self, item_id: &str) {
+        let pausable = self.entries.iter().any(|entry| {
+            entry.item.id == item_id && matches!(entry.state, DownloadState::Queued | DownloadState::Downloading { .. })
+        });
+        if !pausable {
+            return;
+        }
+        self.stop_transfer(item_id);
+        let finished = finished(&item_dir(&self.account, item_id));
+        if let Some(entry) = self.entry_mut(item_id) {
+            match finished {
+                Some(done) => {
+                    entry.state = DownloadState::Done { size: done.size };
+                    entry.poster = done.poster;
+                }
+                None => entry.state = DownloadState::Paused,
+            }
+        }
+        self.save();
+    }
+
+    /// Queues a paused download again, from where it stopped. A transfer that had already put its
+    /// file in place while the pause settled (the rename landed after the pause looked) settles as
+    /// finished here rather than starting over from nothing.
+    pub fn resume_item(&mut self, item_id: &str) {
+        let Some(entry) = self.entries.iter_mut().find(|entry| entry.item.id == item_id) else {
+            return;
+        };
+        if entry.state != DownloadState::Paused {
+            return;
+        }
+        if let Some(done) = finished(&item_dir(&self.account, item_id)) {
+            entry.state = DownloadState::Done { size: done.size };
+            entry.poster = done.poster;
+            self.save();
+            return;
+        }
+        entry.state = DownloadState::Queued;
+        let item = entry.item.clone();
+        {
+            // Its old transfer may have put it back in the queue as it wound down: it waits once.
+            let mut queue = lock(&self.queue);
+            if !queue.waiting.iter().any(|waiting| waiting.id == item_id) {
+                queue.waiting.push_back(item);
+            }
+        }
         self.save();
     }
 
@@ -761,6 +871,25 @@ impl Downloads {
     /// The queue in order, finished downloads included, for a Downloads page.
     pub fn entries(&self) -> impl Iterator<Item = (&BaseItemDto, &DownloadState)> {
         self.entries.iter().map(|entry| (&entry.item, &entry.state))
+    }
+
+    /// An entry in `state`, as if it had been queued and got there: the Downloads page's tests.
+    #[cfg(test)]
+    pub(crate) fn seed(&mut self, item: BaseItemDto, state: DownloadState) {
+        self.entries.push(Entry {
+            item,
+            state,
+            poster: None,
+        });
+    }
+
+    /// How many bytes the disk the downloads go to has free, for the Downloads page. `None` where
+    /// the platform can't say. The account's folder may not exist yet, so the nearest one that
+    /// does is asked.
+    pub fn free_space(&self) -> Option<u64> {
+        let dir = account_dir(&self.account);
+        let existing = dir.ancestors().find(|ancestor| ancestor.exists())?;
+        fs4::available_space(existing).ok()
     }
 
     /// The poster saved with the item's download (`primary.<ext>`), for a page drawing it
@@ -844,6 +973,17 @@ impl Downloads {
         for update in updates {
             match update {
                 Update::Expanded(items) => self.queue(items),
+                // A transfer paused or cancelled a moment ago may still have reports on their
+                // way, and a finished one's can land after it settled: none of them turns the row
+                // back — not its progress, and not a failure from the transfer that was stopped.
+                Update::Started { item_id }
+                | Update::Waiting { item_id }
+                | Update::Progress { item_id, .. }
+                | Update::Failed { item_id, .. }
+                    if matches!(
+                        self.state(&item_id),
+                        Some(DownloadState::Paused | DownloadState::Done { .. })
+                    ) => {}
                 Update::Started { item_id } => {
                     if let Some(entry) = self.entry_mut(&item_id) {
                         let total = source_size(&entry.item);
@@ -1325,17 +1465,19 @@ async fn work(
             }
             set_held(&queue, false);
         }
-        let Some(item) = lock(&queue).take(id) else {
+        let Some((item, generation)) = lock(&queue).take(id) else {
             return;
         };
-        let _ = updates.send(Update::Started {
-            item_id: item.id.clone(),
-        });
         let reporter = Reporter {
             updates: updates.clone(),
             queue: queue.clone(),
             worker: id,
+            item_id: item.id.clone(),
+            generation,
         };
+        reporter.send(Update::Started {
+            item_id: item.id.clone(),
+        });
         let dir = item_dir(&account, &item.id);
         let failed = tokio::select! {
             failed = transfer(client.clone(), item.clone(), dir, &reporter) => failed,
@@ -1363,10 +1505,12 @@ async fn work(
             }
         };
         if off_wifi {
-            tracing::info!(item = %item.name, "off Wi-Fi: the download waits");
             let item_id = item.id.clone();
-            lock(&queue).waiting.push_front(item);
-            let _ = updates.send(Update::Waiting { item_id });
+            let requeued = lock(&queue).return_to_waiting(id, item);
+            if requeued {
+                tracing::info!(item = %item_id, "off Wi-Fi: the download waits");
+                reporter.send(Update::Waiting { item_id });
+            }
         }
         let mut queue = lock(&queue);
         if let Some(worker) = queue.worker(id) {
@@ -2551,6 +2695,174 @@ mod tests {
         assert_eq!(downloads.state("series"), None);
     }
 
+    /// A pause landing after the transfer put its file in place (the rename done, its `Done`
+    /// report still on the way) settles as a finished download: the file is whole, so it mustn't
+    /// sit as paused and start over from nothing on Resume.
+    #[test]
+    fn a_pause_after_the_rename_settles_as_done() {
+        let _config = ConfigDir::new("downloads-pause-after-rename");
+        finished_download(item_json(ITEM));
+        let ctx = egui::Context::default();
+        let mut downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &ctx, false);
+        // The index says it was still running when the pause came.
+        downloads.seed(
+            item(ITEM),
+            DownloadState::Downloading {
+                done: 5,
+                total: Some(5),
+            },
+        );
+        downloads.pause_item(ITEM);
+        assert_eq!(downloads.state(ITEM), Some(DownloadState::Done { size: 5 }));
+        // A report of the transfer's still on its way can't turn the row back to downloading.
+        let _ = downloads.updates_from.send(Update::Progress {
+            item_id: ITEM.to_owned(),
+            done: 4,
+            total: Some(5),
+        });
+        downloads.tick();
+        assert_eq!(downloads.state(ITEM), Some(DownloadState::Done { size: 5 }));
+    }
+
+    /// A worker a Pause took off the queue claims nothing: the next item waits for the worker
+    /// that replaces it instead of being handed to a transfer that's gone.
+    #[test]
+    fn a_removed_worker_takes_no_item() {
+        let _config = ConfigDir::new("downloads-worker-removed");
+        let queue = std::sync::Arc::new(Mutex::new(Queue::default()));
+        {
+            let mut queue = lock(&queue);
+            queue.waiting.push_back(item(ITEM));
+            queue.workers.push(Worker {
+                id: 1,
+                abort: None,
+                current: None,
+            });
+            // The Pause removed the worker while it was between items.
+            queue.workers.clear();
+        }
+        let mut queue = lock(&queue);
+        assert!(queue.take(1).is_none());
+        assert_eq!(queue.waiting.len(), 1, "the item stays waiting");
+    }
+
+    /// A worker a Pause or a Cancel took off the queue can't hand its item back: the item was
+    /// settled by the pause, and a resume queues it afresh, so two copies must never wait.
+    #[test]
+    fn a_removed_worker_hands_nothing_back() {
+        let _config = ConfigDir::new("downloads-worker-return");
+        let mut queue = Queue::default();
+        queue.workers.push(Worker {
+            id: 1,
+            abort: None,
+            current: None,
+        });
+        assert!(queue.return_to_waiting(1, item(ITEM)));
+        assert_eq!(queue.waiting.len(), 1, "the worker waiting for Wi-Fi keeps its item");
+        // The Pause took the worker off the list while its transfer was ending.
+        queue.workers.clear();
+        assert!(!queue.return_to_waiting(1, item(ITEM)));
+        assert_eq!(queue.waiting.len(), 1, "no second copy of the item");
+    }
+
+    /// A paused download ignores a failure its stopped transfer still had on the way, and resumes
+    /// into one queue entry, settled as done when its file did land.
+    #[test]
+    fn a_paused_download_ignores_its_transfers_last_words() {
+        let _config = ConfigDir::new("downloads-pause-late");
+        let ctx = egui::Context::default();
+        let mut downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &ctx, false);
+        downloads.seed(
+            item(ITEM),
+            DownloadState::Downloading {
+                done: 3,
+                total: Some(5),
+            },
+        );
+        downloads.pause_item(ITEM);
+        assert_eq!(downloads.state(ITEM), Some(DownloadState::Paused));
+        // What the transfer it stopped reports as it ends: none of it turns the row back.
+        let _ = downloads.updates_from.send(Update::Failed {
+            item_id: ITEM.to_owned(),
+            message: "connection reset".into(),
+        });
+        let _ = downloads.updates_from.send(Update::Progress {
+            item_id: ITEM.to_owned(),
+            done: 4,
+            total: Some(5),
+        });
+        assert!(downloads.tick().is_empty(), "no failure notice");
+        assert_eq!(downloads.state(ITEM), Some(DownloadState::Paused));
+
+        // Its file did land after all, as the pause looked: resuming settles it as done.
+        finished_download(item_json(ITEM));
+        downloads.resume_item(ITEM);
+        assert_eq!(downloads.state(ITEM), Some(DownloadState::Done { size: 5 }));
+        assert!(lock(&downloads.queue).waiting.is_empty(), "nothing queued again");
+    }
+
+    /// A transfer's reports after its item was paused and its Resume queued it again can't touch
+    /// the entry: the stopped transfer's generation is no longer the item's, so its progress, its
+    /// failure and a finish that lands as it ends are all dropped, leaving the queued download as
+    /// it was (rather than stuck "downloading" with nothing behind it, or failed).
+    #[test]
+    fn a_stopped_transfers_reports_are_ignored_after_a_resume() {
+        let _config = ConfigDir::new("downloads-resume-reports");
+        let ctx = egui::Context::default();
+        let mut downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &ctx, false);
+        downloads.seed(
+            item(ITEM),
+            DownloadState::Downloading {
+                done: 1,
+                total: Some(5),
+            },
+        );
+        // A worker on the item whose abort handle isn't kept yet (the moment between spawning it
+        // and its handle reaching the queue's list), reporting the way a transfer's does.
+        let reporter = {
+            let mut queue = lock(&downloads.queue);
+            queue.waiting.push_back(item(ITEM));
+            queue.workers.push(Worker {
+                id: 9,
+                abort: None,
+                current: None,
+            });
+            let (_, generation) = queue.take(9).expect("the worker takes the item");
+            Reporter {
+                updates: downloads.updates_from.clone(),
+                queue: downloads.queue.clone(),
+                worker: 9,
+                item_id: ITEM.to_owned(),
+                generation,
+            }
+        };
+        downloads.pause_item(ITEM);
+        assert_eq!(downloads.state(ITEM), Some(DownloadState::Paused));
+        downloads.resume_item(ITEM);
+        assert_eq!(downloads.state(ITEM), Some(DownloadState::Queued));
+
+        reporter.send(Update::Progress {
+            item_id: ITEM.to_owned(),
+            done: 4,
+            total: Some(5),
+        });
+        reporter.send(Update::Failed {
+            item_id: ITEM.to_owned(),
+            message: "connection reset".into(),
+        });
+        reporter.send(Update::Done {
+            item_id: ITEM.to_owned(),
+            size: 5,
+            poster: None,
+        });
+        assert!(downloads.tick().is_empty(), "no failure or finish notice");
+        assert_eq!(
+            downloads.state(ITEM),
+            Some(DownloadState::Queued),
+            "the queued download is untouched by the stopped transfer"
+        );
+    }
+
     #[test]
     fn find_local_only_sees_a_finished_file() {
         let _config = ConfigDir::new("downloads-find");
@@ -2694,10 +3006,20 @@ mod tests {
     fn progress_past_the_total_has_no_total() {
         let ctx = egui::Context::default();
         let (updates, mut reports) = task::channel(&ctx);
+        let mut queue = Queue::default();
+        queue.workers.push(Worker {
+            id: 0,
+            abort: None,
+            current: None,
+        });
+        queue.waiting.push_back(item(ITEM));
+        let (_, generation) = queue.take(0).expect("the worker takes the item");
         let reporter = Reporter {
             updates,
-            queue: Arc::default(),
+            queue: Arc::new(Mutex::new(queue)),
             worker: 0,
+            item_id: ITEM.into(),
+            generation,
         };
         for (done, total) in [(4, Some(5)), (5, Some(5)), (7, Some(5)), (7, None)] {
             reporter.send(Update::Progress {

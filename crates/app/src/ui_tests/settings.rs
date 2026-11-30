@@ -24,6 +24,14 @@ fn settings_harness(server: &FixtureServer) -> PageHarness {
     PageHarness::new(session(server), |cx| crate::views::open(Route::Settings, cx))
 }
 
+/// Settings in a window of `size`: the preview pane is there from about 1500 points wide.
+fn settings_harness_sized(server: &FixtureServer, size: egui::Vec2) -> PageHarness {
+    PageHarness::sized(size, session(server), |cx| crate::views::open(Route::Settings, cx))
+}
+
+/// A heading at the top of the column is under the title: Spotlight's column starts at 164.
+const AT_TOP: f32 = 200.;
+
 /// The server's side of the page: the user as `authenticate.json` has them, the server's
 /// languages, and a configuration update that's accepted.
 fn serve_the_users_settings(server: &FixtureServer) {
@@ -146,7 +154,7 @@ fn the_menu_scrolls_to_a_section() {
     click_menu_entry(&mut ui, "Languages");
     ui.step_until("Languages at the top", |harness| {
         let (top, marked) = section_state(harness, "Languages");
-        top < 80. && marked
+        top < AT_TOP && marked
     });
     let (_, marked) = section_state(ui.harness(), "Appearance");
     assert!(!marked, "only the section at the top is marked");
@@ -155,7 +163,7 @@ fn the_menu_scrolls_to_a_section() {
     click_menu_entry(&mut ui, "Home");
     ui.step_until("Home at the top", |harness| {
         let (top, marked) = section_state(harness, "Home");
-        top < 80. && marked
+        top < AT_TOP && marked
     });
 
     // And back up to the first section, where it was at the start.
@@ -186,15 +194,15 @@ fn the_audio_devices_are_asked_once_the_audio_section_is_on_screen() {
     assert_eq!(asked(), 0, "opening Settings doesn't ask");
 
     click_menu_entry(&mut ui, "Audio");
-    ui.step_until("Audio at the top", |harness| section_state(harness, "Audio").0 < 80.);
+    ui.step_until("Audio at the top", |harness| section_state(harness, "Audio").0 < AT_TOP);
     assert_eq!(asked(), 1, "the Audio section on screen asks");
 
     click_menu_entry(&mut ui, "Appearance");
     ui.step_until("Appearance at the top", |harness| {
-        section_state(harness, "Appearance").0 < 80.
+        section_state(harness, "Appearance").0 < AT_TOP
     });
     click_menu_entry(&mut ui, "Audio");
-    ui.step_until("Audio at the top", |harness| section_state(harness, "Audio").0 < 80.);
+    ui.step_until("Audio at the top", |harness| section_state(harness, "Audio").0 < AT_TOP);
     assert_eq!(asked(), 1, "once per visit");
 }
 
@@ -521,4 +529,168 @@ fn the_subtitle_position_saves_to_the_config() {
     ui.press(Key::ArrowLeft);
     ui.press(Key::ArrowLeft);
     assert_eq!(Config::load().subtitle_position, None, "the bottom is the default");
+}
+
+/// The wide window of the preview tests: the pane needs about 1500 points.
+const WIDE: egui::Vec2 = egui::vec2(1920., 1080.);
+
+/// The pane's overline for a setting, as the page names it.
+fn previewing(harness: &Harness<'static, PageRun>, name: &str) -> bool {
+    harness
+        .query_all_by_label(&format!("PREVIEW · {name}"))
+        .next()
+        .is_some()
+}
+
+/// The pane starts on the open section's first row, follows the pointer to the row under it and
+/// the keyboard to the row it focuses.
+#[test]
+fn the_preview_follows_the_pointer_and_the_keyboard() {
+    let _config = ConfigDir::new("settings-preview-follow");
+    let server = FixtureServer::start();
+    let mut ui = settings_harness_sized(&server, WIDE);
+    ui.step();
+    ui.step();
+    assert!(previewing(ui.harness(), "THEME"), "the first row of Appearance");
+    assert!(
+        ui.harness()
+            .query_all_by_label("Dark, light, or the desktop's colour scheme. Applies at once.")
+            .count()
+            >= 2,
+        "its description in the row and in the pane"
+    );
+
+    ui.harness().get_by_role_and_label(Role::Switch, "Animations").hover();
+    ui.step();
+    ui.step();
+    assert!(previewing(ui.harness(), "ANIMATIONS"), "the row under the pointer");
+
+    // The keyboard: the text size picker is the second control after the menu.
+    ui.harness_mut().hover_at(egui::pos2(1500., 900.));
+    ui.step();
+    tab_past_the_menu(&mut ui);
+    ui.press(Key::Tab);
+    ui.step();
+    assert!(previewing(ui.harness(), "TEXT SIZE"), "the row with the focus");
+}
+
+/// A pill in the pane sets the setting as its row's control does: a choice of a picker, and On or
+/// Off of a switch.
+#[test]
+fn a_pill_in_the_preview_changes_the_setting() {
+    let _config = ConfigDir::new("settings-preview-pill");
+    let server = FixtureServer::start();
+    let mut ui = settings_harness_sized(&server, WIDE);
+    ui.step();
+    ui.step();
+    assert_eq!(Config::load().theme, ThemePreference::System);
+    ui.harness().get_by_role_and_label(Role::Button, "Dark").click();
+    ui.step();
+    ui.step();
+    assert_eq!(Config::load().theme, ThemePreference::Dark);
+    let events = ui
+        .state()
+        .services
+        .as_ref()
+        .map(|services| {
+            services
+                .events
+                .iter()
+                .filter(|event| matches!(event, AppEvent::AppearanceChanged))
+                .count()
+        })
+        .unwrap_or(0);
+    assert_eq!(events, 1, "applied at once, as the row's picker does");
+
+    ui.harness().get_by_role_and_label(Role::Switch, "Animations").hover();
+    ui.step();
+    ui.step();
+    ui.harness().get_by_role_and_label(Role::Button, "Off").click();
+    ui.step();
+    ui.step();
+    assert_eq!(Config::load().animations, Some(false));
+}
+
+/// A narrow window has no pane: the rows say all of their description and there are no pills.
+#[test]
+fn a_narrow_window_drops_the_preview() {
+    let _config = ConfigDir::new("settings-preview-narrow");
+    let server = FixtureServer::start();
+    let mut ui = settings_harness_sized(&server, egui::vec2(1000., 625.));
+    ui.step();
+    ui.step();
+    assert!(!previewing(ui.harness(), "THEME"));
+    assert!(ui.harness().query_by_role_and_label(Role::Button, "Dark").is_none());
+    // The description is in the row alone, whole.
+    assert_eq!(
+        ui.harness()
+            .query_all_by_label("Dark, light, or the desktop's colour scheme. Applies at once.")
+            .count(),
+        1
+    );
+}
+
+/// The page's own field filters the rows as the top bar's box did, and Ctrl+F's request puts the
+/// keyboard in it.
+#[test]
+fn the_pages_search_field_filters_and_is_asked_for() {
+    let _config = ConfigDir::new("settings-field");
+    let server = FixtureServer::start();
+    let mut ui = settings_harness(&server);
+    ui.step();
+    let field = crate::views::settings::field_id();
+    let ctx = ui.harness().ctx.clone();
+    let page = ui.harness_mut().state_mut().page.as_mut().expect("the page is open");
+    assert!(page.focus_search_field(&ctx), "the desktop page has a field");
+    ui.step();
+    assert_eq!(ctx.memory(|memory| memory.focused()), Some(field));
+
+    ui.harness_mut()
+        .input_mut()
+        .events
+        .push(egui::Event::Text("bitrate".to_owned()));
+    ui.step();
+    ui.step();
+    assert!(
+        ui.harness()
+            .query_all_by_label("Max streaming bitrate")
+            .next()
+            .is_some()
+    );
+    assert!(
+        ui.harness().query_all_by_label("Theme").next().is_none(),
+        "filtered out"
+    );
+
+    // Esc clears it and lets the keyboard go.
+    ui.press(Key::Escape);
+    ui.step();
+    assert!(ui.harness().query_all_by_label("Theme").next().is_some());
+    assert_ne!(ctx.memory(|memory| memory.focused()), Some(field));
+}
+
+/// A section's own page (opened from the account menu at a desktop's width) gives the floating
+/// bar its room at the top: its heading starts below the bar rather than under it.
+#[test]
+fn a_sections_own_page_starts_below_the_bar() {
+    let _config = ConfigDir::new("settings-section-page");
+    let server = FixtureServer::start();
+    serve_the_users_settings(&server);
+    let mut ui = PageHarness::sized(egui::vec2(1000., 700.), session(&server), |cx| {
+        crate::views::open(Route::SettingsSection(Section::Appearance), cx)
+    });
+    ui.step_until("the section's heading", |harness| {
+        harness.query_by_label("Appearance").is_some()
+    });
+    let heading = ui
+        .harness()
+        .query_all_by_label("Appearance")
+        .find(|node| node.accesskit_node().role() == Role::Label)
+        .map(|node| node.rect())
+        .expect("the section's heading");
+    assert!(
+        heading.top() >= crate::layout::SPOTLIGHT_BAR_H,
+        "the heading at {:?} is under the bar",
+        heading.top()
+    );
 }

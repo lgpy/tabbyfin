@@ -1,9 +1,10 @@
 //! Settings: a menu of sections on the left, split by where their settings are kept, and every
 //! section on the right, one after another in a scrolling column. A menu entry scrolls its
 //! section to the top, and the menu marks the section at the top as the column scrolls. A
-//! section is its title, a tag naming where its settings are kept, and one card of rows split
-//! by hairlines: each row's label over what it does, its control at the right, and the key it
-//! saves in the label's tooltip.
+//! section is its title, a tag naming where its settings are kept, and its rows: each row's
+//! label over what it does, its control at the right, and the key it saves in the label's
+//! tooltip (a phone's rows share one card split by hairlines; the desktop's sit on the backdrop,
+//! each over a rule).
 //!
 //! - **This device** (appearance, playback, subtitles, storage, about) is the config file: one
 //!   per computer, shared by every account signed in on it. Every option keeps its config key
@@ -23,21 +24,32 @@
 //! A device setting that's off its default has an undo button left of its control, which leaves
 //! the key out of the file again; the server's have no default of the app's to go back to.
 //!
-//! The top bar's search box filters the page while it's on top (`Page::own_search`): every row
-//! of both stores by its section, label, description and key, leaving out the sections with
-//! nothing left; a menu entry leaves the search.
+//! The page's search field filters it while it's on top: every row of both stores by its
+//! section, label, description and key, leaving out the sections with nothing left; a menu entry
+//! leaves the search. On the desktop the field is the page's own, at the right of its title
+//! (Ctrl/Cmd+F focuses it, `Page::focus_search_field`); on a phone it's the top bar's search box
+//! (`Page::own_search`).
+//!
+//! On the desktop (not `layout::Size::Compact`) the page is Spotlight's (`docs/DESIGN.md`): a
+//! brand wash behind the top, the title and the search field, the menu at the left with each
+//! section's summary, the rows straight on the backdrop in a column of 760, and a preview pane
+//! beside it ([`preview`]) for the row under the pointer or the keyboard's focus. A window too
+//! narrow for the pane drops it, and the rows then say all of their description.
 //!
 //! On a phone in portrait (`layout::Size::Compact`) the page is a list of the sections by
 //! store instead, each opening on a page of its own ([`Route::SettingsSection`]); the top bar's
 //! Search button still filters every row, the results replacing the list while there's a term.
 //!
 //! The page isn't on the browse cursor: [`Page::scope`] is `None`, so egui's own focus handles
-//! Tab (the menu, then the sections' controls, scrolling each into view), Space or Enter on a
-//! menu entry, the arrows in a picker and Space on a switch, and Esc still goes back.
+//! Tab (the menu, then the sections' controls, scrolling each into view, then the search field),
+//! Space or Enter on a menu entry, the arrows in a picker and Space on a switch, and Esc still
+//! goes back.
+
+mod preview;
 
 use std::path::Path;
 
-use egui::{Align, Align2, Rect, RichText, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use egui::{Align, Align2, Color32, Rect, RichText, Role, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use egui_material_icons::MaterialIcon;
 use egui_material_icons::icons::{
     ICON_ACCOUNT_CIRCLE, ICON_CHEVRON_RIGHT, ICON_CLOUD_DONE, ICON_COMPUTER, ICON_DNS, ICON_DOWNLOAD, ICON_HOME,
@@ -62,10 +74,11 @@ use crate::views::player::speed_text;
 use crate::views::{Page, PageCx};
 use crate::widgets::avatar_row::AvatarRow;
 use crate::widgets::button::{self, Focus, State};
+use crate::widgets::field;
 use crate::widgets::focus::{self, Place};
 use crate::widgets::label;
 use crate::widgets::list_row;
-use crate::widgets::round_button::RoundButton;
+use crate::widgets::round_button::{self, RoundButton};
 use crate::widgets::{backdrop, pill, select, surface, toggle};
 
 /// The theme choices, in the order the picker lists them.
@@ -121,9 +134,6 @@ const AUTOMATIC: i32 = -1;
 /// what's left: rows of labels and controls stretched over a wide window read badly.
 const PAGE_PADDING: f32 = 24.;
 const CONTENT_W: f32 = 760.;
-/// The menu's width: a quarter of the page, within these.
-const MENU_MIN_W: f32 = 190.;
-const MENU_MAX_W: f32 = 250.;
 /// The pickers' width beside their label (220 px).
 const PICKER_W: f32 = 220.;
 /// The gap under a menu heading, and between one section's card and the next one's title.
@@ -146,6 +156,66 @@ const ARRIVAL_WAIT: f64 = 1.;
 /// How far below the column's top a section's start can be and still count as the one at the
 /// top: a scroll lands it there within rounding.
 const TOP_SLACK: f32 = 8.;
+
+/// Spotlight's geometry, in points from the window's left and top (`docs/DESIGN.md`).
+/// The title's top, and where the menu, the column and the preview start.
+const TITLE_Y: f32 = 92.;
+const SPOT_TOP: f32 = 164.;
+/// The brand wash behind the page's top.
+const BAND_H: f32 = 260.;
+const BAND_ALPHA: f32 = 0.12;
+/// The menu: its left edge, its width, and the rule between it and the rows.
+const MENU_X: f32 = 24.;
+const MENU_W: f32 = 232.;
+const RULE_X: f32 = 276.;
+const MENU_ROW_H: f32 = 42.;
+/// The column of rows: its left edge, its width, the least it shrinks to for the preview's
+/// sake, and what a row's highlight overhangs it by.
+const COLUMN_X: f32 = 316.;
+const COLUMN_W: f32 = 760.;
+const COLUMN_MIN_W: f32 = 600.;
+const BLEED: f32 = 12.;
+/// A row's height, and the room above and below its text.
+const ROW_H: f32 = 72.;
+const SPOT_ROW_PAD: f32 = 12.;
+/// The preview: its gap from the column and the least width it's worth drawing at.
+const PREVIEW_GAP: f32 = 56.;
+const PREVIEW_MIN_W: f32 = 320.;
+/// The room right of the page's content, and the search field's size.
+const SPOT_SIDE: f32 = 40.;
+const SEARCH_W: f32 = 360.;
+const SEARCH_H: f32 = 42.;
+/// A picker's widest pill, and a switch's track.
+const PICK_MAX_W: f32 = 300.;
+const SWITCH: egui::Vec2 = vec2(44., 24.);
+/// The gap between sections' rows and the next one's heading, and under a heading.
+const SPOT_SECTION_GAP: f32 = 36.;
+const SPOT_HEADING_GAP: f32 = 14.;
+/// The room above the first section in the scrolled column, and what an information row keeps
+/// for its value.
+const SPOT_TOP_PAD: f32 = 8.;
+const INFO_W: f32 = 220.;
+/// The icon disc before a section's name.
+const DISC: f32 = 40.;
+
+/// The widths of the column of rows and of the preview beside it, from the room right of the
+/// menu: the column at 760 where the preview gets at least 320, shrinking to 600 before the
+/// preview goes; with no room for the preview the column takes it all.
+fn columns(room: f32) -> (f32, Option<f32>) {
+    let both = room - PREVIEW_GAP;
+    if both >= COLUMN_W + PREVIEW_MIN_W {
+        (COLUMN_W, Some(both - COLUMN_W))
+    } else if both >= COLUMN_MIN_W + PREVIEW_MIN_W {
+        (both - PREVIEW_MIN_W, Some(PREVIEW_MIN_W))
+    } else {
+        (room, None)
+    }
+}
+
+/// The search field's own id, so the shell and the tests can tell where the keyboard is.
+pub(crate) fn field_id() -> egui::Id {
+    egui::Id::unique("settings_search_field")
+}
 
 /// Where a section's settings are kept, which is how the menu groups them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -885,6 +955,16 @@ pub struct SettingsPage {
     /// A save failed and no save has worked since: the toast was raised, so the next failure
     /// doesn't raise another.
     save_failed: bool,
+    /// The desktop's preview pane: the row it shows (the one last pointed at or focused, else the
+    /// open section's first), the rows of the frame before, who had the pointer and the focus
+    /// then (a change picks the row), and the choice the pointer is over in the pane.
+    selected: Option<preview::RowId>,
+    rows: Vec<preview::Entry>,
+    last_hover: Option<preview::RowId>,
+    last_focus: Option<preview::RowId>,
+    choice_hover: Option<usize>,
+    /// The search field takes the keyboard when it draws next (Ctrl/Cmd+F).
+    want_field_focus: bool,
 }
 
 // How many times a test's page asked for the audio devices (the page asks none in tests, and
@@ -927,6 +1007,12 @@ impl SettingsPage {
             push: None,
             unsaved: false,
             save_failed: false,
+            selected: None,
+            rows: Vec::new(),
+            last_hover: None,
+            last_focus: None,
+            choice_hover: None,
+            want_field_focus: false,
         }
     }
 
@@ -987,6 +1073,7 @@ impl SettingsPage {
             return;
         }
         self.section = section;
+        self.selected = None;
         self.scroll_to = Some(section);
         self.arriving = Some((section, ctx.input(|input| input.time)));
         self.search.text.clear();
@@ -1001,7 +1088,12 @@ impl SettingsPage {
                 self.arriving = None;
             }
         }
-        self.section = self.arriving.map_or(top, |(section, _)| section);
+        let marked = self.arriving.map_or(top, |(section, _)| section);
+        if marked != self.section {
+            // The preview goes back to the open section's first row.
+            self.selected = None;
+        }
+        self.section = marked;
     }
 
     /// Drops the image cache's memory now and deletes its folder, which a large cache with many
@@ -1081,6 +1173,17 @@ impl Page for SettingsPage {
         self.search.text = text.to_owned();
     }
 
+    /// The desktop's page has its own search field, which Ctrl/Cmd+F puts the keyboard in; a
+    /// phone's has the top bar's box.
+    fn focus_search_field(&mut self, ctx: &egui::Context) -> bool {
+        if self.only.is_some() || self.compact {
+            return false;
+        }
+        self.want_field_focus = true;
+        ctx.request_repaint();
+        true
+    }
+
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut PageCx) {
         self.pickers.begin_frame(cx.ctx);
         self.report_job(cx);
@@ -1101,7 +1204,7 @@ impl Page for SettingsPage {
                 if self.only.is_none() && !self.search.active() {
                     self.list(ui, cx);
                 } else {
-                    self.content(ui, cx);
+                    self.content(ui, cx, None);
                 }
             });
             ui.advance_cursor_after_rect(rect);
@@ -1112,45 +1215,143 @@ impl Page for SettingsPage {
             }
             return;
         }
-        let menu_w = (rect.width() * 0.25).clamp(MENU_MIN_W, MENU_MAX_W);
-        let menu = Rect::from_min_max(rect.min, pos2(rect.left() + menu_w, rect.bottom()));
-        let content = Rect::from_min_max(pos2(menu.right(), rect.top()), rect.max);
-        ui.scope_builder(UiBuilder::new().max_rect(menu), |ui| self.menu(ui));
-        ui.scope_builder(UiBuilder::new().max_rect(content), |ui| self.content(ui, cx));
+        self.spotlight(ui, cx, rect);
         ui.advance_cursor_after_rect(rect);
     }
 }
 
 impl SettingsPage {
-    /// The two groups of sections.
+    /// The desktop's page, Spotlight's: the brand wash, the title and the search field, the menu,
+    /// the column of rows and the preview beside it. The preview is drawn first and the field
+    /// last, so Tab goes through the menu and the rows and ends in the field.
+    fn spotlight(&mut self, ui: &mut Ui, cx: &mut PageCx, rect: Rect) {
+        let tokens = theme::tokens_of(ui);
+        let band = Rect::from_min_size(rect.min, vec2(rect.width(), BAND_H));
+        ui.painter().add(backdrop::gradient(
+            band,
+            tokens.brand.gamma_multiply(BAND_ALPHA),
+            Color32::TRANSPARENT,
+        ));
+        let title = RichText::new(self.title())
+            .font(egui::FontId::proportional(38.))
+            .color(tokens.ink);
+        let title_rect = Rect::from_min_size(rect.min + vec2(SPOT_SIDE, TITLE_Y), vec2(rect.width() / 2., 48.));
+        ui.scope_builder(UiBuilder::new().max_rect(title_rect), |ui| ui.label(title));
+
+        let left = rect.left() + COLUMN_X;
+        let right = rect.right() - SPOT_SIDE;
+        let (column_w, preview_w) = columns((right - left).max(0.));
+        let top = rect.top() + SPOT_TOP;
+        let bottom = (rect.bottom() - PAGE_PADDING).max(top);
+
+        // What the rows drew last frame says which one the pane shows.
+        let rows = std::mem::take(&mut self.rows);
+        let selected = self.pick_row(&rows);
+        preview::begin(ui.ctx(), preview_w.is_some(), selected.clone());
+        if preview_w.is_some()
+            && let Some(entry) = selected.and_then(|id| rows.iter().find(|entry| entry.id() == id))
+        {
+            let pane_left = left + column_w + PREVIEW_GAP;
+            let pane = Rect::from_min_max(pos2(pane_left, top + 8.), pos2(right, bottom));
+            preview::show(ui, pane, entry, &self.config, &mut self.choice_hover);
+        }
+
+        let menu = Rect::from_min_max(
+            pos2(rect.left() + MENU_X, top),
+            pos2(rect.left() + MENU_X + MENU_W, bottom),
+        );
+        ui.scope_builder(UiBuilder::new().max_rect(menu), |ui| self.menu(ui));
+        let rule = Stroke::new(1., tokens.surface_border);
+        ui.painter().vline(rect.left() + RULE_X, top..=bottom, rule);
+        let area = Rect::from_min_max(pos2(left - BLEED, top), pos2(left + column_w + BLEED, rect.bottom()));
+        ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
+            self.content(ui, cx, Some(column_w));
+        });
+        self.search_field(ui, rect, right);
+        self.rows = preview::finish(ui.ctx());
+        if self.rows.is_empty() {
+            // The first frame has no rows to preview yet.
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// The row the preview shows: the one last pointed at or focused (a change of either picks
+    /// it), else the open section's first, or the first found while searching. `rows` are the
+    /// last frame's.
+    fn pick_row(&mut self, rows: &[preview::Entry]) -> Option<preview::RowId> {
+        let hovered = rows.iter().find(|entry| entry.hovered).map(preview::Entry::id);
+        let focused = rows.iter().find(|entry| entry.focused).map(preview::Entry::id);
+        if focused != self.last_focus {
+            if focused.is_some() {
+                self.selected = focused.clone();
+            }
+            self.last_focus = focused;
+        } else if hovered != self.last_hover && hovered.is_some() {
+            self.selected = hovered.clone();
+        }
+        self.last_hover = hovered;
+        let searching = self.search.active();
+        self.selected
+            .clone()
+            .filter(|id| rows.iter().any(|entry| entry.id() == *id))
+            .or_else(|| {
+                rows.iter()
+                    .find(|entry| searching || entry.section == self.section)
+                    .map(preview::Entry::id)
+            })
+    }
+
+    /// The search field: a pill 42 tall at the right of the title, with the search icon in it and
+    /// a clear button while it has text. Esc clears it and gives the keyboard back.
+    fn search_field(&mut self, ui: &mut Ui, rect: Rect, right: f32) {
+        let ctx = ui.ctx().clone();
+        let id = field_id();
+        if ctx.memory(|memory| memory.has_focus(id))
+            && crate::keys::take_exact(&ctx, egui::Modifiers::NONE, egui::Key::Escape)
+        {
+            self.search.text.clear();
+            ctx.memory_mut(|memory| memory.surrender_focus(id));
+        }
+        let width = SEARCH_W.min((rect.width() - 2. * SPOT_SIDE - 220.).max(160.));
+        let pill = Rect::from_min_size(pos2(right - width, rect.top() + TITLE_Y + 4.), vec2(width, SEARCH_H));
+        let hint = tr!("shell-search-page", page = self.title().to_lowercase());
+        let field::Searched { response, cleared } =
+            field::search(ui, id, pill, &mut self.search.text, &hint, &field::SEARCH_INLINE);
+        if cleared {
+            self.search.text.clear();
+            self.want_field_focus = true;
+        }
+        if std::mem::take(&mut self.want_field_focus) {
+            response.request_focus();
+        }
+    }
+
+    /// The two groups of sections, as Spotlight's menu: an overline per store, then a row per
+    /// section with its icon, its name over what it holds, and the open one on `inset_hover`.
     fn menu(&mut self, ui: &mut Ui) {
         let searching = self.search.active();
         // The rows only matter while they're being searched through.
         let rows = searching.then(all_rows);
-        let area = egui::ScrollArea::vertical()
+        egui::ScrollArea::vertical()
             .id_salt("settings_menu")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(12, PAGE_PADDING as i8))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        for (index, store) in Store::ALL.into_iter().enumerate() {
-                            if index > 0 {
-                                ui.add_space(SPACE.xl);
-                            }
-                            menu_heading(ui, store);
-                            for section in Section::shown().filter(|section| section.store() == store) {
-                                let matches = rows.as_deref().map(|rows| self.search.matches(section, rows));
-                                let selected = !searching && self.section == section;
-                                if menu_entry(ui, section, selected, matches).clicked() {
-                                    self.open(ui.ctx(), section);
-                                }
-                            }
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = SPACE.xs;
+                for (index, store) in Store::ALL.into_iter().enumerate() {
+                    if index > 0 {
+                        ui.add_space(SPACE.lg);
+                    }
+                    menu_heading(ui, store, 16.);
+                    for section in Section::shown().filter(|section| section.store() == store) {
+                        let matches = rows.as_deref().map(|rows| self.search.matches(section, rows));
+                        let selected = !searching && self.section == section;
+                        if menu_entry(ui, section, selected, matches).clicked() {
+                            self.open(ui.ctx(), section);
                         }
-                    });
+                    }
+                }
             });
-        backdrop::scroll_edge(ui, &area);
     }
 
     /// A phone's list of sections, by store: each a row of its icon, its title over what it
@@ -1169,7 +1370,7 @@ impl SettingsPage {
                             if index > 0 {
                                 ui.add_space(SECTION_GAP);
                             }
-                            menu_heading(ui, store);
+                            menu_heading(ui, store, 8.);
                             ui.add_space(SPACE.xs);
                             surface::frame(ui).inner_margin(egui::Margin::ZERO).show(ui, |ui| {
                                 ui.set_width(ui.available_width());
@@ -1188,7 +1389,10 @@ impl SettingsPage {
 
     /// The column of sections, scrolling under the top bar. A search's results keep a scroll
     /// position of their own, so leaving the search puts the column back where it was.
-    fn content(&mut self, ui: &mut Ui, cx: &mut PageCx) {
+    ///
+    /// On the desktop `spotlight` is the column's width: the rows sit straight on the backdrop
+    /// in it, with room round it for a highlighted row to overhang.
+    fn content(&mut self, ui: &mut Ui, cx: &mut PageCx, spotlight: Option<f32>) {
         let searching = self.search.active();
         let area = egui::ScrollArea::vertical()
             .id_salt(("settings_content", searching))
@@ -1196,16 +1400,29 @@ impl SettingsPage {
             .show(ui, |ui| {
                 let viewport = ui.clip_rect();
                 let full = ui.available_width();
-                let column = (full - 2. * crate::layout::side(ui.ctx()).min(PAGE_PADDING)).clamp(0., CONTENT_W);
-                let side = ((full - column) * 0.5).max(0.);
+                let (column, side) = match spotlight {
+                    Some(column) => (column.min(full), ((full - column) * 0.5).max(0.)),
+                    None => {
+                        let column = (full - 2. * crate::layout::side(ui.ctx()).min(PAGE_PADDING)).clamp(0., CONTENT_W);
+                        (column, ((full - column) * 0.5).max(0.))
+                    }
+                };
+                let pad = if spotlight.is_some() {
+                    SPOT_TOP_PAD
+                } else {
+                    // Spotlight's bar floats over the page: a section's own page (or what a search
+                    // finds in it) gives the bar its room at the top, where the page's own scroll
+                    // takes it away. A phone's bar is a panel, and its room is 0.
+                    PAGE_PADDING + crate::layout::bar_room(ui.ctx())
+                };
                 // A nested `vertical` Ui, not `with_layout` around the whole column: a frame's
                 // contents lay out the way its parent does, and they have to stack downwards.
                 ui.horizontal_top(|ui| {
                     ui.add_space(side);
                     ui.vertical(|ui| {
                         ui.set_width(column);
-                        ui.add_space(PAGE_PADDING);
-                        let starts = self.sections(ui, cx);
+                        ui.add_space(pad);
+                        let starts = self.sections(ui, cx, pad, spotlight.is_some());
                         ui.add_space(PAGE_PADDING);
                         if searching {
                             return;
@@ -1235,7 +1452,7 @@ impl SettingsPage {
     /// section a menu entry asked for scrolled to the top. The first section of each store says
     /// what keeping them there means. Returns where each section starts: the page's padding
     /// above the first one, otherwise the gap above its title.
-    fn sections(&mut self, ui: &mut Ui, cx: &mut PageCx) -> Vec<(Section, f32)> {
+    fn sections(&mut self, ui: &mut Ui, cx: &mut PageCx, pad: f32, spotlight: bool) -> Vec<(Section, f32)> {
         // The rows only matter while they're being searched through.
         let rows = self.search.active().then(all_rows);
         let found: Vec<Section> = Section::shown()
@@ -1254,21 +1471,35 @@ impl SettingsPage {
         let mut store = None;
         for (index, section) in found.into_iter().enumerate() {
             let start = if index == 0 {
-                ui.cursor().top() - PAGE_PADDING
+                ui.cursor().top() - pad
             } else {
-                let start = ui.cursor().top();
-                ui.add_space(SECTION_GAP);
-                start
+                // Spotlight's heading is what a scroll brings to the top, with no gap above it;
+                // a phone's keeps the gap, which sets it off from the card above.
+                let before = ui.cursor().top();
+                ui.add_space(if spotlight { SPOT_SECTION_GAP } else { SECTION_GAP });
+                if spotlight { ui.cursor().top() } else { before }
             };
             let first_of_store = store != Some(section.store());
             store = Some(section.store());
-            self.heading(ui, cx, section, first_of_store);
-            ui.add_space(SPACE.lg);
+            if spotlight {
+                self.spotlight_heading(ui, cx, section);
+                ui.add_space(SPOT_HEADING_GAP);
+            } else {
+                self.heading(ui, cx, section, first_of_store);
+                ui.add_space(SPACE.lg);
+            }
             self.section(ui, cx, section);
             starts.push((section, start));
             if self.scroll_to == Some(section) {
                 self.scroll_to = None;
-                let anchor = Rect::from_min_size(pos2(ui.min_rect().left(), start), vec2(1., 1.));
+                // A section brought to the top of a page under the floating bar keeps the bar's
+                // room, so its heading lands below the bar rather than under it.
+                let room = if spotlight {
+                    0.
+                } else {
+                    crate::layout::bar_room(ui.ctx())
+                };
+                let anchor = Rect::from_min_size(pos2(ui.min_rect().left(), start - room), vec2(1., 1.));
                 ui.scroll_to_rect(anchor, Some(Align::TOP));
             }
         }
@@ -1309,6 +1540,49 @@ impl SettingsPage {
         }
     }
 
+    /// Spotlight's section heading: its icon on a disc, its name at 2xl and the store as a pill,
+    /// and the store's line under them (with how saving to the server is going, for the server's).
+    fn spotlight_heading(&self, ui: &mut Ui, cx: &PageCx, section: Section) {
+        let tokens = theme::tokens_of(ui);
+        let store = section.store();
+        let store_title = store.title();
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.;
+            let (disc, _) = ui.allocate_exact_size(vec2(DISC, DISC), Sense::hover());
+            ui.painter().circle_filled(disc.center(), DISC / 2., tokens.inset_hover);
+            round_button::glyph(ui, disc.center(), section.icon(), DISC * 0.5, tokens.brand);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = SPACE.xxs;
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 12.;
+                    ui.label(
+                        RichText::new(section.title())
+                            .font(text::font(ui, "2xl"))
+                            .color(tokens.ink),
+                    );
+                    pill::icon_tag(ui, store.icon(), &store_title);
+                });
+                let description = match store {
+                    Store::Device => tr!("settings-kept-on-device"),
+                    Store::Server => {
+                        let session = &cx.services.session;
+                        let user = session.user.name.as_str();
+                        match session.server.server_name.as_deref() {
+                            Some(server) => tr!("settings-kept-in-account-on", user = user, server = server),
+                            None => tr!("settings-kept-in-account", user = user),
+                        }
+                    }
+                };
+                ui.label(label::muted(ui, description));
+                if store == Store::Server
+                    && let Some(status) = self.server.status(cx.services.config_saves.busy())
+                {
+                    ui.label(label::muted(ui, status));
+                }
+            });
+        });
+    }
+
     /// A section's card and its rows.
     fn section(&mut self, ui: &mut Ui, cx: &mut PageCx, section: Section) {
         card(ui, |ui| match section {
@@ -1328,7 +1602,7 @@ impl SettingsPage {
     fn appearance(&mut self, ui: &mut Ui, cx: &mut PageCx) {
         let current = self.config.theme;
         let default = Some(ThemePreference::default());
-        let picked = self.pickers.choose(
+        let picked = self.pickers.choose_looking(
             ui,
             &self.search,
             theme_row(),
@@ -1336,6 +1610,7 @@ impl SettingsPage {
             &themes(),
             current,
             default,
+            |theme| Some(preview::Look::Theme(theme)),
         );
         if let Some(edit) = picked {
             self.save_appearance(cx, |config| config.theme = edit.or_unset().unwrap_or_default());
@@ -1352,7 +1627,7 @@ impl SettingsPage {
             )
             .collect();
         let current = self.config.text_size;
-        let picked = self.pickers.choose(
+        let picked = self.pickers.choose_looking(
             ui,
             &self.search,
             text_size_row(),
@@ -1360,6 +1635,7 @@ impl SettingsPage {
             &text_sizes,
             current,
             Some(None),
+            |size| Some(preview::Look::TextSize(size)),
         );
         if let Some(edit) = picked {
             self.save_appearance(cx, |config| config.text_size = edit.or_unset().flatten());
@@ -1671,7 +1947,7 @@ impl SettingsPage {
         }
 
         let current = self.config.subtitle_color.unwrap_or_default();
-        let picked = self.pickers.choose(
+        let picked = self.pickers.choose_looking(
             ui,
             &self.search,
             subtitle_color_row(),
@@ -1679,13 +1955,14 @@ impl SettingsPage {
             &subtitle_colors(),
             current,
             Some(SubtitleColor::default()),
+            |color| Some(preview::Look::SubtitleColor(color)),
         );
         if let Some(edit) = picked {
             self.save(|config| config.subtitle_color = edit.or_unset());
         }
 
         let current = self.config.subtitle_style.unwrap_or_default();
-        let picked = self.pickers.choose(
+        let picked = self.pickers.choose_looking(
             ui,
             &self.search,
             subtitle_style_row(),
@@ -1693,6 +1970,7 @@ impl SettingsPage {
             &subtitle_styles(),
             current,
             Some(SubtitleStyle::default()),
+            |style| Some(preview::Look::SubtitleStyle(style)),
         );
         if let Some(edit) = picked {
             self.save(|config| config.subtitle_style = edit.or_unset());
@@ -1704,7 +1982,7 @@ impl SettingsPage {
             .into_iter()
             .map(|scale| (scale, format!("{:.0} %", scale * 100.)))
             .collect();
-        let picked = self.pickers.choose(
+        let picked = self.pickers.choose_looking(
             ui,
             &self.search,
             subtitle_size_row(),
@@ -1712,6 +1990,7 @@ impl SettingsPage {
             &scales,
             current,
             Some(1.),
+            |scale| Some(preview::Look::SubtitleSize(scale)),
         );
         if let Some(edit) = picked {
             let scale = edit.or_unset().unwrap_or(1.);
@@ -1726,7 +2005,7 @@ impl SettingsPage {
             .into_iter()
             .map(|position| (position, subtitle_position_label(position)))
             .collect();
-        let picked = self.pickers.choose(
+        let picked = self.pickers.choose_looking(
             ui,
             &self.search,
             subtitle_position_row(),
@@ -1734,6 +2013,7 @@ impl SettingsPage {
             &positions,
             current,
             Some(Adjustments::BOTTOM),
+            |position| Some(preview::Look::SubtitlePosition(position)),
         );
         if let Some(edit) = picked {
             let position = edit.or_unset().unwrap_or(Adjustments::BOTTOM);
@@ -1752,7 +2032,14 @@ impl SettingsPage {
         }
         if self.search.shows(&downloads_folder_row()) {
             let folder = config::downloads_dir().display().to_string();
-            row_with_folder(ui, downloads_folder_row(), Some(&folder), None, |_| {});
+            row_with_folder(
+                ui,
+                downloads_folder_row(),
+                Some(&folder),
+                None,
+                Control::default(),
+                |_| {},
+            );
         }
     }
 
@@ -1762,7 +2049,11 @@ impl SettingsPage {
         if self.search.shows(&image_cache_row()) {
             let images = config::cache_dir().join("images").display().to_string();
             let mut clear = false;
-            row_with_folder(ui, image_cache_row(), Some(&images), None, |ui| {
+            let spec = Control {
+                width: ROW_BUTTON_W,
+                choices: None,
+            };
+            row_with_folder(ui, image_cache_row(), Some(&images), None, spec, |ui| {
                 clear = button::quiet(ui, &tr!("settings-clear"), ROW_BUTTON_W, ready(busy), Focus::Tab).clicked();
             });
             if clear {
@@ -1773,7 +2064,11 @@ impl SettingsPage {
         if self.search.shows(&logs_row()) {
             let logs = config::log_dir().display().to_string();
             let mut open = false;
-            row_with_folder(ui, logs_row(), Some(&logs), None, |ui| {
+            let spec = Control {
+                width: ROW_BUTTON_W,
+                choices: None,
+            };
+            row_with_folder(ui, logs_row(), Some(&logs), None, spec, |ui| {
                 open = button::quiet(ui, &tr!("settings-open-folder"), ROW_BUTTON_W, ready(busy), Focus::Tab).clicked();
             });
             if open {
@@ -1812,6 +2107,9 @@ impl SettingsPage {
             ui.add_space(ROW_PAD);
             AvatarRow::new(&names, &session.user.name, &subtitle, &label).show(ui, false);
             ui.add_space(ROW_PAD);
+            if !crate::layout::compact(ui.ctx()) {
+                rule(ui);
+            }
         }
         let version = session.server.version.clone().unwrap_or_else(|| "?".into());
         info(ui, &self.search, server_version_row(), &version);
@@ -2088,22 +2386,27 @@ pub(crate) fn language_list(cultures: Vec<Culture>) -> Vec<(String, String)> {
 }
 
 /// A store's name over its sections in the menu.
-fn menu_heading(ui: &mut Ui, store: Store) {
+fn menu_heading(ui: &mut Ui, store: Store, inset: f32) {
     let title = store.title();
     ui.horizontal(|ui| {
-        ui.add_space(8.);
+        ui.add_space(inset);
         ui.label(label::overline(ui, &title));
     });
     ui.add_space(HEADING_GAP);
 }
 
-/// A section in the menu: its icon and title across the menu's width, on an `inset_hover` pill
-/// while it's open (with a `brand` bar at its left end and its icon in `brand`) or under the
-/// pointer or the keyboard. While searching, `matches` is how many of its rows
-/// the search finds, shown at the right end; one with none is greyed.
+/// A section in Spotlight's menu, 42 tall at least: its icon (18), its name (`sm`, `ink`) over
+/// what it holds (`xs`, `ink_muted`, one line), on an `inset_hover` pill while it's open (with a
+/// `brand` bar at its left end and its icon in `brand`) or under the pointer or the keyboard.
+/// While searching, `matches` is how many of its rows the search finds, shown at the right end;
+/// one with none is greyed.
 fn menu_entry(ui: &mut Ui, section: Section, selected: bool, matches: Option<usize>) -> egui::Response {
     let tokens = theme::tokens_of(ui);
-    let height = (ui.spacing().interact_size.y + 8.).max(40.);
+    let title_font = text::font(ui, "sm");
+    let summary_font = text::font(ui, "xs");
+    let (title_h, summary_h) = ui.fonts_mut(|fonts| (fonts.row_height(&title_font), fonts.row_height(&summary_font)));
+    let lines = title_h + summary_h;
+    let height = (lines + 12.).max(MENU_ROW_H);
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let title = section.title();
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &title));
@@ -2118,27 +2421,33 @@ fn menu_entry(ui: &mut Ui, section: Section, selected: bool, matches: Option<usi
     if focused {
         focus::ring(ui, rect, tokens.radius_control as f32, Place::Inside);
     }
-    let color = match matches {
-        Some(0) => tokens.ink_muted,
-        _ => tokens.ink,
-    };
-    let icon_color = if selected { tokens.brand } else { color };
-    let icon = text::icon(ui, section.icon().font_family());
-    let icon_x = rect.left() + 14. + icon.size / 2.;
-    ui.painter().text(
-        pos2(icon_x, rect.center().y),
-        Align2::CENTER_CENTER,
-        section.icon().codepoint,
-        icon.clone(),
+    let found = matches.is_none_or(|count| count > 0);
+    let name_color = if found { tokens.ink } else { tokens.ink_muted };
+    let icon_color = if selected { tokens.brand } else { tokens.ink_muted };
+    round_button::glyph(
+        ui,
+        pos2(rect.left() + 22., rect.center().y),
+        section.icon(),
+        18.,
         icon_color,
     );
-    let font = text::font(ui, "base");
-    let label_x = icon_x + icon.size / 2. + 10.;
-    ui.painter()
-        .text(pos2(label_x, rect.center().y), Align2::LEFT_CENTER, &title, font, color);
-    if let Some(count) = matches.filter(|&count| count > 0) {
-        ui.painter().text(
-            pos2(rect.right() - 8., rect.center().y),
+    let count = matches.filter(|&count| count > 0);
+    let left = rect.left() + 44.;
+    let width = (rect.right() - left - if count.is_some() { 36. } else { 10. }).max(0.);
+    let line = |text: String, font: egui::FontId, colour| {
+        let mut job = egui::text::LayoutJob::simple_singleline(text, font, colour);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+        ui.fonts_mut(|fonts| fonts.layout_job(job))
+    };
+    let title_galley = line(title.clone(), title_font, name_color);
+    let summary_galley = line(section.summary(), summary_font, tokens.ink_muted);
+    let top = rect.center().y - lines / 2.;
+    let painter = ui.painter();
+    painter.galley(pos2(left, top), title_galley, name_color);
+    painter.galley(pos2(left, top + title_h), summary_galley, tokens.ink_muted);
+    if let Some(count) = count {
+        painter.text(
+            pos2(rect.right() - 12., rect.center().y),
             Align2::RIGHT_CENTER,
             count.to_string(),
             text::font(ui, "xs"),
@@ -2210,6 +2519,15 @@ fn section_entry(ui: &mut Ui, section: Section) -> egui::Response {
 /// A section's rows on one surface spanning the column. The rows space themselves and draw the
 /// hairlines between them ([`hairline`]), so the card adds no gap of its own between them.
 fn card(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
+    // The desktop's rows sit on the backdrop, each over a rule of its own.
+    if !crate::layout::compact(ui.ctx()) {
+        ui.scope(|ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 0.;
+            contents(ui);
+        });
+        return;
+    }
     surface::frame(ui)
         .inner_margin(egui::Margin::symmetric(CARD_PADDING[0], CARD_PADDING[1]))
         .show(ui, |ui| {
@@ -2234,8 +2552,8 @@ fn hairline(ui: &mut Ui) {
 /// centred on them. The label's tooltip names the key it saves and, for the device's, the
 /// value while the key is unset. `reset` is the default's name for a device setting that's off
 /// it: an undo button left of the control then puts it back. Returns whether that was clicked.
-fn row(ui: &mut Ui, row: Row, reset: Option<&str>, control: impl FnOnce(&mut Ui)) -> bool {
-    row_with_folder(ui, row, None, reset, control)
+fn row(ui: &mut Ui, row: Row, reset: Option<&str>, spec: Control, control: impl FnOnce(&mut Ui)) -> bool {
+    row_with_folder(ui, row, None, reset, spec, control)
 }
 
 /// [`row`], with a folder under the description in monospace (the storage rows').
@@ -2244,8 +2562,12 @@ fn row_with_folder(
     row: Row,
     folder: Option<&str>,
     reset: Option<&str>,
+    spec: Control,
     control: impl FnOnce(&mut Ui),
 ) -> bool {
+    if !crate::layout::compact(ui.ctx()) {
+        return spot_row(ui, row, folder, reset, spec, control);
+    }
     let tokens = theme::tokens_of(ui);
     hairline(ui);
     let full = ui.available_rect_before_wrap();
@@ -2316,6 +2638,178 @@ fn row_with_folder(
     reset_clicked
 }
 
+/// What a row's control is, for Spotlight's row to lay out and for the preview to show: how wide
+/// it can be (the description keeps clear of it), and what it can be set to.
+#[derive(Default)]
+struct Control {
+    width: f32,
+    choices: Option<preview::Choices>,
+}
+
+/// A row's rule: a 1 pt line across the column under it.
+fn rule(ui: &mut Ui) {
+    let width = ui.available_rect_before_wrap().x_range();
+    let stroke = egui::Stroke::new(1., theme::tokens_of(ui).surface_border);
+    ui.painter().hline(width, ui.cursor().top() - 0.5, stroke);
+}
+
+/// `label` in `rect`, at its left edge (`Ui::put` would centre it).
+fn put_left(ui: &mut Ui, rect: Rect, label: egui::Label) -> egui::Response {
+    ui.scope_builder(
+        UiBuilder::new()
+            .max_rect(rect)
+            .layout(egui::Layout::top_down(Align::LEFT)),
+        |ui| ui.add(label),
+    )
+    .inner
+}
+
+/// A desktop row (Spotlight's): 72 tall at least, straight on the backdrop. Its name (`base`)
+/// over its description (`sm` muted, one line while the preview has the rest, all of it without
+/// one), its control at the column's right edge with the undo button left of it, and a rule
+/// under it. The row the preview shows is on `inset_hover`. What the row is goes to the preview
+/// ([`preview::record`]).
+fn spot_row(
+    ui: &mut Ui,
+    row: Row,
+    folder: Option<&str>,
+    reset: Option<&str>,
+    spec: Control,
+    control: impl FnOnce(&mut Ui),
+) -> bool {
+    let tokens = theme::tokens_of(ui);
+    let ctx = ui.ctx().clone();
+    let full = ui.available_rect_before_wrap();
+    let previewing = preview::on_screen(&ctx);
+    // The words keep clear of the widest the control and its undo button get, so every row's
+    // wrap at the same width.
+    let controls_w = spec.width + RESET_W + SPACE.sm;
+    let text_w = (full.width() - controls_w - SPACE.xl).max(160.);
+    let name_font = text::font(ui, "base");
+    let description_font = text::font(ui, "sm");
+    let mut folder_font = text::font(ui, "xs");
+    folder_font.family = egui::FontFamily::Monospace;
+    let muted = tokens.ink_muted;
+    let (name_h, description_h, folder_h) = ui.fonts_mut(|fonts| {
+        let description = match (row.description.is_empty(), previewing) {
+            (true, _) => 0.,
+            (false, true) => fonts.row_height(&description_font),
+            (false, false) => {
+                fonts
+                    .layout(row.description.clone(), description_font.clone(), muted, text_w)
+                    .size()
+                    .y
+            }
+        };
+        let folder = folder.map_or(0., |_| fonts.row_height(&folder_font));
+        (fonts.row_height(&name_font), description, folder)
+    });
+    let gap = SPACE.xxs;
+    let block = name_h
+        + if description_h > 0. { gap + description_h } else { 0. }
+        + if folder_h > 0. { gap + folder_h } else { 0. };
+    let height = (block + 2. * SPOT_ROW_PAD).max(ROW_H);
+    let rect = Rect::from_min_size(full.min, vec2(full.width(), height));
+    let selected = previewing && preview::is_selected(&ctx, row.section, &row.label);
+    // Under the row's own drawing: set below, once the row is known to be the one shown.
+    let backdrop = ui.painter().add(egui::Shape::Noop);
+
+    let left = full.left();
+    let mut y = full.top() + (height - block) / 2.;
+    let name = put_left(
+        ui,
+        Rect::from_min_size(pos2(left, y), vec2(text_w, name_h)),
+        egui::Label::new(RichText::new(row.label.as_str()).font(name_font).color(tokens.ink)).truncate(),
+    );
+    if let Some(tip) = key_tooltip(&row) {
+        name.on_hover_text(tip);
+    }
+    y += name_h + gap;
+    if description_h > 0. {
+        let description = RichText::new(row.description.as_str())
+            .font(description_font)
+            .color(muted);
+        let label = if previewing {
+            egui::Label::new(description).truncate()
+        } else {
+            egui::Label::new(description).wrap()
+        };
+        put_left(
+            ui,
+            Rect::from_min_size(pos2(left, y), vec2(text_w, description_h)),
+            label,
+        );
+        y += description_h + gap;
+    }
+    if let Some(folder) = folder {
+        put_left(
+            ui,
+            Rect::from_min_size(pos2(left, y), vec2(text_w, folder_h)),
+            egui::Label::new(RichText::new(folder).font(folder_font).color(muted)).truncate(),
+        );
+    }
+
+    let controls = Rect::from_min_max(
+        pos2(full.right() - controls_w, rect.top()),
+        pos2(full.right(), rect.bottom()),
+    );
+    let mut reset_clicked = false;
+    ui.scope_builder(
+        UiBuilder::new()
+            .max_rect(controls)
+            .layout(egui::Layout::right_to_left(Align::Center)),
+        |ui| {
+            control(ui);
+            if let Some(default) = reset {
+                reset_clicked = reset_button(ui, default).clicked();
+            }
+        },
+    );
+
+    if selected {
+        let highlight = Rect::from_min_max(
+            pos2(rect.left() - BLEED, rect.top() + 2.),
+            pos2(rect.right() + BLEED, rect.bottom() - 2.),
+        );
+        ui.painter().set(
+            backdrop,
+            egui::Shape::rect_filled(
+                highlight,
+                egui::CornerRadius::same(tokens.radius_control),
+                tokens.inset_hover,
+            ),
+        );
+    }
+    ui.painter().hline(
+        rect.x_range(),
+        rect.bottom() - 0.5,
+        egui::Stroke::new(1., tokens.surface_border),
+    );
+    // The row under the pointer, or holding the keyboard (a control inside it has egui's focus).
+    let hovered = ui.rect_contains_pointer(rect);
+    let focused = ctx.memory(|memory| memory.focused()).is_some_and(|id| {
+        ctx.read_response(id)
+            .is_some_and(|response| rect.contains(response.rect.center()))
+    });
+    if !row.description.is_empty() || spec.choices.is_some() {
+        preview::record(
+            &ctx,
+            preview::Entry {
+                section: row.section,
+                name: row.label.clone(),
+                description: row.description.clone(),
+                key: row.key,
+                saved: key_tooltip(&row),
+                hovered,
+                focused,
+                choices: spec.choices,
+            },
+        );
+    }
+    ui.advance_cursor_after_rect(rect);
+    reset_clicked
+}
+
 /// What a row's label says under the pointer: the key it saves and where, and for the device's
 /// the value that applies while the file leaves it out. `None` for a row that saves nothing.
 fn key_tooltip(row: &Row) -> Option<String> {
@@ -2373,9 +2867,29 @@ fn toggle(ui: &mut Ui, search: &Search, row: Row, value: bool, default: Option<b
     });
     let label = row.label.clone();
     let mut flipped = None;
-    let reset_clicked = self::row(ui, row, reset.as_deref(), |ui| {
+    // The preview's pills are On and Off.
+    let id = ui.make_persistent_id(("settings_switch", row.section, row.label.as_str()));
+    if let Some(index) = preview::take_pick(ui.ctx(), id) {
+        flipped = Some(Edit::Set(index == 0));
+    }
+    let spec = Control {
+        width: SWITCH.x,
+        choices: Some(preview::Choices {
+            id,
+            labels: vec![tr!("settings-on"), tr!("settings-off")],
+            current: Some(usize::from(!value)),
+            looks: vec![None, None],
+        }),
+    };
+    let spotlight = !crate::layout::compact(ui.ctx());
+    let reset_clicked = self::row(ui, row, reset.as_deref(), spec, |ui| {
         let mut on = value;
-        if toggle::switch(ui, &mut on, &label).changed() {
+        let changed = if spotlight {
+            toggle::switch_sized(ui, &mut on, &label, SWITCH).changed()
+        } else {
+            toggle::switch(ui, &mut on, &label).changed()
+        };
+        if changed {
             flipped = Some(Edit::Set(on));
         }
     });
@@ -2435,12 +2949,34 @@ impl Pickers {
         current: T,
         default: Option<T>,
     ) -> Option<Edit<T>> {
+        self.choose_looking(ui, search, row, id, options, current, default, |_| None)
+    }
+
+    /// [`Pickers::choose`] for a setting the preview draws a picture of: `look` is what a choice
+    /// does to it, which the pane shows while the pointer is over the choice.
+    #[allow(clippy::too_many_arguments)]
+    fn choose_looking<T: Copy + PartialEq, L: AsRef<str>>(
+        &mut self,
+        ui: &mut Ui,
+        search: &Search,
+        row: Row,
+        id: &'static str,
+        options: &[(T, L)],
+        current: T,
+        default: Option<T>,
+        look: fn(T) -> Option<preview::Look>,
+    ) -> Option<Edit<T>> {
         if !search.shows(&row) {
             return None;
         }
         let index = options.iter().position(|(value, _)| *value == current);
         let labels: Vec<&str> = options.iter().map(|(_, label)| label.as_ref()).collect();
         let mut picked = None;
+        let menu = ui.make_persistent_id(id);
+        // The preview's pill for a choice sets it as the list does.
+        if let Some(chosen) = preview::take_pick(ui.ctx(), menu) {
+            picked = options.get(chosen).map(|(value, _)| *value);
+        }
         // Left or Right on the focused picker steps it, as picking it from the list would.
         if self.focused.is_some_and(|(focused, _)| focused == id)
             && let Some(step) = self.step.take()
@@ -2454,10 +2990,30 @@ impl Pickers {
             .map(|(_, label)| label.as_ref());
         let mut focused = None;
         let name = row.label.clone();
-        let reset_clicked = self::row(ui, row, reset, |ui| {
+        let spotlight = !crate::layout::compact(ui.ctx());
+        let spec = Control {
+            width: PICK_MAX_W,
+            choices: Some(preview::Choices {
+                id: menu,
+                labels: labels.iter().map(|&label| label.to_owned()).collect(),
+                current: index,
+                looks: options.iter().map(|(value, _)| look(*value)).collect(),
+            }),
+        };
+        let reset_clicked = self::row(ui, row, reset, spec, |ui| {
             // A value not among the choices (a bitrate set by hand) shows the first one.
-            let menu = ui.make_persistent_id(id);
-            let (response, chosen) = select::select(ui, menu, PICKER_W, &name, &labels, index.unwrap_or(0), true);
+            let shown = index.unwrap_or(0);
+            let (response, chosen) = if spotlight {
+                let options = pill::Options {
+                    focusable: true,
+                    max_width: Some(PICK_MAX_W),
+                    ..Default::default()
+                };
+                let value = labels.get(shown).copied().unwrap_or_default();
+                select::pill_with(ui, menu, &name, value, &labels, shown, false, false, options)
+            } else {
+                select::select(ui, menu, PICKER_W, &name, &labels, shown, true)
+            };
             if let Some(chosen) = chosen {
                 picked = Some(options[chosen].0);
             }
@@ -2507,7 +3063,11 @@ fn info(ui: &mut Ui, search: &Search, row: Row, value: &str) {
     if !search.shows(&row) {
         return;
     }
-    self::row(ui, row, None, |ui| {
+    let spec = Control {
+        width: INFO_W,
+        choices: None,
+    };
+    self::row(ui, row, None, spec, |ui| {
         ui.label(RichText::new(value).color(theme::tokens_of(ui).ink_muted));
     });
 }
@@ -2518,8 +3078,11 @@ fn note(ui: &mut Ui, search: &Search, row: Row, link: Option<Section>) -> bool {
     if !search.shows(&row) {
         return false;
     }
-    hairline(ui);
-    ui.add_space(ROW_PAD);
+    let spotlight = !crate::layout::compact(ui.ctx());
+    if !spotlight {
+        hairline(ui);
+    }
+    ui.add_space(if spotlight { SPOT_ROW_PAD + 2. } else { ROW_PAD });
     let description = label::muted(ui, row.description.as_str());
     let mut clicked = false;
     match link {
@@ -2536,7 +3099,10 @@ fn note(ui: &mut Ui, search: &Search, row: Row, link: Option<Section>) -> bool {
             ui.label(description);
         }
     }
-    ui.add_space(ROW_PAD);
+    ui.add_space(if spotlight { SPOT_ROW_PAD + 2. } else { ROW_PAD });
+    if spotlight {
+        rule(ui);
+    }
     clicked
 }
 

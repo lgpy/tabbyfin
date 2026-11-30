@@ -34,6 +34,8 @@ struct Fetch {
     item_id: String,
     /// The `services.user_data` it started at.
     user_data: u64,
+    /// It was asked for a season's series, which only a desktop's page shows.
+    with_series: bool,
     started: Instant,
     task: Task<jellyfin::Result<ItemData>>,
 }
@@ -85,10 +87,12 @@ impl Prefetch {
 
     /// Starts `item_id`'s load, unless a good one is already held.
     fn start(&mut self, item_id: String, ctx: &egui::Context, client: &Client, user_data: u64) {
+        let with_series = !crate::layout::compact(ctx);
+        // A load that wasn't asked for a season's series doesn't do for one that should be.
         if self
             .fetches
             .iter()
-            .any(|fetch| fetch.item_id == item_id && fetch.fresh(user_data))
+            .any(|fetch| fetch.item_id == item_id && fetch.fresh(user_data) && (!with_series || fetch.with_series))
         {
             return;
         }
@@ -97,20 +101,28 @@ impl Prefetch {
         if self.fetches.len() == KEPT {
             self.fetches.pop_front();
         }
-        let task = Task::spawn(ctx, load(client.clone(), item_id.clone()));
+        let task = Task::spawn(ctx, load(client.clone(), item_id.clone(), with_series));
         self.fetches.push_back(Fetch {
             item_id,
             user_data,
+            with_series,
             started: Instant::now(),
             task,
         });
     }
 
-    /// `item_id`'s load, for its page to take over, if a good one is held.
-    pub(super) fn take(&mut self, item_id: &str, user_data: u64) -> Option<Task<jellyfin::Result<ItemData>>> {
+    /// `item_id`'s load, for its page to take over, if a good one is held: one started under the
+    /// other layout doesn't do when the page needs its series (`with_series`), since it wasn't
+    /// asked for them.
+    pub(super) fn take(
+        &mut self,
+        item_id: &str,
+        user_data: u64,
+        with_series: bool,
+    ) -> Option<Task<jellyfin::Result<ItemData>>> {
         let index = self.fetches.iter().position(|fetch| fetch.item_id == item_id)?;
         let fetch = self.fetches.remove(index)?;
-        fetch.fresh(user_data).then_some(fetch.task)
+        (fetch.fresh(user_data) && (!with_series || fetch.with_series)).then_some(fetch.task)
     }
 }
 
@@ -145,9 +157,37 @@ mod tests {
         let ctx = egui::Context::default();
         let mut prefetch = Prefetch::default();
         prefetch.start_now("a", &ctx, &client(), 0);
-        assert!(prefetch.take("b", 0).is_none());
-        assert!(prefetch.take("a", 0).is_some());
-        assert!(prefetch.take("a", 0).is_none());
+        assert!(prefetch.take("b", 0, false).is_none());
+        assert!(prefetch.take("a", 0, false).is_some());
+        assert!(prefetch.take("a", 0, false).is_none());
+    }
+
+    /// A phone's layout: a context that laid out a 400-point window, with touch on.
+    fn phone_ctx() -> egui::Context {
+        let ctx = egui::Context::default();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400., 700.))),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |_| {});
+        output.textures_delta.clear();
+        // Touch is per-frame data, cleared as that frame began.
+        crate::layout::set_touch(&ctx, true);
+        ctx
+    }
+
+    /// A phone's layout starts no season's series, and a desktop's page leads with them: the
+    /// load started under the phone's isn't taken over for it (the page asks again instead).
+    #[test]
+    fn a_load_started_without_the_series_isnt_taken_by_a_page_that_needs_them() {
+        let ctx = phone_ctx();
+        let mut prefetch = Prefetch::default();
+        prefetch.start_now("season", &ctx, &client(), 0);
+        assert!(prefetch.take("season", 0, true).is_none());
+        assert!(held(&prefetch).is_empty(), "and it's let go");
+        // A page that doesn't show them takes a load from either layout.
+        prefetch.start_now("season", &ctx, &client(), 0);
+        assert!(prefetch.take("season", 0, false).is_some());
     }
 
     #[test]
@@ -155,7 +195,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut prefetch = Prefetch::default();
         prefetch.start_now("a", &ctx, &client(), 0);
-        assert!(prefetch.take("a", 1).is_none());
+        assert!(prefetch.take("a", 1, false).is_none());
         assert!(held(&prefetch).is_empty());
     }
 
@@ -165,7 +205,7 @@ mod tests {
         let mut prefetch = Prefetch::default();
         prefetch.start_now("a", &ctx, &client(), 0);
         prefetch.fetches[0].started -= FRESH_FOR + Duration::from_secs(1);
-        assert!(prefetch.take("a", 0).is_none());
+        assert!(prefetch.take("a", 0, false).is_none());
     }
 
     #[test]

@@ -7,11 +7,13 @@
 pub mod casting;
 pub mod dialogs;
 pub mod downloads;
+pub mod favorites;
 pub mod home;
 pub mod item;
 pub mod libraries;
 pub mod library;
 pub mod login;
+pub mod person;
 pub mod player;
 pub mod search;
 pub mod settings;
@@ -122,6 +124,20 @@ pub trait Page {
         false
     }
 
+    /// Puts the keyboard in the page's own search field, for Ctrl/Cmd+F and the bar's Search
+    /// button: the desktop's search page has one, and gets the keyboard on opening too. Returns
+    /// whether the page has such a field; without one the shell's box takes the keyboard.
+    fn focus_search_field(&mut self, _ctx: &egui::Context) -> bool {
+        false
+    }
+
+    /// The term a page's search is for, when the page keeps one: the shell's box on a phone shows
+    /// it, so the two layouts' fields hold the same query (a window turned from a desktop's to a
+    /// phone's keeps what was typed).
+    fn search_query(&self) -> Option<&str> {
+        None
+    }
+
     /// Takes the page's keyboard cursor off screen, for the top bar or the search box taking
     /// the keyboard: the next Down on the page shows it where it was. Pages with a cursor
     /// (`browse::Browse`) hide theirs; pages without one do nothing.
@@ -153,10 +169,21 @@ pub fn open(route: Route, cx: &mut PageCx) -> Box<dyn Page> {
             let marks_seen = cx.services.refused_marks.sequence();
             Box::new(item::ItemPage::new(id, name, marks_seen))
         }
-        Route::Person { id, name } => Box::new(library::LibraryPage::new(cx, library::Source::Person { id }, name)),
+        Route::Person { id, name } => match crate::layout::compact(cx.ctx) {
+            // A phone shows what a person is in as the library grid it always did; Spotlight's
+            // person page (portrait, biography) is the desktop's.
+            true => Box::new(library::LibraryPage::new(cx, library::Source::Person { id }, name)),
+            false => Box::new(person::PersonPage::new(id, name)),
+        },
         Route::Libraries => Box::new(libraries::LibrariesPage::default()),
         Route::Search => Box::new(search::SearchPage::default()),
-        Route::Downloads => Box::new(downloads::DownloadsPage),
+        Route::Favorites => Box::new(favorites::FavoritesPage::default()),
+        Route::FavoritesOf(kind) => Box::new(library::LibraryPage::new(
+            cx,
+            library::Source::Favorites { kind },
+            favorites::kind_title(kind),
+        )),
+        Route::Downloads => Box::new(downloads::DownloadsPage::default()),
         Route::Settings => Box::new(settings::SettingsPage::new()),
         Route::SettingsSection(section) => Box::new(settings::SettingsPage::for_section(section)),
     }

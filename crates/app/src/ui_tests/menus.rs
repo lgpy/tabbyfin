@@ -31,8 +31,8 @@ fn series_page() -> (FixtureServer, PageHarness) {
             cx,
         )
     });
-    ui.step_until("the series' seasons", |harness| {
-        harness.query_by_label("Seasons").is_some()
+    ui.step_until("the series' season line", |harness| {
+        harness.query_by_role_and_label(Role::Button, "Season 1").is_some()
     });
     (server, ui)
 }
@@ -62,9 +62,9 @@ fn a_right_click_opens_the_cards_menu_and_a_row_picks() {
     ui.press(Key::Tab);
     ui.step_until("the first season on screen", |harness| {
         let window = harness.ctx.input(|input| input.viewport_rect());
-        window.contains_rect(harness.get_by_label_contains("Season 1").rect())
+        window.contains_rect(harness.get_by_role_and_label(Role::Button, "Season 1").rect())
     });
-    let season = ui.harness().get_by_label_contains("Season 1");
+    let season = ui.harness().get_by_role_and_label(Role::Button, "Season 1");
     season.click_secondary();
     // A frame for the click, one for the menu's sizing pass, one to draw it.
     for _ in 0..3 {
@@ -115,7 +115,7 @@ fn enter_on_more_opens_its_menu_for_the_keyboard() {
 
     // Tab stays in the menu, and Esc closes it.
     menu_key(&mut ui, Key::Tab);
-    assert_eq!(rows(&ui, Role::MenuItem), ["Add to playlist…"]);
+    assert_eq!(rows(&ui, Role::MenuItem), ["Download all episodes", "Add to playlist…"]);
     menu_key(&mut ui, Key::Escape);
     ui.step();
     assert!(rows(&ui, Role::MenuItem).is_empty(), "Esc closes the menu");
@@ -144,12 +144,14 @@ fn the_queue_entries_come_with_something_playing() {
     ui.press(Key::Tab);
     ui.step_until("the first season on screen", |harness| {
         let window = harness.ctx.input(|input| input.viewport_rect());
-        window.contains_rect(harness.get_by_label_contains("Season 1").rect())
+        window.contains_rect(harness.get_by_role_and_label(Role::Button, "Season 1").rect())
     });
 
     start_playing(&mut ui);
     ui.step();
-    ui.harness().get_by_label_contains("Season 1").click_secondary();
+    ui.harness()
+        .get_by_role_and_label(Role::Button, "Season 1")
+        .click_secondary();
     for _ in 0..3 {
         ui.step();
     }
@@ -203,9 +205,11 @@ fn the_queue_entries_wait_for_something_to_play() {
     ui.press(Key::Tab);
     ui.step_until("the first season on screen", |harness| {
         let window = harness.ctx.input(|input| input.viewport_rect());
-        window.contains_rect(harness.get_by_label_contains("Season 1").rect())
+        window.contains_rect(harness.get_by_role_and_label(Role::Button, "Season 1").rect())
     });
-    ui.harness().get_by_label_contains("Season 1").click_secondary();
+    ui.harness()
+        .get_by_role_and_label(Role::Button, "Season 1")
+        .click_secondary();
     for _ in 0..3 {
         ui.step();
     }
