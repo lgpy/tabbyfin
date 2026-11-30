@@ -200,6 +200,7 @@ pub struct PopupMenu<'a> {
     opening: bool,
     title: Option<&'a str>,
     hung: bool,
+    stay_open_on_toggle: bool,
 }
 
 impl<'a> PopupMenu<'a> {
@@ -212,7 +213,15 @@ impl<'a> PopupMenu<'a> {
             opening: false,
             title: None,
             hung: false,
+            stay_open_on_toggle: false,
         }
+    }
+
+    /// Stays open when a row is toggled (a check box), so a list of them can be set in one go.
+    /// Other rows still close it, and Esc and a click outside always do.
+    pub fn stay_open_on_toggle(mut self) -> Self {
+        self.stay_open_on_toggle = true;
+        self
     }
 
     /// Hung from its button with touch too, rather than a sheet: for a button in the top bar,
@@ -455,7 +464,10 @@ impl<'a> PopupMenu<'a> {
         }
 
         ctx.data_mut(|data| data.insert_temp(state_id(id), state));
-        if out.chosen.is_some() {
+        let stays_open = out
+            .chosen
+            .is_some_and(|index| self.stay_open_on_toggle && entries[index].toggled.is_some());
+        if out.chosen.is_some() && !stays_open {
             Self::close(&ctx, id);
             closed(anchor, id);
         }

@@ -291,6 +291,8 @@ pub struct BaseItemDto {
     pub official_rating: Option<String>,
     pub community_rating: Option<f32>,
     pub run_time_ticks: Option<Ticks>,
+    /// The production's original language, when the server and metadata provider expose it.
+    pub original_language: Option<String>,
     #[serde(default, deserialize_with = "nullable")]
     pub genres: Vec<String>,
 
@@ -500,6 +502,9 @@ pub struct MediaStream {
     pub is_default: bool,
     #[serde(default, deserialize_with = "nullable")]
     pub is_forced: bool,
+    /// The file marks this stream as original. Older servers omit it.
+    #[serde(default, deserialize_with = "nullable")]
+    pub is_original: bool,
     #[serde(default, deserialize_with = "nullable")]
     pub is_external: bool,
     #[serde(default, deserialize_with = "nullable")]

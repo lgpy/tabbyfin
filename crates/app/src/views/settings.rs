@@ -5,15 +5,15 @@
 //! by hairlines: each row's label over what it does, its control at the right, and the key it
 //! saves in the label's tooltip.
 //!
-//! - **This device** (appearance, playback, subtitles, storage, about) is the config file: one
-//!   per computer, shared by every account signed in on it. Every option keeps its config key
-//!   and value (a change loads the config fresh, changes it and saves it, so it can't write over
-//!   what playback or the window saved meanwhile), its choices in their order, the default that
-//!   applies while the file leaves the key out, and what the change takes effect on: the theme,
-//!   text size and animations apply at once through `AppEvent::AppearanceChanged`, the subtitle
-//!   size goes to the playback manager while a session runs, and the rest are read when what
-//!   they configure next starts (a playback session, the player page, the update check at
-//!   launch).
+//! - **This device** (appearance, playback, playback languages, audio, subtitles, downloads,
+//!   storage, about) is the config file: one per computer, shared by every account signed in on it.
+//!   Every option keeps its config key and value (a change loads the config fresh, changes it and
+//!   saves it, so it can't write over what playback or the window saved meanwhile), its choices in
+//!   their order, the default that applies while the file leaves the key out, and what the change
+//!   takes effect on: the theme, text size and animations apply at once through
+//!   `AppEvent::AppearanceChanged`, the subtitle size goes to the playback manager while a session
+//!   runs, and the rest are read when what they configure next starts (a playback session, the
+//!   player page, the update check at launch).
 //! - **Integrations** (subtitle sync, intro skipper) are optional server plugins: whether each is
 //!   installed and active, how to set it up, and the device preferences that change what it does.
 //!   Their state is asked of the server rather than kept ([`Plugins`], [`Lapse`]).
@@ -43,9 +43,9 @@ use std::path::Path;
 use egui::{Align, Align2, Rect, RichText, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use egui_material_icons::MaterialIcon;
 use egui_material_icons::icons::{
-    ICON_ACCOUNT_CIRCLE, ICON_CHEVRON_RIGHT, ICON_CLOUD_DONE, ICON_COMPUTER, ICON_DNS, ICON_DOWNLOAD, ICON_HOME,
-    ICON_INFO, ICON_OPEN_IN_NEW, ICON_PALETTE, ICON_PLAY_CIRCLE, ICON_REFRESH, ICON_SKIP_NEXT, ICON_STORAGE,
-    ICON_SUBTITLES, ICON_SYNC, ICON_TRANSLATE, ICON_UNDO, ICON_VOLUME_UP,
+    ICON_ACCOUNT_CIRCLE, ICON_CHECK_BOX, ICON_CHECK_BOX_OUTLINE_BLANK, ICON_CHEVRON_RIGHT, ICON_CLOUD_DONE,
+    ICON_COMPUTER, ICON_DNS, ICON_DOWNLOAD, ICON_HOME, ICON_INFO, ICON_OPEN_IN_NEW, ICON_PALETTE, ICON_PLAY_CIRCLE,
+    ICON_REFRESH, ICON_SKIP_NEXT, ICON_STORAGE, ICON_SUBTITLES, ICON_SYNC, ICON_TRANSLATE, ICON_UNDO, ICON_VOLUME_UP,
 };
 use jellyfin::models::{Culture, InstalledPlugin, SubtitleMode, UserConfiguration, UserConfigurationChanges};
 use jellyfin::{Error, LapseAccess};
@@ -63,6 +63,7 @@ use crate::theme;
 use crate::theme::SPACE;
 use crate::theme::text;
 use crate::toasts::Toast;
+use crate::track_languages::{self, MediaKind, Preference};
 use crate::views::player::speed_text;
 use crate::views::{Page, PageCx};
 use crate::widgets::avatar_row::AvatarRow;
@@ -70,8 +71,9 @@ use crate::widgets::button::{self, Focus, State};
 use crate::widgets::focus::{self, Place};
 use crate::widgets::label;
 use crate::widgets::list_row;
+use crate::widgets::popup::{Entry, PopupMenu};
 use crate::widgets::round_button::RoundButton;
-use crate::widgets::{backdrop, pill, select, surface, toggle};
+use crate::widgets::{backdrop, pill, select, surface, toggle, track_picker};
 
 /// The theme choices, in the order the picker lists them.
 fn themes() -> [(ThemePreference, String); 3] {
@@ -142,6 +144,8 @@ const ROW_PAD: f32 = 12.;
 /// The undo button left of a changed setting's control, and its icon.
 const RESET_W: f32 = 30.;
 const RESET_ICON: f32 = 18.;
+/// The least room a row leaves its text before the control goes under it instead.
+const TEXT_MIN_W: f32 = 120.;
 /// The storage rows' buttons.
 const ROW_BUTTON_W: f32 = 132.;
 
@@ -188,6 +192,7 @@ impl Store {
 pub(crate) enum Section {
     Appearance,
     Playback,
+    TrackLanguages,
     /// Desktop only ([`Section::shown`]): Android's audio output is the system's.
     Audio,
     Subtitles,
@@ -207,9 +212,10 @@ pub(crate) enum Section {
 impl Section {
     /// In the menu's order: the device's, the server's integrations, then the account. Not all
     /// of them are on every platform: [`Section::shown`] has the ones this one has.
-    pub(crate) const ALL: [Section; 12] = [
+    pub(crate) const ALL: [Section; 13] = [
         Section::Appearance,
         Section::Playback,
+        Section::TrackLanguages,
         Section::Audio,
         Section::Subtitles,
         Section::Downloads,
@@ -235,6 +241,7 @@ impl Section {
         match self {
             Section::Appearance
             | Section::Playback
+            | Section::TrackLanguages
             | Section::Audio
             | Section::Subtitles
             | Section::Downloads
@@ -249,6 +256,7 @@ impl Section {
         match self {
             Section::Appearance => tr!("settings-section-appearance"),
             Section::Playback => tr!("settings-section-playback"),
+            Section::TrackLanguages => tr!("settings-section-track-languages"),
             Section::Audio => tr!("settings-section-audio"),
             Section::Subtitles => tr!("settings-section-subtitles"),
             Section::Downloads => tr!("settings-section-downloads"),
@@ -267,6 +275,7 @@ impl Section {
         match self {
             Section::Appearance => tr!("settings-section-appearance-summary"),
             Section::Playback => tr!("settings-section-playback-summary"),
+            Section::TrackLanguages => tr!("settings-section-track-languages-summary"),
             Section::Audio => tr!("settings-section-audio-summary"),
             Section::Subtitles => tr!("settings-section-subtitles-summary"),
             Section::Downloads => tr!("settings-section-downloads-summary"),
@@ -284,6 +293,7 @@ impl Section {
         match self {
             Section::Appearance => ICON_PALETTE,
             Section::Playback => ICON_PLAY_CIRCLE,
+            Section::TrackLanguages => ICON_TRANSLATE,
             Section::Audio => ICON_VOLUME_UP,
             Section::Subtitles => ICON_SUBTITLES,
             Section::Downloads => ICON_DOWNLOAD,
@@ -367,6 +377,51 @@ fn spoilers_row() -> Row {
 
 fn tracks_note_row() -> Row {
     note_row(Section::Playback, tr!("settings-tracks-note"))
+}
+
+fn track_languages_note_row() -> Row {
+    note_row(Section::TrackLanguages, tr!("settings-track-languages-note"))
+}
+
+fn known_languages_row() -> Row {
+    Row {
+        section: Section::TrackLanguages,
+        label: tr!("settings-known-languages"),
+        description: tr!("settings-known-languages-description"),
+        key: "track_languages.known",
+        unset: String::new(),
+    }
+}
+
+// The three media types the track defaults are kept for.
+const TRACK_MEDIA: [MediaKind; 3] = [MediaKind::Movie, MediaKind::Series, MediaKind::Anime];
+
+/// A media type's one row: the combined audio and subtitle picker.
+fn track_languages_row(kind: MediaKind) -> Row {
+    let (label, description, key) = match kind {
+        MediaKind::Movie => (
+            tr!("settings-movie-tracks"),
+            tr!("settings-movie-tracks-description"),
+            "track_languages.movie.audio, track_languages.movie.subtitles",
+        ),
+        MediaKind::Series => (
+            tr!("settings-series-tracks"),
+            tr!("settings-series-tracks-description"),
+            "track_languages.series.audio, track_languages.series.subtitles",
+        ),
+        MediaKind::Anime => (
+            tr!("settings-anime-tracks"),
+            tr!("settings-anime-tracks-description"),
+            "track_languages.anime.audio, track_languages.anime.subtitles",
+        ),
+    };
+    Row {
+        section: Section::TrackLanguages,
+        label,
+        description,
+        key,
+        unset: tr!("settings-track-language-server"),
+    }
 }
 fn autoplay_row() -> Row {
     Row {
@@ -807,6 +862,8 @@ fn all_rows() -> Vec<Row> {
         spoilers_row(),
         language_row(),
         tracks_note_row(),
+        known_languages_row(),
+        track_languages_note_row(),
         autoplay_row(),
         skip_row(SegmentKind::Intro),
         skip_row(SegmentKind::Recap),
@@ -865,6 +922,53 @@ fn all_rows() -> Vec<Row> {
         section_row(Section::Account),
         section_row(Section::Home),
     ]
+    .into_iter()
+    .chain(TRACK_MEDIA.map(track_languages_row))
+    .collect()
+}
+
+/// The known-language menu's rows. `known_count` is where the known group ended when the menu
+/// opened; keeping that boundary and the order fixed stops a toggle from moving rows under the
+/// pointer. The next open regroups them with the updated known list.
+fn known_language_entries<'a>(
+    choices: impl Iterator<Item = (&'a str, &'a str)>,
+    known: &[String],
+    known_count: usize,
+) -> Vec<Entry<'a>> {
+    choices
+        .enumerate()
+        .map(|(index, (code, label))| {
+            let on = known.iter().any(|known| known == code);
+            let icon = if on {
+                ICON_CHECK_BOX
+            } else {
+                ICON_CHECK_BOX_OUTLINE_BLANK
+            };
+            let entry = Entry::new(label).toggled(on).icon(icon);
+            if index == known_count { entry.separated() } else { entry }
+        })
+        .collect()
+}
+
+/// What the opener says for a track: the fixed choice's name, or a language's.
+fn track_label(
+    preference: Option<&Preference>,
+    languages: &[(&str, &str)],
+    server: &str,
+    original: &str,
+    off: &str,
+) -> String {
+    match preference {
+        None => server.to_owned(),
+        Some(Preference::Original) => original.to_owned(),
+        Some(Preference::Off) => off.to_owned(),
+        Some(Preference::Language(code)) => languages
+            .iter()
+            .find(|(language, _)| *language == code.as_str())
+            .map(|(_, label)| (*label).to_owned())
+            .or_else(|| track_languages::display_name(code).map(str::to_owned))
+            .unwrap_or_else(|| code.clone()),
+    }
 }
 
 /// A note's row: a description with nothing to change, and no label.
@@ -941,10 +1045,18 @@ impl Search {
     }
 }
 
+/// The known-language menu's order while it is open. Toggling a language must not move the next
+/// row under the pointer; the grouped order returns when the menu closes.
+struct KnownLanguageMenu {
+    choices: Vec<(String, String)>,
+    known_count: usize,
+}
+
 pub struct SettingsPage {
     /// The config as this page last read or wrote it, for the controls' values. A change reads
     /// the file again rather than writing this copy back.
     config: Config,
+    known_languages_menu: Option<KnownLanguageMenu>,
     /// What a button started (clearing the image cache, opening the logs folder), until its
     /// outcome is a toast.
     job: Option<Task<Job>>,
@@ -1130,6 +1242,7 @@ impl SettingsPage {
             job: None,
             pickers: Pickers::default(),
             devices: Devices::Unasked,
+            known_languages_menu: None,
             lapse: Lapse::Unasked,
             plugins: Plugins::Unasked,
             section: Section::Appearance,
@@ -1647,6 +1760,7 @@ impl SettingsPage {
         card(ui, |ui| match section {
             Section::Appearance => self.appearance(ui, cx),
             Section::Playback => self.playback(ui, cx),
+            Section::TrackLanguages => self.track_languages(ui),
             Section::Audio => self.audio(ui, cx),
             Section::Subtitles => self.subtitles(ui, cx),
             Section::Downloads => self.downloads(ui, cx),
@@ -1733,8 +1847,8 @@ impl SettingsPage {
     }
 
     fn playback(&mut self, ui: &mut Ui, cx: &mut PageCx) {
-        if note(ui, &self.search, tracks_note_row(), Some(Section::Languages)) {
-            self.open(ui.ctx(), Section::Languages);
+        if note(ui, &self.search, tracks_note_row(), Some(Section::TrackLanguages)) {
+            self.open(ui.ctx(), Section::TrackLanguages);
         }
 
         let current = self.config.autoplay_next_episode.unwrap_or(true);
@@ -2107,8 +2221,13 @@ impl SettingsPage {
 
     fn subtitles(&mut self, ui: &mut Ui, cx: &mut PageCx) {
         note(ui, &self.search, subtitles_note_row(), None);
-        if note(ui, &self.search, subtitle_tracks_note_row(), Some(Section::Languages)) {
-            self.open(ui.ctx(), Section::Languages);
+        if note(
+            ui,
+            &self.search,
+            subtitle_tracks_note_row(),
+            Some(Section::TrackLanguages),
+        ) {
+            self.open(ui.ctx(), Section::TrackLanguages);
         }
 
         let current = self.config.subtitle_color.unwrap_or_default();
@@ -2256,6 +2375,250 @@ impl SettingsPage {
         }
         let version = session.server.version.clone().unwrap_or_else(|| "?".into());
         info(ui, &self.search, server_version_row(), &version);
+    }
+
+    fn track_languages(&mut self, ui: &mut Ui) {
+        let prefs = self.config.track_languages.clone();
+        let known = prefs.known.as_deref().unwrap_or_default();
+        let saved = TRACK_MEDIA.iter().flat_map(|&kind| {
+            let defaults = prefs.defaults(kind);
+            [&defaults.audio, &defaults.subtitles]
+                .into_iter()
+                .filter_map(|pref| match pref {
+                    Some(Preference::Language(code)) => Some(code.as_str()),
+                    _ => None,
+                })
+        });
+        let languages = track_languages::choices(known, saved);
+        let setting = known_languages_row();
+        if self.search.shows(&setting) {
+            let name = setting.label.clone();
+            let menu = ui.make_persistent_id("settings_known_languages");
+            if PopupMenu::is_open(ui.ctx(), menu) {
+                if self.known_languages_menu.is_none() {
+                    self.known_languages_menu = Some(KnownLanguageMenu {
+                        choices: languages
+                            .iter()
+                            .map(|&(code, label)| (code.to_owned(), label.to_owned()))
+                            .collect(),
+                        known_count: known.len(),
+                    });
+                }
+            } else {
+                self.known_languages_menu = None;
+            }
+            row(ui, setting, None, |ui| {
+                let summary = if known.is_empty() {
+                    tr!("settings-known-languages-choose")
+                } else {
+                    languages
+                        .iter()
+                        .take(known.len())
+                        .map(|&(_, label)| label)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                let entries = if let Some(menu) = &self.known_languages_menu {
+                    known_language_entries(
+                        menu.choices.iter().map(|(code, label)| (code.as_str(), label.as_str())),
+                        known,
+                        menu.known_count,
+                    )
+                } else {
+                    known_language_entries(languages.iter().copied(), known, known.len())
+                };
+                let (response, picked) = select::toggling(ui, menu, PICKER_W, &name, &summary, &entries, true);
+                response.on_hover_text(summary);
+                if let Some(index) = picked {
+                    let code = if let Some(menu) = &self.known_languages_menu {
+                        menu.choices[index].0.clone()
+                    } else {
+                        languages[index].0.to_owned()
+                    };
+                    self.save(|config| {
+                        let known = config.track_languages.known.get_or_insert_default();
+                        if let Some(index) = known.iter().position(|known| known == &code) {
+                            known.remove(index);
+                        } else {
+                            known.push(code);
+                        }
+                    });
+                }
+            });
+        }
+        if note(ui, &self.search, track_languages_note_row(), Some(Section::Languages)) {
+            self.open(ui.ctx(), Section::Languages);
+        }
+
+        let server_detail = self.server_track_detail();
+        for kind in TRACK_MEDIA {
+            if self.search.shows(&track_languages_row(kind)) {
+                self.track_language_picker(ui, kind, &prefs, &languages, &server_detail);
+            }
+        }
+    }
+
+    /// One media type's combined picker: the audio and subtitle choices side by side in the
+    /// opener, and a panel where each language has a button for each track.
+    fn track_language_picker(
+        &mut self,
+        ui: &mut Ui,
+        kind: MediaKind,
+        prefs: &crate::track_languages::TrackLanguages,
+        languages: &[(&str, &str)],
+        server_detail: &str,
+    ) {
+        let defaults = prefs.defaults(kind);
+        let current_audio = defaults.audio.clone();
+        let current_subtitles = defaults.subtitles.clone();
+        let server_label = tr!("settings-track-language-server");
+        let original_label = tr!("settings-track-language-original");
+        let off_label = tr!("settings-track-language-off");
+        let known = prefs.known.as_deref().unwrap_or_default();
+
+        let mut specs = vec![None, Some(Preference::Original), Some(Preference::Off)];
+        specs.extend(
+            languages
+                .iter()
+                .map(|&(code, _)| Some(Preference::Language(code.to_owned()))),
+        );
+        let mark =
+            |current: &Option<Preference>, spec: &Option<Preference>, enabled: bool| enabled.then(|| current == spec);
+        let mut rows: Vec<track_picker::Row> = Vec::with_capacity(specs.len());
+        for (index, spec) in specs.iter().enumerate() {
+            let label = match (index, spec) {
+                (0, _) => server_label.clone(),
+                (1, _) => original_label.clone(),
+                (2, _) => off_label.clone(),
+                _ => languages[index - 3].1.to_owned(),
+            };
+            let detail = (index == 0).then(|| server_detail.to_owned());
+            let separated =
+                (index == 3 && !known.is_empty()) || (index == 3 + known.len() && languages.len() > known.len());
+            rows.push(track_picker::Row {
+                label: label.into(),
+                detail: detail.map(Into::into),
+                separated,
+                audio: mark(&current_audio, spec, index != 2),
+                subtitles: mark(&current_subtitles, spec, true),
+            });
+        }
+
+        let row = track_languages_row(kind);
+        let name = row.label.clone();
+        let reset = (current_audio.is_some() || current_subtitles.is_some()).then_some(server_label.as_str());
+        let key = match kind {
+            MediaKind::Movie => "settings_track_languages_movie",
+            MediaKind::Series => "settings_track_languages_series",
+            MediaKind::Anime => "settings_track_languages_anime",
+        };
+        let audio = track_label(
+            current_audio.as_ref(),
+            languages,
+            &server_label,
+            &original_label,
+            &off_label,
+        );
+        let subtitles = track_label(
+            current_subtitles.as_ref(),
+            languages,
+            &server_label,
+            &original_label,
+            &off_label,
+        );
+        let help = tr!("settings-track-languages-picker-help");
+        let search = tr!("settings-track-languages-search");
+        let done = tr!("settings-track-languages-done");
+        let audio_column = tr!("settings-track-languages-column-audio");
+        let subtitles_column = tr!("settings-track-languages-column-subtitles");
+        let default_short = tr!("settings-track-language-jellyfin-short");
+        let labels = track_picker::Labels {
+            name: &name,
+            audio: &audio,
+            subtitles: &subtitles,
+            default: &server_label,
+            default_short: &default_short,
+            heading: &name,
+            help: &help,
+            search: &search,
+            done: &done,
+            audio_column: &audio_column,
+            subtitles_column: &subtitles_column,
+        };
+        let mut pressed = None;
+        let reset_clicked = row_wide(ui, row, reset, track_picker::WIDTH, |ui| {
+            // The room the row left for it: the control's column beside the text, or the whole
+            // card when the row stacked. Below the full width the opener takes its compact form.
+            let reserved = if reset.is_some() { RESET_W + SPACE.sm } else { 0. };
+            let width = (ui.available_width() - reserved).clamp(TEXT_MIN_W, track_picker::WIDTH);
+            pressed = track_picker::show(ui, ui.make_persistent_id(key), width, &labels, &rows);
+        });
+
+        if reset_clicked {
+            self.save(|config| {
+                let defaults = config.track_languages.defaults_mut(kind);
+                defaults.audio = None;
+                defaults.subtitles = None;
+            });
+        } else if let Some((index, track)) = pressed {
+            let spec = specs[index].clone();
+            let current = match track {
+                track_picker::Track::Audio => &current_audio,
+                track_picker::Track::Subtitles => &current_subtitles,
+            };
+            let value = if current == &spec { None } else { spec };
+            self.save(move |config| {
+                let defaults = config.track_languages.defaults_mut(kind);
+                match track {
+                    track_picker::Track::Audio => defaults.audio = value,
+                    track_picker::Track::Subtitles => defaults.subtitles = value,
+                }
+            });
+        }
+    }
+
+    /// The server's own language preferences under the Jellyfin default row, as a short line:
+    /// what the server will look at, not a promise of an exact track.
+    fn server_track_detail(&self) -> String {
+        let (audio, subtitles) = self.server.config.as_ref().map_or((None, None), |config| {
+            (
+                config
+                    .audio_language_preference
+                    .as_deref()
+                    .filter(|code| !code.trim().is_empty())
+                    .map(|code| self.track_language_name(code)),
+                config
+                    .subtitle_language_preference
+                    .as_deref()
+                    .filter(|code| !code.trim().is_empty())
+                    .map(|code| self.track_language_name(code)),
+            )
+        });
+        match (audio, subtitles) {
+            (Some(audio), Some(subtitles)) => tr!(
+                "settings-track-languages-server-both",
+                audio = audio,
+                subtitles = subtitles
+            ),
+            (Some(audio), None) => tr!("settings-track-languages-server-audio", audio = audio),
+            (None, Some(subtitles)) => tr!("settings-track-languages-server-subtitles", subtitles = subtitles),
+            (None, None) => tr!("settings-track-languages-server-none"),
+        }
+    }
+
+    /// A language code's name, from the server's cultures where it has one and the bundled
+    /// catalog otherwise.
+    fn track_language_name(&self, code: &str) -> String {
+        let Some(normalized) = track_languages::normalize(code) else {
+            return code.to_owned();
+        };
+        self.server
+            .languages
+            .iter()
+            .find(|(server, _)| track_languages::normalize(server).as_deref() == Some(normalized.as_str()))
+            .map(|(_, name)| name.clone())
+            .or_else(|| track_languages::display_name(&normalized).map(str::to_owned))
+            .unwrap_or(normalized)
     }
 
     fn languages(&mut self, ui: &mut Ui, cx: &mut PageCx) {
@@ -2687,18 +3050,36 @@ fn row_with_folder(
     reset: Option<&str>,
     control: impl FnOnce(&mut Ui),
 ) -> bool {
+    row_with_width(ui, row, folder, reset, PICKER_W, control)
+}
+
+/// [`row`] whose control is `control_width` wide rather than a picker's: the combined track
+/// picker is one wide control.
+fn row_wide(ui: &mut Ui, row: Row, reset: Option<&str>, control_width: f32, control: impl FnOnce(&mut Ui)) -> bool {
+    row_with_width(ui, row, None, reset, control_width, control)
+}
+
+fn row_with_width(
+    ui: &mut Ui,
+    row: Row,
+    folder: Option<&str>,
+    reset: Option<&str>,
+    control_width: f32,
+    control: impl FnOnce(&mut Ui),
+) -> bool {
     let tokens = theme::tokens_of(ui);
     hairline(ui);
     let full = ui.available_rect_before_wrap();
     let top = full.top() + ROW_PAD;
     // The text keeps clear of the widest control and its undo button, so every row of a card
-    // wraps at the same width.
-    // A phone's column is too narrow for both: the control goes under the text, at the right.
-    let compact = crate::layout::compact(ui.ctx());
-    let text_w = if compact {
+    // wraps at the same width. A row too narrow for both puts the control under the text: a
+    // phone's column, a tablet's, or a window the control wouldn't fit in beside the text.
+    let stacked =
+        crate::layout::compact(ui.ctx()) || full.width() < control_width + RESET_W + TEXT_MIN_W + 2. * SPACE.sm;
+    let text_w = if stacked {
         full.width()
     } else {
-        (full.width() - PICKER_W - RESET_W - 2. * SPACE.sm).max(120.)
+        (full.width() - control_width - RESET_W - 2. * SPACE.sm).max(TEXT_MIN_W)
     };
     let text_rect = Rect::from_min_size(pos2(full.left(), top), vec2(text_w, f32::INFINITY));
     let text = ui
@@ -2725,7 +3106,7 @@ fn row_with_folder(
         })
         .response
         .rect;
-    let controls = if compact {
+    let controls = if stacked {
         let below = text.bottom() + SPACE.sm;
         Rect::from_min_max(
             pos2(full.left(), below),
@@ -2900,7 +3281,14 @@ impl Pickers {
         let reset_clicked = self::row(ui, row, reset, |ui| {
             // A value not among the choices (a bitrate set by hand) shows the first one.
             let menu = ui.make_persistent_id(id);
-            let (response, chosen) = select::select(ui, menu, PICKER_W, &name, &labels, index.unwrap_or(0), true);
+            let index = index.unwrap_or(0);
+            let entries: Vec<_> = labels
+                .iter()
+                .enumerate()
+                .map(|(at, &label)| Entry::new(label).checked(at == index))
+                .collect();
+            let value = labels.get(index).copied().unwrap_or_default();
+            let (response, chosen) = select::menu(ui, menu, PICKER_W, &name, value, &entries, true);
             if let Some(chosen) = chosen {
                 picked = Some(options[chosen].0);
             }
@@ -3288,15 +3676,19 @@ mod tests {
             found("SUBTITLE"),
             [
                 Section::Playback,
+                Section::TrackLanguages,
                 Section::Subtitles,
                 Section::SubtitleSync,
-                Section::Languages,
+                Section::Languages
             ]
         );
         assert_eq!(found("bitrate"), [Section::Playback]);
         assert_eq!(found("passthrough"), [Section::Audio]);
         assert_eq!(found("subtitle mode"), [Section::Languages]);
         assert_eq!(found("hevc transcodes"), [Section::Playback]);
+        // The playback language rows name both of their special choices.
+        assert_eq!(found("original"), [Section::TrackLanguages]);
+        assert_eq!(found("jellyfin default"), [Section::TrackLanguages, Section::Languages]);
         // A config key, and a server field.
         assert_eq!(found("skip_actions.intro"), [Section::IntroSkipper]);
         assert_eq!(found("hideplayedinlatest"), [Section::Home]);

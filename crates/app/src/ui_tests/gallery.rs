@@ -13,8 +13,9 @@
 
 use egui::{Align, Color32, CornerRadius, Layout, Margin, Sense, Ui, UiBuilder, pos2, vec2};
 use egui_material_icons::icons::{
-    ICON_ARROW_BACK, ICON_AUDIOTRACK, ICON_CLOSED_CAPTION, ICON_DELETE, ICON_FAVORITE, ICON_MORE_VERT, ICON_PLAY_ARROW,
-    ICON_SEARCH, ICON_SKIP_NEXT, ICON_SUBTITLES, ICON_TUNE, ICON_VISIBILITY, ICON_WATCH_LATER,
+    ICON_ARROW_BACK, ICON_AUDIOTRACK, ICON_CHECK_BOX, ICON_CHECK_BOX_OUTLINE_BLANK, ICON_CLOSED_CAPTION, ICON_DELETE,
+    ICON_FAVORITE, ICON_MORE_VERT, ICON_PLAY_ARROW, ICON_SEARCH, ICON_SKIP_NEXT, ICON_SUBTITLES, ICON_TUNE,
+    ICON_VISIBILITY, ICON_WATCH_LATER,
 };
 use jellyfin::Client;
 use jellyfin::models::{BaseItemDto, BaseItemPerson, ChapterInfo, QueryResult};
@@ -29,7 +30,7 @@ use crate::views::{Page, PageCx};
 use crate::widgets::{
     avatar, avatar_row, backdrop, badge, button, card, code, countdown_pill, dialog, field, focus, image, label,
     library_tile, list_row, mascot, media_row, pill, popup, prompt, round_button, segmented, select, shelf, state,
-    stepper, surface, tabs, toggle,
+    stepper, surface, tabs, toggle, track_picker,
 };
 
 /// The width every mockup is drawn at, so the gallery reads as one page.
@@ -383,6 +384,120 @@ fn mockup_fields_controls() {
                 });
             });
         });
+}
+
+/// The combined track picker
+/// `track_picker::opener` closed, and `track_picker::show` open: rows with one or both tracks
+/// chosen (the tint), unselected buttons at reduced opacity, and Off's audio disabled.
+#[test]
+fn mockup_fields_track_picker() {
+    Mockup::new("fields.track-picker")
+        .themes(Themes::Both)
+        .size(vec2(WIDTH, 700.))
+        .show(
+            || (),
+            |ui, _| {
+                gallery(ui, |ui| {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 24.;
+                        column(ui, 470., |ui| {
+                            named(ui, "track_picker::show (open)", |ui| {
+                                let id = ui.make_persistent_id("gallery_track_picker");
+                                if !popup::PopupMenu::is_open(ui.ctx(), id) {
+                                    popup::PopupMenu::open(ui.ctx(), id, popup::Opened::Pointer);
+                                }
+                                let labels = track_picker::Labels {
+                                    name: "Movie tracks",
+                                    audio: "Original",
+                                    subtitles: "French",
+                                    default: "Jellyfin default",
+                                    default_short: "Jellyfin",
+                                    heading: "Movie tracks",
+                                    help: "Use the Audio or Subtitles button on each language. Choosing the selected button again returns that track to Jellyfin default.",
+                                    search: "Search languages",
+                                    done: "Done",
+                                    audio_column: "Audio",
+                                    subtitles_column: "Subtitles",
+                                };
+                                let rows = [
+                                    track_picker::Row {
+                                        label: "Jellyfin default".into(),
+                                        detail: Some("Server: Japanese audio, English subtitles".into()),
+                                        separated: false,
+                                        audio: Some(false),
+                                        subtitles: Some(true),
+                                    },
+                                    track_picker::Row {
+                                        label: "Original".into(),
+                                        detail: None,
+                                        separated: false,
+                                        audio: Some(true),
+                                        subtitles: Some(true),
+                                    },
+                                    track_picker::Row {
+                                        label: "Off".into(),
+                                        detail: None,
+                                        separated: false,
+                                        audio: None,
+                                        subtitles: Some(false),
+                                    },
+                                    track_picker::Row {
+                                        label: "English".into(),
+                                        detail: None,
+                                        separated: true,
+                                        audio: Some(false),
+                                        subtitles: Some(true),
+                                    },
+                                    track_picker::Row {
+                                        label: "French".into(),
+                                        detail: None,
+                                        separated: false,
+                                        audio: Some(false),
+                                        subtitles: Some(false),
+                                    },
+                                ];
+                                let _ = track_picker::show(ui, id, track_picker::WIDTH, &labels, &rows);
+                            });
+                        });
+                        column(ui, 340., |ui| {
+                            named(ui, "track_picker::opener", |ui| {
+                                let labels = |audio: &'static str, subtitles: &'static str| track_picker::Labels {
+                                    name: "Movie tracks",
+                                    audio,
+                                    subtitles,
+                                    default: "Jellyfin default",
+                                    default_short: "Jellyfin",
+                                    heading: "Movie tracks",
+                                    help: "",
+                                    search: "",
+                                    done: "",
+                                    audio_column: "Audio",
+                                    subtitles_column: "Subtitles",
+                                };
+                                shown(ui, "both at Jellyfin default", |ui| {
+                                    let labels = labels("Jellyfin default", "Jellyfin default");
+                                    track_picker::opener(
+                                        ui,
+                                        vec2(track_picker::WIDTH, track_picker::HEIGHT),
+                                        &labels,
+                                        false,
+                                    );
+                                });
+                                shown(ui, "both chosen", |ui| {
+                                    let labels = labels("Original", "French");
+                                    track_picker::opener(
+                                        ui,
+                                        vec2(track_picker::WIDTH, track_picker::HEIGHT),
+                                        &labels,
+                                        false,
+                                    );
+                                });
+                            });
+                        });
+                    });
+                });
+            },
+        );
 }
 
 // ## Pills and badges
@@ -741,14 +856,14 @@ fn mockup_surfaces_panel() {
 }
 
 /// The popups
-/// `popup::frame` with `popup::row`s: a highlighted one, a checked one with a detail, a
-/// separator and a danger one. Beside it a panel's frame with `panel_heading` and
-/// `panel_section`.
+/// `popup::frame` with `popup::row`s: a highlighted one, a checked one with a detail, checked and
+/// unchecked toggle rows, a separator and a danger one. Beside it a panel's frame with
+/// `panel_heading` and `panel_section`.
 #[test]
 fn mockup_surfaces_popup() {
     Mockup::new("surfaces.popup")
         .themes(Themes::Both)
-        .size(vec2(WIDTH, 280.))
+        .size(vec2(WIDTH, 350.))
         .show(
             || (),
             |ui, _| {
@@ -768,6 +883,11 @@ fn mockup_surfaces_popup() {
                                         popup::Entry::new("Play"),
                                         popup::Entry::new("Add to favorites").icon(ICON_FAVORITE).checked(true),
                                         popup::Entry::new("Download").icon(ICON_WATCH_LATER).detail("1.4 GB"),
+                                        popup::Entry::new("English").icon(ICON_CHECK_BOX).toggled(true),
+                                        popup::Entry::new("Japanese")
+                                            .icon(ICON_CHECK_BOX_OUTLINE_BLANK)
+                                            .toggled(false)
+                                            .separated(),
                                         popup::Entry::new("Remove from queue").separated(),
                                         popup::Entry::new("Delete").icon(ICON_DELETE).danger(),
                                     ];

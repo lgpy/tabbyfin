@@ -16,6 +16,7 @@ use egui_kittest::kittest::{NodeT as _, Queryable};
 use crate::config::{Config, ThemePreference};
 use crate::nav::Route;
 use crate::services::AppEvent;
+use crate::track_languages::Preference;
 use crate::ui_tests::{ConfigDir, FixtureServer, PageHarness, PageRun, fixture_json, session};
 use crate::views::settings::Section;
 use crate::views::{Page, PageCx};
@@ -39,6 +40,32 @@ fn tab_past_the_menu(ui: &mut PageHarness) {
     for _ in 0..Section::shown().count() + 1 {
         ui.press(Key::Tab);
     }
+}
+
+/// Clicks a picker by its AccessKit name and draws the frame after it, so its popover is up.
+fn click_picker(ui: &mut PageHarness, label: &str) {
+    let point = ui
+        .harness()
+        .get_by_role_and_label(Role::ComboBox, label)
+        .rect()
+        .center();
+    ui.click_at(point);
+    ui.step();
+}
+
+/// Clicks a button by its AccessKit name. A popover's panel can settle a little after it opens,
+/// so hover first, read where the button ended up, and click that.
+fn click_button(ui: &mut PageHarness, label: &str) {
+    // The row may be below the panel's scroll, as French is in a short window: ask the scroll
+    // area to bring it in before aiming at the pointer.
+    ui.harness().get_by_role_and_label(Role::Button, label).scroll_to_me();
+    ui.step();
+    ui.step();
+    let point = ui.harness().get_by_role_and_label(Role::Button, label).rect().center();
+    ui.harness_mut().hover_at(point);
+    ui.step();
+    let point = ui.harness().get_by_role_and_label(Role::Button, label).rect().center();
+    ui.click_at(point);
 }
 
 /// The page's own Tab order, then Left and Right on the two appearance pickers, each step read
@@ -107,6 +134,14 @@ fn section_state(harness: &Harness<'static, PageRun>, title: &str) -> (f32, bool
 }
 
 fn click_menu_entry(ui: &mut PageHarness, title: &str) {
+    // The menu scrolls once there are more sections than its column shows: bring the entry in
+    // before aiming at the pointer, as `click_button` does for a panel's rows.
+    ui.harness()
+        .query_all_by_label(title)
+        .find(|node| node.accesskit_node().role() == Role::Button)
+        .unwrap_or_else(|| panic!("{title}'s menu entry"))
+        .scroll_to_me();
+    ui.step();
     ui.harness()
         .query_all_by_label(title)
         .find(|node| node.accesskit_node().role() == Role::Button)
@@ -115,7 +150,587 @@ fn click_menu_entry(ui: &mut PageHarness, title: &str) {
     ui.step();
 }
 
-/// Every section is on the page, the device's and the server's, in one scrolling column. A
+#[test]
+fn playback_language_settings_edit_the_known_list_and_use_it_in_the_pickers() {
+    let _config = ConfigDir::new("settings-track-languages");
+    let mut config = Config::load();
+    config.track_languages.known = Some(vec!["ja".into(), "pt".into(), "fr".into()]);
+    config.save().unwrap();
+    let server = FixtureServer::start();
+    serve_the_users_settings(&server);
+    let mut ui = PageHarness::new(session(&server), |cx| {
+        crate::views::open(Route::SettingsSection(Section::TrackLanguages), cx)
+    });
+    ui.step();
+    click_picker(&mut ui, "Known languages");
+    let japanese = ui.harness().get_by_role_and_label(Role::MenuItemCheckBox, "Japanese");
+    let portuguese_before = ui
+        .harness()
+        .get_by_role_and_label(Role::MenuItemCheckBox, "Portuguese")
+        .rect();
+    assert_eq!(japanese.accesskit_node().toggled(), Some(Toggled::True));
+    japanese.click();
+    ui.step();
+    assert_eq!(Config::load().track_languages.known.unwrap(), ["pt", "fr"]);
+
+    // The menu stays open and its rows keep their places, so the next language is still under
+    // the pointer rather than moving up into the row just toggled.
+    let portuguese = ui.harness().get_by_role_and_label(Role::MenuItemCheckBox, "Portuguese");
+    assert_eq!(portuguese.rect().top(), portuguese_before.top());
+    portuguese.click();
+    ui.step();
+    assert_eq!(Config::load().track_languages.known.unwrap(), ["fr"]);
+    ui.harness_mut().key_press(egui::Key::Escape);
+    ui.step();
+
+    click_picker(&mut ui, "Movie tracks");
+    // The opener's popover has a button for each track on each language. The panel stays open,
+    // so both can be set without reopening it.
+    let original_audio = ui.harness().get_by_role_and_label(Role::Button, "Use Original audio");
+    assert_ne!(
+        original_audio.accesskit_node().toggled(),
+        Some(Toggled::True),
+        "Original isn't chosen yet"
+    );
+    click_button(&mut ui, "Use Original audio");
+    assert_eq!(Config::load().track_languages.movie.audio, Some(Preference::Original));
+    assert_eq!(Config::load().track_languages.movie.subtitles, None);
+
+    click_button(&mut ui, "Use French subtitles");
+    let movie = Config::load().track_languages.movie;
+    assert_eq!(movie.audio, Some(Preference::Original));
+    assert_eq!(movie.subtitles, Some(Preference::Language("fr".into())));
+
+    // Choosing the selected button again clears that track, and only that track, back to
+    // Jellyfin default.
+    let selected = ui.harness().get_by_role_and_label(Role::Button, "Use Original audio");
+    assert_eq!(selected.accesskit_node().toggled(), Some(Toggled::True));
+    click_button(&mut ui, "Use Original audio");
+    let movie = Config::load().track_languages.movie;
+    assert_eq!(movie.audio, None);
+    assert_eq!(movie.subtitles, Some(Preference::Language("fr".into())));
+
+    // Off has no audio track to choose.
+    let off = ui.harness().get_by_role_and_label(Role::Button, "Use Off audio");
+    assert!(off.accesskit_node().is_disabled(), "Off audio can't be chosen");
+    assert!(
+        !ui.harness()
+            .get_by_role_and_label(Role::Button, "Use Off subtitles")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert_eq!(
+        Config::load().track_languages.series.audio,
+        None,
+        "only this row changed"
+    );
+
+    // Closing the panel and undoing the row clears both of its tracks at once.
+    ui.harness_mut().key_press(Key::Escape);
+    ui.step();
+    ui.harness().get_by_label("Back to the default").click();
+    ui.step();
+    ui.step();
+    let movie = Config::load().track_languages.movie;
+    assert_eq!(movie.audio, None);
+    assert_eq!(movie.subtitles, None);
+}
+
+/// The combined picker's search field filters the language rows by name, and says when nothing
+/// matches.
+#[test]
+fn movie_tracks_search_filters_the_language_rows() {
+    let _config = ConfigDir::new("settings-track-search");
+    let mut config = Config::load();
+    config.track_languages.known = Some(vec!["ja".into(), "pt".into(), "fr".into()]);
+    config.save().unwrap();
+    let server = FixtureServer::start();
+    serve_the_users_settings(&server);
+    let mut ui = PageHarness::new(session(&server), |cx| {
+        crate::views::open(Route::SettingsSection(Section::TrackLanguages), cx)
+    });
+    ui.step();
+    click_picker(&mut ui, "Movie tracks");
+
+    let field = ui.harness().get_by_role(Role::TextInput);
+    assert!(field.is_focused(), "the search field takes the keyboard");
+    field.type_text("French");
+    ui.step();
+    assert!(ui.harness().query_by_label("Use French audio").is_some());
+    assert!(
+        ui.harness().query_by_label("Use Japanese audio").is_none(),
+        "only matches are left"
+    );
+    assert!(ui.harness().query_by_label("Use Abkhazian audio").is_none());
+
+    ui.harness_mut().get_by_role(Role::TextInput).type_text("zzz");
+    ui.step();
+    assert!(
+        ui.harness().query_all_by_role(Role::Label).any(|node| node
+            .accesskit_node()
+            .value()
+            .is_some_and(|value| value.starts_with("Nothing matches"))),
+        "a no-matches line: {:?}",
+        ui.harness()
+            .query_all_by_role(Role::Label)
+            .filter_map(|node| node.accesskit_node().value())
+            .collect::<Vec<_>>()
+    );
+}
+
+/// The keyboard opens the picker, moves between its rows and sides, sets both tracks, and Esc
+/// closes it; Tab stays inside rather than reaching the page behind.
+#[test]
+fn the_movie_tracks_picker_is_usable_from_the_keyboard() {
+    let _config = ConfigDir::new("settings-track-keys");
+    let server = FixtureServer::start();
+    serve_the_users_settings(&server);
+    let mut ui = PageHarness::new(session(&server), |cx| {
+        crate::views::open(Route::SettingsSection(Section::TrackLanguages), cx)
+    });
+    ui.step();
+    let opener = ui.harness().get_by_role_and_label(Role::ComboBox, "Movie tracks");
+    let opener_rect = opener.rect();
+    opener.focus();
+    ui.step();
+    ui.press(Key::Enter);
+    ui.step();
+    assert!(ui.harness().query_by_label("Use Original audio").is_some());
+    assert!(ui.harness().get_by_role(Role::TextInput).is_focused());
+    // The desktop panel stays beside its opener rather than being pushed to the card's left.
+    let headings: Vec<_> = ui
+        .harness()
+        .query_all_by_label("Movie tracks")
+        .filter(|node| node.accesskit_node().role() == Role::Label)
+        .map(|node| node.rect())
+        .collect();
+    assert!(
+        headings.iter().any(|rect| rect.left() >= opener_rect.left()),
+        "the panel's heading sits beside the opener {opener_rect:?}: {headings:?}"
+    );
+    // The two column headings keep room between them, so they don't read as one word.
+    let audio = ui.harness().get_by_role_and_label(Role::Label, "Audio").rect();
+    let subtitles = ui.harness().get_by_role_and_label(Role::Label, "Subtitles").rect();
+    assert!(audio.right() < subtitles.left(), "{audio:?} vs {subtitles:?}");
+
+    // Tab leaves the field for the rows: it doesn't reach a control behind the panel.
+    ui.press(Key::Tab);
+    assert!(ui.harness().query_by_label("Use Original audio").is_some());
+    assert!(!ui.harness().get_by_role(Role::TextInput).is_focused());
+
+    // The first visible row (Jellyfin default) is highlighted, so Down once reaches Original.
+    // Enter chooses its audio; Right and Enter choose Original for the subtitles too.
+    ui.press(Key::ArrowDown);
+    ui.press(Key::Enter);
+    ui.step();
+    assert_eq!(Config::load().track_languages.movie.audio, Some(Preference::Original));
+    ui.press(Key::ArrowRight);
+    ui.press(Key::Enter);
+    ui.step();
+    assert_eq!(
+        Config::load().track_languages.movie.subtitles,
+        Some(Preference::Original)
+    );
+
+    // Tab comes back to the search field.
+    ui.press(Key::Tab);
+    assert!(ui.harness().get_by_role(Role::TextInput).is_focused());
+
+    ui.press(Key::Escape);
+    ui.step();
+    assert!(ui.harness().query_by_label("Use Original audio").is_none(), "closed");
+}
+
+/// The search field keeps the caret keys while it has the keyboard, Tab comes back to it after
+/// the arrows have moved the highlight, and typing there still works.
+#[test]
+fn the_track_search_keeps_the_caret_keys_and_tab_returns_to_it() {
+    let _config = ConfigDir::new("settings-track-caret");
+    let server = FixtureServer::start();
+    serve_the_users_settings(&server);
+    let mut ui = PageHarness::new(session(&server), |cx| {
+        crate::views::open(Route::SettingsSection(Section::TrackLanguages), cx)
+    });
+    ui.step();
+    click_picker(&mut ui, "Movie tracks");
+    let value = |ui: &PageHarness| ui.harness().get_by_role(Role::TextInput).value();
+    assert!(ui.harness().get_by_role(Role::TextInput).is_focused());
+    ui.harness_mut().get_by_role(Role::TextInput).type_text("Fr");
+    ui.step();
+    assert_eq!(value(&ui).as_deref(), Some("Fr"));
+
+    // Left and Right are the caret's while the field has the keyboard.
+    ui.press(Key::ArrowLeft);
+    ui.harness_mut().get_by_role(Role::TextInput).type_text("a");
+    ui.step();
+    assert_eq!(value(&ui).as_deref(), Some("Far"), "the caret moved left");
+    ui.press(Key::ArrowRight);
+    ui.harness_mut().get_by_role(Role::TextInput).type_text("x");
+    ui.step();
+    assert_eq!(value(&ui).as_deref(), Some("Farx"), "the caret moved right");
+    for _ in 0..4 {
+        ui.press(Key::Backspace);
+    }
+    assert_eq!(value(&ui).as_deref(), Some(""));
+
+    // Tab leaves the field for the rows; the arrows there switch tracks, not the caret.
+    ui.press(Key::Tab);
+    assert!(!ui.harness().get_by_role(Role::TextInput).is_focused());
+    ui.press(Key::ArrowDown);
+    ui.press(Key::Enter);
+    ui.step();
+    let movie = Config::load().track_languages.movie;
+    assert_eq!(movie.audio, Some(Preference::Original));
+    assert_eq!(movie.subtitles, None);
+
+    // Tab comes back, and the field types again.
+    ui.press(Key::Tab);
+    assert!(ui.harness().get_by_role(Role::TextInput).is_focused());
+    ui.harness_mut().get_by_role(Role::TextInput).type_text("French");
+    ui.step();
+    assert_eq!(value(&ui).as_deref(), Some("French"));
+}
+
+/// A row hidden by the filter can't be pressed by Enter, however it was highlighted before the
+/// search changed.
+#[test]
+fn a_filtered_out_row_cannot_be_activated() {
+    let _config = ConfigDir::new("settings-track-hidden-row");
+    let server = FixtureServer::start();
+    serve_the_users_settings(&server);
+    let mut ui = PageHarness::new(session(&server), |cx| {
+        crate::views::open(Route::SettingsSection(Section::TrackLanguages), cx)
+    });
+    ui.step();
+    click_picker(&mut ui, "Movie tracks");
+
+    // Highlight Original's audio, then go back and filter it out.
+    ui.press(Key::Tab);
+    ui.press(Key::ArrowDown);
+    ui.press(Key::Tab);
+    assert!(ui.harness().get_by_role(Role::TextInput).is_focused());
+    ui.harness_mut().get_by_role(Role::TextInput).type_text("Japanese");
+    ui.step();
+    assert!(ui.harness().query_by_label("Use Japanese audio").is_some());
+    assert!(ui.harness().query_by_label("Use Original audio").is_none());
+
+    ui.press(Key::Enter);
+    ui.step();
+    let movie = Config::load().track_languages.movie;
+    assert_ne!(movie.audio, Some(Preference::Original), "Original isn't shown");
+    assert_ne!(movie.subtitles, Some(Preference::Original));
+}
+
+/// Up and Down scroll the highlighted row into the rows' view, so the keyboard can walk a list
+/// longer than the panel.
+#[test]
+fn the_keyboard_scrolls_the_highlighted_row_into_view() {
+    let _config = ConfigDir::new("settings-track-scroll");
+    let server = FixtureServer::start();
+    serve_the_users_settings(&server);
+    let mut ui = PageHarness::new(session(&server), |cx| {
+        crate::views::open(Route::SettingsSection(Section::TrackLanguages), cx)
+    });
+    ui.step();
+    click_picker(&mut ui, "Movie tracks");
+
+    // Up from nothing is the last language, far past the panel's scroll. The scroll eases, so
+    // give it frames to arrive.
+    ui.press(Key::ArrowUp);
+    for _ in 0..30 {
+        ui.step();
+    }
+    let languages = crate::track_languages::choices(&[], []);
+    let last = languages.last().expect("the catalog has a last language").1;
+    let rect = ui
+        .harness()
+        .get_by_role_and_label(Role::Button, &format!("Use {last} audio"))
+        .rect();
+    assert!(
+        rect.top() >= 0. && rect.bottom() <= 700.,
+        "the last row scrolled in: {rect:?}"
+    );
+}
+
+/// A phone's combined picker is a sheet whose heading, help, search field, column titles and
+/// Done stay pinned while the hundreds of languages scroll under them.
+#[test]
+fn the_phone_track_picker_pins_its_header_and_done() {
+    let _config = ConfigDir::new("settings-track-sheet");
+    let server = FixtureServer::start();
+    serve_the_users_settings(&server);
+    let mut ui = PageHarness::new(session(&server), |cx| {
+        crate::views::open(Route::SettingsSection(Section::TrackLanguages), cx)
+    });
+    crate::layout::set_touch(&ui.harness().ctx, true);
+    ui.harness_mut().set_size(egui::vec2(369., 760.));
+    ui.step();
+
+    let opener = ui.harness().get_by_role_and_label(Role::ComboBox, "Movie tracks");
+    assert!(
+        opener.value().is_some_and(|value| value.contains("Jellyfin default")),
+        "the compact opener still names the full default to a screen reader"
+    );
+    let opener_rect = opener.rect();
+    assert!(
+        opener_rect.top() >= 0. && opener_rect.bottom() <= 760.,
+        "{opener_rect:?}"
+    );
+    click_picker(&mut ui, "Movie tracks");
+    for _ in 0..30 {
+        ui.step();
+    }
+
+    let help = "Use the Audio or Subtitles button on each language. Choosing the selected button again returns that track to Jellyfin default.";
+    let headings_visible = |ui: &PageHarness| {
+        ui.harness()
+            .query_all_by_label("Movie tracks")
+            .filter(|node| node.accesskit_node().role() == Role::Label)
+            .filter(|node| {
+                let rect = node.rect();
+                rect.top() >= 0. && rect.bottom() <= 760.
+            })
+            .count()
+    };
+    // The page's row and the sheet's heading, both on screen.
+    assert!(headings_visible(&ui) >= 2);
+    let field_before = ui.harness().get_by_role(Role::TextInput).rect();
+    let done_before = ui.harness().get_by_role_and_label(Role::Button, "Done").rect();
+    let help_before = ui.harness().get_by_label(help).rect();
+    let column_before = ui.harness().get_by_role_and_label(Role::Label, "Subtitles").rect();
+    for rect in [field_before, done_before, help_before, column_before] {
+        assert!(rect.top() >= 0. && rect.bottom() <= 760., "pinned at first: {rect:?}");
+    }
+
+    // Up from nothing scrolls to the last language. The pinned header must not move.
+    ui.press(Key::ArrowUp);
+    for _ in 0..30 {
+        ui.step();
+    }
+    let languages = crate::track_languages::choices(&[], []);
+    let last = languages.last().expect("the catalog has a last language").1;
+    let row = ui
+        .harness()
+        .get_by_role_and_label(Role::Button, &format!("Use {last} audio"))
+        .rect();
+    assert!(
+        row.top() >= 0. && row.bottom() <= 760.,
+        "the last row scrolled in: {row:?}"
+    );
+    assert_eq!(ui.harness().get_by_role(Role::TextInput).rect(), field_before);
+    assert_eq!(
+        ui.harness().get_by_role_and_label(Role::Button, "Done").rect(),
+        done_before
+    );
+    assert_eq!(ui.harness().get_by_label(help).rect(), help_before);
+    assert_eq!(
+        ui.harness().get_by_role_and_label(Role::Label, "Subtitles").rect(),
+        column_before
+    );
+    assert!(headings_visible(&ui) >= 2, "the sheet's heading stayed put");
+}
+
+/// A tablet's two-pane column is too narrow for the picker beside the text, so the row stacks it
+/// under the description and the opener shrinks to the room it has, inside the card and window.
+#[test]
+fn a_tablet_track_picker_fits_the_column() {
+    let _config = ConfigDir::new("settings-track-tablet");
+    let server = FixtureServer::start();
+    serve_the_users_settings(&server);
+    let mut ui = settings_harness(&server);
+    crate::layout::set_touch(&ui.harness().ctx, true);
+    ui.harness_mut().set_size(egui::vec2(600., 800.));
+    ui.step();
+    // The two-pane page: the menu stays beside the column, so the column is only part of the
+    // window. (A section opened as its own page gets the whole width and never needs this.)
+    click_menu_entry(&mut ui, "Playback languages");
+    ui.step_until("the section at the top", |harness| {
+        section_state(harness, "Playback languages").0 < 80.
+    });
+
+    let opener = ui.harness().get_by_role_and_label(Role::ComboBox, "Movie tracks");
+    let rect = opener.rect();
+    assert!(
+        rect.width() < crate::widgets::track_picker::WIDTH,
+        "narrower than the full picker: {rect:?}"
+    );
+    assert!(rect.width() > 250., "still readable: {rect:?}");
+    assert!(rect.left() >= 0. && rect.right() <= 600., "inside the window: {rect:?}");
+    // The row stacked it under the text rather than running it off the card.
+    let label = ui.harness().get_by_role_and_label(Role::Label, "Movie tracks").rect();
+    assert!(rect.top() >= label.bottom(), "{label:?} vs {rect:?}");
+
+    click_picker(&mut ui, "Movie tracks");
+    assert!(
+        ui.harness().query_by_label("Use Original audio").is_some(),
+        "the picker still opens"
+    );
+}
+
+/// A search that names one media type's row leaves the other two out.
+#[test]
+fn a_search_shows_only_the_track_rows_it_matches() {
+    let _config = ConfigDir::new("settings-track-search-rows");
+    let server = FixtureServer::start();
+    serve_the_users_settings(&server);
+    let mut ui = settings_harness(&server);
+    ui.step();
+    ui.search("Series tracks");
+    ui.step();
+    assert!(
+        ui.harness()
+            .query_by_role_and_label(Role::ComboBox, "Series tracks")
+            .is_some()
+    );
+    assert!(
+        ui.harness()
+            .query_by_role_and_label(Role::ComboBox, "Movie tracks")
+            .is_none()
+    );
+    assert!(
+        ui.harness()
+            .query_by_role_and_label(Role::ComboBox, "Anime tracks")
+            .is_none()
+    );
+}
+
+/// The keyboard skips Off's disabled Audio and works its enabled Subtitles instead.
+#[test]
+fn the_keyboard_skips_offs_disabled_audio() {
+    let _config = ConfigDir::new("settings-track-off-audio");
+    let server = FixtureServer::start();
+    serve_the_users_settings(&server);
+    let mut ui = PageHarness::new(session(&server), |cx| {
+        crate::views::open(Route::SettingsSection(Section::TrackLanguages), cx)
+    });
+    ui.step();
+    click_picker(&mut ui, "Movie tracks");
+    ui.press(Key::Tab);
+    ui.press(Key::ArrowDown); // Original
+    ui.press(Key::ArrowDown); // Off, whose Audio is disabled: the highlight moves to Subtitles.
+    ui.press(Key::Enter);
+    ui.step();
+    let movie = Config::load().track_languages.movie;
+    assert_eq!(movie.audio, None);
+    assert_eq!(movie.subtitles, Some(Preference::Off));
+}
+
+/// The opener's value and hover text say which choice is the audio and which the subtitles.
+#[test]
+fn the_opener_names_which_value_is_which_track() {
+    let _config = ConfigDir::new("settings-track-opener-value");
+    let server = FixtureServer::start();
+    serve_the_users_settings(&server);
+    let mut ui = PageHarness::new(session(&server), |cx| {
+        crate::views::open(Route::SettingsSection(Section::TrackLanguages), cx)
+    });
+    ui.step();
+    let opener = ui.harness().get_by_role_and_label(Role::ComboBox, "Movie tracks");
+    assert_eq!(
+        opener.value().as_deref(),
+        Some("Audio: Jellyfin default; Subtitles: Jellyfin default")
+    );
+}
+
+/// The Jellyfin default row says what the server itself is set to, from the configuration the
+/// page already loaded, and falls back to a concise line when neither language is set.
+#[test]
+fn the_jellyfin_default_row_describes_the_servers_choices() {
+    let _config = ConfigDir::new("settings-track-server-detail");
+    let server = FixtureServer::start();
+    let mut auth: serde_json::Value = fixture_json("authenticate");
+    auth["User"]["Configuration"]["AudioLanguagePreference"] = serde_json::json!("jpn");
+    auth["User"]["Configuration"]["SubtitleLanguagePreference"] = serde_json::json!("eng");
+    server.json_value("GET", "/Users/Me", &auth["User"]);
+    server.json("GET", "/Localization/Cultures", "cultures");
+    let mut ui = PageHarness::new(session(&server), |cx| {
+        crate::views::open(Route::SettingsSection(Section::TrackLanguages), cx)
+    });
+    ui.step();
+    ui.step_until("the user's configuration", |_| server.requests("GET", "/Users/Me") >= 1);
+    ui.step();
+    click_picker(&mut ui, "Movie tracks");
+    assert!(
+        ui.harness()
+            .query_by_label("Jellyfin default, Server: Japanese audio, English subtitles")
+            .is_some(),
+        "the server's own preferences, with the row's name"
+    );
+}
+
+/// With only one server language set, the Jellyfin default row names it and says the other track
+/// is chosen per title, rather than claiming a pair it doesn't have.
+#[test]
+fn the_jellyfin_default_row_falls_back_when_either_language_is_unset() {
+    let _config = ConfigDir::new("settings-track-server-none");
+    let server = FixtureServer::start();
+    let mut auth: serde_json::Value = fixture_json("authenticate");
+    auth["User"]["Configuration"]["AudioLanguagePreference"] = serde_json::json!("jpn");
+    auth["User"]["Configuration"]["SubtitleLanguagePreference"] = serde_json::Value::Null;
+    server.json_value("GET", "/Users/Me", &auth["User"]);
+    server.json("GET", "/Localization/Cultures", "cultures");
+    let mut ui = PageHarness::new(session(&server), |cx| {
+        crate::views::open(Route::SettingsSection(Section::TrackLanguages), cx)
+    });
+    ui.step();
+    ui.step_until("the user's configuration", |_| server.requests("GET", "/Users/Me") >= 1);
+    ui.step();
+    click_picker(&mut ui, "Movie tracks");
+    assert!(
+        ui.harness()
+            .query_by_label("Jellyfin default, Server: Japanese audio; subtitles choose per title")
+            .is_some()
+    );
+}
+
+/// A subtitle preference with no audio one is named the same way, from the other side.
+#[test]
+fn the_jellyfin_default_row_names_a_one_sided_subtitle_preference() {
+    let _config = ConfigDir::new("settings-track-server-subtitles");
+    let server = FixtureServer::start();
+    let mut auth: serde_json::Value = fixture_json("authenticate");
+    auth["User"]["Configuration"]["AudioLanguagePreference"] = serde_json::Value::Null;
+    auth["User"]["Configuration"]["SubtitleLanguagePreference"] = serde_json::json!("eng");
+    server.json_value("GET", "/Users/Me", &auth["User"]);
+    server.json("GET", "/Localization/Cultures", "cultures");
+    let mut ui = PageHarness::new(session(&server), |cx| {
+        crate::views::open(Route::SettingsSection(Section::TrackLanguages), cx)
+    });
+    ui.step();
+    ui.step_until("the user's configuration", |_| server.requests("GET", "/Users/Me") >= 1);
+    ui.step();
+    click_picker(&mut ui, "Movie tracks");
+    assert!(
+        ui.harness()
+            .query_by_label("Jellyfin default, Server: audio chooses per title; English subtitles")
+            .is_some()
+    );
+}
+
+/// Neither server preference known: only then does the row say the server chooses per title.
+#[test]
+fn the_jellyfin_default_row_says_so_only_when_it_knows_neither_preference() {
+    let _config = ConfigDir::new("settings-track-server-neither");
+    let server = FixtureServer::start();
+    let mut auth: serde_json::Value = fixture_json("authenticate");
+    auth["User"]["Configuration"]["AudioLanguagePreference"] = serde_json::Value::Null;
+    auth["User"]["Configuration"]["SubtitleLanguagePreference"] = serde_json::Value::Null;
+    server.json_value("GET", "/Users/Me", &auth["User"]);
+    server.json("GET", "/Localization/Cultures", "cultures");
+    let mut ui = PageHarness::new(session(&server), |cx| {
+        crate::views::open(Route::SettingsSection(Section::TrackLanguages), cx)
+    });
+    ui.step();
+    ui.step_until("the user's configuration", |_| server.requests("GET", "/Users/Me") >= 1);
+    ui.step();
+    click_picker(&mut ui, "Movie tracks");
+    assert!(
+        ui.harness()
+            .query_by_label("Jellyfin default, Server chooses per title")
+            .is_some()
+    );
+}
+
 /// menu entry scrolls its section to the top, and the menu marks it once it's there.
 #[test]
 fn the_menu_scrolls_to_a_section() {
