@@ -14,6 +14,9 @@
 //!   `AppEvent::AppearanceChanged`, the subtitle size goes to the playback manager while a session
 //!   runs, and the rest are read when what they configure next starts (a playback session, the
 //!   player page, the update check at launch).
+//! - **Integrations** (subtitle sync, intro skipper) are optional server plugins: whether each is
+//!   installed and active, how to set it up, and the device preferences that change what it does.
+//!   Their state is asked of the server rather than kept ([`Plugins`], [`Lapse`]).
 //! - **Jellyfin server** (account, languages, home) is the signed-in user's configuration on the
 //!   server, which the web client and every other app share. It's read when the page opens and
 //!   each change is saved in the background, one request at a time ([`ServerSettings`]). The
@@ -41,10 +44,11 @@ use egui::{Align, Align2, Rect, RichText, Role, Sense, Ui, UiBuilder, WidgetInfo
 use egui_material_icons::MaterialIcon;
 use egui_material_icons::icons::{
     ICON_ACCOUNT_CIRCLE, ICON_CHECK_BOX, ICON_CHECK_BOX_OUTLINE_BLANK, ICON_CHEVRON_RIGHT, ICON_CLOUD_DONE,
-    ICON_COMPUTER, ICON_DNS, ICON_DOWNLOAD, ICON_HOME, ICON_INFO, ICON_PALETTE, ICON_PLAY_CIRCLE, ICON_STORAGE,
-    ICON_SUBTITLES, ICON_TRANSLATE, ICON_UNDO, ICON_VOLUME_UP,
+    ICON_COMPUTER, ICON_DNS, ICON_DOWNLOAD, ICON_HOME, ICON_INFO, ICON_OPEN_IN_NEW, ICON_PALETTE, ICON_PLAY_CIRCLE,
+    ICON_REFRESH, ICON_SKIP_NEXT, ICON_STORAGE, ICON_SUBTITLES, ICON_SYNC, ICON_TRANSLATE, ICON_UNDO, ICON_VOLUME_UP,
 };
-use jellyfin::models::{Culture, SubtitleMode, UserConfiguration, UserConfigurationChanges};
+use jellyfin::models::{Culture, InstalledPlugin, SubtitleMode, UserConfiguration, UserConfigurationChanges};
+use jellyfin::{Error, LapseAccess};
 
 use crate::config::{
     self, AndroidPlayer, Config, SkipAction, SkipActions, SubtitleColor, SubtitleStyle, ThemePreference,
@@ -157,16 +161,19 @@ const TOP_SLACK: f32 = 8.;
 enum Store {
     /// This computer's config file.
     Device,
+    /// Optional plugins connected to the signed-in server.
+    Integrations,
     /// The signed-in user's configuration on the server.
     Server,
 }
 
 impl Store {
-    const ALL: [Store; 2] = [Store::Device, Store::Server];
+    const ALL: [Store; 3] = [Store::Device, Store::Integrations, Store::Server];
 
     fn title(self) -> String {
         match self {
             Store::Device => tr!("settings-store-device"),
+            Store::Integrations => tr!("settings-store-integrations"),
             Store::Server => tr!("settings-store-server"),
         }
     }
@@ -174,6 +181,7 @@ impl Store {
     fn icon(self) -> MaterialIcon {
         match self {
             Store::Device => ICON_COMPUTER,
+            Store::Integrations => ICON_SYNC,
             Store::Server => ICON_DNS,
         }
     }
@@ -192,15 +200,19 @@ pub(crate) enum Section {
     Downloads,
     Storage,
     About,
+    /// Optional server plugins, currently LAPSE subtitle sync.
+    SubtitleSync,
+    /// The Intro Skipper media-segments plugin's status.
+    IntroSkipper,
     Account,
     Languages,
     Home,
 }
 
 impl Section {
-    /// In the menu's order: the device's, then the server's. Not all of them are on every
-    /// platform: [`Section::shown`] has the ones this one has.
-    pub(crate) const ALL: [Section; 11] = [
+    /// In the menu's order: the device's, the server's integrations, then the account. Not all
+    /// of them are on every platform: [`Section::shown`] has the ones this one has.
+    pub(crate) const ALL: [Section; 13] = [
         Section::Appearance,
         Section::Playback,
         Section::TrackLanguages,
@@ -209,6 +221,8 @@ impl Section {
         Section::Downloads,
         Section::Storage,
         Section::About,
+        Section::SubtitleSync,
+        Section::IntroSkipper,
         Section::Account,
         Section::Languages,
         Section::Home,
@@ -233,6 +247,7 @@ impl Section {
             | Section::Downloads
             | Section::Storage
             | Section::About => Store::Device,
+            Section::SubtitleSync | Section::IntroSkipper => Store::Integrations,
             Section::Account | Section::Languages | Section::Home => Store::Server,
         }
     }
@@ -247,6 +262,8 @@ impl Section {
             Section::Downloads => tr!("settings-section-downloads"),
             Section::Storage => tr!("settings-section-storage"),
             Section::About => tr!("settings-section-about"),
+            Section::SubtitleSync => tr!("settings-section-subtitle-sync"),
+            Section::IntroSkipper => tr!("settings-section-intro-skipper"),
             Section::Account => tr!("settings-section-account"),
             Section::Languages => tr!("settings-section-languages"),
             Section::Home => tr!("settings-section-home"),
@@ -264,6 +281,8 @@ impl Section {
             Section::Downloads => tr!("settings-section-downloads-summary"),
             Section::Storage => tr!("settings-section-storage-summary"),
             Section::About => tr!("settings-section-about-summary"),
+            Section::SubtitleSync => tr!("settings-section-subtitle-sync-summary"),
+            Section::IntroSkipper => tr!("settings-section-intro-skipper-summary"),
             Section::Account => tr!("settings-section-account-summary"),
             Section::Languages => tr!("settings-section-languages-summary"),
             Section::Home => tr!("settings-section-home-summary"),
@@ -280,6 +299,8 @@ impl Section {
             Section::Downloads => ICON_DOWNLOAD,
             Section::Storage => ICON_STORAGE,
             Section::About => ICON_INFO,
+            Section::SubtitleSync => ICON_SYNC,
+            Section::IntroSkipper => ICON_SKIP_NEXT,
             Section::Account => ICON_ACCOUNT_CIRCLE,
             Section::Languages => ICON_TRANSLATE,
             Section::Home => ICON_HOME,
@@ -446,7 +467,7 @@ fn skip_row(kind: SegmentKind) -> Row {
         ),
     };
     Row {
-        section: Section::Playback,
+        section: Section::IntroSkipper,
         label,
         description,
         key,
@@ -634,6 +655,65 @@ fn subtitle_position_row() -> Row {
     }
 }
 
+/// The LAPSE plugin's state, with *Check again* beside it. Nothing is saved, so no key.
+fn subtitle_sync_row() -> Row {
+    Row {
+        section: Section::SubtitleSync,
+        label: tr!("settings-subtitle-sync"),
+        description: tr!("settings-subtitle-sync-description"),
+        key: "",
+        unset: String::new(),
+    }
+}
+fn subtitle_sync_guide_row() -> Row {
+    Row {
+        section: Section::SubtitleSync,
+        label: tr!("settings-subtitle-sync-guide"),
+        description: tr!("settings-subtitle-sync-guide-description"),
+        key: "",
+        unset: String::new(),
+    }
+}
+
+/// The Intro Skipper plugin's state, with *Refresh* and *Open Jellyfin* beside it. Nothing is
+/// saved, so no key: the skip choices under it save the config's own preferences.
+fn intro_skipper_row() -> Row {
+    Row {
+        section: Section::IntroSkipper,
+        label: tr!("settings-intro-skipper"),
+        description: tr!("settings-intro-skipper-description"),
+        key: "",
+        unset: String::new(),
+    }
+}
+fn intro_skipper_guide_row() -> Row {
+    Row {
+        section: Section::IntroSkipper,
+        label: tr!("settings-intro-skipper-guide"),
+        description: tr!("settings-intro-skipper-guide-description"),
+        key: "",
+        unset: String::new(),
+    }
+}
+fn subtitle_sync_auto_select_row() -> Row {
+    Row {
+        section: Section::SubtitleSync,
+        label: tr!("settings-subtitle-sync-auto-select"),
+        description: tr!("settings-subtitle-sync-auto-select-description"),
+        key: "subtitle_sync_auto_select",
+        unset: tr!("settings-subtitle-sync-auto-select-unset"),
+    }
+}
+fn subtitle_sync_reset_delay_row() -> Row {
+    Row {
+        section: Section::SubtitleSync,
+        label: tr!("settings-subtitle-sync-reset-delay"),
+        description: tr!("settings-subtitle-sync-reset-delay-description"),
+        key: "subtitle_sync_reset_delay",
+        unset: tr!("settings-subtitle-sync-reset-delay-unset"),
+    }
+}
+
 fn wifi_only_row() -> Row {
     Row {
         section: Section::Downloads,
@@ -810,12 +890,18 @@ fn all_rows() -> Vec<Row> {
         subtitle_style_row(),
         subtitle_size_row(),
         subtitle_position_row(),
+        subtitle_sync_auto_select_row(),
+        subtitle_sync_reset_delay_row(),
         wifi_only_row(),
         downloads_folder_row(),
         image_cache_row(),
         logs_row(),
         version_row(),
         check_for_updates_row(),
+        subtitle_sync_row(),
+        subtitle_sync_guide_row(),
+        intro_skipper_row(),
+        intro_skipper_guide_row(),
         user_row(),
         server_row(),
         address_row(),
@@ -831,6 +917,8 @@ fn all_rows() -> Vec<Row> {
         home_sections_note_row(),
         // The section headings' own words find the section through these.
         section_row(Section::Storage),
+        section_row(Section::SubtitleSync),
+        section_row(Section::IntroSkipper),
         section_row(Section::Account),
         section_row(Section::Home),
     ]
@@ -976,6 +1064,10 @@ pub struct SettingsPage {
     pickers: Pickers,
     /// The audio devices mpv found, for the Audio section's picker.
     devices: Devices,
+    /// The LAPSE plugin's state for the Subtitle sync section's status row.
+    lapse: Lapse,
+    /// The server's plugins, for the Integrations sections' status rows.
+    plugins: Plugins,
     /// The section the menu marks: the one at the top of the column when it was last drawn.
     section: Section,
     /// A menu entry's section, scrolled to the top when the column draws next.
@@ -1015,6 +1107,126 @@ enum Devices {
     Ready(Vec<player::AudioDevice>),
 }
 
+/// The optional LAPSE plugin's state, asked of `/Lapse/Access` once the Subtitle sync section is
+/// on screen and again from its *Check again* button. A missing plugin is a `404`; the plugin itself
+/// answers `200` with `CanEditSubtitles` false when sync is off for the account.
+enum Lapse {
+    Unasked,
+    Checking(Task<jellyfin::Result<LapseAccess>>),
+    Available,
+    NoAccess,
+    /// The server has no LAPSE plugin: show the setup guide.
+    Missing,
+    /// The request failed for some other reason (the session expired, the server errored).
+    Failed,
+}
+
+impl Lapse {
+    fn text(&self) -> String {
+        match self {
+            Lapse::Unasked | Lapse::Checking(_) => tr!("settings-subtitle-sync-checking"),
+            Lapse::Available => tr!("settings-subtitle-sync-available"),
+            Lapse::NoAccess => tr!("settings-subtitle-sync-no-access"),
+            Lapse::Missing => tr!("settings-subtitle-sync-missing"),
+            Lapse::Failed => tr!("settings-subtitle-sync-failed"),
+        }
+    }
+
+    fn checking(&self) -> bool {
+        matches!(self, Lapse::Checking(_))
+    }
+}
+
+/// Where Intro Skipper's installation steps are.
+const INTRO_SKIPPER_GUIDE: &str = "https://github.com/intro-skipper/intro-skipper#installation";
+/// Intro Skipper's plugin id, which stays the same across releases; the name matches too, for a
+/// plugin that was installed with an id the server rewrote.
+const INTRO_SKIPPER_ID: &str = "c83d86bb-a1e0-4c35-a113-e2101cf4ee6b";
+
+/// The server's installed plugins, asked of `/Plugins` once either Integrations section is on
+/// screen and again from Intro Skipper's refresh button. The endpoint is the administrator's:
+/// an account without the right gets a `403`, which is not a failure but a state of its own.
+enum Plugins {
+    Unasked,
+    Loading(Task<jellyfin::Result<Vec<InstalledPlugin>>>),
+    /// Every plugin the server has installed, with the status each is in. Empty is a server
+    /// with none.
+    Ready(Vec<InstalledPlugin>),
+    /// The account may not list the server's plugins, so their state can't be known.
+    AdminRequired,
+    Failed,
+}
+
+impl Plugins {
+    fn intro_skipper(&self) -> IntroSkipper {
+        match self {
+            Plugins::Unasked | Plugins::Loading(_) => IntroSkipper::Checking,
+            Plugins::AdminRequired => IntroSkipper::AdminRequired,
+            Plugins::Failed => IntroSkipper::Failed,
+            Plugins::Ready(plugins) => {
+                // A server can keep more than one version of a plugin installed, and the first
+                // one listed need not be the running one, so any active match counts. `Restart`
+                // is what the server says of a plugin installed since it last started: it's
+                // there, and runs once the server restarts.
+                let mut installed = plugins.iter().filter(|plugin| is_intro_skipper(plugin)).peekable();
+                if installed.peek().is_none() {
+                    IntroSkipper::Missing
+                } else if installed.any(plugin_is_active) {
+                    IntroSkipper::Available
+                } else {
+                    IntroSkipper::NotActive
+                }
+            }
+        }
+    }
+
+    fn checking(&self) -> bool {
+        matches!(self, Plugins::Unasked | Plugins::Loading(_))
+    }
+}
+
+/// Whether `plugin` is Intro Skipper: by its id, or by its name when the server wrote another
+/// id (a plugin installed by hand).
+fn is_intro_skipper(plugin: &InstalledPlugin) -> bool {
+    // Jellyfin's `/Plugins` answers GUIDs without dashes, while the plugin's id is written with
+    // them everywhere else. Compare the hex digits, and keep the name for a hand-installed one.
+    let id = plugin.id.replace('-', "");
+    let expected = INTRO_SKIPPER_ID.replace('-', "");
+    id.eq_ignore_ascii_case(&expected) || plugin.name.eq_ignore_ascii_case("Intro Skipper")
+}
+
+/// Whether the server says the plugin is running. `Restart` waits for the next server start,
+/// which still leaves its segments to be asked for; the rest (`Disabled`, `Malfunctioned`,
+/// `NotSupported`, `Superseded`, and anything new) are not running.
+fn plugin_is_active(plugin: &InstalledPlugin) -> bool {
+    plugin.status.eq_ignore_ascii_case("Active") || plugin.status.eq_ignore_ascii_case("Restart")
+}
+
+/// What the Intro Skipper row says: the plugin is there and running, or why it isn't.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum IntroSkipper {
+    Checking,
+    Available,
+    /// No plugin on the server: show the setup guide.
+    Missing,
+    NotActive,
+    AdminRequired,
+    Failed,
+}
+
+impl IntroSkipper {
+    fn text(self) -> String {
+        match self {
+            IntroSkipper::Checking => tr!("settings-intro-skipper-checking"),
+            IntroSkipper::Available => tr!("settings-intro-skipper-available"),
+            IntroSkipper::Missing => tr!("settings-intro-skipper-missing"),
+            IntroSkipper::NotActive => tr!("settings-intro-skipper-not-active"),
+            IntroSkipper::AdminRequired => tr!("settings-intro-skipper-admin"),
+            IntroSkipper::Failed => tr!("settings-intro-skipper-failed"),
+        }
+    }
+}
+
 /// What a button on the page asked for, with how it went.
 enum Job {
     /// Cleared the image cache's folder.
@@ -1031,6 +1243,8 @@ impl SettingsPage {
             pickers: Pickers::default(),
             devices: Devices::Unasked,
             known_languages_menu: None,
+            lapse: Lapse::Unasked,
+            plugins: Plugins::Unasked,
             section: Section::Appearance,
             scroll_to: None,
             arriving: None,
@@ -1152,6 +1366,122 @@ impl SettingsPage {
         }));
     }
 
+    /// Asks the server whether LAPSE is there and this account may sync. The Subtitle sync section
+    /// starts it when it comes on screen, and its *Check again* button asks again.
+    fn check_lapse(&mut self, cx: &mut PageCx) {
+        if self.lapse.checking() {
+            return;
+        }
+        let client = cx.services.session.client.clone();
+        self.lapse = Lapse::Checking(Task::spawn(cx.ctx, async move { client.lapse_access().await }));
+    }
+
+    /// Takes in the access answer. A missing plugin or an account with no access is an ordinary
+    /// state, not a toast; other failures go through `Services::handle_error`, which ends a
+    /// session whose token the server rejected.
+    fn poll_lapse(&mut self, cx: &mut PageCx) {
+        let Some(result) = (match &mut self.lapse {
+            Lapse::Checking(task) => task.poll(),
+            _ => None,
+        }) else {
+            return;
+        };
+        self.lapse = match result {
+            Ok(access) if access.can_edit_subtitles => Lapse::Available,
+            Ok(_) => Lapse::NoAccess,
+            Err(Error::NotFound) => Lapse::Missing,
+            Err(err) => {
+                tracing::warn!("couldn't check the LAPSE plugin: {err}");
+                cx.services.handle_error(&err);
+                Lapse::Failed
+            }
+        };
+    }
+
+    /// Asks the server for its installed plugins. The Integrations sections start it when one
+    /// of them comes on screen; Intro Skipper's refresh button asks again.
+    fn check_plugins(&mut self, cx: &mut PageCx) {
+        if matches!(self.plugins, Plugins::Loading(_)) {
+            return;
+        }
+        let client = cx.services.session.client.clone();
+        self.plugins = Plugins::Loading(Task::spawn(cx.ctx, async move { client.installed_plugins().await }));
+    }
+
+    /// Takes in the plugin list. An account the server won't list plugins for is an ordinary
+    /// state (`AdminRequired`), not a toast; other failures go through `Services::handle_error`,
+    /// which ends a session whose token the server rejected.
+    fn poll_plugins(&mut self, cx: &mut PageCx) {
+        let Some(result) = (match &mut self.plugins {
+            Plugins::Loading(task) => task.poll(),
+            _ => None,
+        }) else {
+            return;
+        };
+        self.plugins = match result {
+            Ok(plugins) => Plugins::Ready(plugins),
+            Err(Error::Forbidden) => Plugins::AdminRequired,
+            Err(err) => {
+                tracing::warn!("couldn't list the server's plugins: {err}");
+                cx.services.handle_error(&err);
+                Plugins::Failed
+            }
+        };
+    }
+
+    /// The LAPSE status row: what the check found and *Check again*, which is disabled while it
+    /// runs.
+    fn lapse_status(&mut self, ui: &mut Ui, cx: &mut PageCx) {
+        let row = subtitle_sync_row();
+        if !self.search.shows(&row) {
+            return;
+        }
+        let tokens = theme::tokens_of(ui);
+        let colour = match self.lapse {
+            Lapse::Available => tokens.success,
+            Lapse::Failed => tokens.danger,
+            _ => tokens.ink_muted,
+        };
+        let status = self.lapse.text();
+        let busy = self.lapse.checking();
+        let mut again = false;
+        self::row(ui, row, None, |ui| {
+            ui.allocate_ui_with_layout(vec2(PICKER_W, 0.), egui::Layout::right_to_left(Align::Center), |ui| {
+                let label = tr!("settings-subtitle-sync-check-again");
+                ui.add_enabled_ui(!busy, |ui| {
+                    again = RoundButton::icon(ICON_REFRESH, &label)
+                        .size(30., 18.)
+                        .tooltip(&label)
+                        .show(ui)
+                        .clicked();
+                });
+                ui.add_space(SPACE.sm);
+                ui.label(RichText::new(status.as_str()).font(text::font(ui, "sm")).color(colour));
+            });
+        });
+        if again {
+            self.check_lapse(cx);
+        }
+    }
+
+    /// The setup guide, only while the server is missing the plugin. Once it is available the
+    /// status row is enough; an account without access can ask its administrator to enable it.
+    fn lapse_guide(&mut self, ui: &mut Ui) {
+        if !matches!(self.lapse, Lapse::Missing) {
+            return;
+        }
+        let row = subtitle_sync_guide_row();
+        if !self.search.shows(&row) {
+            return;
+        }
+        self::row(ui, row, None, |ui| {
+            ui.hyperlink_to(
+                tr!("settings-subtitle-sync-guide-open"),
+                crate::views::subtitle_sync::LAPSE_GUIDE,
+            );
+        });
+    }
+
     /// The outcome of [`SettingsPage::job`], as a toast.
     fn report_job(&mut self, cx: &mut PageCx) {
         let Some(job) = self.job.as_mut().and_then(Task::poll) else {
@@ -1202,6 +1532,7 @@ impl Page for SettingsPage {
             cx.services.toast(Toast::error(tr!("settings-config-save-failed")));
         }
         self.server.tick(cx);
+        self.poll_plugins(cx);
 
         // The menu and the sections side by side on the backdrop, with no line between them:
         // the sections' surfaces set the column apart. Drawn in that order, so Tab goes through
@@ -1236,7 +1567,7 @@ impl Page for SettingsPage {
 }
 
 impl SettingsPage {
-    /// The two groups of sections.
+    /// The settings groups: this device, integrations, then the server account.
     fn menu(&mut self, ui: &mut Ui) {
         let searching = self.search.active();
         // The rows only matter while they're being searched through.
@@ -1389,9 +1720,9 @@ impl SettingsPage {
         starts
     }
 
-    /// A section's title with a tag naming where its settings are kept, so the device's and the
-    /// server's can't be mistaken for each other, and, when `explain`, a line saying what that
-    /// means (with how saving to the server is going).
+    /// A section's title with a tag naming its group, so device settings, integrations and the
+    /// server account can't be mistaken for each other, and, when `explain`, a line saying what
+    /// that means (with how saving to the server is going).
     fn heading(&self, ui: &mut Ui, cx: &PageCx, section: Section, explain: bool) {
         let store = section.store();
         let store_title = store.title();
@@ -1405,6 +1736,7 @@ impl SettingsPage {
         }
         let description = match store {
             Store::Device => tr!("settings-kept-on-device"),
+            Store::Integrations => tr!("settings-kept-in-integrations"),
             Store::Server => {
                 let session = &cx.services.session;
                 let user = session.user.name.as_str();
@@ -1434,6 +1766,8 @@ impl SettingsPage {
             Section::Downloads => self.downloads(ui, cx),
             Section::Storage => self.storage(ui, cx),
             Section::About => self.about(ui),
+            Section::SubtitleSync => self.subtitle_sync_section(ui, cx),
+            Section::IntroSkipper => self.intro_skipper(ui, cx),
             Section::Account => self.account(ui, cx),
             Section::Languages => self.languages(ui, cx),
             Section::Home => self.home(ui, cx),
@@ -1520,28 +1854,6 @@ impl SettingsPage {
         let current = self.config.autoplay_next_episode.unwrap_or(true);
         if let Some(edit) = toggle(ui, &self.search, autoplay_row(), current, Some(true)) {
             self.save(|config| config.autoplay_next_episode = edit.or_unset());
-        }
-
-        let actions = [
-            (SkipAction::Ask, tr!("settings-skip-ask")),
-            (SkipAction::Skip, tr!("settings-skip-skip")),
-            (SkipAction::Off, tr!("settings-skip-off")),
-        ];
-        for (kind, id) in SKIP_KINDS.into_iter().zip([
-            "settings_skip_intro",
-            "settings_skip_recap",
-            "settings_skip_preview",
-            "settings_skip_commercial",
-            "settings_skip_outro",
-        ]) {
-            let current = self.config.skip_actions.get(kind);
-            let default = Some(SkipActions::default_for(kind));
-            let picked = self
-                .pickers
-                .choose(ui, &self.search, skip_row(kind), id, &actions, current, default);
-            if let Some(edit) = picked {
-                self.save(|config| config.skip_actions.set(kind, edit.or_unset()));
-            }
         }
 
         let steps: Vec<(u32, String)> = SEEK_STEPS
@@ -1777,6 +2089,134 @@ impl SettingsPage {
         if let Some(edit) = toggle(ui, &self.search, audio_exclusive_row(), current, Some(false)) {
             self.save(|config| config.audio_exclusive = edit.or_unset());
         }
+    }
+
+    /// Optional server plugins. The checks start when a section is on screen, not when Settings
+    /// opens: the column draws every section each frame.
+    fn subtitle_sync_section(&mut self, ui: &mut Ui, cx: &mut PageCx) {
+        let top = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 1.));
+        if matches!(self.lapse, Lapse::Unasked) && ui.is_rect_visible(top) {
+            self.check_lapse(cx);
+        }
+        // Either Integrations section brings the plugin list, which says what Intro Skipper is.
+        if matches!(self.plugins, Plugins::Unasked) && ui.is_rect_visible(top) {
+            self.check_plugins(cx);
+        }
+        self.poll_lapse(cx);
+        self.lapse_status(ui, cx);
+        self.lapse_guide(ui);
+        // The corrected track's two device preferences, kept beside the plugin that writes it.
+        let current = self.config.subtitle_sync_auto_select.unwrap_or(true);
+        if let Some(edit) = toggle(ui, &self.search, subtitle_sync_auto_select_row(), current, Some(true)) {
+            self.save(|config| config.subtitle_sync_auto_select = edit.or_unset());
+        }
+
+        let current = self.config.subtitle_sync_reset_delay.unwrap_or(true);
+        if let Some(edit) = toggle(ui, &self.search, subtitle_sync_reset_delay_row(), current, Some(true)) {
+            self.save(|config| config.subtitle_sync_reset_delay = edit.or_unset());
+        }
+    }
+
+    /// Intro Skipper: whether the server has the plugin that writes the media segments
+    /// Tabbyfin already skips with, a way to its server, and what skipping does per kind of
+    /// segment (a device preference, saved in the config).
+    fn intro_skipper(&mut self, ui: &mut Ui, cx: &mut PageCx) {
+        let top = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 1.));
+        if matches!(self.plugins, Plugins::Unasked) && ui.is_rect_visible(top) {
+            self.check_plugins(cx);
+        }
+        self.intro_skipper_status(ui, cx);
+        self.intro_skipper_guide(ui);
+
+        let actions = [
+            (SkipAction::Ask, tr!("settings-skip-ask")),
+            (SkipAction::Skip, tr!("settings-skip-skip")),
+            (SkipAction::Off, tr!("settings-skip-off")),
+        ];
+        for (kind, id) in SKIP_KINDS.into_iter().zip([
+            "settings_skip_intro",
+            "settings_skip_recap",
+            "settings_skip_preview",
+            "settings_skip_commercial",
+            "settings_skip_outro",
+        ]) {
+            let current = self.config.skip_actions.get(kind);
+            let default = Some(SkipActions::default_for(kind));
+            let picked = self
+                .pickers
+                .choose(ui, &self.search, skip_row(kind), id, &actions, current, default);
+            if let Some(edit) = picked {
+                self.save(|config| config.skip_actions.set(kind, edit.or_unset()));
+            }
+        }
+    }
+
+    /// The Intro Skipper status row: what the check found, *Refresh* to ask again, and *Open
+    /// Jellyfin* for the server's web root, where the plugin is installed and configured. The
+    /// two buttons share the room [`row`] keeps for an undo button, which this row hasn't got.
+    fn intro_skipper_status(&mut self, ui: &mut Ui, cx: &mut PageCx) {
+        let row = intro_skipper_row();
+        if !self.search.shows(&row) {
+            return;
+        }
+        let tokens = theme::tokens_of(ui);
+        let status = self.plugins.intro_skipper();
+        let colour = match status {
+            IntroSkipper::Available => tokens.success,
+            IntroSkipper::Failed => tokens.danger,
+            _ => tokens.ink_muted,
+        };
+        let text = status.text();
+        let busy = self.plugins.checking();
+        let refresh = tr!("settings-intro-skipper-refresh");
+        let open = tr!("settings-intro-skipper-open");
+        let mut again = false;
+        let mut jellyfin = false;
+        self::row(ui, row, None, |ui| {
+            ui.allocate_ui_with_layout(
+                vec2(PICKER_W + RESET_W, 0.),
+                egui::Layout::right_to_left(Align::Center),
+                |ui| {
+                    jellyfin = RoundButton::icon(ICON_OPEN_IN_NEW, &open)
+                        .size(30., 18.)
+                        .tooltip(&open)
+                        .show(ui)
+                        .clicked();
+                    ui.add_space(SPACE.xs);
+                    ui.add_enabled_ui(!busy, |ui| {
+                        again = RoundButton::icon(ICON_REFRESH, &refresh)
+                            .size(30., 18.)
+                            .tooltip(&refresh)
+                            .show(ui)
+                            .clicked();
+                    });
+                    ui.add_space(SPACE.sm);
+                    ui.label(RichText::new(text.as_str()).font(text::font(ui, "sm")).color(colour));
+                },
+            );
+        });
+        if again {
+            self.check_plugins(cx);
+        }
+        if jellyfin {
+            let url = cx.services.session.client.base_url().as_str().to_owned();
+            cx.ctx.open_url(egui::OpenUrl::new_tab(url));
+        }
+    }
+
+    /// Where to install Intro Skipper, only while the server has no plugin: an available one
+    /// needs no setup, and the row above already opens the server.
+    fn intro_skipper_guide(&mut self, ui: &mut Ui) {
+        if self.plugins.intro_skipper() != IntroSkipper::Missing {
+            return;
+        }
+        let row = intro_skipper_guide_row();
+        if !self.search.shows(&row) {
+            return;
+        }
+        self::row(ui, row, None, |ui| {
+            ui.hyperlink_to(tr!("settings-intro-skipper-guide-open"), INTRO_SKIPPER_GUIDE);
+        });
     }
 
     fn subtitles(&mut self, ui: &mut Ui, cx: &mut PageCx) {
@@ -2705,8 +3145,10 @@ fn key_tooltip(row: &Row) -> Option<String> {
         return None;
     }
     Some(match row.section.store() {
-        Store::Device if row.unset.is_empty() => tr!("settings-key-config", key = row.key),
-        Store::Device => tr!("settings-key-config-unset", key = row.key, unset = row.unset.as_str()),
+        Store::Device | Store::Integrations if row.unset.is_empty() => tr!("settings-key-config", key = row.key),
+        Store::Device | Store::Integrations => {
+            tr!("settings-key-config-unset", key = row.key, unset = row.unset.as_str())
+        }
         Store::Server => tr!("settings-key-profile", key = row.key),
     })
 }
@@ -2998,13 +3440,15 @@ fn open_folder(path: &Path) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use jellyfin::models::Culture;
+    use jellyfin::models::{Culture, InstalledPlugin};
 
     use crate::config::{Config, ThemePreference};
 
     use super::{
-        AUTOMATIC, BITRATES_MBPS, SUBTITLE_POSITIONS, SUBTITLE_SCALES, Search, Section, Store, all_rows, apply_bitrate,
-        bitrate_choice, language_list, stepped, subtitle_positions, subtitle_scales, themes,
+        AUTOMATIC, BITRATES_MBPS, INTRO_SKIPPER_ID, IntroSkipper, Plugins, SKIP_KINDS, SUBTITLE_POSITIONS,
+        SUBTITLE_SCALES, Search, Section, Store, all_rows, apply_bitrate, bitrate_choice, is_intro_skipper,
+        language_list, plugin_is_active, skip_row, stepped, subtitle_positions, subtitle_scales,
+        subtitle_sync_auto_select_row, subtitle_sync_reset_delay_row, themes,
     };
 
     #[test]
@@ -3108,6 +3552,90 @@ mod tests {
         assert_eq!((read.seek_step, read.default_speed), (Some(30), Some(1.5)));
     }
 
+    #[test]
+    fn integrations_sit_between_device_and_server() {
+        assert_eq!(Store::ALL, [Store::Device, Store::Integrations, Store::Server]);
+        assert_eq!(Section::SubtitleSync.store(), Store::Integrations);
+        assert_eq!(Section::IntroSkipper.store(), Store::Integrations);
+        let sections = Section::ALL;
+        let subtitle_sync = sections
+            .iter()
+            .position(|&section| section == Section::SubtitleSync)
+            .unwrap();
+        let intro_skipper = sections
+            .iter()
+            .position(|&section| section == Section::IntroSkipper)
+            .unwrap();
+        assert_eq!(sections[..subtitle_sync].last(), Some(&Section::About));
+        assert_eq!(intro_skipper, subtitle_sync + 1);
+        assert_eq!(sections[intro_skipper + 1], Section::Account);
+    }
+
+    /// Intro Skipper is the plugin whose id stays the same across its releases, or whose name
+    /// does when it was installed another way; only `Active` and `Restart` mean it runs.
+    #[test]
+    fn intro_skipper_is_found_by_id_or_name_and_must_be_active() {
+        let plugin = |id: &str, name: &str, status: &str| InstalledPlugin {
+            id: id.into(),
+            name: name.into(),
+            status: status.into(),
+            ..Default::default()
+        };
+        assert!(is_intro_skipper(&plugin(INTRO_SKIPPER_ID, "Intro Skipper", "Active")));
+        // `/Plugins` returns GUIDs without dashes, and may capitalize their hex digits.
+        assert!(is_intro_skipper(&plugin(
+            &INTRO_SKIPPER_ID.replace('-', "").to_uppercase(),
+            "",
+            "Active"
+        )));
+        assert!(is_intro_skipper(&plugin("", "intro skipper", "Active")));
+        assert!(!is_intro_skipper(&plugin("", "Intro Skipper Legacy", "Active")));
+        assert!(!is_intro_skipper(&plugin("other", "Other", "Active")));
+
+        assert!(plugin_is_active(&plugin("", "", "Active")));
+        assert!(plugin_is_active(&plugin("", "", "Restart")));
+        for status in ["Disabled", "Malfunctioned", "NotSupported", "Superseded"] {
+            assert!(!plugin_is_active(&plugin("", "", status)), "{status}");
+        }
+    }
+
+    /// The status row reads the plugin list: an empty one has no plugin, a listed one is there
+    /// and active or not, and a refused or failed check says so instead.
+    #[test]
+    fn the_intro_skipper_row_reads_the_plugin_list() {
+        let listed = |status: &str| InstalledPlugin {
+            id: INTRO_SKIPPER_ID.into(),
+            status: status.into(),
+            ..Default::default()
+        };
+        assert_eq!(Plugins::Unasked.intro_skipper(), IntroSkipper::Checking);
+        assert_eq!(Plugins::Ready(Vec::new()).intro_skipper(), IntroSkipper::Missing);
+        assert_eq!(
+            Plugins::Ready(vec![listed("Active")]).intro_skipper(),
+            IntroSkipper::Available
+        );
+        assert_eq!(
+            Plugins::Ready(vec![listed("Restart")]).intro_skipper(),
+            IntroSkipper::Available
+        );
+        assert_eq!(
+            Plugins::Ready(vec![listed("Disabled")]).intro_skipper(),
+            IntroSkipper::NotActive
+        );
+        // Two versions installed: the older, superseded copy is listed first, and the newer one
+        // is the plugin that actually runs.
+        assert_eq!(
+            Plugins::Ready(vec![listed("Superseded"), listed("Active")]).intro_skipper(),
+            IntroSkipper::Available
+        );
+        assert_eq!(
+            Plugins::Ready(vec![listed("Disabled"), listed("Malfunctioned")]).intro_skipper(),
+            IntroSkipper::NotActive
+        );
+        assert_eq!(Plugins::AdminRequired.intro_skipper(), IntroSkipper::AdminRequired);
+        assert_eq!(Plugins::Failed.intro_skipper(), IntroSkipper::Failed);
+    }
+
     fn search(text: &str) -> Search {
         Search { text: text.into() }
     }
@@ -3129,16 +3657,28 @@ mod tests {
         }
     }
 
-    /// A word finds rows by their label, description or key, in both stores, ignoring case;
+    /// A plugin's preferences live with the plugin they belong to, not in the device sections
+    /// whose playback they change.
+    #[test]
+    fn plugin_preferences_sit_in_their_integration() {
+        for kind in SKIP_KINDS {
+            assert_eq!(skip_row(kind).section, Section::IntroSkipper, "{kind:?}");
+        }
+        assert_eq!(subtitle_sync_auto_select_row().section, Section::SubtitleSync);
+        assert_eq!(subtitle_sync_reset_delay_row().section, Section::SubtitleSync);
+    }
+
+    /// A word finds rows by their label, description or key, in every group, ignoring case;
     /// every word has to be there.
     #[test]
-    fn the_search_finds_rows_on_both_sides() {
+    fn the_search_finds_rows_in_every_group() {
         assert_eq!(
             found("SUBTITLE"),
             [
                 Section::Playback,
                 Section::TrackLanguages,
                 Section::Subtitles,
+                Section::SubtitleSync,
                 Section::Languages
             ]
         );
@@ -3150,8 +3690,12 @@ mod tests {
         assert_eq!(found("original"), [Section::TrackLanguages]);
         assert_eq!(found("jellyfin default"), [Section::TrackLanguages, Section::Languages]);
         // A config key, and a server field.
-        assert_eq!(found("skip_actions.intro"), [Section::Playback]);
+        assert_eq!(found("skip_actions.intro"), [Section::IntroSkipper]);
         assert_eq!(found("hideplayedinlatest"), [Section::Home]);
+        // The plugin's rows are its own section, with the skip choices they set.
+        assert_eq!(found("intro skipper"), [Section::IntroSkipper]);
+        // LAPSE's two switches sit beside its status.
+        assert_eq!(found("subtitle_sync_reset_delay"), [Section::SubtitleSync]);
         assert!(found("nothing like this").is_empty());
     }
 
@@ -3166,6 +3710,10 @@ mod tests {
                 .filter(|row| row.section == Section::Storage)
                 .all(|row| storage.shows(row))
         );
+        let integrations: Vec<Section> = Section::shown()
+            .filter(|section| section.store() == Store::Integrations)
+            .collect();
+        assert_eq!(found("integrations"), integrations);
         let server: Vec<Section> = Section::shown()
             .filter(|section| section.store() == Store::Server)
             .collect();

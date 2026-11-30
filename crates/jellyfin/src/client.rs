@@ -126,6 +126,16 @@ impl Client {
         decode(self.send(self.post_request(path, query, body)).await?).await
     }
 
+    pub(crate) async fn post_with_timeout<B: Serialize, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &B,
+        timeout: Duration,
+    ) -> Result<T> {
+        let req = self.post_request(path, &Query::new(), Some(body)).timeout(timeout);
+        decode(self.send(req).await?).await
+    }
+
     /// POST for endpoints that answer `204 No Content`.
     pub(crate) async fn post_no_content<B: Serialize>(
         &self,

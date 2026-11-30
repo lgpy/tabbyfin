@@ -405,6 +405,7 @@ enum SessionUpdate {
 #[derive(Debug, Clone, Default)]
 pub struct StreamInfo {
     pub method: PlayMethod,
+    pub from_disk: bool,
     /// Subtitles added to mpv as files (Jellyfin stream indexes), in mpv's order after the
     /// tracks embedded in the stream.
     pub subtitle_files: Vec<i32>,
@@ -1768,6 +1769,96 @@ impl Services {
     /// and selects it with no restart; a transcode restarts with it chosen, as any switch to a
     /// subtitle the stream doesn't carry does. Returns whether it was taken in.
     pub fn add_downloaded_subtitle(&mut self, item_id: &str, sources: &[MediaSourceInfo]) -> bool {
+        self.add_subtitle(item_id, sources, None)
+    }
+
+    /// Takes in a subtitle LAPSE corrected for `item_id`, if that still plays. `sources` are the
+    /// item's versions as the server lists them after the rescan. With *Select corrected subtitle
+    /// automatically* off (the config's `subtitle_sync_auto_select`), the current track and
+    /// session are left alone and this still reports the sync as taken in. Otherwise it selects
+    /// the corrected track on the playing version, reloading at the current position if the
+    /// updated streams cannot be mapped to the files already loaded in the player. With *Reset
+    /// manual subtitle delay after sync* on (the default), the delay is cleared first, since it
+    /// made up for the old file's timing; audio delay is always kept.
+    pub fn apply_synced_subtitle(&mut self, item_id: &str, sources: &[MediaSourceInfo], output_path: &str) -> bool {
+        let config = Config::load();
+        if !config.subtitle_sync_auto_select() {
+            return true;
+        }
+        if self.is_casting() || self.in_group() {
+            return false;
+        }
+        let Some((source_id, transcoding, paused, options)) = self
+            .playback
+            .now_playing()
+            .filter(|state| state.item.id == item_id && !state.stream.from_disk && state.group_item.is_none())
+            .map(|state| {
+                (
+                    state.source.id.clone(),
+                    state.is_transcoding(),
+                    state.paused,
+                    state.track_options(),
+                )
+            })
+        else {
+            return false;
+        };
+        let Some(track) = sources
+            .iter()
+            .find(|source| source.id == source_id)
+            .and_then(|source| tracks::external_subtitle(source, output_path))
+        else {
+            return false;
+        };
+        // Any manual delay made up for the old file's timing; the corrected one needs none. A
+        // reload starts the next session without it, and adding the file in place clears it now.
+        // The setting keeps it instead, for a viewer who wants the new file at the old offset.
+        if config.subtitle_sync_reset_delay()
+            && let Some(adjustments) = self.playback.now_playing().map(|state| Adjustments {
+                subtitle_delay: 0.,
+                ..state.adjustments
+            })
+        {
+            self.adjust(adjustments);
+        }
+        let options = PlayOptions {
+            subtitle: SubtitleChoice::Stream(track.index),
+            start_paused: paused,
+            ..options
+        };
+        if transcoding || !self.add_subtitle(item_id, sources, Some(output_path)) {
+            self.remap_secondary_for_reload(item_id, sources);
+            self.reload(options);
+        }
+        true
+    }
+
+    /// The reload path does not go through [`Services::add_subtitle`], so it follows the second
+    /// subtitle by file itself before the new session carries the choice over.
+    fn remap_secondary_for_reload(&mut self, item_id: &str, sources: &[MediaSourceInfo]) {
+        let Some(state) = self.playback.now_playing_mut().filter(|state| state.item.id == item_id) else {
+            return;
+        };
+        let Some(new) = sources.iter().find(|source| source.id == state.source.id) else {
+            return;
+        };
+        let old_files = state.stream.subtitle_files.clone();
+        let previous = state.secondary_subtitle;
+        let remapped = previous.and_then(|secondary| {
+            let old = old_files.iter().find_map(|&index| {
+                (index == secondary)
+                    .then(|| state.source.media_streams.iter().find(|stream| stream.index == index))
+                    .flatten()
+            })?;
+            new.media_streams
+                .iter()
+                .find(|stream| stream.kind == MediaStreamType::Subtitle && subtitle_key(stream) == subtitle_key(old))
+                .map(|stream| stream.index)
+        });
+        state.secondary_subtitle = remapped;
+    }
+
+    fn add_subtitle(&mut self, item_id: &str, sources: &[MediaSourceInfo], expected_path: Option<&str>) -> bool {
         if self.is_casting() {
             return false;
         }
@@ -1783,11 +1874,27 @@ impl Services {
         let Some(new) = sources.iter().find(|source| source.id == state.source.id) else {
             return false;
         };
-        let Some((added, files)) = added_subtitle(&state.source, &state.stream.subtitle_files, new) else {
+        let old_files = state.stream.subtitle_files.clone();
+        let Some((added, files)) = added_subtitle(&state.source, &old_files, new, expected_path) else {
             return false;
         };
         let index = added.index;
         state.stream.language_overrides.subtitle = false;
+        // Adding one beside the others can move their indexes: follow the second subtitle by
+        // its file to wherever it is now, or drop it if the refresh lost it.
+        let previous_secondary = state.secondary_subtitle;
+        let secondary = previous_secondary.and_then(|secondary| {
+            let remapped = old_files
+                .iter()
+                .position(|&file| file == secondary)
+                .and_then(|at| files.get(at).copied())
+                .unwrap_or(secondary);
+            new.media_streams
+                .iter()
+                .any(|stream| stream.index == remapped && stream.kind == MediaStreamType::Subtitle)
+                .then_some(remapped)
+        });
+        state.secondary_subtitle = secondary;
         if state.is_transcoding() {
             state.source = new.clone();
             state.subtitle = SubtitleChoice::Stream(index);
@@ -1806,6 +1913,10 @@ impl Services {
         state.stream.subtitle_files = files;
         state.subtitle = SubtitleChoice::Stream(index);
         state.send(command);
+        if secondary != previous_secondary {
+            // After the file is in, so the session has the new track list to look it up in.
+            state.send(UiCommand::SetSecondarySubtitle(secondary));
+        }
         true
     }
 
@@ -2368,7 +2479,7 @@ fn mpv_track_id(source: &MediaSourceInfo, kind: MediaStreamType, index: i32) -> 
     let mut embedded: Vec<&MediaStream> = source
         .media_streams
         .iter()
-        .filter(|s| s.kind == kind && !s.is_external)
+        .filter(|s| s.kind == kind && !s.is_external_file())
         .collect();
     embedded.sort_by_key(|s| s.index);
     embedded.iter().position(|s| s.index == index).map(|i| i + 1)
@@ -2383,7 +2494,7 @@ fn mpv_subtitle_id(source: &MediaSourceInfo, files: &[i32], index: i32) -> Optio
     let embedded = source
         .media_streams
         .iter()
-        .filter(|s| s.kind == MediaStreamType::Subtitle && !s.is_external)
+        .filter(|s| s.kind == MediaStreamType::Subtitle && !s.is_external_file())
         .count();
     let position = files.iter().position(|&file| file == index)?;
     Some(embedded + position + 1)
@@ -2405,17 +2516,19 @@ fn subtitle_key(stream: &MediaStream) -> (Option<&str>, Option<&str>, Option<&st
 
 /// The external subtitle `new` has that `old` didn't, and `files` (the externals in mpv's
 /// order) renumbered for `new`, with the new one last. Adding a subtitle file can move the
-/// others' indexes, so they're matched by [`subtitle_key`] rather than by index. `None` when
-/// nothing was added.
+/// others' indexes, so they're matched by [`subtitle_key`] rather than by index. `expected_path`
+/// asks for that exact file to be the one added (the synced sidecar); `None` takes whatever
+/// appeared. `None` when nothing was added.
 fn added_subtitle<'a>(
     old: &MediaSourceInfo,
     old_files: &[i32],
     new: &'a MediaSourceInfo,
+    expected_path: Option<&str>,
 ) -> Option<(&'a MediaStream, Vec<i32>)> {
     let mut unmatched: Vec<&MediaStream> = new
         .media_streams
         .iter()
-        .filter(|s| s.kind == MediaStreamType::Subtitle && s.is_external)
+        .filter(|s| s.kind == MediaStreamType::Subtitle && s.is_external_file())
         .collect();
     let mut files = Vec::with_capacity(old_files.len() + 1);
     for stream in old_files
@@ -2426,6 +2539,9 @@ fn added_subtitle<'a>(
         files.push(unmatched.remove(at).index);
     }
     let added = *unmatched.first()?;
+    if expected_path.is_some_and(|path| unmatched.len() != 1 || added.path.as_deref() != Some(path)) {
+        return None;
+    }
     files.push(added.index);
     Some((added, files))
 }
@@ -2526,7 +2642,7 @@ fn subtitle_files(
         .filter(|s| s.kind == MediaStreamType::Subtitle)
         .filter_map(|stream| {
             let url = match method {
-                PlayMethod::DirectPlay if stream.is_external => client.subtitle_url(item_id, &source.id, stream),
+                PlayMethod::DirectPlay if stream.is_external_file() => client.subtitle_url(item_id, &source.id, stream),
                 PlayMethod::Transcode if stream.delivery_method.as_deref() == Some("External") => {
                     match client.transcode_url(stream.delivery_url.as_deref()?) {
                         Ok(url) => url,
@@ -3087,6 +3203,7 @@ async fn run_session(
     };
     let mut stream = StreamInfo {
         method,
+        from_disk,
         language_overrides: LanguageOverrides {
             audio: options.language_overrides.audio || language_tracks.audio.is_some(),
             subtitle: options.language_overrides.subtitle || language_tracks.subtitle.is_some(),
@@ -3331,7 +3448,11 @@ async fn run_session(
                     let _ = channels.updates.send(SessionUpdate::Stats(Box::new(Stats::parse(&values))));
                     continue;
                 }
-                tracing::debug!(?command, "player command");
+                if let UiCommand::AddSubtitle(added) = &command {
+                    tracing::debug!(index = added.index, "adding an external subtitle");
+                } else {
+                    tracing::debug!(?command, "player command");
+                }
                 step_quiet.on_command(&command, tokio::time::Instant::now());
                 let send_now = reporting.on_command(&command);
                 if let UiCommand::AddSubtitle(added) = &command {
@@ -4318,6 +4439,22 @@ mod tests {
         assert_eq!(mpv_track_id(&source, MediaStreamType::Subtitle, 0), None);
     }
 
+    /// A subtitle in a `Subs` folder can come with its path but `IsExternal` false: it's loaded
+    /// as a file, so it doesn't count among the file's own subtitles.
+    #[test]
+    fn a_path_makes_a_subtitle_a_file_for_mpv() {
+        let source: MediaSourceInfo = serde_json::from_value(serde_json::json!({
+            "Id": "s",
+            "MediaStreams": [
+                { "Index": 0, "Type": "Video" },
+                { "Index": 1, "Type": "Subtitle", "Path": "/media/movie.eng.srt" }
+            ]
+        }))
+        .unwrap();
+        assert_eq!(mpv_track_id(&source, MediaStreamType::Subtitle, 1), None);
+        assert_eq!(mpv_subtitle_id(&source, &[1], 1), Some(1));
+    }
+
     #[test]
     fn external_subtitles_follow_embedded_ones() {
         let source = source();
@@ -4354,10 +4491,10 @@ mod tests {
             external(2, "m.es.srt"),
             external(3, "m.pt.srt"),
         ]);
-        let (added, files) = added_subtitle(&old, &[1, 2], &new).expect("a new subtitle");
+        let (added, files) = added_subtitle(&old, &[1, 2], &new, None).expect("a new subtitle");
         assert_eq!((added.index, files), (2, vec![1, 3, 2]));
         // Nothing new: the same list again.
-        assert!(added_subtitle(&old, &[1, 2], &old).is_none());
+        assert!(added_subtitle(&old, &[1, 2], &old, None).is_none());
     }
 
     #[test]

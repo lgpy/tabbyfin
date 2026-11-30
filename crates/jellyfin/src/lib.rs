@@ -14,6 +14,7 @@ mod images;
 mod items;
 pub mod models;
 mod playback;
+mod plugins;
 mod remote;
 mod socket;
 mod subtitles;
@@ -31,6 +32,7 @@ pub use items::{ItemsQuery, SortOrder};
 pub use playback::{PlayMethod, PlaybackInfoRequest, PlaybackInfoResponse, PlaybackOrder, PlaybackReport};
 pub use remote::{Capabilities, GeneralCommand, PlayCommand, PlayRequest, PlaystateCommand, PlaystateRequest};
 pub use socket::{ServerMessage, SocketEvent};
+pub use subtitles::{LapseAccess, SubtitleOption, SyncOutcome, SyncResult};
 pub use syncplay::{
     BufferReport, Command, CommandKind, GroupInfo, GroupState, GroupUpdate, PlayQueue, QueueItem, RepeatMode,
     ShuffleMode,

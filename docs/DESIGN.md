@@ -155,6 +155,7 @@ backdrop (no glow)
     search field (icon inside, clear button at the right while it has text)
     overline per store, then its sections: inset_hover pill on hover, focus and the open one,
       which also gets list_row::open_bar and a brand icon
+    stores in order: This device, Integrations, Jellyfin server
   section column (760 wide at most, centred in what's left)
     store banner on the backdrop: icon, lg title, muted line (and the server's saving status)
     surface per section, 24 apart, 24 padding (a lone panel's 28 is too roomy stacked)
@@ -164,6 +165,8 @@ backdrop (no glow)
         sm muted description, xs monospace key; a row too narrow for both (a phone's column, a
         small tablet's) puts the control under the text, at the right
 ```
+
+Integrations holds optional server plugins: their availability, access, setup and the preferences that change what each one does (LAPSE's auto-select and delay-reset switches in Subtitle sync; Intro Skipper's skip actions in Intro Skipper, which save to the device config like any This device row). A plugin's row is its state and, at the right, compact round buttons: the refresh that asks the server again and, for Intro Skipper, *Open Jellyfin*; the row saves nothing, so its tooltips name the actions rather than a config key.
 
 The account section shows the user, server and address as one `AvatarRow` that isn't a button target, with the server's version under it.
 

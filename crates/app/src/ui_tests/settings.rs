@@ -134,6 +134,14 @@ fn section_state(harness: &Harness<'static, PageRun>, title: &str) -> (f32, bool
 }
 
 fn click_menu_entry(ui: &mut PageHarness, title: &str) {
+    // The menu scrolls once there are more sections than its column shows: bring the entry in
+    // before aiming at the pointer, as `click_button` does for a panel's rows.
+    ui.harness()
+        .query_all_by_label(title)
+        .find(|node| node.accesskit_node().role() == Role::Button)
+        .unwrap_or_else(|| panic!("{title}'s menu entry"))
+        .scroll_to_me();
+    ui.step();
     ui.harness()
         .query_all_by_label(title)
         .find(|node| node.accesskit_node().role() == Role::Button)
@@ -1104,6 +1112,283 @@ fn the_spoiler_protection_switch_saves_and_applies() {
     ui.step();
     assert_eq!(Config::load().hide_spoilers, Some(true));
     assert!(crate::spoilers::hides(&ctx, &episode));
+}
+
+/// Opens Settings with one section at the top.
+fn open_section(server: &FixtureServer, title: &str) -> PageHarness {
+    let mut ui = settings_harness(server);
+    ui.step();
+    click_menu_entry(&mut ui, title);
+    ui
+}
+
+/// The Integrations → Subtitle sync section, where the LAPSE status check starts.
+fn open_subtitle_sync(server: &FixtureServer) -> PageHarness {
+    open_section(server, "Subtitle sync")
+}
+
+/// The status row reports what `/Lapse/Access` says: access for this account, none, or a
+/// missing plugin; a failed check says so too. Only the missing plugin's status comes with the
+/// setup guide's link, and neither ordinary state is a toast.
+#[test]
+fn the_subtitle_sync_status_reports_lapse_access() {
+    let _config = ConfigDir::new("settings-lapse-status");
+    let cases: [(&str, Option<serde_json::Value>, &str); 4] = [
+        (
+            "available",
+            Some(serde_json::json!({ "CanEditSubtitles": true, "IsAdministrator": false })),
+            "Available",
+        ),
+        (
+            "no access",
+            Some(serde_json::json!({ "CanEditSubtitles": false, "IsAdministrator": true })),
+            "No access",
+        ),
+        ("missing", None, "Plugin not installed"),
+        ("failed", None, "Check failed"),
+    ];
+    for (name, access, expected) in cases {
+        let server = FixtureServer::start();
+        match access {
+            Some(access) => server.json_value("GET", "/Lapse/Access", &access),
+            None if name == "failed" => server.status("GET", "/Lapse/Access", 500),
+            // Nothing mounted: wiremock answers 404, as a server without the plugin does.
+            None => {}
+        }
+        let mut ui = open_subtitle_sync(&server);
+        ui.step_until(expected, |harness| {
+            harness.query_all_by_label(expected).next().is_some()
+        });
+        assert_eq!(
+            ui.harness().query_all_by_label("Open the guide").next().is_some(),
+            name == "missing",
+            "{name}: only a missing plugin offers the setup guide"
+        );
+        assert!(ui.toasts().is_empty(), "{name}: no toast for an ordinary state");
+    }
+}
+
+/// *Check again* asks the server once more, so a plugin installed or enabled meanwhile shows up
+/// without leaving the page.
+#[test]
+fn check_again_rechecks_the_lapse_plugin() {
+    let _config = ConfigDir::new("settings-lapse-check-again");
+    let server = FixtureServer::start();
+    server.status("GET", "/Lapse/Access", 404);
+    let mut ui = open_subtitle_sync(&server);
+    ui.step_until("the missing plugin", |harness| {
+        harness.query_all_by_label("Plugin not installed").next().is_some()
+    });
+    assert_eq!(server.requests("GET", "/Lapse/Access"), 1);
+
+    server.json_value_now(
+        "GET",
+        "/Lapse/Access",
+        &serde_json::json!({ "CanEditSubtitles": true, "IsAdministrator": true }),
+    );
+    ui.harness().get_by_role_and_label(Role::Button, "Check again").click();
+    ui.step_until("the new answer", |harness| {
+        harness.query_all_by_label("Available").next().is_some()
+    });
+    assert_eq!(server.requests("GET", "/Lapse/Access"), 2);
+}
+
+/// The Integrations → Intro Skipper section, whose status comes from `/Plugins`.
+fn open_intro_skipper(server: &FixtureServer) -> PageHarness {
+    open_section(server, "Intro Skipper")
+}
+
+/// An `/Plugins` entry for Intro Skipper in `status`.
+fn intro_skipper_plugin(status: &str) -> serde_json::Value {
+    serde_json::json!({
+        "Name": "Intro Skipper",
+        "Version": "1.10.0.0",
+        "Id": "c83d86bba1e04c35a113e2101cf4ee6b",
+        "Status": status,
+    })
+}
+
+/// The Intro Skipper status row reports what `/Plugins` says: the plugin active, not active, or
+/// not installed; an account without the administrator's right is told it needs one. Only the
+/// missing plugin's status comes with the setup guide, and no ordinary state is a toast.
+#[test]
+fn the_intro_skipper_status_reports_the_plugin() {
+    let _config = ConfigDir::new("settings-intro-skipper-status");
+    let cases: [(&str, Option<serde_json::Value>, &str); 4] = [
+        (
+            "active",
+            Some(serde_json::json!([intro_skipper_plugin("Active")])),
+            "Available",
+        ),
+        ("missing", Some(serde_json::json!([])), "Plugin not installed"),
+        (
+            "disabled",
+            Some(serde_json::json!([intro_skipper_plugin("Disabled")])),
+            "Not active",
+        ),
+        ("admin", None, "Admin check required"),
+    ];
+    for (name, plugins, expected) in cases {
+        let server = FixtureServer::start();
+        match plugins {
+            Some(plugins) => server.json_value("GET", "/Plugins", &plugins),
+            // The endpoint is the administrator's: an account without the right is refused.
+            None => server.status("GET", "/Plugins", 403),
+        }
+        let mut ui = open_intro_skipper(&server);
+        // Without the plugin the row says so, and the guide row appears with it: waiting on the
+        // guide is waiting on this section's own answer, not LAPSE's status saying the same.
+        let wanted = if name == "missing" {
+            "Intro Skipper setup guide"
+        } else {
+            expected
+        };
+        ui.step_until(wanted, |harness| {
+            server.requests("GET", "/Plugins") > 0 && harness.query_all_by_label(wanted).next().is_some()
+        });
+        assert_eq!(
+            ui.harness()
+                .query_all_by_label("Intro Skipper setup guide")
+                .next()
+                .is_some(),
+            name == "missing",
+            "{name}: only a missing plugin offers the setup guide"
+        );
+        assert!(ui.toasts().is_empty(), "{name}: no toast for an ordinary state");
+    }
+}
+
+/// The refresh button asks the server once more, so a plugin installed or enabled meanwhile
+/// shows up without leaving the page.
+#[test]
+fn intro_skipper_refresh_asks_again() {
+    let _config = ConfigDir::new("settings-intro-skipper-refresh");
+    let server = FixtureServer::start();
+    server.json_value("GET", "/Plugins", &serde_json::json!([]));
+    let mut ui = open_intro_skipper(&server);
+    ui.step_until("the missing plugin", |harness| {
+        harness.query_all_by_label("Intro Skipper setup guide").next().is_some()
+    });
+    assert_eq!(server.requests("GET", "/Plugins"), 1);
+
+    server.json_value_now("GET", "/Plugins", &serde_json::json!([intro_skipper_plugin("Active")]));
+    ui.harness()
+        .get_by_role_and_label(Role::Button, "Refresh Intro Skipper status")
+        .click();
+    ui.step_until("the new answer", |harness| {
+        harness.query_all_by_label("Available").next().is_some()
+    });
+    assert_eq!(server.requests("GET", "/Plugins"), 2);
+    assert!(
+        ui.harness()
+            .query_all_by_label("Intro Skipper setup guide")
+            .next()
+            .is_none(),
+        "the guide goes once the plugin is there"
+    );
+}
+
+/// *Open Jellyfin* opens the signed-in server's web root, where the plugin is installed.
+#[test]
+fn open_jellyfin_opens_the_servers_web_root() {
+    let _config = ConfigDir::new("settings-intro-skipper-open");
+    let server = FixtureServer::start();
+    server.json_value("GET", "/Plugins", &serde_json::json!([intro_skipper_plugin("Active")]));
+    let mut ui = open_intro_skipper(&server);
+    ui.step_until("the status", |harness| {
+        harness.query_all_by_label("Available").next().is_some()
+    });
+
+    ui.harness()
+        .get_by_role_and_label(Role::Button, "Open Jellyfin")
+        .click();
+    ui.step();
+    let url = format!("{}/", server.uri());
+    let commands = &ui.harness().output().platform_output.commands;
+    assert!(
+        commands.contains(&egui::OutputCommand::OpenUrl(egui::OpenUrl::new_tab(url.clone()))),
+        "the server wasn't opened: {commands:?}"
+    );
+}
+
+/// The two LAPSE playback choices are switches that save the config's `Option<bool>`, and the
+/// undo button leaves each key out again so the default (on) applies.
+#[test]
+fn the_subtitle_sync_switches_save_and_reset() {
+    let _config = ConfigDir::new("settings-lapse-choices");
+    let server = FixtureServer::start();
+    let mut ui = settings_harness(&server);
+    ui.step();
+
+    // Each description has a word no other row shares, so its section is the only one shown.
+    ui.search("remembers");
+    ui.step_until("the automatic selection switch", |harness| {
+        harness
+            .query_all_by_label("Select corrected subtitle automatically")
+            .next()
+            .is_some()
+            && harness.query_all_by_label("Theme").next().is_none()
+    });
+    // The switches are Subtitle sync's rows: the subtitles section's own rows stay hidden.
+    let harness = ui.harness();
+    assert!(harness.query_all_by_label("Style").next().is_none());
+    let switch = ui
+        .harness()
+        .get_by_role_and_label(Role::Switch, "Select corrected subtitle automatically");
+    assert_eq!(switch.accesskit_node().toggled(), Some(Toggled::True), "on by default");
+    switch.click();
+    ui.step();
+    ui.step();
+    assert_eq!(Config::load().subtitle_sync_auto_select, Some(false));
+    ui.harness().get_by_label("Back to the default").click();
+    ui.step();
+    ui.step();
+    assert_eq!(Config::load().subtitle_sync_auto_select, None);
+    let switch = ui
+        .harness()
+        .get_by_role_and_label(Role::Switch, "Select corrected subtitle automatically");
+    assert_eq!(switch.accesskit_node().toggled(), Some(Toggled::True));
+
+    ui.search("audio delay");
+    ui.step_until("the reset delay switch", |harness| {
+        harness
+            .query_all_by_label("Reset manual subtitle delay after sync")
+            .next()
+            .is_some()
+            && harness.query_all_by_label("Theme").next().is_none()
+    });
+    let switch = ui
+        .harness()
+        .get_by_role_and_label(Role::Switch, "Reset manual subtitle delay after sync");
+    assert_eq!(switch.accesskit_node().toggled(), Some(Toggled::True), "on by default");
+    switch.click();
+    ui.step();
+    ui.step();
+    assert_eq!(Config::load().subtitle_sync_reset_delay, Some(false));
+    ui.harness().get_by_label("Back to the default").click();
+    ui.step();
+    ui.step();
+    assert_eq!(Config::load().subtitle_sync_reset_delay, None);
+}
+
+/// The skip choices belong to Intro Skipper's section, beside the plugin whose segments they
+/// act on, and are no longer Playback's rows.
+#[test]
+fn the_skip_choices_sit_under_intro_skipper() {
+    let _config = ConfigDir::new("settings-skip-choices");
+    let server = FixtureServer::start();
+    server.json_value("GET", "/Plugins", &serde_json::json!([intro_skipper_plugin("Active")]));
+    let mut ui = settings_harness(&server);
+    ui.step();
+
+    // Only the credits choice has this key, so its section is the only one shown.
+    ui.search("skip_actions.outro");
+    ui.step_until("the credits choice", |harness| {
+        harness.query_all_by_label("Credits").next().is_some() && harness.query_all_by_label("Theme").next().is_none()
+    });
+    // Playback's own rows stay hidden, so the choice is Intro Skipper's.
+    let harness = ui.harness();
+    assert!(harness.query_all_by_label("Seek step").next().is_none());
 }
 
 /// The subtitle position is a picker beside the size; stepping it saves mpv's `sub-pos` to the
