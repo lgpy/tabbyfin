@@ -9,10 +9,10 @@ use egui::accesskit::Role;
 use egui::{CursorIcon, FontId, Id, Pos2, Rect, Response, Sense, Ui, Vec2, WidgetInfo};
 use egui_material_icons::MaterialIcon;
 
-use crate::theme;
 use crate::widgets::avatar;
 use crate::widgets::button::Focus;
 use crate::widgets::focus::{self, Place};
+use crate::{motion, theme};
 
 /// What the button shows.
 #[derive(Clone, Copy)]
@@ -167,6 +167,8 @@ impl<'a> RoundButton<'a> {
         }
         let on = self.on == Some(true);
         let hovered = enabled && response.hovered();
+        // Held down by the pointer, the button sinks a little (`motion::sink`).
+        let from = motion::shapes_from(ui);
         let painter = ui.painter();
         if hovered || on {
             painter.circle_filled(rect.center(), self.size / 2., colours.circle);
@@ -200,6 +202,7 @@ impl<'a> RoundButton<'a> {
         if !enabled {
             return response;
         }
+        motion::sink(ui, from, &response);
         response
             .on_hover_cursor(CursorIcon::PointingHand)
             .on_hover_text(self.tooltip.unwrap_or(self.label))

@@ -437,6 +437,36 @@ fn settings_is_in_the_account_menu() {
     });
 }
 
+/// With the animations on, going back to a page draws it where it was on the first frame back:
+/// it doesn't rise in again, as going back is too frequent to wait on.
+#[test]
+fn going_back_doesnt_play_the_page_in_again() {
+    let _config = config_dir("shell-back-settled");
+    let server = home_server();
+    server.json("GET", "/Items", "items_movies");
+    let mut bar = Bar::animated(&server);
+    bar.step_until("Home's hero", |harness| {
+        harness.query_by_role_and_label(Role::Button, "Details").is_some()
+    });
+    // Home's own entry, over.
+    for _ in 0..60 {
+        bar.step();
+    }
+    let at_rest = bar.harness.get_by_role_and_label(Role::Button, "Details").rect().top();
+
+    open_account_menu_clicked(&mut bar);
+    bar.harness.get_by_role_and_label(Role::Button, "Downloads").click();
+    bar.step_until("the downloads page", |harness| {
+        harness.query_by_label_contains("Nothing downloaded").is_some()
+    });
+    bar.harness.get_by_role_and_label(Role::Button, "Back").click();
+    bar.step_until("Home again", |harness| {
+        harness.query_by_role_and_label(Role::Button, "Details").is_some()
+    });
+    let back = bar.harness.get_by_role_and_label(Role::Button, "Details").rect().top();
+    assert_eq!(back, at_rest, "Home is in place on its first frame back, not rising");
+}
+
 /// The account menu's rows: Downloads and Settings open their pages, and Settings is on it.
 #[test]
 fn the_account_menu_opens_downloads_and_settings() {

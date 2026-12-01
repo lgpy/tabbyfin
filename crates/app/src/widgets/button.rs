@@ -12,6 +12,7 @@ use egui::{
 };
 use egui_material_icons::MaterialIcon;
 
+use crate::motion;
 use crate::theme::{self, text};
 use crate::widgets::focus::{self, Place};
 use crate::widgets::round_button;
@@ -139,7 +140,9 @@ fn quiet_in(
 /// of the button, at its right end so the label doesn't move.
 fn add(ui: &mut Ui, button: Button<'_>, state: State, color: Color32) -> Response {
     ui.add_enabled_ui(state == State::Ready, |ui| {
+        let from = motion::shapes_from(ui);
         let response = ui.add(button);
+        motion::sink(ui, from, &response);
         if state == State::Loading {
             let size = 18.;
             let inset = (COZY_HEIGHT - size) / 2.;
@@ -166,6 +169,7 @@ const ICON_PADDING: f32 = 18.;
 pub fn brand_icon_wide(ui: &mut Ui, icon: MaterialIcon, label: &str, ringed: bool, width: f32) -> Response {
     let tokens = theme::tokens_of(ui);
     let content = icon_text(icon, ICON_SIZE, label, text::font(ui, "base"), tokens.brand_foreground);
+    let from = motion::shapes_from(ui);
     let response = ui
         .scope(|ui| {
             let widgets = &mut ui.visuals_mut().widgets;
@@ -187,6 +191,7 @@ pub fn brand_icon_wide(ui: &mut Ui, icon: MaterialIcon, label: &str, ringed: boo
     if ringed {
         focus::ring(ui, response.rect, tokens.radius_control as f32, Place::Outside);
     }
+    motion::sink(ui, from, &response);
     response
 }
 
@@ -205,6 +210,7 @@ pub fn quiet_icon(
 ) -> Response {
     let tokens = theme::tokens_of(ui);
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(COZY_HEIGHT), egui::Sense::CLICK);
+    let from = motion::shapes_from(ui);
     match on {
         Some(on) => response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, label)),
         None => response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label)),
@@ -235,6 +241,7 @@ pub fn quiet_icon(
     if ringed {
         focus::ring(ui, rect, tokens.radius_control as f32, Place::Outside);
     }
+    motion::sink(ui, from, &response);
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(label)
@@ -270,6 +277,7 @@ pub fn frosted(ui: &mut Ui, icon: MaterialIcon, label: &str, ringed: bool) -> Re
     let (rect, response) = ui.allocate_exact_size(vec2(frosted_width(ui, label), OVER_PICTURE), Sense::CLICK);
     // A finger's 48 points on a touch screen, whatever the button's drawn size.
     let response = crate::layout::grow(ui, response, Sense::CLICK);
+    let from = motion::shapes_from(ui);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
     let hovered = response.hovered();
     let fill = if hovered { tokens.surface } else { frost(tokens) };
@@ -296,6 +304,7 @@ pub fn frosted(ui: &mut Ui, icon: MaterialIcon, label: &str, ringed: bool) -> Re
     if ringed {
         focus::ring(ui, rect, tokens.radius_control as f32, Place::Outside);
     }
+    motion::sink(ui, from, &response);
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(label)
@@ -361,6 +370,7 @@ fn frosted_round_in(
     let sense = if enabled { Sense::CLICK } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), sense);
     let response = crate::layout::grow(ui, response, sense);
+    let from = motion::shapes_from(ui);
     match on {
         Some(on) => response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, on, label)),
         None => response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label)),
@@ -395,6 +405,7 @@ fn frosted_round_in(
     if !enabled {
         return response.on_hover_text(label);
     }
+    motion::sink(ui, from, &response);
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(label)
@@ -419,6 +430,7 @@ pub fn brand_note(ui: &mut Ui, icon: MaterialIcon, label: &str, note: Option<&st
     });
     let (rect, response) = ui.allocate_exact_size(vec2(64. + label_width + note_width, OVER_PICTURE), Sense::CLICK);
     let response = crate::layout::grow(ui, response, Sense::CLICK);
+    let from = motion::shapes_from(ui);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
     let fill = if response.hovered() {
         tokens.brand_hover
@@ -452,6 +464,7 @@ pub fn brand_note(ui: &mut Ui, icon: MaterialIcon, label: &str, note: Option<&st
     if ringed {
         focus::ring(ui, rect, tokens.radius_control as f32, Place::Outside);
     }
+    motion::sink(ui, from, &response);
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(label)
