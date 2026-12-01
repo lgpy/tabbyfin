@@ -126,6 +126,9 @@ pub struct Config {
     /// What the player does at each kind of segment (intro, credits…).
     #[serde(default, skip_serializing_if = "SkipActions::is_default")]
     pub skip_actions: SkipActions,
+    /// What Home shows (Settings → Home).
+    #[serde(default, skip_serializing_if = "HomeSettings::is_default")]
+    pub home: HomeSettings,
     /// Animations, smooth scrolling included. `None` means on.
     #[serde(default)]
     pub animations: Option<bool>,
@@ -215,6 +218,29 @@ pub struct SkipActions {
     pub commercial: Option<SkipAction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outro: Option<SkipAction>,
+}
+
+/// What Home shows, set in Settings → Home on this device: the app's own layout, whatever the
+/// account's Jellyfin profile says about the web client's Home.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HomeSettings {
+    /// Leave films and shows already watched out of Latest (and the hero's new items). `None`
+    /// means yes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hide_watched_in_latest: Option<bool>,
+    /// The libraries, by id, left out of Latest.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub latest_hidden: Vec<String>,
+}
+
+impl HomeSettings {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn hide_watched_in_latest(&self) -> bool {
+        self.hide_watched_in_latest.unwrap_or(true)
+    }
 }
 
 impl SkipActions {

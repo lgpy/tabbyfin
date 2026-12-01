@@ -5,10 +5,11 @@
 ## browse
 home-title = Início
 home-continue-watching = Continuar a ver
-home-next-up = A seguir
+home-latest-movies = Filmes recentes
+home-latest-shows = Séries recentes
 home-favorites = Favoritos
-home-latest = Mais recentes em { $library }
 home-details = Detalhes
+home-hero-show = Mostrar { $name }
 library-empty = O servidor ainda não tem bibliotecas.
 library-title = Bibliotecas
 library-count-movies = { $count ->
@@ -631,9 +632,10 @@ settings-mode-always = Sempre
 settings-mode-none = Nenhum
 settings-remember-subtitles = Memorizar as legendas que escolho
 settings-remember-subtitles-description = Também nos episódios seguintes
-settings-hide-played-in-latest = Deixar de fora os itens vistos em Recentes
-settings-hide-played-in-latest-description = Início recarrega ao guardar
-settings-home-sections-note = As secções do Início vêm do seu perfil Jellyfin.
+settings-hide-watched-in-latest = Deixar de fora os itens vistos em Recentes
+settings-hide-watched-in-latest-unset = ativado
+settings-latest-library = Recentes de { $library }
+settings-home-note = O que o Início mostra neste dispositivo. As definições do Início do cliente web não o alteram.
 settings-no-match = Nenhuma definição corresponde a “{ $query }”.
 settings-kept-on-server = Partilhadas com o cliente web e outras aplicações Jellyfin.
 settings-kept-in-integrations = Plugins opcionais neste servidor.

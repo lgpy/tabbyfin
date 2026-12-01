@@ -326,6 +326,26 @@ pub fn frosted_round_disabled(ui: &mut Ui, icon: MaterialIcon, label: &str, size
     frosted_round_in(ui, icon, label, size, icon_size, None, false, false)
 }
 
+/// [`frosted_round`]'s look painted over `rect` without a widget of its own, for a control that
+/// is something else at rest (the bar's app icon, which is Back under the pointer): `surface`
+/// with an `ink_muted` outline while `hovered`, frosted otherwise, and the page cursor's ring
+/// when `ringed`.
+pub fn frosted_disc(ui: &Ui, rect: Rect, icon: MaterialIcon, icon_size: f32, hovered: bool, ringed: bool) {
+    let tokens = theme::tokens_of(ui);
+    let (fill, outline) = if hovered {
+        (tokens.surface, tokens.ink_muted)
+    } else {
+        (frost(tokens), tokens.surface_border)
+    };
+    let radius = rect.width().min(rect.height()) / 2.;
+    ui.painter()
+        .circle(rect.center(), radius, fill, Stroke::new(1., outline));
+    round_button::glyph(ui, rect.center(), icon, icon_size, tokens.ink);
+    if ringed {
+        focus::ring(ui, rect, radius, Place::Outside);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn frosted_round_in(
     ui: &mut Ui,
@@ -347,20 +367,30 @@ fn frosted_round_in(
     }
     let hovered = enabled && response.hovered();
     let lit = on == Some(true);
-    let (fill, outline, ink) = if lit {
-        (tokens.inset_hover, tokens.brand, tokens.brand)
-    } else if hovered {
-        (tokens.surface, tokens.ink_muted, tokens.ink)
+    if lit {
+        ui.painter().circle(
+            rect.center(),
+            size / 2.,
+            tokens.inset_hover,
+            Stroke::new(1., tokens.brand),
+        );
+        round_button::glyph(ui, rect.center(), icon, icon_size, tokens.brand);
+        if ringed {
+            focus::ring(ui, rect, size / 2., Place::Outside);
+        }
     } else if !enabled {
-        (frost(tokens), tokens.surface_border, tokens.ink.gamma_multiply(0.45))
+        ui.painter().circle(
+            rect.center(),
+            size / 2.,
+            frost(tokens),
+            Stroke::new(1., tokens.surface_border),
+        );
+        round_button::glyph(ui, rect.center(), icon, icon_size, tokens.ink.gamma_multiply(0.45));
+        if ringed {
+            focus::ring(ui, rect, size / 2., Place::Outside);
+        }
     } else {
-        (frost(tokens), tokens.surface_border, tokens.ink)
-    };
-    ui.painter()
-        .circle(rect.center(), size / 2., fill, Stroke::new(1., outline));
-    round_button::glyph(ui, rect.center(), icon, icon_size, ink);
-    if ringed {
-        focus::ring(ui, rect, size / 2., Place::Outside);
+        frosted_disc(ui, rect, icon, icon_size, hovered, ringed);
     }
     if !enabled {
         return response.on_hover_text(label);

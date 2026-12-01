@@ -107,10 +107,13 @@ fn up_from_the_grid_reaches_the_toolbar_and_then_the_top_bar() {
         ui.state().handled.last().copied().unwrap_or_default(),
         "Up left the page"
     );
-    // The toolbar starts with the sort and its order button, so the cursor came up to the order
-    // button: Enter flips the order and the page remembers it.
+    // The toolbar starts with the filters, so the cursor came up to the second of them, the
+    // rating pill: Enter steps it to the first rating and the page remembers it.
     ui.press(Key::Enter);
-    assert!(saved_view().descending, "Enter on the order button sorted descending");
+    assert!(
+        saved_view().rating.is_some(),
+        "Enter on the rating pill picked a rating"
+    );
     // Nothing is above the toolbar's only row: Up goes to the top bar.
     ui.press(Key::ArrowUp);
     assert!(
@@ -174,9 +177,18 @@ fn the_toolbar_steps_through_its_choices() {
     wait_for_page(&mut ui);
 
     // The first Shift+Tab only shows the cursor on the grid; the second moves it to the
-    // toolbar's first control, the sort picker.
+    // toolbar's first control, the progress pill. Enter steps the filter.
     ui.press_modifiers(Modifiers::SHIFT, Key::Tab);
     ui.press_modifiers(Modifiers::SHIFT, Key::Tab);
+    ui.press(Key::Enter);
+    assert_eq!(saved_view().filter, crate::views::library::FILTERS[1].0);
+
+    // Right to the row's end, the order button, and back one: the sort picker, at the right
+    // after the filters.
+    for _ in 0..10 {
+        ui.press(Key::ArrowRight);
+    }
+    ui.press(Key::ArrowLeft);
     ui.press(Key::Enter);
     let view = saved_view();
     assert_eq!(view.sort, crate::views::library::SORTS[1].0, "the sort stepped on");
@@ -197,16 +209,11 @@ fn the_toolbar_steps_through_its_choices() {
         "stepping wraps round"
     );
 
-    // Right once: the order button. Enter flips the order.
+    // Right once: the order button, the last control. Enter flips the order.
     ui.press(Key::ArrowRight);
     let descending = saved_view().descending;
     ui.press(Key::Enter);
     assert_eq!(saved_view().descending, !descending);
-
-    // Right once more: the progress pill. Enter steps the filter.
-    ui.press(Key::ArrowRight);
-    ui.press(Key::Enter);
-    assert_eq!(saved_view().filter, crate::views::library::FILTERS[1].0);
 }
 
 /// The toolbar's controls name themselves: *Genres and tags* is a combo box like the other pills,
@@ -262,11 +269,9 @@ fn a_filter_pill_is_on_while_its_filter_is_and_clear_resets_it() {
         Some("Progress")
     );
 
-    // Shift+Tab twice lands on the sort pill; right twice, the progress pill. Enter steps it.
+    // Shift+Tab twice lands on the toolbar's first control, the progress pill. Enter steps it.
     ui.press_modifiers(Modifiers::SHIFT, Key::Tab);
     ui.press_modifiers(Modifiers::SHIFT, Key::Tab);
-    ui.press(Key::ArrowRight);
-    ui.press(Key::ArrowRight);
     ui.press(Key::Enter);
     assert_eq!(saved_view().filter, crate::views::library::FILTERS[1].0);
     ui.step_until("the pill on", |harness| {
