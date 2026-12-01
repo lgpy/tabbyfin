@@ -383,6 +383,11 @@ fn shelf_inner(
         area: Some(out.id),
         drag: state.drag,
         fling: state.fling,
+        // The viewport's own height can be 0 here; the cards are the content's height.
+        cards: Some(Rect::from_min_size(
+            out.inner_rect.min,
+            egui::vec2(out.inner_rect.width(), out.content_size.y),
+        )),
     };
     if measured
         .glide
@@ -407,6 +412,38 @@ fn shelf_inner(
     Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), ui.min_rect().bottom()))
 }
 
+/// Fades the right end of row `id`, drawn in this `ui` just before, into the backdrop over
+/// `width` while there are more cards past it: a row cut short by another beside it (Home's
+/// Latest band), whose cut poster would otherwise read as a crop. The fade goes as the row
+/// reaches its end, so the last card is drawn whole.
+pub fn fade_end(ui: &Ui, id: impl Hash + std::fmt::Debug, width: f32) {
+    let id = ui.make_persistent_id(id);
+    let Some(state) = ui.data(|data| data.get_temp::<State>(id)) else {
+        return;
+    };
+    let Some(cards) = state.cards else {
+        return;
+    };
+    let arrows = Arrows::of(state);
+    let shown = ui.ctx().animate_bool(id.with("fade"), arrows.shown && !arrows.at_end);
+    if shown <= 0. {
+        return;
+    }
+    let tokens = theme::tokens_of(ui);
+    let window = ui.ctx().viewport_rect();
+    let rect = Rect::from_min_max(egui::pos2(cards.right() - width, cards.top()), cards.right_bottom());
+    let top = crate::widgets::backdrop::color_at(window, rect.top(), tokens).gamma_multiply(shown);
+    let bottom = crate::widgets::backdrop::color_at(window, rect.bottom(), tokens).gamma_multiply(shown);
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(rect.left_top(), egui::Color32::TRANSPARENT);
+    mesh.colored_vertex(rect.right_top(), top);
+    mesh.colored_vertex(rect.right_bottom(), bottom);
+    mesh.colored_vertex(rect.left_bottom(), egui::Color32::TRANSPARENT);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    ui.painter().add(mesh);
+}
+
 /// A page button: a round button, dimmed at its end of the row.
 fn arrow(icon: egui_material_icons::MaterialIcon, label: &str, enabled: bool) -> RoundButton<'_> {
     RoundButton::icon(icon.outlined(), label)
@@ -428,6 +465,8 @@ struct State {
     drag: Option<Drag>,
     /// The row coasting after a touch let go of it.
     fling: Option<Fling>,
+    /// Where the row's cards show, for [`fade_end`].
+    cards: Option<Rect>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
