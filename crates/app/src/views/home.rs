@@ -19,7 +19,7 @@
 //! On a desktop (`!layout::compact`, Spotlight) the page is meant to fit the window without
 //! scrolling: the hero ([`crate::widgets::hero`], a picture edge to edge with its Play or Resume
 //! and Details) as tall as the window leaves room for ([`HeroSize`]), *Continue Watching* rising
-//! into its bottom edge, then Latest Movies and Latest TV Shows side by side, half the width each
+//! into its bottom edge, then Latest Movies and Latest TV Shows side by side, a gutter between them
 //! (a [`Band`] of two shelves, which the cursor walks as one row). A window too short for that
 //! scrolls. On a phone the shelves stack. The hero takes turns with up to five
 //! items ([`hero_items`]: what was just added, and films and shows not watched yet), each for
@@ -104,6 +104,9 @@ const COMPACT_CARD_GAP: f32 = 12.;
 /// their cards.
 const SPOTLIGHT_PADDING: f32 = 40.;
 const SPOTLIGHT_TITLE_GAP: f32 = 4.;
+/// Between the Latest band's two rows, where each fades out over [`SPLIT_FADE`].
+const SPLIT_GUTTER: f32 = 48.;
+const SPLIT_FADE: f32 = 72.;
 /// Home's cards start closer under their shelf's title than the other pages' (8 px).
 const TITLE_GAP: f32 = 8.;
 /// The page's top and bottom padding, and the space between its shelves.
@@ -419,7 +422,7 @@ enum ShelfId {
     Shows,
 }
 
-/// A band of the page: one shelf across it, or two side by side, half the width each
+/// A band of the page: one shelf across it, or two side by side, a gutter between them
 /// (Spotlight's Latest Movies and Latest TV Shows). The cursor walks a band as one row, so Right
 /// from the last film goes on to the first show.
 struct Band<'a> {
@@ -723,23 +726,31 @@ fn show_page(
                         let top = ui.cursor().min;
                         match band.shelves.as_slice() {
                             [left, right] => {
-                                // Half the width each, a rule between them.
-                                let half = ui.available_width() / 2.;
-                                let response = ui.horizontal_top(|ui| {
+                                // Side by side, a gutter between them and no rule: each row
+                                // fades into the page at its right end while it has more, so
+                                // the poster cut at the gutter reads as "more this way" rather
+                                // than a crop. Each row keeps its padding at the window's edge;
+                                // the gutter stands in for the inner ones, so both rows show
+                                // as much.
+                                let width = ui.available_width();
+                                let left_w = (width - SPLIT_GUTTER) / 2.;
+                                let inset = (SPLIT_GUTTER - padding).max(0.);
+                                ui.horizontal_top(|ui| {
                                     ui.spacing_mut().item_spacing.x = 0.;
                                     let layout = egui::Layout::top_down(egui::Align::Min);
-                                    ui.allocate_ui_with_layout(egui::vec2(half, 0.), layout, |ui| {
-                                        ui.set_width(half);
+                                    ui.allocate_ui_with_layout(egui::vec2(left_w, 0.), layout, |ui| {
+                                        ui.set_width(left_w);
                                         draw(ui, left, 0);
+                                        shelf::fade_end(ui, left.id, SPLIT_FADE);
                                     });
-                                    ui.allocate_ui_with_layout(egui::vec2(half, 0.), layout, |ui| {
-                                        ui.set_width(half);
+                                    ui.add_space(inset);
+                                    let right_w = width - left_w - inset;
+                                    ui.allocate_ui_with_layout(egui::vec2(right_w, 0.), layout, |ui| {
+                                        ui.set_width(right_w);
                                         draw(ui, right, left.items.len());
+                                        shelf::fade_end(ui, right.id, SPLIT_FADE);
                                     });
                                 });
-                                let stroke = egui::Stroke::new(1., theme::tokens_of(ui).surface_border);
-                                let x = top.x + half;
-                                ui.painter().vline(x, response.response.rect.y_range(), stroke);
                             }
                             shelves => {
                                 for row in shelves {
