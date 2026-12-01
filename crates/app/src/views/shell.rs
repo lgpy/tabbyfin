@@ -459,6 +459,7 @@ impl Shell {
         let root = if online { Route::Home } else { Route::Downloads };
         let mut shell = Self {
             stack: vec![StackEntry {
+                covered: false,
                 serial: next_serial(),
                 route: root.clone(),
                 page: views::open(root, cx),
@@ -751,10 +752,17 @@ impl Shell {
                         if t.is_some() {
                             self.tab_entry = None;
                         }
+                        let returning = std::mem::take(&mut entry.covered);
                         ui.push_id(serial, |ui| {
                             // A page rises in as it opens (the player takes the window on its
-                            // own, without the entry).
-                            motion::enter(ui, ("page", serial), 0., |ui| entry.page.show(ui, cx));
+                            // own, without the entry); one coming back on top is just there.
+                            let ctx = ui.ctx().clone();
+                            let mut show = || motion::enter(ui, ("page", serial), 0., |ui| entry.page.show(ui, cx));
+                            if returning {
+                                motion::returning(&ctx, show);
+                            } else {
+                                show();
+                            }
                         });
                     }
                 }
@@ -1690,11 +1698,13 @@ impl Shell {
             let response = ui.interact(disc, ui.make_persistent_id("bar_back"), Sense::CLICK);
             response.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, &back));
             let ringed = keyboard == Some(BarItem::Back);
+            let from = motion::shapes_from(ui);
             if response.hovered() || ringed {
                 button::frosted_disc(ui, disc, ICON_ARROW_BACK, BAR_GLYPH, response.hovered(), ringed);
             } else {
                 paint_logo(ui, logo.as_ref(), icon);
             }
+            motion::sink(ui, from, &response);
             let response = response
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(back);
@@ -2652,7 +2662,11 @@ impl Shell {
 
     fn push(&mut self, route: Route, cx: &mut PageCx) {
         let page = views::open(route.clone(), cx);
+        if let Some(top) = self.stack.last_mut() {
+            top.covered = true;
+        }
         self.stack.push(StackEntry {
+            covered: false,
             serial: next_serial(),
             route,
             page,
@@ -2809,6 +2823,10 @@ struct StackEntry {
     /// Different for every page ever pushed, so two pages of the same kind don't share widget
     /// state (a shelf's scroll offset, a scroll area's position).
     serial: u64,
+    /// Another page has been opened over it since it was last drawn: the first frame it's back
+    /// on top (Back, the results closed) draws it as it was (`motion::returning`), not risen
+    /// in again.
+    covered: bool,
     /// What it was opened for, which the shell matches on for Settings and the search results.
     route: Route,
     page: Box<dyn Page>,

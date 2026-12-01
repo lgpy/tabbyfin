@@ -531,3 +531,71 @@ fn stepper_rows_in_one_ui_do_not_share_their_buttons() {
     ui.run();
     assert_eq!(*ui.state(), (1, 1), "and only the first, now");
 }
+
+/// The painted extent of what the button drew in a frame: the shapes after its mark
+/// (`motion::shapes_from`, a `Noop`), so not the harness's background, and within `area`, so
+/// not its tooltip.
+fn painted(harness: &egui_kittest::Harness<'_>, area: egui::Rect) -> egui::Rect {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .skip_while(|clipped| !matches!(clipped.shape, egui::Shape::Noop))
+        .map(|clipped| clipped.shape.visual_bounding_rect())
+        .filter(|rect| rect.is_positive() && area.contains_rect(*rect))
+        .fold(egui::Rect::NOTHING, |all, rect| all.union(rect))
+}
+
+/// Held down by the pointer, a button sinks to `motion::PRESS_SCALE` about its centre, and
+/// comes back up when it's let go: the frosted round ones of the bar and egui's own buttons
+/// (the brand and quiet ones) alike.
+#[test]
+fn a_held_button_sinks_and_comes_back() {
+    type Draw = fn(&mut egui::Ui);
+    let buttons: [(&str, Draw); 2] = [
+        ("frosted round", |ui| {
+            button::frosted_round(ui, ICON_SEARCH, "Search", 44., 22., None, false);
+        }),
+        ("brand", |ui| {
+            button::brand(ui, "Save", 160., State::Ready, Focus::Tab);
+        }),
+    ];
+    for (name, draw) in buttons {
+        let mut harness = crate::ui_tests::harness_builder(egui::vec2(300., 120.))
+            .with_step_dt(1. / 60.)
+            .build_ui(draw);
+        harness
+            .ctx
+            .global_style_mut(|style| style.animation_time = egui::Style::default().animation_time);
+        harness.step();
+        let area = painted(&harness, egui::Rect::EVERYTHING).expand(4.);
+        harness.hover_at(area.center());
+        harness.step();
+        let rest = painted(&harness, area);
+        harness.drag_at(rest.center());
+        for _ in 0..20 {
+            harness.step();
+        }
+        let held = painted(&harness, area);
+        let scale = held.width() / rest.width();
+        assert!(
+            (scale - crate::motion::PRESS_SCALE).abs() < 0.01,
+            "{name}: held at {scale} of its size"
+        );
+        assert!(
+            (held.center() - rest.center()).length() < 0.5,
+            "{name}: about its centre"
+        );
+        harness.event(egui::Event::PointerButton {
+            pos: rest.center(),
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        for _ in 0..20 {
+            harness.step();
+        }
+        let back = painted(&harness, area);
+        assert!((back.width() - rest.width()).abs() < 0.01, "{name}: back to its size");
+    }
+}

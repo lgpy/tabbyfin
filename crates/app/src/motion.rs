@@ -49,8 +49,14 @@ pub const TAB_OUT: f64 = 0.120;
 /// the page it replaces goes, toward the other: the tabs are side by side, so the pages move
 /// across, not up.
 pub const TAB_SLIDE: f32 = 24.;
-/// How long a toggle's icon pops.
-pub const POP: f64 = 0.420;
+/// How long a toggle's icon pops: inside the 300 ms a control's feedback has, so a quick second
+/// click isn't waiting on the first one's flourish.
+pub const POP: f64 = 0.260;
+/// How long a pressed button takes to sink to [`PRESS_SCALE`], and to come back up on release.
+pub const PRESS: f32 = 0.120;
+/// The size a button sinks to while the pointer holds it down: enough to feel, too little to
+/// read as the button moving.
+pub const PRESS_SCALE: f32 = 0.96;
 /// The delay between one shelf appearing and the next.
 pub const SHELF_STAGGER: f64 = 0.060;
 
@@ -231,14 +237,51 @@ fn ease_in_out_cubic(t: f32) -> f32 {
     }
 }
 
-/// The scale a toggle's icon has `elapsed` after it turned on: half its size, a little past it
-/// and back, within [`POP`]; 1 before and after, so an older toggle is drawn as it is.
+/// The scale a toggle's icon has `elapsed` after it turned on: from 0.7 of its size, a little
+/// past it and back, within [`POP`]; 1 before and after, so an older toggle is drawn as it is.
 pub fn pop_scale(elapsed: f64) -> f32 {
     if elapsed < 0. || elapsed >= POP {
         return 1.;
     }
     let t = ease_out_quint((elapsed / POP) as f32);
-    0.5 + 0.5 * t + 0.35 * (std::f32::consts::PI * t).sin()
+    0.7 + 0.3 * t + 0.2 * (std::f32::consts::PI * t).sin()
+}
+
+/// Where a button's shapes will start in `ui`'s layer: mark it before painting the button, and
+/// hand it to [`sink`] once it's painted.
+pub fn shapes_from(ui: &Ui) -> egui::layers::ShapeIdx {
+    ui.painter().add(egui::Shape::Noop)
+}
+
+/// Shrinks what a button painted since `from` (its fill, outline, icon, label and ring) about
+/// its centre while the pointer holds it down ([`press`]). Painting it smaller would mean
+/// teaching every widget a scale, egui's own `Button` included; scaling the shapes it left
+/// covers them all the same way.
+pub fn sink(ui: &Ui, from: egui::layers::ShapeIdx, response: &egui::Response) {
+    let scale = press(ui.ctx(), response.id, response.is_pointer_button_down_on());
+    if scale >= 1. {
+        return;
+    }
+    let centre = response.rect.center().to_vec2();
+    let transform = egui::emath::TSTransform::new(centre * (1. - scale), scale);
+    let layer = ui.painter().layer_id();
+    ui.ctx().graphics_mut(|graphics| {
+        let list = graphics.entry(layer);
+        let end = list.next_idx();
+        list.transform_range(from, end, transform);
+    });
+}
+
+/// The scale a button is drawn at while `pressed` (the pointer held down on it): it sinks to
+/// [`PRESS_SCALE`] over [`PRESS`] and comes back up the same way on release, from wherever it
+/// was, so a quick click still shows. Only the pointer presses: a key's press is instant, as a
+/// key is used too often to wait on. With animations off it's always 1.
+pub fn press(ctx: &egui::Context, id: Id, pressed: bool) -> f32 {
+    if !theme::animations(ctx) {
+        return 1.;
+    }
+    let sunk = ctx.animate_bool_with_time_and_easing(id.with("press"), pressed, PRESS, egui::emath::easing::cubic_out);
+    1. - (1. - PRESS_SCALE) * sunk
 }
 
 /// How long a shelf at `index` waits after the page appears, so the shelves come in one after
@@ -269,13 +312,33 @@ pub fn appear(ctx: &egui::Context, id: impl std::hash::Hash + std::fmt::Debug) -
     // Drawn again in the same pass counts too: two cards for one person (an actor who also
     // produced) share an image, and the second would otherwise restart the fade the first had
     // just continued, leaving both stuck near transparent.
+    // On a page coming back on top, what was there is there already: it appeared long ago.
+    let started = if is_returning(ctx) { f64::NEG_INFINITY } else { now };
     let mut seen = match seen.filter(|seen| seen.pass == pass || seen.pass + 1 == pass) {
         Some(seen) => seen,
-        None => Seen { started: now, pass },
+        None => Seen { started, pass },
     };
     seen.pass = pass;
     ctx.data_mut(|data| data.insert_temp(id, seen));
     seen.started
+}
+
+/// Runs `content` as a page coming back on top (Back, the results closed): everything in it that
+/// [`appear`]s, the page's own entry, its shelves' stagger and its images' fades, is drawn as
+/// it was, at its end, rather than playing again. Going back is too frequent to wait on.
+pub fn returning<R>(ctx: &egui::Context, content: impl FnOnce() -> R) -> R {
+    ctx.data_mut(|data| data.insert_temp(returning_id(), true));
+    let drawn = content();
+    ctx.data_mut(|data| data.insert_temp(returning_id(), false));
+    drawn
+}
+
+fn returning_id() -> Id {
+    Id::unique("motion-returning")
+}
+
+fn is_returning(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp::<bool>(returning_id())).unwrap_or(false)
 }
 
 /// Draws `content` faded in while it rises into place, starting `delay` after it appears.
@@ -686,14 +749,14 @@ mod tests {
     #[test]
     fn a_toggle_pops_from_half_size_and_settles() {
         assert_eq!(pop_scale(-0.1), 1., "before it turned on, nothing pops");
-        assert!((pop_scale(0.) - 0.5).abs() < 1e-6, "a pop starts at half size");
+        assert!((pop_scale(0.) - 0.7).abs() < 1e-6, "a pop starts a little small");
         assert!((pop_scale(POP) - 1.).abs() < 1e-6);
         assert_eq!(pop_scale(POP + 1.), 1., "an older toggle is drawn as it is");
         // A little past its size partway through.
         let overshoot = (1..100)
             .map(|i| pop_scale(POP * f64::from(i) / 100.))
-            .fold(0.5_f32, f32::max);
-        assert!(overshoot > 1.05 && overshoot < 1.2, "{overshoot}");
+            .fold(0.7_f32, f32::max);
+        assert!(overshoot > 1.03 && overshoot < 1.12, "{overshoot}");
     }
 
     /// The delay egui asks for the next frame after drawing `contents` at `time`.
@@ -746,6 +809,48 @@ mod tests {
         // It's at its end state, so nothing is left to ask for.
         assert_eq!(repaint_delay(&ctx, 0.1, entry), std::time::Duration::MAX);
         assert_eq!(drawn.get(), 3);
+    }
+
+    /// On a page coming back on top, what appears is already at its end; outside it, the next
+    /// thing to appear starts afresh.
+    #[test]
+    fn a_returning_page_appears_settled() {
+        let ctx = animated();
+        let mut started = 0.;
+        pass_at(&ctx, 5., |ui| {
+            started = super::returning(&ctx, || appear(ui.ctx(), "shelf"));
+        });
+        assert_eq!(progress(started, 5., 0., ENTER), 1., "already in place");
+        pass_at(&ctx, 6., |ui| started = appear(ui.ctx(), "card"));
+        assert_eq!(started, 6., "the flag is gone once the page has drawn");
+    }
+
+    /// A held button sinks to its pressed size over its frames and comes back up on release;
+    /// with animations off it never moves.
+    #[test]
+    fn a_pressed_button_sinks_and_comes_back() {
+        let ctx = animated();
+        let id = egui::Id::unique("button");
+        let mut scale = 1.;
+        pass_at(&ctx, 0., |ui| scale = super::press(ui.ctx(), id, false));
+        assert_eq!(scale, 1.);
+        for step in 1..=20 {
+            pass_at(&ctx, f64::from(step) / 60., |ui| {
+                scale = super::press(ui.ctx(), id, true)
+            });
+        }
+        assert!((scale - super::PRESS_SCALE).abs() < 1e-4, "held: {scale}");
+        for step in 21..=40 {
+            pass_at(&ctx, f64::from(step) / 60., |ui| {
+                scale = super::press(ui.ctx(), id, false)
+            });
+        }
+        assert!((scale - 1.).abs() < 1e-4, "released: {scale}");
+
+        let still = Context::default();
+        still.all_styles_mut(|style| style.animation_time = 0.);
+        pass_at(&still, 0., |ui| scale = super::press(ui.ctx(), id, true));
+        assert_eq!(scale, 1., "no sinking with animations off");
     }
 
     #[test]

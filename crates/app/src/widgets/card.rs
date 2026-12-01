@@ -22,7 +22,6 @@ use jellyfin::models::{BaseItemDto, BaseItemKind, BaseItemPerson, ChapterInfo, I
 use crate::i18n::tr;
 use crate::images::ImageCache;
 use crate::item_menu::is_played;
-use crate::theme;
 use crate::theme::text;
 use crate::widgets::focus::{self, Place};
 use crate::widgets::text::{
@@ -30,6 +29,7 @@ use crate::widgets::text::{
     poster_image, timestamp,
 };
 use crate::widgets::{avatar, badge, image, progress, round_button};
+use crate::{motion, theme};
 
 /// Between a card's image and its title, and between its lines.
 const GAP: f32 = 4.;
@@ -419,7 +419,9 @@ pub fn play_button(ui: &Ui, card: &Response) -> bool {
     let tokens = theme::tokens_of(ui);
     // Under the pointer it grows a little and deepens, so it reads as the thing that will be
     // clicked. The shadow lifts it off a picture of its own colour.
-    let radius = rest * lerp(PLAY_ENTER_SCALE..=1., appear) * lerp(1. ..=PLAY_GROWTH, grow);
+    // Held down, it sinks a little, as a round button does.
+    let pressed = motion::press(ctx, id, on_it && card.is_pointer_button_down_on());
+    let radius = rest * lerp(PLAY_ENTER_SCALE..=1., appear) * lerp(1. ..=PLAY_GROWTH, grow) * pressed;
     let fill = tokens
         .brand
         .lerp_to_gamma(tokens.brand_hover, grow)

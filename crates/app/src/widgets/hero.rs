@@ -253,20 +253,22 @@ impl<'a> Hero<'a> {
         let rect = Rect::from_min_size(space.min, vec2(width, self.height));
         let fade = self.fade.unwrap_or(FADE_MAX);
         let art = self.picture.unwrap_or(self.item);
-        let shapes = picture(ui, images, rect, art, fade);
-        ui.painter().extend(shapes);
-        // A turn from the item before this one: its picture fades out over this one, and the
-        // words below rise and fade in.
+        // A turn from the item before this one: its backdrop fades out over this one, and the
+        // words below rise and fade in. Only the backdrops crossfade: the veils, the wash and
+        // the fade into the page are the same for both and go over them once, since a faded
+        // copy of the old one's veils would let its backdrop show through them.
         let turning = self
             .turning
             .filter(|(_, since)| theme::animations(&ctx) && now - since < motion::CROSSFADE);
+        ui.painter().extend(backdrop_of(ui, images, rect, art));
         if let Some((from, since)) = turning {
-            let old = picture(ui, images, rect, from, fade);
+            let old = backdrop_of(ui, images, rect, from);
             let mut painter = ui.painter().clone();
             painter.multiply_opacity(1. - motion::moved(since, now, motion::CROSSFADE));
             painter.extend(old);
             ctx.request_repaint();
         }
+        ui.painter().extend(veils(ui, rect, fade));
         let (words_alpha, lift) = match turning {
             Some((_, since)) => {
                 let t = motion::progress(since, now, 0., motion::ENTER);
@@ -510,10 +512,23 @@ pub fn preload(images: &mut ImageCache, item: &BaseItemDto) {
 /// [`VEIL_CLEAR`], the wash under the floating bar and the fade into the page over the bottom
 /// `fade` points. A person's page washes a film of theirs down further on top of it.
 pub fn picture(ui: &Ui, images: &mut ImageCache, rect: Rect, item: &BaseItemDto, fade: f32) -> Vec<egui::Shape> {
+    let mut shapes = backdrop_of(ui, images, rect, item);
+    shapes.extend(veils(ui, rect, fade));
+    shapes
+}
+
+/// `item`'s backdrop (or its parent's, for an episode) covering `rect`, without the veils.
+fn backdrop_of(ui: &Ui, images: &mut ImageCache, rect: Rect, item: &BaseItemDto) -> Vec<egui::Shape> {
+    let backdrop_request = item.backdrop_image();
+    image::banner(ui, images, rect, backdrop_request.as_ref(), Some(item), BACKDROP_W)
+}
+
+/// What goes over a hero's backdrop: the veil solid over the left and clear by [`VEIL_CLEAR`],
+/// the wash under the floating bar, and the fade into the page over the bottom `fade` points.
+fn veils(ui: &Ui, rect: Rect, fade: f32) -> Vec<egui::Shape> {
     let tokens = theme::tokens_of(ui);
     let window = ui.ctx().viewport_rect();
-    let backdrop_request = item.backdrop_image();
-    let mut shapes = image::banner(ui, images, rect, backdrop_request.as_ref(), Some(item), BACKDROP_W);
+    let mut shapes = Vec::new();
     // The veil: the window's colour at the hero's own height, solid under the words and clear
     // well before the picture's middle, so it reads on a bright backdrop too.
     let base = backdrop::color_at(window, rect.center().y, tokens);
@@ -780,6 +795,42 @@ fn wrapped(ui: &Ui, text: &str, font: FontId, color: Color32, width: f32, rows: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// While a hero turns, only the backdrops crossfade: the fade into the page is drawn once,
+    /// over both, so the old backdrop can't show through a faded copy of its own.
+    #[test]
+    fn a_turning_hero_fades_into_the_page_once() {
+        let item = |id: &str| -> BaseItemDto {
+            serde_json::from_value(serde_json::json!({ "Id": id, "Name": id, "Type": "Movie" })).expect("an item")
+        };
+        let (old, new) = (item("old"), item("new"));
+        let ctx = egui::Context::default();
+        ctx.all_styles_mut(|style| style.animation_time = egui::Style::default().animation_time);
+        let client = jellyfin::Client::new("http://localhost:8096", crate::session::client_info("hero-test"))
+            .expect("a server URL");
+        let mut images = ImageCache::new(client, &ctx);
+        let mut hero_rect = Rect::NOTHING;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                time: Some(1.),
+                ..Default::default()
+            },
+            |ui| {
+                hero_rect = Hero::new(&new, 400.)
+                    .turning(&old, 0.9)
+                    .show(ui, &mut images, |_| {})
+                    .rect;
+            },
+        );
+        output.textures_delta.clear();
+        let fade = Rect::from_min_max(pos2(hero_rect.left(), hero_rect.bottom() - FADE_MAX), hero_rect.max);
+        let fades = output
+            .shapes
+            .iter()
+            .filter(|clipped| clipped.shape.visual_bounding_rect() == fade)
+            .count();
+        assert_eq!(fades, 1, "the fade into the page, once over both backdrops");
+    }
 
     /// `Ends at` follows the version the page picked: an item whose own runtime the server
     /// doesn't give still says when the chosen source will be over.
