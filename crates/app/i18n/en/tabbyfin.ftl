@@ -5,10 +5,12 @@
 ## browse
 home-title = Home
 home-continue-watching = Continue Watching
-home-next-up = Next Up
+home-latest-movies = Latest Movies
+home-latest-shows = Latest TV Shows
 home-favorites = Favorites
-home-latest = Latest { $library }
 home-details = Details
+# A bar at the bottom right of Home's hero, one per item it takes turns with: what a screen reader calls it.
+home-hero-show = Show { $name }
 library-empty = Your server has no libraries yet.
 library-title = Libraries
 library-count-movies = { $count ->
@@ -628,9 +630,11 @@ settings-mode-always = Always
 settings-mode-none = None
 settings-remember-subtitles = Remember the subtitles I pick
 settings-remember-subtitles-description = Also for the next episodes
-settings-hide-played-in-latest = Leave watched items out of Latest
-settings-hide-played-in-latest-description = Home reloads on save
-settings-home-sections-note = Home's sections come from your Jellyfin profile.
+settings-hide-watched-in-latest = Leave watched items out of Latest
+settings-hide-watched-in-latest-unset = on
+# A switch per film or TV library: whether its newest items are in Home's Latest row.
+settings-latest-library = Latest from { $library }
+settings-home-note = What Home shows on this device. The web client's Home settings don't change it.
 settings-no-match = No settings match “{ $query }”.
 settings-kept-on-server = Shared with the web client and other Jellyfin apps.
 settings-kept-in-integrations = Optional plugins on this server.

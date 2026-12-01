@@ -204,7 +204,7 @@ fn config_dir(name: &str) -> ConfigDir {
 fn home(server: &FixtureServer) -> Bar {
     let mut bar = Bar::new(server);
     bar.step_until("Home's hero", |harness| {
-        harness.query_by_role_and_label(Role::Button, "Resume").is_some()
+        harness.query_by_role_and_label(Role::Button, "Details").is_some()
     });
     bar
 }
@@ -223,7 +223,7 @@ fn up_from_homes_first_row_takes_the_keyboard_into_the_bar() {
     let server = home_server();
     let mut bar = home(&server);
 
-    // The first key only shows the cursor; it starts on the hero's Resume.
+    // The first key only shows the cursor; it starts on the hero's Play.
     bar.press(Key::Enter);
     bar.press(Key::ArrowUp);
     bar.press(Key::Enter);
@@ -232,7 +232,7 @@ fn up_from_homes_first_row_takes_the_keyboard_into_the_bar() {
         "Enter on Home's tab doesn't open anything"
     );
     assert!(
-        bar.harness.query_by_role_and_label(Role::Button, "Resume").is_some(),
+        bar.harness.query_by_role_and_label(Role::Button, "Details").is_some(),
         "still Home"
     );
 }
@@ -372,7 +372,7 @@ fn settings_is_in_the_account_menu() {
     bar.press(Key::Escape);
     bar.step_until("Home again", |harness| {
         harness.query_by_role_and_label(Role::Button, "Playback").is_none()
-            && harness.query_by_role_and_label(Role::Button, "Resume").is_some()
+            && harness.query_by_role_and_label(Role::Button, "Details").is_some()
     });
 }
 
@@ -395,7 +395,7 @@ fn the_account_menu_opens_downloads_and_settings() {
     );
     bar.harness.get_by_role_and_label(Role::Button, "Back").click();
     bar.step_until("Home again", |harness| {
-        harness.query_by_role_and_label(Role::Button, "Resume").is_some()
+        harness.query_by_role_and_label(Role::Button, "Details").is_some()
     });
 
     open_account_menu_clicked(&mut bar);
@@ -405,22 +405,35 @@ fn the_account_menu_opens_downloads_and_settings() {
     });
 }
 
-/// The bar's Back button pops the page it opened, as Esc does.
+/// The bar's Back button pops the page it opened, as Esc does. It's the app's icon, in its
+/// place (centred 48 in from the window's left, as on Home), so nothing in the bar moves when
+/// there's a page to go back to.
 #[test]
 fn the_back_button_pops_a_pushed_page() {
     let _config = config_dir("shell-back-button");
     let server = home_server();
     let mut bar = home(&server);
+    let home_tab = bar.harness.get_by_role_and_label(Role::Tab, "Home").rect();
     let library = &libraries()[0];
     bar.harness.get_by_role_and_label(Role::Tab, library).click();
     bar.step_until("the library", |harness| {
         harness.query_by_role_and_label(Role::ComboBox, "Sort").is_some()
     });
+    let back = bar.harness.get_by_label("Back").rect();
+    assert!(
+        (back.center().x - 48.).abs() < 1.,
+        "Back is where the icon is: {back:?}"
+    );
+    assert_eq!(
+        bar.harness.get_by_role_and_label(Role::Tab, "Home").rect(),
+        home_tab,
+        "the tabs stay put"
+    );
 
     bar.harness.get_by_label("Back").click();
     bar.step_until("Home again", |harness| {
         harness.query_by_role_and_label(Role::ComboBox, "Sort").is_none()
-            && harness.query_by_role_and_label(Role::Button, "Resume").is_some()
+            && harness.query_by_role_and_label(Role::Button, "Details").is_some()
     });
     assert!(bar.harness.query_by_label("Back").is_none(), "Home is at the bottom");
 }
@@ -433,7 +446,7 @@ fn the_bar_hides_on_scroll_down_and_returns_on_scroll_up() {
     let server = home_server();
     let mut bar = Bar::sized(&server, false, egui::vec2(1200., 420.));
     bar.step_until("Home's hero", |harness| {
-        harness.query_by_role_and_label(Role::Button, "Resume").is_some()
+        harness.query_by_role_and_label(Role::Button, "Details").is_some()
     });
     let tab = bar.harness.get_by_role_and_label(Role::Tab, "Home").rect();
     assert!(tab.top() > 0., "the bar starts in the window");
@@ -864,6 +877,11 @@ fn the_keyboard_reaches_more_and_its_menu() {
     bar.step_until("the bar", |harness| {
         harness.query_by_role_and_label(Role::Tab, "Home").is_some()
     });
+    // Home loaded too (its Latest asks each of the ten libraries in turn), so it doesn't arrive
+    // under the keys.
+    bar.step_until("Home's hero", |harness| {
+        harness.query_by_role_and_label(Role::Button, "Details").is_some()
+    });
     let tabs = drawn_tabs(&bar);
     let hidden: Vec<&String> = libs.iter().filter(|name| !tabs.contains(name)).collect();
     assert!(!hidden.is_empty(), "some libraries folded away");
@@ -890,7 +908,7 @@ fn the_keyboard_reaches_more_and_its_menu() {
     });
 }
 
-/// Home without a hero (no Continue Watching, Next Up or Latest) keeps clear of the floating bar,
+/// Home without a hero (nothing new or unwatched with a picture) keeps clear of the floating bar,
 /// as any other page does: only a page whose picture heads it runs up behind the bar.
 #[test]
 fn home_without_a_hero_keeps_clear_of_the_bar() {
@@ -901,29 +919,52 @@ fn home_without_a_hero_keeps_clear_of_the_bar() {
         "/UserViews",
         &serde_json::json!({ "Items": [], "TotalRecordCount": 0 }),
     );
-    server.json_value(
-        "GET",
-        "/UserItems/Resume",
-        &serde_json::json!({ "Items": [], "TotalRecordCount": 0 }),
-    );
+    server.json("GET", "/UserItems/Resume", "resume");
     server.json_value(
         "GET",
         "/Shows/NextUp",
         &serde_json::json!({ "Items": [], "TotalRecordCount": 0 }),
     );
-    server.json_value_for_query(
+    server.json_value(
         "GET",
         "/Items",
-        "filters",
-        "IsFavorite",
-        &fixture_json::<serde_json::Value>("items_movies"),
+        &serde_json::json!({ "Items": [], "TotalRecordCount": 0 }),
     );
     let mut bar = Bar::new(&server);
-    bar.step_until("Home's Favorites shelf", |harness| {
-        harness.query_by_role_and_label(Role::Label, "Favorites").is_some()
+    bar.step_until("Home's Continue Watching", |harness| {
+        harness
+            .query_by_role_and_label(Role::Label, "Continue Watching")
+            .is_some()
     });
-    let shelf = bar.harness.get_by_role_and_label(Role::Label, "Favorites").rect();
+    let shelf = bar
+        .harness
+        .get_by_role_and_label(Role::Label, "Continue Watching")
+        .rect();
     assert!(shelf.top() >= 76., "the page starts under the bar: {}", shelf.top());
+}
+
+/// Settings' column scrolling doesn't hide the floating bar: its title and menu stay where they
+/// are, so the room the bar would give back is never used.
+#[test]
+fn settings_keeps_the_bar_as_it_scrolls() {
+    let _config = config_dir("shell-settings-bar-stays");
+    let server = home_server();
+    let mut bar = home(&server);
+    open_account_menu_clicked(&mut bar);
+    bar.harness.get_by_role_and_label(Role::Button, "Settings").click();
+    bar.step_until("Settings", |harness| {
+        harness.query_by_role_and_label(Role::Button, "Playback").is_some()
+    });
+    for _ in 0..6 {
+        bar.wheel(-200.);
+    }
+    for _ in 0..30 {
+        bar.harness.step();
+    }
+    assert!(
+        !bar.harness.state().shell.as_ref().is_some_and(Shell::bar_hidden),
+        "the bar stays over Settings"
+    );
 }
 
 /// Up from Settings (a page with no cursor of its own) moves the keyboard into the bar, so its
@@ -1194,7 +1235,9 @@ fn a_term_typed_in_portrait_gains_people_on_a_desktop() {
     for _ in 0..3 {
         bar.step();
     }
-    bar.step_until("Home", |harness| harness.query_by_label("Continue Watching").is_some());
+    bar.step_until("Home", |harness| {
+        harness.query_all_by_label("Continue Watching").next().is_some()
+    });
     bar.harness.get_by_role_and_label(Role::Button, "Search").click();
     for _ in 0..4 {
         bar.step();
@@ -1285,7 +1328,9 @@ fn a_page_scrolls_its_room_for_the_bar_away() {
     items["TotalRecordCount"] = serde_json::json!(40);
     server.json_value_now("GET", "/Items", &items);
     let mut bar = Bar::sized(&server, false, egui::vec2(1000., 625.));
-    bar.step_until("Home", |harness| harness.query_by_label("Continue Watching").is_some());
+    bar.step_until("Home", |harness| {
+        harness.query_all_by_label("Continue Watching").next().is_some()
+    });
     bar.harness.get_by_role_and_label(Role::Tab, "Movies").click();
     bar.step_until("the library", |harness| harness.query_by_label("40 items").is_some());
     let title = |bar: &Bar| {
@@ -1321,7 +1366,9 @@ fn a_short_page_keeps_the_bar() {
     let _config = config_dir("shell-short-page");
     let server = home_server();
     let mut bar = Bar::sized(&server, false, egui::vec2(1000., 625.));
-    bar.step_until("Home", |harness| harness.query_by_label("Continue Watching").is_some());
+    bar.step_until("Home", |harness| {
+        harness.query_all_by_label("Continue Watching").next().is_some()
+    });
     open_account_menu_clicked(&mut bar);
     bar.harness.get_by_role_and_label(Role::Button, "Downloads").click();
     bar.step_until("the downloads page", |harness| {
@@ -1345,7 +1392,7 @@ fn turning_to_a_phone_keeps_the_search_query() {
     crate::layout::set_touch(&bar.harness.ctx, true);
     bar.harness.set_size(egui::vec2(1000., 700.));
     bar.step_until("Home's hero", |harness| {
-        harness.query_by_role_and_label(Role::Button, "Resume").is_some()
+        harness.query_by_role_and_label(Role::Button, "Details").is_some()
     });
     let ctrl = Modifiers {
         ctrl: true,

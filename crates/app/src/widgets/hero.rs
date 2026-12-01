@@ -31,9 +31,8 @@ use crate::theme::{self, text};
 use crate::widgets::text::{episode_label, runtime_text};
 use crate::widgets::{backdrop, image, progress, round_button};
 
-/// A page's hero at the top of Spotlight: 520 tall on Home, 560 on an item's page, 420 on a
-/// show's and 280 on a playlist's.
-pub const HEIGHT: f32 = 520.;
+/// How wide a hero's backdrop is asked for.
+const BACKDROP_W: u32 = 1920;
 /// The words' distance from the left edge of the window.
 pub const WORDS_X: f32 = 40.;
 /// How wide the synopsis, a tagline and the actions are.
@@ -98,6 +97,10 @@ pub struct Hero<'a> {
     fade: Option<f32>,
     /// How far through the item, for the bar under the actions.
     progress: Option<f32>,
+    /// Where the actions' row sits, from the hero's top, when the words are stacked up from it
+    /// rather than down from [`WORDS_TOP`]: Home's hero changes items under the pointer, and its
+    /// buttons stay put.
+    actions_at: Option<f32>,
 }
 
 /// A hero drawn on a page: its rectangle (all of it, past the flow when the next row rises into
@@ -128,6 +131,7 @@ impl<'a> Hero<'a> {
             plain_meta: false,
             fade: None,
             progress: None,
+            actions_at: None,
         }
     }
 
@@ -207,6 +211,15 @@ impl<'a> Hero<'a> {
         self
     }
 
+    /// The actions' row at `y` from the hero's top, whatever the words above it take: they're
+    /// stacked up from it, a logo, a long name or a missing synopsis moving the words and never
+    /// the buttons. Words too tall for the room under [`WORDS_TOP`] (a large text size) still
+    /// start there, and push the row down.
+    pub fn actions_at(mut self, y: f32) -> Self {
+        self.actions_at = Some(y);
+        self
+    }
+
     /// A bar under the actions: how far through the item it is.
     pub fn progress(mut self, fraction: f32) -> Self {
         self.progress = Some(fraction);
@@ -232,6 +245,9 @@ impl<'a> Hero<'a> {
         // synopsis wraps or ends in an ellipsis inside the window rather than running past it.
         let words_w = (rect.right() - left - WORDS_X).max(1.);
         let mut y = rect.top() + WORDS_TOP;
+        if let Some(actions) = self.actions_at {
+            y = y.max(rect.top() + actions - self.words_height(ui, images, words_w));
+        }
         let mut overline = None;
         if let Some(text) = &self.overline {
             let label = text.to_uppercase();
@@ -326,6 +342,57 @@ impl<'a> Hero<'a> {
         Shown { rect, overline }
     }
 
+    /// How tall the words above the actions are, with the room under each: what [`Self::show`]
+    /// draws from the overline to the synopsis, measured the same way.
+    fn words_height(&self, ui: &Ui, images: &mut ImageCache, words_w: f32) -> f32 {
+        let row = |ui: &Ui, size: &str| ui.fonts_mut(|fonts| fonts.row_height(&text::font(ui, size)));
+        let mut height = 0.;
+        if self.overline.is_some() {
+            height += row(ui, "xs") + 4.;
+        }
+        height += self.name_height(ui, images, words_w);
+        height += row(ui, "sm") + 10.;
+        if self.tagline
+            && let Some(tagline) = self.item.taglines.first()
+        {
+            let font = text::font(ui, "base");
+            height += wrapped(ui, tagline, font, Color32::WHITE, words_w.min(OVERVIEW_W), 1)
+                .size()
+                .y
+                + 8.;
+        }
+        let overview = self.item.overview.as_deref().unwrap_or_default();
+        if self.overview_lines > 0 && !overview.is_empty() {
+            let font = text::font(ui, "base");
+            let lines = self.overview_lines;
+            height += wrapped(ui, overview, font, Color32::WHITE, words_w.min(OVERVIEW_W), lines)
+                .size()
+                .y
+                + 16.;
+        }
+        height
+    }
+
+    /// How much room [`Self::name`] takes, with the room under it.
+    fn name_height(&self, ui: &Ui, images: &mut ImageCache, words_w: f32) -> f32 {
+        let font = FontId::proportional(self.name_size);
+        if let Some(text) = &self.name_text {
+            return wrapped(ui, text, font, Color32::WHITE, words_w.min(600.), 2).size().y + 10.;
+        }
+        if let Some(request) = self.item.image(ImageType::Logo) {
+            let request = request.fill_width(2 * LOGO_MAX_W as u32);
+            if let Some(texture) = images.get(&request) {
+                let size = texture.size_vec2();
+                let ratio = (size.x / size.y.max(1.)).max(0.05);
+                return (NAME * LOGO_TIMES).min(LOGO_MAX_W / ratio) + 14.;
+            }
+        }
+        wrapped(ui, &self.item.name, font, Color32::WHITE, words_w.min(600.), 2)
+            .size()
+            .y
+            + 10.
+    }
+
     /// The name: the item's logo art where it has one, drawn at its own proportions, otherwise
     /// the name as words at [`Self::name_size`]. Returns the y under it.
     fn name(&self, ui: &mut Ui, images: &mut ImageCache, at: Pos2, tokens: &theme::Tokens, words_w: f32) -> f32 {
@@ -385,6 +452,18 @@ pub fn painted_label(ui: &Ui, rect: Rect, name: &str, id: &str) {
     response.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Label, true, name));
 }
 
+/// Asks the image cache for what a hero of `item` will draw (its backdrop and its logo, at the
+/// sizes [`picture`] and the name ask for), so a hero that changes items has the next one ready
+/// rather than showing its blurhash while it loads.
+pub fn preload(images: &mut ImageCache, item: &BaseItemDto) {
+    if let Some(request) = item.backdrop_image() {
+        images.get(&request.fill_width(BACKDROP_W));
+    }
+    if let Some(request) = item.image(ImageType::Logo) {
+        images.get(&request.fill_width(2 * LOGO_MAX_W as u32));
+    }
+}
+
 /// The picture under a hero's words, for a page laying its own words over one: `item`'s backdrop
 /// (or its parent's, for an episode) covering `rect`, the veil solid over the left and clear by
 /// [`VEIL_CLEAR`], the wash under the floating bar and the fade into the page over the bottom
@@ -393,7 +472,7 @@ pub fn picture(ui: &Ui, images: &mut ImageCache, rect: Rect, item: &BaseItemDto,
     let tokens = theme::tokens_of(ui);
     let window = ui.ctx().viewport_rect();
     let backdrop_request = item.backdrop_image();
-    let mut shapes = image::banner(ui, images, rect, backdrop_request.as_ref(), Some(item), 1920);
+    let mut shapes = image::banner(ui, images, rect, backdrop_request.as_ref(), Some(item), BACKDROP_W);
     // The veil: the window's colour at the hero's own height, solid under the words and clear
     // well before the picture's middle, so it reads on a bright backdrop too.
     let base = backdrop::color_at(window, rect.center().y, tokens);
@@ -641,15 +720,20 @@ fn link(ui: &Ui, at: Pos2, label: &str, name: &str, font: FontId, color: Color32
 /// Wrapped text at `at`, at most `width` wide and `rows` lines, ending in … when it's cut.
 /// Returns its rectangle.
 fn paragraph(ui: &Ui, at: Pos2, text: &str, font: FontId, color: Color32, width: f32, rows: usize) -> Rect {
+    let galley = wrapped(ui, text, font, color, width, rows);
+    let rect = Rect::from_min_size(at, galley.size());
+    ui.painter().galley(at, galley, color);
+    rect
+}
+
+/// [`paragraph`]'s text laid out and not drawn, for measuring it first.
+fn wrapped(ui: &Ui, text: &str, font: FontId, color: Color32, width: f32, rows: usize) -> std::sync::Arc<egui::Galley> {
     let mut job = LayoutJob::single_section(text.to_owned(), TextFormat::simple(font, color));
     job.wrap.max_width = width;
     job.wrap.max_rows = rows;
     job.wrap.break_anywhere = false;
     job.wrap.overflow_character = Some('…');
-    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-    let rect = Rect::from_min_size(at, galley.size());
-    ui.painter().galley(at, galley, color);
-    rect
+    ui.fonts_mut(|fonts| fonts.layout_job(job))
 }
 
 #[cfg(test)]

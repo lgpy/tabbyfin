@@ -59,8 +59,8 @@ use crate::widgets::{backdrop, button, card, dialog, label, pill, select, state,
 /// Items per request: rows show placeholders until the page holding them arrives.
 const PAGE_SIZE: usize = 100;
 /// Spotlight's grid: the page's left padding, the posters' width at a 1000-point window (they grow
-/// with a wider one, up to half again) and the room between them, and the letter bar's room at the
-/// window's right edge.
+/// with a wider one, up to half again) and the room between them, and the room between the letter
+/// bar and the scroll bar, which runs down the window's right edge.
 const SPOTLIGHT_PADDING: f32 = 40.;
 const SPOTLIGHT_CARD_W: f32 = 112.;
 const SPOTLIGHT_GAP: f32 = 21.;
@@ -1050,13 +1050,17 @@ impl LibraryPage {
         if self.compact {
             return vec![Tool::Filters, Tool::Sort, Tool::Order];
         }
-        // Spotlight's pills: the sort and its order, then the filters, *Clear filters* last and
-        // only while something is filtered.
-        let mut tools = vec![Tool::Sort, Tool::Order];
-        tools.extend(self.filter_tools().into_iter().filter(|tool| match tool {
-            Tool::Clear => self.filtered(),
-            _ => true,
-        }));
+        // Spotlight's pills, in the cursor's order left to right: the filters, *Clear filters*
+        // only while something is filtered, then the sort and its order at the row's right end.
+        let mut tools: Vec<Tool> = self
+            .filter_tools()
+            .into_iter()
+            .filter(|tool| match tool {
+                Tool::Clear => self.filtered(),
+                _ => true,
+            })
+            .collect();
+        tools.extend([Tool::Sort, Tool::Order]);
         tools
     }
 
@@ -1091,9 +1095,9 @@ impl LibraryPage {
         }
     }
 
-    /// Spotlight's controls: the library's name at 34, then one row of pills (the sort and its
-    /// order, the filters, *Clear filters* while something is filtered) with the item count after
-    /// them. The popover of genres and tags hangs from its pill.
+    /// Spotlight's controls: the library's name at 34 with the item count after it, then one row
+    /// of pills: the filters (and *Clear filters* while something is filtered) from the left, the
+    /// sort and its order at the right. The popover of genres and tags hangs from its pill.
     fn pills(&mut self, ui: &mut Ui, cx: &mut PageCx) {
         let tools = self.tools();
         let mut action = None;
@@ -1101,29 +1105,42 @@ impl LibraryPage {
         ui.horizontal(|ui| {
             ui.add_space(SPOTLIGHT_PADDING);
             ui.label(label::page_title(ui, &self.title));
+            if let Some(total) = self.total {
+                ui.add_space(12.);
+                ui.label(label::muted(ui, item_count(total)));
+            }
         });
         ui.add_space(TITLE_GAP);
-        // The pills wrap onto a second line in a window too narrow for all of them.
+        let split = tools.iter().position(|tool| *tool == Tool::Sort).unwrap_or(tools.len());
+        let mut pill = |ui: &mut Ui, index: usize| {
+            let tool = tools[index];
+            let selected = self.cursor.is_selected(TOOLBAR, index);
+            let (response, control) = self.pill_tool(ui, tool, selected);
+            action = action.or(control);
+            if selected && tool == Tool::Clear {
+                focus::ring_widget(ui, &response);
+            }
+            if tool == Tool::Values {
+                values_button = Some(response);
+            }
+        };
         egui::Frame::NONE
             .inner_margin(egui::Margin::symmetric(SPOTLIGHT_PADDING as i8, 0))
             .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
+                // The sort at the right end, drawn first so the filters wrap in what's left of
+                // the row in a window too narrow for all of them.
+                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                     ui.spacing_mut().item_spacing = vec2(8., 8.);
-                    for (index, tool) in tools.iter().copied().enumerate() {
-                        let selected = self.cursor.is_selected(TOOLBAR, index);
-                        let (response, control) = self.pill_tool(ui, tool, selected);
-                        action = action.or(control);
-                        if selected && tool == Tool::Clear {
-                            focus::ring_widget(ui, &response);
-                        }
-                        if tool == Tool::Values {
-                            values_button = Some(response);
-                        }
+                    for index in (split..tools.len()).rev() {
+                        pill(ui, index);
                     }
-                    if let Some(total) = self.total {
-                        ui.add_space(8.);
-                        ui.label(label::muted(ui, item_count(total)));
-                    }
+                    ui.add_space(16.);
+                    ui.with_layout(Layout::left_to_right(Align::Min).with_main_wrap(true), |ui| {
+                        ui.spacing_mut().item_spacing = vec2(8., 8.);
+                        for index in 0..split {
+                            pill(ui, index);
+                        }
+                    });
                 });
             });
         if let Some(anchor) = values_button
@@ -1482,10 +1499,21 @@ impl LibraryPage {
         let total = self.total.unwrap_or(0);
         let letters = self.letters_shown();
         let compact = layout::compact(ui.ctx());
-        // Spotlight keeps the room of the letter bar at the window's right edge whether it shows
-        // or not, so the columns don't change as the sort does.
+        // Spotlight's scroll bar runs down the window's right edge, the letter bar just left of
+        // it; it keeps the letters' room whether they show or not, so the columns don't change as
+        // the sort does.
+        let scroll_room = {
+            let scroll = &ui.spacing().scroll;
+            scroll.bar_width + scroll.bar_inner_margin + scroll.bar_outer_margin
+        };
         let bar = if letters || !compact {
-            LETTER_BAR_W + ui.spacing().item_spacing.x + if compact { 0. } else { SPOTLIGHT_LETTERS_EDGE }
+            LETTER_BAR_W
+                + ui.spacing().item_spacing.x
+                + if compact {
+                    0.
+                } else {
+                    SPOTLIGHT_LETTERS_EDGE + scroll_room
+                }
         } else {
             0.
         };
@@ -1562,16 +1590,30 @@ impl LibraryPage {
         if compact {
             ui.add_space(top_gap);
         }
+        // Spotlight's scroll area is the window's whole width, so its bar is at the right edge
+        // (from under the floating bar's room down), clear of the posters, with the letters drawn
+        // over the area just left of it. A phone's letters sit beside its grid.
+        let mut letters_at = None;
         ui.horizontal_top(|ui| {
-            let size = vec2(grid_width, viewport);
+            let size = vec2(if compact { grid_width } else { window }, viewport);
             ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
                 // `show_rows` spaces its rows by the ui's item spacing: it must be the grid's
                 // gap before it's called, and not only inside its contents.
                 ui.spacing_mut().item_spacing.y = gap;
-                let out = egui::ScrollArea::vertical()
+                let mut out = egui::ScrollArea::vertical()
                     .id_salt("library_grid")
                     .auto_shrink([false, false])
                     .vertical_scroll_offset(self.offset);
+                if !compact {
+                    let area = egui::Rect::from_min_size(ui.cursor().min, size);
+                    let bar_top = (area.top() + room).min(area.bottom());
+                    out = out.scroll_bar_rect(egui::Rect::from_min_max(egui::pos2(area.left(), bar_top), area.max));
+                    let right = area.right() - scroll_room - SPOTLIGHT_LETTERS_EDGE;
+                    letters_at = Some(egui::Rect::from_min_max(
+                        egui::pos2(right - LETTER_BAR_W, area.top()),
+                        egui::pos2(right, area.bottom()),
+                    ));
+                }
                 if compact {
                     let out = out.show_rows(ui, card_height, rows, |ui, visible| {
                         self.grid_rows(
@@ -1627,11 +1669,16 @@ impl LibraryPage {
                     backdrop::scroll_edge(ui, &out);
                 }
             });
-            if letters {
+            if letters && compact {
                 let current = self.current_letter(card_height, pitch);
                 self.letters(ui, current, cx);
             }
         });
+        if letters && let Some(rect) = letters_at {
+            let current = self.current_letter(card_height, pitch);
+            let mut over = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+            self.letters(&mut over, current, cx);
+        }
         self.visible_pages = visible_pages;
         for page in missing {
             if self.failed_pages.contains(&page) && previous_pages.contains(&page) {

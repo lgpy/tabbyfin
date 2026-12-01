@@ -1579,38 +1579,36 @@ impl Shell {
         let open = self.open_tab();
         let tabs = tabs.as_slice();
 
-        // The left: Back, when there's a page to go back to, and the app's icon.
-        let left_w = if can_go_back { BAR_BUTTON + gap } else { 0. } + FLOATING_LOGO;
-        let left = Rect::from_min_size(
-            egui::pos2(rect.left() + FLOATING_INSET, rect.top()),
-            vec2(left_w, rect.height()),
+        // The left: the app's icon, in the same place on every page. Where there's a page to go
+        // back to it's the Back button too: under the pointer, or with the bar's keyboard on it,
+        // a back arrow on a frosted disc takes its place, so going back never moves anything.
+        let left_w = FLOATING_LOGO;
+        let icon = Rect::from_center_size(
+            egui::pos2(rect.left() + FLOATING_INSET + FLOATING_LOGO / 2., rect.center().y),
+            vec2(FLOATING_LOGO, FLOATING_LOGO),
         );
-        ui.scope_builder(
-            UiBuilder::new()
-                .max_rect(left)
-                .layout(Layout::left_to_right(Align::Center)),
-            |ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                if can_go_back {
-                    let back = button::frosted_round(
-                        ui,
-                        ICON_ARROW_BACK,
-                        &tr!("shell-back"),
-                        BAR_BUTTON,
-                        BAR_GLYPH,
-                        None,
-                        keyboard == Some(BarItem::Back),
-                    );
-                    if back.clicked() {
-                        // A mouse click leaves no keyboard in the bar, since going back focuses
-                        // the page.
-                        self.bar_key = None;
-                        cx.nav.push(NavRequest::Back);
-                    }
-                }
-                logo_image(ui, logo.as_ref(), FLOATING_LOGO);
-            },
-        );
+        if can_go_back {
+            let disc = Rect::from_center_size(icon.center(), vec2(BAR_BUTTON, BAR_BUTTON));
+            let back = tr!("shell-back");
+            let response = ui.interact(disc, ui.make_persistent_id("bar_back"), Sense::CLICK);
+            response.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, &back));
+            let ringed = keyboard == Some(BarItem::Back);
+            if response.hovered() || ringed {
+                button::frosted_disc(ui, disc, ICON_ARROW_BACK, BAR_GLYPH, response.hovered(), ringed);
+            } else {
+                paint_logo(ui, logo.as_ref(), icon);
+            }
+            let response = response
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(back);
+            if response.clicked() {
+                // A mouse click leaves no keyboard in the bar, since going back focuses the page.
+                self.bar_key = None;
+                cx.nav.push(NavRequest::Back);
+            }
+        } else {
+            paint_logo(ui, logo.as_ref(), icon);
+        }
 
         // The right: Search, SyncPlay, the cast button and the account.
         let buttons = 2. + if cx.services.cast.has_devices() { 1. } else { 0. };
@@ -2689,6 +2687,11 @@ struct StackEntry {
 /// The app's icon, `size` across, in the bar's layout.
 fn logo_image(ui: &mut Ui, logo: Option<&egui::TextureHandle>, size: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
+    paint_logo(ui, logo, rect);
+}
+
+/// The app's icon over `rect`, taking no room of its own.
+fn paint_logo(ui: &Ui, logo: Option<&egui::TextureHandle>, rect: Rect) {
     if let Some(logo) = logo {
         ui.painter().image(
             logo.id(),

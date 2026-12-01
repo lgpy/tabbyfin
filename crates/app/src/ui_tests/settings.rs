@@ -13,6 +13,8 @@ use egui::accesskit::{Role, Toggled};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable};
 
+use jellyfin::models::{BaseItemDto, QueryResult};
+
 use crate::config::{Config, ThemePreference};
 use crate::nav::Route;
 use crate::services::AppEvent;
@@ -187,7 +189,10 @@ fn click_menu_entry(ui: &mut PageHarness, title: &str) {
         .find(|node| node.accesskit_node().role() == Role::Button)
         .unwrap_or_else(|| panic!("{title}'s menu entry"))
         .scroll_to_me();
-    ui.step();
+    // The menu eases there, as any scroll does.
+    for _ in 0..10 {
+        ui.step();
+    }
     ui.harness()
         .query_all_by_label(title)
         .find(|node| node.accesskit_node().role() == Role::Button)
@@ -782,19 +787,20 @@ fn the_jellyfin_default_row_says_so_only_when_it_knows_neither_preference() {
     );
 }
 
-/// The rows take the width right of the menu: on a wide window the column runs to the page's
-/// right edge rather than stopping at a fixed 760 and leaving the rest empty.
+/// On a wide window the column stops at a readable width and the page is centred: the title
+/// is as far from the window's left edge as the Theme picker is from its right, rather than
+/// every row stretching out to the right edge.
 #[test]
-fn the_rows_use_the_room_right_of_the_menu() {
+fn a_wide_window_centres_the_page() {
     let _config = ConfigDir::new("settings-column-width");
     let server = FixtureServer::start();
-    let mut ui = settings_harness_sized(&server, egui::vec2(1440., 900.));
+    let mut ui = settings_harness_sized(&server, egui::vec2(1600., 900.));
     ui.step();
     let picker = ui.harness().get_by_role_and_label(Role::ComboBox, "Theme").rect();
-    assert!(
-        picker.right() > 1440. - 120.,
-        "the Theme picker sits near the window's right edge: {picker:?}"
-    );
+    let title = ui.harness().get_by_label("Settings").rect();
+    let (left, right) = (title.left(), 1600. - picker.right());
+    assert!(left > 200., "the page has moved in from the left edge: {title:?}");
+    assert!((left - right).abs() < 4., "as far from either edge: {left} and {right}");
 }
 
 /// menu entry scrolls its section to the top, and the menu marks it once it's there.
@@ -1545,4 +1551,50 @@ fn a_sections_own_page_starts_below_the_bar() {
         "the heading at {:?} is under the bar",
         heading.top()
     );
+}
+
+/// Home's settings are the device's: a switch per film or TV library leaves it out of Latest,
+/// and flipping it back drops it from the list again. Either way `user_data` moves on, so Home
+/// loads again with the change.
+#[test]
+fn a_library_switch_leaves_it_out_of_latest() {
+    let _config = ConfigDir::new("settings-home-library");
+    let server = FixtureServer::start();
+    server.json("GET", "/UserViews", "user_views");
+    let views: QueryResult<BaseItemDto> = fixture_json("user_views");
+    let movies = views
+        .items
+        .iter()
+        .find(|view| view.name == "Movies")
+        .expect("the fixtures' film library")
+        .id
+        .clone();
+    let mut ui = open_section(&server, "Home");
+    ui.step_until("the library switches", |harness| {
+        harness
+            .query_by_role_and_label(Role::Switch, "Latest from Movies")
+            .is_some()
+    });
+    assert!(
+        ui.harness()
+            .query_by_role_and_label(Role::Switch, "Latest from Playlists")
+            .is_none(),
+        "only film and TV libraries have one"
+    );
+    // The column eases to the section.
+    ui.settle();
+    let before = ui.state().services().user_data;
+    ui.harness()
+        .get_by_role_and_label(Role::Switch, "Latest from Movies")
+        .click();
+    ui.step();
+    ui.step();
+    assert_eq!(Config::load().home.latest_hidden, [movies]);
+    assert!(ui.state().services().user_data > before, "Home loads again");
+    ui.harness()
+        .get_by_role_and_label(Role::Switch, "Latest from Movies")
+        .click();
+    ui.step();
+    ui.step();
+    assert!(Config::load().home.latest_hidden.is_empty());
 }

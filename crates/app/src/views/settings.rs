@@ -35,7 +35,8 @@
 //!
 //! On the desktop (not `layout::Size::Compact`) the page is Spotlight's (`docs/DESIGN.md`): a
 //! brand wash behind the top, the title and the search field, the menu at the left with each
-//! section's name, and the rows straight on the backdrop in the column right of it.
+//! section's name, and the rows straight on the backdrop in the column right of it, the whole
+//! block centred once the column is as wide as it gets.
 //!
 //! On a phone in portrait (`layout::Size::Compact`) the page is a list of the sections by
 //! store instead, each opening on a page of its own ([`Route::SettingsSection`]); the top bar's
@@ -55,7 +56,9 @@ use egui_material_icons::icons::{
     ICON_COMPUTER, ICON_DNS, ICON_DOWNLOAD, ICON_HOME, ICON_INFO, ICON_OPEN_IN_NEW, ICON_PALETTE, ICON_PLAY_CIRCLE,
     ICON_REFRESH, ICON_SKIP_NEXT, ICON_STORAGE, ICON_SUBTITLES, ICON_SYNC, ICON_TRANSLATE, ICON_UNDO, ICON_VOLUME_UP,
 };
-use jellyfin::models::{Culture, InstalledPlugin, SubtitleMode, UserConfiguration, UserConfigurationChanges};
+use jellyfin::models::{
+    BaseItemDto, CollectionType, Culture, InstalledPlugin, SubtitleMode, UserConfiguration, UserConfigurationChanges,
+};
 use jellyfin::{Error, LapseAccess};
 
 use crate::config::{
@@ -180,7 +183,7 @@ const COLUMN_READABLE_W: f32 = 280.;
 const RULE_X: f32 = 276.;
 const MENU_ROW_H: f32 = 42.;
 /// The column of rows: its widest, and what a row's highlight overhangs it by.
-const COLUMN_MAX_W: f32 = 1100.;
+const COLUMN_MAX_W: f32 = 760.;
 const BLEED: f32 = 12.;
 /// A row's height, and the room above and below its text.
 const ROW_H: f32 = 72.;
@@ -203,9 +206,21 @@ const INFO_W: f32 = 220.;
 const DISC: f32 = 40.;
 
 /// The width of the column of rows, from the room right of the menu: all of it, up to the width
-/// a row still reads across.
+/// a row still reads across, so a label stays near its control.
 fn column_width(room: f32) -> f32 {
     room.clamp(0., COLUMN_MAX_W)
+}
+
+/// The part of the page the title, the menu, the column and the search field take: all of it
+/// until the column reaches its widest, then that much in the window's middle, so a wide
+/// window's spare room is shared out at the sides rather than left inside every row.
+fn spotlight_block(rect: Rect) -> Rect {
+    let widest = MENU_X + MENU_W + MENU_GAP + COLUMN_MAX_W + SPOT_SIDE;
+    let width = rect.width().min(widest);
+    Rect::from_min_size(
+        pos2(rect.center().x - width / 2., rect.top()),
+        vec2(width, rect.height()),
+    )
 }
 
 /// The search field's own id, so the shell and the tests can tell where the keyboard is.
@@ -282,6 +297,7 @@ impl Section {
     /// of them are on every platform: [`Section::shown`] has the ones this one has.
     pub(crate) const ALL: [Section; 13] = [
         Section::Appearance,
+        Section::Home,
         Section::Playback,
         Section::TrackLanguages,
         Section::Audio,
@@ -293,7 +309,6 @@ impl Section {
         Section::IntroSkipper,
         Section::Account,
         Section::Languages,
-        Section::Home,
     ];
 
     /// The sections this platform has, in the menu's order: *Downloads* holds only Android's
@@ -308,6 +323,7 @@ impl Section {
     fn store(self) -> Store {
         match self {
             Section::Appearance
+            | Section::Home
             | Section::Playback
             | Section::TrackLanguages
             | Section::Audio
@@ -316,7 +332,7 @@ impl Section {
             | Section::Storage
             | Section::About => Store::Device,
             Section::SubtitleSync | Section::IntroSkipper => Store::Integrations,
-            Section::Account | Section::Languages | Section::Home => Store::Server,
+            Section::Account | Section::Languages => Store::Server,
         }
     }
 
@@ -903,18 +919,30 @@ fn remember_subtitles_row() -> Row {
     )
 }
 
-fn hide_played_in_latest_row() -> Row {
+fn home_note_row() -> Row {
+    note_row(Section::Home, tr!("settings-home-note"))
+}
+
+fn hide_watched_in_latest_row() -> Row {
     setting(
         Section::Home,
-        tr!("settings-hide-played-in-latest"),
-        tr!("settings-hide-played-in-latest-description"),
-        "HidePlayedInLatest",
+        tr!("settings-hide-watched-in-latest"),
         String::new(),
+        "home.hide_watched_in_latest",
+        tr!("settings-hide-watched-in-latest-unset"),
     )
 }
-// No settings of our own for these: the web client's profile decides.
-fn home_sections_note_row() -> Row {
-    note_row(Section::Home, tr!("settings-home-sections-note"))
+
+/// A library's switch: whether its newest items are in Latest. One per film or TV library, so
+/// it isn't in [`all_rows`]; the section's other rows find the section.
+fn latest_library_row(library: &str) -> Row {
+    setting(
+        Section::Home,
+        tr!("settings-latest-library", library = library),
+        String::new(),
+        "home.latest_hidden",
+        tr!("settings-on").to_lowercase(),
+    )
 }
 
 /// Every row, for the search. A row left out of here still shows in its section, but a search
@@ -976,8 +1004,8 @@ fn all_rows() -> Vec<Row> {
         subtitle_language_row(),
         subtitle_mode_row(),
         remember_subtitles_row(),
-        hide_played_in_latest_row(),
-        home_sections_note_row(),
+        home_note_row(),
+        hide_watched_in_latest_row(),
         // The section headings' own words find the section through these.
         section_row(Section::Storage),
         section_row(Section::SubtitleSync),
@@ -1136,6 +1164,8 @@ pub struct SettingsPage {
     lapse: Lapse,
     /// The server's plugins, for the Integrations sections' status rows.
     plugins: Plugins,
+    /// The film and TV libraries, for Home's switch per library.
+    libraries: Libraries,
     /// The section the menu marks: the one at the top of the column when it was last drawn.
     section: Section,
     /// A menu entry's section, scrolled to the top when the column draws next.
@@ -1315,6 +1345,7 @@ impl SettingsPage {
             known_languages_menu: None,
             lapse: Lapse::Unasked,
             plugins: Plugins::Unasked,
+            libraries: Libraries::default(),
             section: Section::Appearance,
             scroll_to: None,
             arriving: None,
@@ -1646,8 +1677,9 @@ impl Page for SettingsPage {
 }
 
 impl SettingsPage {
-    /// The desktop's page, Spotlight's: the brand wash, the title and the search field, the menu,
-    /// and the column of rows.
+    /// The desktop's page, Spotlight's: the brand wash across the window, then, centred once the
+    /// window is wide ([`spotlight_block`]), the title and the search field, the menu, and the
+    /// column of rows.
     fn spotlight(&mut self, ui: &mut Ui, cx: &mut PageCx, rect: Rect) {
         let tokens = theme::tokens_of(ui);
         let band = Rect::from_min_size(rect.min, vec2(rect.width(), BAND_H));
@@ -1656,6 +1688,8 @@ impl SettingsPage {
             tokens.brand.gamma_multiply(BAND_ALPHA),
             Color32::TRANSPARENT,
         ));
+        let window = rect;
+        let rect = spotlight_block(rect);
         let title = RichText::new(self.title())
             .font(egui::FontId::proportional(38.))
             .color(tokens.ink);
@@ -1676,7 +1710,10 @@ impl SettingsPage {
         ui.scope_builder(UiBuilder::new().max_rect(menu), |ui| self.menu(ui));
         let rule = Stroke::new(1., tokens.surface_border);
         ui.painter().vline(rect.left() + RULE_X, top..=bottom, rule);
-        let area = Rect::from_min_max(pos2(left - BLEED, top), pos2(left + column_w + BLEED, rect.bottom()));
+        // The scroll area runs on to the window's right edge, so its scroll bar sits there rather
+        // than against the rows' controls, and the wheel scrolls the column anywhere right of the
+        // menu.
+        let area = Rect::from_min_max(pos2(left - BLEED, top), pos2(window.right(), rect.bottom()));
         ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
             self.content(ui, cx, Some(column_w));
         });
@@ -1784,7 +1821,8 @@ impl SettingsPage {
                 let viewport = ui.clip_rect();
                 let full = ui.available_width();
                 let (column, side) = match spotlight {
-                    Some(column) => (column.min(full), ((full - column) * 0.5).max(0.)),
+                    // Against the area's left, past the room a highlighted row overhangs by.
+                    Some(column) => (column.min((full - BLEED).max(0.)), BLEED),
                     None => {
                         let column = (full - 2. * crate::layout::side(ui.ctx()).min(PAGE_PADDING)).clamp(0., CONTENT_W);
                         (column, ((full - column) * 0.5).max(0.))
@@ -1828,7 +1866,12 @@ impl SettingsPage {
                     });
                 });
             });
-        backdrop::scroll_edge(ui, &area);
+        // Spotlight's title, search field and menu stay put above and beside the column, so the
+        // room the floating bar would give back as it slides away is never used: the column's
+        // scroll doesn't hide it. A phone's still does, its rows running up to the top bar.
+        if spotlight.is_none() {
+            backdrop::scroll_edge(ui, &area);
+        }
     }
 
     /// Every section with a row the search finds (all of them without a search), and the
@@ -2932,23 +2975,70 @@ impl SettingsPage {
         }
     }
 
+    /// Home's own settings: whether Latest leaves out what's been watched, and a switch per film
+    /// or TV library for whether it's in Latest. A change bumps `user_data`, so Home loads again
+    /// with it when it's back on top.
     fn home(&mut self, ui: &mut Ui, cx: &mut PageCx) {
-        if let Some(config) = self.server.loaded(ui)
-            && let Some(Edit::Set(on)) = toggle(
-                ui,
-                &self.search,
-                hide_played_in_latest_row(),
-                config.hide_played_in_latest,
-                None,
-            )
-        {
-            let changes = UserConfigurationChanges {
-                hide_played_in_latest: Some(on),
-                ..Default::default()
-            };
-            self.server.change(cx, changes);
+        note(ui, &self.search, home_note_row(), None);
+        let current = self.config.home.hide_watched_in_latest();
+        if let Some(edit) = toggle(ui, &self.search, hide_watched_in_latest_row(), current, Some(true)) {
+            let hide = edit.or_unset();
+            if self.save(|config| config.home.hide_watched_in_latest = hide) {
+                cx.services.user_data += 1;
+            }
         }
-        note(ui, &self.search, home_sections_note_row(), None);
+        self.libraries.tick(cx);
+        for library in self.libraries.items.clone() {
+            let shown = !self.config.home.latest_hidden.contains(&library.id);
+            if let Some(edit) = toggle(ui, &self.search, latest_library_row(&library.name), shown, Some(true)) {
+                let show = edit.or_unset().unwrap_or(true);
+                let saved = self.save(|config| {
+                    config.home.latest_hidden.retain(|id| *id != library.id);
+                    if !show {
+                        config.home.latest_hidden.push(library.id.clone());
+                    }
+                });
+                if saved {
+                    cx.services.user_data += 1;
+                }
+            }
+        }
+    }
+}
+
+/// The film and TV libraries, asked of the server once, when Home's section first draws. A
+/// failure is logged and leaves the section without its switches per library.
+#[derive(Default)]
+struct Libraries {
+    load: Option<Task<jellyfin::Result<Vec<BaseItemDto>>>>,
+    asked: bool,
+    items: Vec<BaseItemDto>,
+}
+
+impl Libraries {
+    fn tick(&mut self, cx: &mut PageCx) {
+        if !self.asked {
+            self.asked = true;
+            let client = cx.services.session.client.clone();
+            self.load = Some(Task::spawn(cx.ctx, async move { Ok(client.user_views().await?.items) }));
+        }
+        if let Some(result) = self.load.as_mut().and_then(Task::poll) {
+            self.load = None;
+            match result {
+                Ok(views) => {
+                    self.items = views
+                        .into_iter()
+                        .filter(|view| {
+                            matches!(
+                                view.collection_type,
+                                Some(CollectionType::Movies | CollectionType::TvShows)
+                            )
+                        })
+                        .collect();
+                }
+                Err(err) => tracing::warn!("couldn't list the libraries for Home's settings: {err}"),
+            }
+        }
     }
 }
 
@@ -4079,7 +4169,7 @@ mod tests {
         assert_eq!(found("jellyfin default"), [Section::TrackLanguages, Section::Languages]);
         // A config key, and a server field.
         assert_eq!(found("skip_actions.intro"), [Section::IntroSkipper]);
-        assert_eq!(found("hideplayedinlatest"), [Section::Home]);
+        assert_eq!(found("home.hide_watched_in_latest"), [Section::Home]);
         // The plugin's rows are its own section, with the skip choices they set.
         assert_eq!(found("intro skipper"), [Section::IntroSkipper]);
         // LAPSE's two switches sit beside its status.

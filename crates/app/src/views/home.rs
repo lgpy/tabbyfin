@@ -1,5 +1,7 @@
-//! Home: a hero for what's next, then Continue Watching, Next Up, Favorites and a Latest shelf per
-//! library, in the order and with the libraries the user set in the web client's Settings → Home.
+//! Home: a hero, then what you're watching (Continue Watching, then Next Up) and the latest films
+//! and shows. It's the app's own layout: Settings → Home on this device ([`HomeSettings`]) leaves
+//! libraries out of Latest and keeps or drops what's been watched there; the web client's Home
+//! settings aren't read.
 //!
 //! The page is the exemplar the other pages copy:
 //!
@@ -14,19 +16,27 @@
 //!   carried out here, after the frame's drawing. *Add to playlist…* opens the dialog
 //!   (`views/dialogs.rs`).
 //!
-//! On a desktop (`!layout::compact`, Spotlight) the page opens on the hero
-//! ([`crate::widgets::hero`]): the first Continue Watching item's picture edge to edge, with its
-//! Resume and Details, and *Continue Watching* rising into the hero's bottom edge. There's no
-//! *My Media* on either layout: the bar's tabs (and the phone's bottom bar) are the libraries.
+//! On a desktop (`!layout::compact`, Spotlight) the page is meant to fit the window without
+//! scrolling: the hero ([`crate::widgets::hero`], a picture edge to edge with its Play or Resume
+//! and Details) as tall as the window leaves room for ([`HeroSize`]), *Continue Watching* rising
+//! into its bottom edge, then Latest Movies and Latest TV Shows side by side, half the width each
+//! (a [`Band`] of two shelves, which the cursor walks as one row). A window too short for that
+//! scrolls. On a phone the shelves stack. The hero takes turns with up to five
+//! items ([`hero_items`]: what was just added, and films and shows not watched yet), each for
+//! [`HERO_TURN`] seconds, with a bar per item at its right that shows it when clicked.
+//! The turns wait while the pointer or the cursor is on the hero, or the window is in the
+//! background. There's no *My Media* on either layout: the bar's tabs (and the phone's bottom
+//! bar) are the libraries.
 //!
 //! The shelves come in one after another as the page appears ([`crate::motion`]).
 
-use std::collections::HashMap;
+use std::time::Duration;
 
 use jellyfin::models::{BaseItemDto, BaseItemKind, CollectionType, ItemField, ItemFilter, ItemSortBy};
-use jellyfin::{Client, ItemsQuery};
+use jellyfin::{Client, ItemsQuery, SortOrder};
 
 use crate::browse::{self, Browse, Cursor, Position, Section};
+use crate::config::HomeSettings;
 use crate::downloads::Downloads;
 use crate::i18n::tr;
 use crate::images::ImageCache;
@@ -36,27 +46,58 @@ use crate::layout;
 use crate::motion;
 use crate::nav::{NavRequest, Route};
 use crate::task::Task;
+use crate::theme::{self, over_video};
 use crate::views::dialogs::AddToPlaylist;
 use crate::views::{Page, PageCx};
 use crate::widgets::hero::{self, Hero};
 use crate::widgets::menu::{self, MenuAction};
 use crate::widgets::text::Load;
-use crate::widgets::{backdrop, button, card, shelf, state};
+use crate::widgets::{backdrop, button, card, focus, progress, shelf, state};
 use egui_material_icons::icons::{ICON_INFO, ICON_PLAY_ARROW};
 
 /// How many items each shelf asks for.
 const SHELF_LIMIT: u32 = 24;
 const FIELDS: &[ItemField] = &[ItemField::PrimaryImageAspectRatio, ItemField::CanDownload];
-/// Spotlight's hero: 520 points tall, with *Continue Watching* starting inside its bottom edge,
-/// at 394, so the cards rise into its fade.
-const HERO_H: f32 = hero::HEIGHT;
-const HERO_FLOW: f32 = 394.;
+/// Latest's fields: when a film or show was added, to merge several libraries of a kind by it.
+const LATEST_FIELDS: &[ItemField] = &[
+    ItemField::PrimaryImageAspectRatio,
+    ItemField::CanDownload,
+    ItemField::DateCreated,
+];
+/// Spotlight's hero ([`HeroSize`]): *Continue Watching* starts inside its bottom edge, at its
+/// flow, so the cards rise into its fade, which runs on for [`HERO_FADE`] under them. Its flow is
+/// what the window has left over [`BELOW_HERO`] (Continue Watching and the Latest band, with the
+/// page's bottom padding), between the two limits: at 900 points tall that's 330.
+const HERO_FLOW_MAX: f32 = 394.;
+const HERO_FLOW_MIN: f32 = 280.;
+const HERO_FADE: f32 = 126.;
+const BELOW_HERO: f32 = 570.;
+/// Where the hero's Play and Details sit: this far above its flow, the same place for every
+/// item, the words stacked up from them, so they don't move as the hero changes items; the
+/// progress bar under them stays clear of *Continue Watching*.
+const ACTIONS_ABOVE_FLOW: f32 = 80.;
+/// How many items the hero takes turns with, and how long each one's turn is, in seconds.
+const HERO_ITEMS: usize = 5;
+const HERO_TURN: f64 = 10.;
+/// The glyph on the hero's round Details button, as on an item page's round toggles.
+const HERO_GLYPH: f32 = 20.;
+/// The hero's bars, one per item: an item's 10 wide, the shown one's 44, 5 tall and 8 apart,
+/// level with the middle of Play and Details and their right edge at the words' inset. Each
+/// takes clicks over 24 points of height and its gap, so a small bar is easy to hit.
+const BAR_W: f32 = 10.;
+const BAR_SHOWN_W: f32 = 44.;
+const BAR_H: f32 = 5.;
+const BAR_GAP: f32 = 8.;
+const BAR_HIT_H: f32 = 24.;
 /// Spotlight's cards: the Continue Watching row's are 214 × 120, 18 apart, so four of them sit
 /// beside the hero; the rest of the page keeps Home's bigger cards.
 const CONTINUE_SCALE: f32 = 214. / crate::widgets::text::LANDSCAPE_W;
 const CONTINUE_GAP: f32 = 18.;
-/// Home's cards are larger than the other pages', with more room between them.
+/// Home's cards on a phone are larger than the other pages', with more room between them;
+/// Spotlight's Latest posters are a little smaller, so a band of them fits under the hero.
 const CARD_SCALE: f32 = 1.2;
+const LATEST_SCALE: f32 = 0.9;
+const LATEST_GAP: f32 = 18.;
 const CARD_GAP: f32 = 24.;
 const COMPACT_CARD_GAP: f32 = 12.;
 /// Spotlight's words start at x 40, as the hero's do; the shelves keep their title row close to
@@ -69,144 +110,265 @@ const TITLE_GAP: f32 = 8.;
 const PAGE_PADDING: f32 = 24.;
 const SHELF_GAP: f32 = 32.;
 
-/// The Home sections of the web client's Settings → Home that this app has.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HomeSection {
-    MyMedia,
-    Resume,
-    NextUp,
-    Latest,
+/// How tall Spotlight's hero is in a window of `height`, how much of the page's flow it takes,
+/// and where its buttons sit.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct HeroSize {
+    height: f32,
+    flow: f32,
+    actions: f32,
 }
 
-/// The web client's section for each of its ten Home slots when the user hasn't picked one.
-pub const DEFAULT_SECTIONS: [&str; 10] = [
-    "smalllibrarytiles",
-    "resume",
-    "resumeaudio",
-    "resumebook",
-    "livetv",
-    "nextup",
-    "latestmedia",
-    "none",
-    "none",
-    "none",
-];
-
-/// The sections in the user's order, from the web client's `homesection0`…`homesection9`
-/// preferences. Sections this app doesn't have (music, books, live TV) are skipped, and a
-/// section listed twice keeps its first place.
-pub fn home_sections(prefs: &HashMap<String, String>) -> Vec<HomeSection> {
-    let mut sections = Vec::new();
-    for (slot, default) in DEFAULT_SECTIONS.iter().enumerate() {
-        let value = prefs
-            .get(&format!("homesection{slot}"))
-            .map_or(*default, String::as_str);
-        let section = match value {
-            "smalllibrarytiles" | "librarybuttons" => HomeSection::MyMedia,
-            "resume" => HomeSection::Resume,
-            "nextup" => HomeSection::NextUp,
-            "latestmedia" => HomeSection::Latest,
-            _ => continue,
-        };
-        if !sections.contains(&section) {
-            sections.push(section);
+impl HeroSize {
+    fn for_window(height: f32) -> Self {
+        let flow = (height - BELOW_HERO).clamp(HERO_FLOW_MIN, HERO_FLOW_MAX);
+        Self {
+            height: flow + HERO_FADE,
+            flow,
+            actions: flow - ACTIONS_ABOVE_FLOW,
         }
     }
-    sections
 }
 
 struct HomeData {
-    sections: Vec<HomeSection>,
-    resume: Vec<BaseItemDto>,
-    next_up: Vec<BaseItemDto>,
-    favorites: Vec<BaseItemDto>,
-    /// Latest items per library.
-    latest: Vec<(BaseItemDto, Vec<BaseItemDto>)>,
+    /// Continue Watching, then the Next Up episodes not already in it.
+    watching: Vec<BaseItemDto>,
+    movies: Vec<BaseItemDto>,
+    shows: Vec<BaseItemDto>,
+    /// Where each Latest shelf's title leads: its library, newest first, when there's one of
+    /// that kind.
+    movies_link: Option<Route>,
+    shows_link: Option<Route>,
+    /// Films and shows not watched yet, in a random order, for the hero.
+    unwatched: Vec<BaseItemDto>,
 }
 
 async fn load(client: Client) -> jellyfin::Result<HomeData> {
-    let favorites = ItemsQuery {
-        include_item_types: vec![BaseItemKind::Movie, BaseItemKind::Series, BaseItemKind::Episode],
+    // The device's Home settings, read here rather than on the UI thread.
+    let settings = crate::config::Config::load().home;
+    // A few more than the hero takes, since it passes over what has no backdrop. The hero is a
+    // nicety: without them it has the Latest items alone.
+    let unwatched = ItemsQuery {
+        include_item_types: vec![BaseItemKind::Movie, BaseItemKind::Series],
         recursive: true,
-        filters: vec![ItemFilter::IsFavorite],
-        sort_by: vec![ItemSortBy::SortName],
+        filters: vec![ItemFilter::IsUnplayed],
+        sort_by: vec![ItemSortBy::Random],
         fields: FIELDS.to_vec(),
-        limit: Some(SHELF_LIMIT),
+        limit: Some(3 * HERO_ITEMS as u32),
         ..Default::default()
     };
-    // The user's Home settings are a nicety: without them, Home uses the defaults.
-    let settings = async {
-        let (user, prefs) = tokio::join!(
-            client.current_user(),
-            client.display_preferences("usersettings", "emby")
-        );
-        let latest_excludes = user
-            .inspect_err(|err| tracing::warn!("couldn't read the user's settings: {err}"))
-            .ok()
-            .and_then(|user| user.configuration)
-            .unwrap_or_default()
-            .latest_items_excludes;
-        let prefs = prefs
-            .inspect_err(|err| tracing::warn!("couldn't read the Home settings: {err}"))
-            .unwrap_or_default()
-            .custom_prefs;
-        Ok((home_sections(&prefs), latest_excludes))
+    let unwatched = async {
+        let items = client.items(&unwatched).await;
+        Ok(items
+            .inspect_err(|err| tracing::warn!("couldn't pick unwatched items for the hero: {err}"))
+            .map(|result| result.items)
+            .unwrap_or_default())
     };
-    let (views, resume, next_up, favorites, (sections, latest_excludes)) = tokio::try_join!(
+    let (views, resume, next_up, unwatched) = tokio::try_join!(
         client.user_views(),
         client.resume(SHELF_LIMIT, FIELDS),
         client.next_up(SHELF_LIMIT, FIELDS),
-        client.items(&favorites),
-        settings,
+        unwatched,
     )?;
-    // One request after another, so a server with many libraries isn't asked for all at once.
-    let mut latest = Vec::new();
-    for view in &views.items {
-        if matches!(
-            view.collection_type,
-            Some(CollectionType::Movies | CollectionType::TvShows)
-        ) && !latest_excludes.contains(&view.id)
-        {
-            let items = client.latest(&view.id, SHELF_LIMIT, FIELDS).await?;
-            if !items.is_empty() {
-                latest.push((view.clone(), items));
-            }
+    let (movies, movies_link) = latest(&client, &views.items, CollectionType::Movies, &settings).await?;
+    let (shows, shows_link) = latest(&client, &views.items, CollectionType::TvShows, &settings).await?;
+    let mut watching = resume.items;
+    for item in next_up.items {
+        if watching.iter().all(|other| other.id != item.id) {
+            watching.push(item);
         }
     }
     Ok(HomeData {
-        sections,
-        resume: resume.items,
-        next_up: next_up.items,
-        favorites: favorites.items,
-        latest,
+        watching,
+        movies,
+        shows,
+        movies_link,
+        shows_link,
+        unwatched,
     })
 }
 
-/// Where Spotlight's hero takes its item from.
+/// What's newest in the libraries of one `kind` that Settings → Home doesn't leave out: films by
+/// when they were added, shows by when an episode last was (so a show with a new episode comes
+/// back up as the show, never as that episode), and none already watched unless Settings says
+/// otherwise. Several libraries of a kind are asked one after another (so a server with many
+/// isn't asked for all at once) and merged by those dates. With one, the shelf's title opens it.
+async fn latest(
+    client: &Client,
+    views: &[BaseItemDto],
+    kind: CollectionType,
+    settings: &HomeSettings,
+) -> jellyfin::Result<(Vec<BaseItemDto>, Option<Route>)> {
+    let libraries: Vec<&BaseItemDto> = views
+        .iter()
+        .filter(|view| view.collection_type == Some(kind) && !settings.latest_hidden.contains(&view.id))
+        .collect();
+    let (item_kind, sort) = match kind {
+        CollectionType::Movies => (BaseItemKind::Movie, ItemSortBy::DateCreated),
+        _ => (BaseItemKind::Series, ItemSortBy::DateLastContentAdded),
+    };
+    let mut items = Vec::new();
+    for library in &libraries {
+        let query = ItemsQuery {
+            parent_id: Some(library.id.clone()),
+            include_item_types: vec![item_kind],
+            recursive: true,
+            filters: if settings.hide_watched_in_latest() {
+                vec![ItemFilter::IsUnplayed]
+            } else {
+                Vec::new()
+            },
+            sort_by: vec![sort],
+            sort_order: Some(SortOrder::Descending),
+            fields: LATEST_FIELDS.to_vec(),
+            limit: Some(SHELF_LIMIT),
+            ..Default::default()
+        };
+        items.extend(client.items(&query).await?.items);
+    }
+    if libraries.len() > 1 {
+        let added = |item: &BaseItemDto| {
+            item.date_last_media_added
+                .clone()
+                .or_else(|| item.date_created.clone())
+                .unwrap_or_default()
+        };
+        items.sort_by_key(|item| std::cmp::Reverse(added(item)));
+        items.truncate(SHELF_LIMIT as usize);
+    }
+    let link = match libraries.as_slice() {
+        [library] => Some(match Route::for_item(library) {
+            Route::Library {
+                id,
+                name,
+                collection_type,
+                ..
+            } => Route::Library {
+                id,
+                name,
+                collection_type,
+                newest_first: true,
+            },
+            route => route,
+        }),
+        _ => None,
+    };
+    Ok((items, link))
+}
+
+/// Where an item in the hero comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HeroFrom {
-    Resume,
-    NextUp,
-    Latest,
+    /// Latest Movies.
+    Movie,
+    /// Latest TV Shows.
+    Show,
+    /// A film or show not watched yet, picked at random.
+    Unwatched,
 }
 
-/// The item the hero shows, and where it came from: the first Continue Watching item, else Next
-/// Up's first, else the newest of the first Latest shelf. Nothing on a phone, which has no hero.
-fn hero_of(data: &HomeData, spotlight: bool) -> Option<(&BaseItemDto, HeroFrom)> {
+/// The items the hero takes turns with, up to [`HERO_ITEMS`]: one just added (a film, then a
+/// show, and so on), one not watched yet, and round again. What's under way and what's next have
+/// their own row; the hero is for something to start. It takes only what it can show well: an
+/// item with a backdrop (its own, or its show's), not a special (season 0), and not another of a
+/// show it already has. Nothing on a phone, which has no hero.
+fn hero_items(data: &HomeData, spotlight: bool) -> Vec<(&BaseItemDto, HeroFrom)> {
     if !spotlight {
-        return None;
+        return Vec::new();
     }
-    if let Some(item) = data.resume.first() {
-        return Some((item, HeroFrom::Resume));
+    let deepest = data.movies.len().max(data.shows.len());
+    let latest = (0..deepest).flat_map(|depth| {
+        let movie = data.movies.get(depth).map(|item| (item, HeroFrom::Movie));
+        let show = data.shows.get(depth).map(|item| (item, HeroFrom::Show));
+        movie.into_iter().chain(show)
+    });
+    let mut sources: [Box<dyn Iterator<Item = (&BaseItemDto, HeroFrom)>>; 2] = [
+        Box::new(latest),
+        Box::new(data.unwatched.iter().map(|item| (item, HeroFrom::Unwatched))),
+    ];
+    let show = |item: &BaseItemDto| item.series_id.clone().unwrap_or_else(|| item.id.clone());
+    let shows_well = |item: &BaseItemDto| {
+        let special =
+            item.parent_index_number == Some(0) || (item.kind == BaseItemKind::Season && item.index_number == Some(0));
+        item.backdrop_image().is_some() && !special
+    };
+    let mut chosen: Vec<(&BaseItemDto, HeroFrom)> = Vec::new();
+    let mut dry = [false; 2];
+    while chosen.len() < HERO_ITEMS && !dry.iter().all(|&dry| dry) {
+        for (source, dry) in sources.iter_mut().zip(dry.iter_mut()) {
+            if chosen.len() == HERO_ITEMS {
+                break;
+            }
+            let next =
+                source.find(|(item, _)| shows_well(item) && chosen.iter().all(|(other, _)| show(other) != show(item)));
+            match next {
+                Some(entry) => chosen.push(entry),
+                None => *dry = true,
+            }
+        }
     }
-    if let Some(item) = data.next_up.first() {
-        return Some((item, HeroFrom::NextUp));
-    }
-    let (_, items) = data.latest.first()?;
-    Some((items.first()?, HeroFrom::Latest))
+    chosen
 }
 
-/// One row of cards on the page, in display order.
+/// Whose turn it is in the hero, and since when.
+#[derive(Debug, Default)]
+struct HeroTurn {
+    index: usize,
+    /// When the shown item's turn began (egui's clock), or `None` while the turns wait.
+    started: Option<f64>,
+}
+
+impl HeroTurn {
+    /// Moves on to the next of `count` items once the turn is over, unless `waiting`, and asks
+    /// for the frame that's due: while the shown bar fills (with animations on), the one where
+    /// its fill reaches the next physical pixel, since a frame between two of those draws the
+    /// same bar (44 points over 10 s is a frame every 0.23 s at 100 %, 0.11 s at 200 %); else
+    /// the one at the turn's end. egui redraws the whole window on any frame, so asking for no
+    /// more than the bar can show is what keeps a turning hero cheap. Returns how far through
+    /// its turn the item is, or `None` while the turns wait (a wait starts the turn over).
+    fn tick(&mut self, ctx: &egui::Context, count: usize, waiting: bool) -> Option<f32> {
+        self.index %= count.max(1);
+        if count < 2 || waiting {
+            self.started = None;
+            return None;
+        }
+        let now = ctx.input(|input| input.time);
+        let mut elapsed = now - *self.started.get_or_insert(now);
+        if elapsed >= HERO_TURN {
+            self.index = (self.index + 1) % count;
+            self.started = Some(now);
+            elapsed = 0.;
+        }
+        let pixels = theme::animations(ctx).then(|| ctx.pixels_per_point());
+        ctx.request_repaint_after(Duration::from_secs_f64(next_frame(elapsed, pixels)));
+        Some((elapsed / HERO_TURN) as f32)
+    }
+
+    /// Shows the item at `index` now, with a full turn ahead of it.
+    fn show(&mut self, index: usize) {
+        self.index = index;
+        self.started = None;
+    }
+}
+
+/// How long until the hero needs its next frame, `elapsed` into a turn: the moment the shown
+/// bar's fill reaches its next physical pixel at `pixels_per_point` (`None` with animations
+/// off, when the bar doesn't fill), and never past the turn's end. At least a millisecond, so a
+/// frame landing right on a step doesn't ask for itself again at once.
+fn next_frame(elapsed: f64, pixels_per_point: Option<f32>) -> f64 {
+    let left = HERO_TURN - elapsed;
+    let next = match pixels_per_point {
+        Some(scale) => {
+            let pixel = HERO_TURN / f64::from(BAR_SHOWN_W * scale).max(1.);
+            ((elapsed / pixel).floor() + 1.) * pixel - elapsed
+        }
+        None => left,
+    };
+    // Not `clamp`: near the turn's end `left` is under the floor, which `clamp` panics on.
+    next.min(left).max(0.001)
+}
+
+/// One row of cards on the page.
 struct Shelf<'a> {
     id: ShelfId,
     title: String,
@@ -231,92 +393,86 @@ enum Cards {
 /// A shelf's identity, so each row keeps its own scroll position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum ShelfId {
-    Resume,
-    NextUp,
-    Favorites,
-    /// The shelf of the library at this index in `HomeData::latest`.
-    Latest(usize),
+    Watching,
+    Movies,
+    Shows,
 }
 
-/// The shelves in the user's section order. Favorites, which the web client has no section
-/// for, comes just before the Latest shelves, or last without them. Empty shelves are left out,
-/// so the cursor never stops on a row with nothing in it. *My Media* is left out in both
-/// layouts: the bar's tabs and the phone's bottom bar are the libraries.
-///
-/// In Spotlight the Continue Watching row leaves out the item the hero shows, and its cards are
-/// smaller and closer together, so four fit beside the hero's words.
-fn shelves(data: &HomeData, spotlight: bool) -> Vec<Shelf<'_>> {
-    let favorites = || {
-        row(
-            ShelfId::Favorites,
-            tr!("home-favorites"),
-            &data.favorites,
-            Cards::Poster,
-        )
-    };
-    let mut shelves = Vec::new();
-    for section in &data.sections {
-        match section {
-            // The libraries are the bar's tabs (and the phone's bottom bar): *My Media* would be
-            // a row of the same places.
-            HomeSection::MyMedia => {}
-            HomeSection::Resume => {
-                // The hero is the first item's own page: it doesn't need a card under itself.
-                let items = match data.resume.split_first() {
-                    Some((_, rest)) if spotlight => rest,
-                    _ => &data.resume[..],
-                };
-                let mut shelf = row(
-                    ShelfId::Resume,
-                    tr!("home-continue-watching"),
-                    items,
-                    if spotlight { Cards::Continue } else { Cards::Landscape },
-                );
-                if spotlight {
-                    shelf.scale = CONTINUE_SCALE;
-                    shelf.gap = CONTINUE_GAP;
-                }
-                shelves.push(shelf);
+/// A band of the page: one shelf across it, or two side by side, half the width each
+/// (Spotlight's Latest Movies and Latest TV Shows). The cursor walks a band as one row, so Right
+/// from the last film goes on to the first show.
+struct Band<'a> {
+    shelves: Vec<Shelf<'a>>,
+}
+
+impl Band<'_> {
+    fn len(&self) -> usize {
+        self.shelves.iter().map(|shelf| shelf.items.len()).sum()
+    }
+
+    /// The item at `index` along the band.
+    fn item(&self, mut index: usize) -> Option<&BaseItemDto> {
+        for shelf in &self.shelves {
+            if index < shelf.items.len() {
+                return shelf.items.get(index);
             }
-            HomeSection::NextUp => shelves.push(row(
-                ShelfId::NextUp,
-                tr!("home-next-up"),
-                &data.next_up,
-                Cards::Landscape,
-            )),
-            HomeSection::Latest => {
-                shelves.push(favorites());
-                shelves.extend(data.latest.iter().enumerate().map(|(i, (view, items))| {
-                    let mut shelf = row(
-                        ShelfId::Latest(i),
-                        tr!("home-latest", library = view.name.as_str()),
-                        items,
-                        Cards::Poster,
-                    );
-                    shelf.link = Some(match Route::for_item(view) {
-                        Route::Library {
-                            id,
-                            name,
-                            collection_type,
-                            ..
-                        } => Route::Library {
-                            id,
-                            name,
-                            collection_type,
-                            newest_first: true,
-                        },
-                        route => route,
-                    });
-                    shelf
-                }));
-            }
+            index -= shelf.items.len();
         }
+        None
     }
-    if !data.sections.contains(&HomeSection::Latest) {
-        shelves.push(favorites());
+}
+
+/// The page's bands: what you're watching (Continue Watching, then Next Up), then Latest Movies
+/// and Latest TV Shows, side by side in Spotlight and one under the other on a phone. Empty
+/// shelves are left out, so the cursor never stops on a row with nothing in it, and a Latest
+/// shelf without its partner takes the band's whole width. There's no *My Media* (the bar's tabs
+/// and the phone's bottom bar are the libraries) and no Favorites (it's a tab of its own).
+///
+/// In Spotlight the Continue Watching row's cards are smaller and closer together, so four fit
+/// beside the hero's words, and the Latest posters are smaller, so the band fits under it.
+fn bands(data: &HomeData, spotlight: bool) -> Vec<Band<'_>> {
+    let mut watching = row(
+        ShelfId::Watching,
+        tr!("home-continue-watching"),
+        &data.watching,
+        if spotlight { Cards::Continue } else { Cards::Landscape },
+    );
+    if spotlight {
+        watching.scale = CONTINUE_SCALE;
+        watching.gap = CONTINUE_GAP;
     }
-    shelves.retain(|shelf| !shelf.items.is_empty());
-    shelves
+    let latest = |id, title: String, items, link: &Option<Route>| {
+        let mut shelf = row(id, title, items, Cards::Poster);
+        shelf.link = link.clone();
+        if spotlight {
+            shelf.scale = LATEST_SCALE;
+            shelf.gap = LATEST_GAP;
+        }
+        shelf
+    };
+    let movies = latest(
+        ShelfId::Movies,
+        tr!("home-latest-movies"),
+        &data.movies,
+        &data.movies_link,
+    );
+    let shows = latest(ShelfId::Shows, tr!("home-latest-shows"), &data.shows, &data.shows_link);
+    let mut bands = vec![Band {
+        shelves: vec![watching],
+    }];
+    if spotlight {
+        bands.push(Band {
+            shelves: vec![movies, shows],
+        });
+    } else {
+        bands.push(Band { shelves: vec![movies] });
+        bands.push(Band { shelves: vec![shows] });
+    }
+    for band in &mut bands {
+        band.shelves.retain(|shelf| !shelf.items.is_empty());
+    }
+    bands.retain(|band| !band.shelves.is_empty());
+    bands
 }
 
 fn row<'a>(id: ShelfId, title: String, items: &'a [BaseItemDto], cards: Cards) -> Shelf<'a> {
@@ -343,6 +499,7 @@ pub struct HomePage {
     /// Whether the page is Spotlight's, with its hero and no *My Media*: everything but a
     /// phone in portrait. Set as the page draws, for the cursor's sections too.
     spotlight: bool,
+    hero: HeroTurn,
 }
 
 impl Default for HomePage {
@@ -354,6 +511,7 @@ impl Default for HomePage {
             cursor: Cursor::default(),
             add_to_playlist: None,
             spotlight: true,
+            hero: HeroTurn::default(),
         }
     }
 }
@@ -409,12 +567,20 @@ impl Page for HomePage {
                     self.loaded_at = None;
                 }
             }
-            // The same line shows whenever there's no shelf to draw, whether the server has no
-            // libraries or the user hid every section in the web client.
-            Load::Loaded(data) if hero_of(data, spotlight).is_none() && shelves(data, spotlight).is_empty() => {
+            // The same line shows whenever there's nothing to draw: the server has no libraries,
+            // or nothing in them yet.
+            Load::Loaded(data) if hero_items(data, spotlight).is_empty() && bands(data, spotlight).is_empty() => {
                 state::empty(ui, tr!("library-empty"));
             }
-            Load::Loaded(data) => show_page(ui, data, spotlight, &mut self.cursor, &mut self.add_to_playlist, cx),
+            Load::Loaded(data) => show_page(
+                ui,
+                data,
+                spotlight,
+                &mut self.hero,
+                &mut self.cursor,
+                &mut self.add_to_playlist,
+                cx,
+            ),
         }
 
         if let Some(dialog) = &mut self.add_to_playlist
@@ -434,24 +600,26 @@ struct Asked {
     menu: Option<(MenuAction, BaseItemDto)>,
 }
 
-/// The page's hero (in Spotlight) and shelves, then what they asked for.
+/// The page's hero (in Spotlight) and bands, then what they asked for.
 fn show_page(
     ui: &mut egui::Ui,
     data: &HomeData,
     spotlight: bool,
+    turn: &mut HeroTurn,
     cursor: &mut Cursor,
     dialog: &mut Option<AddToPlaylist>,
     cx: &mut PageCx,
 ) {
-    let rows = shelves(data, spotlight);
-    let hero_item = hero_of(data, spotlight);
-    // The hero's two actions are the cursor's first row, so the keyboard reaches Resume and
-    // Details as it does the cards.
-    let hero_section = hero_item.is_some();
+    let rows = bands(data, spotlight);
+    let hero = hero_items(data, spotlight);
+    // The hero's two actions and its bars are the cursor's first row, so the keyboard reaches
+    // Play and Details as it does the cards, and picks an item by its bar.
+    let hero_section = !hero.is_empty();
+    let size = HeroSize::for_window(ui.available_height());
     let mut asked = Asked::default();
     // A key moved the cursor this frame: the card scrolls itself into view inside its shelf, and
-    // the page scrolls to the whole shelf. The page's target has to wait until every shelf is
-    // drawn, because the next scroll area to finish takes it — which would otherwise be another
+    // the page scrolls to the whole band. The page's target has to wait until every band is
+    // drawn, because the next scroll area to finish takes it — which would otherwise be a
     // shelf's own row (a horizontal area, which ignores the vertical part).
     let moved = cursor.take_reveal();
     let selected = cursor.selected();
@@ -474,8 +642,8 @@ fn show_page(
                 bottom: PAGE_PADDING as i8,
             })
             .show(ui, |ui| {
-                if let Some((item, from)) = hero_item {
-                    show_hero(ui, data, item, from, moved, cursor, cx);
+                if hero_section {
+                    show_hero(ui, &hero, size, turn, moved, cursor, cx);
                 }
                 let downloads = &cx.services.downloads;
                 // A phone's shelves sit closer to its edges, their cards closer together.
@@ -487,21 +655,22 @@ fn show_page(
                 } else {
                     shelf::PADDING
                 };
-                for (index, row) in rows.iter().enumerate() {
+                let title_gap = if spotlight { SPOTLIGHT_TITLE_GAP } else { TITLE_GAP };
+                for (index, band) in rows.iter().enumerate() {
                     if index > 0 {
                         ui.add_space(SHELF_GAP);
                     }
                     // The hero's actions are the cursor's first section.
                     let section = if hero_section { index + 1 } else { index };
-                    let mut title_clicked = false;
-                    let gap = if compact { COMPACT_CARD_GAP } else { row.gap };
-                    let title_gap = if spotlight { SPOTLIGHT_TITLE_GAP } else { TITLE_GAP };
-                    let shelf = motion::enter(ui, ("shelf", row.id), motion::shelf_delay(index), |ui| {
+                    let mut opened = None;
+                    let mut draw = |ui: &mut egui::Ui, row: &Shelf, offset: usize| {
+                        let mut title_clicked = false;
+                        let gap = if compact { COMPACT_CARD_GAP } else { row.gap };
                         let body = |ui: &mut egui::Ui| {
                             cards(
                                 ui,
                                 row.items,
-                                section,
+                                (section, offset),
                                 row.cards,
                                 row.scale,
                                 moved,
@@ -521,16 +690,49 @@ fn show_page(
                                 title_gap,
                                 padding,
                                 body,
-                            )
+                            );
                         } else {
-                            shelf::shelf_with_gaps(ui, row.id, &row.title, gap, title_gap, padding, body)
+                            shelf::shelf_with_gaps(ui, row.id, &row.title, gap, title_gap, padding, body);
                         }
+                        if title_clicked {
+                            opened = row.link.clone();
+                        }
+                    };
+                    let rect = motion::enter(ui, ("band", index), motion::shelf_delay(index), |ui| {
+                        let top = ui.cursor().min;
+                        match band.shelves.as_slice() {
+                            [left, right] => {
+                                // Half the width each, a rule between them.
+                                let half = ui.available_width() / 2.;
+                                let response = ui.horizontal_top(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 0.;
+                                    let layout = egui::Layout::top_down(egui::Align::Min);
+                                    ui.allocate_ui_with_layout(egui::vec2(half, 0.), layout, |ui| {
+                                        ui.set_width(half);
+                                        draw(ui, left, 0);
+                                    });
+                                    ui.allocate_ui_with_layout(egui::vec2(half, 0.), layout, |ui| {
+                                        ui.set_width(half);
+                                        draw(ui, right, left.items.len());
+                                    });
+                                });
+                                let stroke = egui::Stroke::new(1., theme::tokens_of(ui).surface_border);
+                                let x = top.x + half;
+                                ui.painter().vline(x, response.response.rect.y_range(), stroke);
+                            }
+                            shelves => {
+                                for row in shelves {
+                                    draw(ui, row, 0);
+                                }
+                            }
+                        }
+                        egui::Rect::from_min_max(top, ui.min_rect().max)
                     });
-                    if title_clicked {
-                        asked.open = row.link.clone();
+                    if let Some(route) = opened {
+                        asked.open = Some(route);
                     }
                     if moved && selected.is_some_and(|position| position.section == section) {
-                        target = Some(shelf);
+                        target = Some(rect);
                     }
                 }
                 if let Some(rect) = target {
@@ -555,33 +757,40 @@ fn show_page(
     }
 }
 
-/// Spotlight's hero for `item`: its backdrop, its logo or name, the meta line and synopsis, then
-/// Resume (with the time left) and Details, and how far through it is. Its overline says where
-/// the item came from.
+/// Spotlight's hero for the item whose turn it is: its backdrop, its logo or name, the meta line
+/// and synopsis, then Play or Resume (with the time left) and Details, and how far through it
+/// is. There's no overline: it would move with the name's height and says little the picture
+/// doesn't. With more than one item, a bar per item at
+/// the bottom right ([`bars`]); the others' pictures load meanwhile, so a turn never waits for
+/// one.
 fn show_hero(
     ui: &mut egui::Ui,
-    data: &HomeData,
-    item: &BaseItemDto,
-    from: HeroFrom,
+    items: &[(&BaseItemDto, HeroFrom)],
+    size: HeroSize,
+    turn: &mut HeroTurn,
     moved: bool,
     cursor: &mut Cursor,
     cx: &mut PageCx,
 ) {
-    let overline = match from {
-        HeroFrom::Resume => tr!("home-continue-watching"),
-        HeroFrom::NextUp => tr!("home-next-up"),
-        HeroFrom::Latest => data
-            .latest
-            .first()
-            .map(|(view, _)| tr!("home-latest", library = view.name.as_str()))
-            .unwrap_or_default(),
-    };
+    // The turns wait while the pointer is on the hero above the row rising into it, the cursor
+    // is on its row, or the window is in the background.
+    let top = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(ui.available_width(), size.flow));
+    let ctx = ui.ctx().clone();
+    let waiting = ui.rect_contains_pointer(top)
+        || cursor.selected().is_some_and(|position| position.section == 0)
+        || !ctx.input(|input| input.viewport().focused.unwrap_or(true));
+    let through = turn.tick(&ctx, items.len(), waiting);
+    let (item, _) = items[turn.index];
+    // The next items first, so the one a turn brings is the first to be ready.
+    for offset in 1..items.len() {
+        hero::preload(&mut cx.services.images, items[(turn.index + offset) % items.len()].0);
+    }
     let progress = card::progress(item);
     let resume = resume_point(item).is_some();
     let action = play_action(item);
-    let mut build = Hero::new(item, HERO_H)
-        .flow(HERO_FLOW)
-        .overline(overline)
+    let mut build = Hero::new(item, size.height)
+        .flow(size.flow)
+        .actions_at(size.actions)
         .tail(hero::genres(item, 2));
     if let Some(fraction) = progress {
         build = build.progress(fraction);
@@ -597,11 +806,23 @@ fn show_hero(
                 asked.menu = Some((action, item.clone()));
             }
         }
-        if button::frosted(ui, ICON_INFO, &tr!("home-details"), details).clicked() {
+        // Details is the round button an item's page has for its toggles: named and tooltipped,
+        // so Play is the one word in the row.
+        let label = tr!("home-details");
+        if button::frosted_round(ui, ICON_INFO, &label, hero::HERO_ACTION, HERO_GLYPH, None, details).clicked() {
             asked.open = Some(Route::for_item(item));
         }
     });
-    if moved && (play || details) {
+    if items.len() > 1 {
+        let ringed = cursor
+            .selected()
+            .filter(|position| position.section == 0 && position.index >= 2)
+            .map(|position| position.index - 2);
+        if let Some(index) = bars(ui, out.rect, size, items, turn.index, through, ringed) {
+            turn.show(index);
+        }
+    }
+    if moved && cursor.selected().is_some_and(|position| position.section == 0) {
         crate::layout::reveal(ui, out.rect, None);
     }
     if let Some(route) = asked.open {
@@ -612,6 +833,57 @@ fn show_hero(
     }
 }
 
+/// The hero's bars, one per item, at its bottom right: the shown item's longer and filling with
+/// its turn (`through`; full while the turns wait), the others short. Each is a button named
+/// after its item; `ringed` is the one the cursor is on. Returns the one clicked.
+fn bars(
+    ui: &mut egui::Ui,
+    hero: egui::Rect,
+    size: HeroSize,
+    items: &[(&BaseItemDto, HeroFrom)],
+    shown: usize,
+    through: Option<f32>,
+    ringed: Option<usize>,
+) -> Option<usize> {
+    let width = (items.len() - 1) as f32 * (BAR_W + BAR_GAP) + BAR_SHOWN_W;
+    let y = hero.top() + size.actions + hero::HERO_ACTION / 2.;
+    let mut x = hero.right() - hero::WORDS_X - width;
+    let mut clicked = None;
+    for (index, (item, _)) in items.iter().enumerate() {
+        let is_shown = index == shown;
+        let w = if is_shown { BAR_SHOWN_W } else { BAR_W };
+        let bar = egui::Rect::from_min_size(egui::pos2(x, y - BAR_H / 2.), egui::vec2(w, BAR_H));
+        let hit = egui::Rect::from_center_size(bar.center(), egui::vec2(w + BAR_GAP, BAR_HIT_H));
+        let response = ui.interact(hit, ui.scope_id().with(("hero_bar", index)), egui::Sense::CLICK);
+        let title = item.series_name.clone().unwrap_or_else(|| item.name.clone());
+        let name = tr!("home-hero-show", name = title.as_str());
+        response.widget_info(|| egui::WidgetInfo::selected(egui::accesskit::Role::Button, true, is_shown, &name));
+        let response = response.on_hover_text(title);
+        if is_shown {
+            progress::paint(
+                ui,
+                bar,
+                through.unwrap_or(1.),
+                progress::PICTURE_TRACK,
+                over_video::BRAND,
+            );
+        } else {
+            let alpha = if response.hovered() { 235 } else { 150 };
+            let radius = egui::CornerRadius::same((BAR_H / 2.).round() as u8);
+            ui.painter()
+                .rect_filled(bar, radius, egui::Color32::from_white_alpha(alpha));
+        }
+        if ringed == Some(index) {
+            focus::ring(ui, bar, BAR_H / 2., focus::Place::Outside);
+        }
+        if response.clicked() {
+            clicked = Some(index);
+        }
+        x += w + BAR_GAP;
+    }
+    clicked
+}
+
 /// What a card's menu asked for: the services play it or mark it, and *Add to playlist…* opens
 /// the dialog, which this page then keeps until it's done.
 fn act(action: MenuAction, item: &BaseItemDto, dialog: &mut Option<AddToPlaylist>, cx: &mut PageCx) {
@@ -620,15 +892,15 @@ fn act(action: MenuAction, item: &BaseItemDto, dialog: &mut Option<AddToPlaylist
     }
 }
 
-/// One shelf's cards (the libraries' tiles in *My Media*), in the cursor's section: a click (or
-/// Enter) opens the item's page, the play button in its middle plays it, and a right-click opens
-/// its menu. `scale` sizes the cards. `moved` says a key moved the cursor this frame, so the
-/// selected card scrolls into view inside its shelf.
+/// One shelf's cards, in the cursor's section from the given index on (a band's second shelf
+/// goes on from its first): a click (or Enter) opens the item's page, the play button in its
+/// middle plays it, and a right-click opens its menu. `scale` sizes the cards. `moved` says a
+/// key moved the cursor this frame, so the selected card scrolls into view inside its shelf.
 #[allow(clippy::too_many_arguments)]
 fn cards(
     ui: &mut egui::Ui,
     items: &[BaseItemDto],
-    section: usize,
+    (section, offset): (usize, usize),
     kind: Cards,
     scale: f32,
     moved: bool,
@@ -638,7 +910,7 @@ fn cards(
     asked: &mut Asked,
 ) {
     for (index, item) in items.iter().enumerate() {
-        let selected = cursor.is_selected(section, index);
+        let selected = cursor.is_selected(section, offset + index);
         let response = match kind {
             Cards::Landscape => card::landscape_scaled(ui, images, item, scale, selected),
             Cards::Continue => card::landscape_left(ui, images, item, scale, selected),
@@ -682,17 +954,18 @@ impl Browse for HomePage {
         &mut self.cursor
     }
 
-    /// The hero's actions, then one row per shelf.
+    /// The hero's actions and its bars (with more than one item), then one row per band.
     fn sections(&self) -> Vec<Section> {
         match &self.data {
             Load::Loaded(data) => {
-                let hero = hero_of(data, self.spotlight).is_some();
-                let mut sections: Vec<Section> = if hero { vec![Section::row(2)] } else { Vec::new() };
-                sections.extend(
-                    shelves(data, self.spotlight)
-                        .iter()
-                        .map(|shelf| Section::row(shelf.items.len())),
-                );
+                let hero = hero_items(data, self.spotlight).len();
+                let bars = if hero > 1 { hero } else { 0 };
+                let mut sections: Vec<Section> = if hero > 0 {
+                    vec![Section::row(2 + bars)]
+                } else {
+                    Vec::new()
+                };
+                sections.extend(bands(data, self.spotlight).iter().map(|band| Section::row(band.len())));
                 sections
             }
             _ => Vec::new(),
@@ -703,23 +976,24 @@ impl Browse for HomePage {
         let Load::Loaded(data) = &self.data else {
             return;
         };
-        let hero = hero_of(data, self.spotlight);
-        let offset = usize::from(hero.is_some());
-        if let Some((item, _)) = hero
-            && position.section == 0
-        {
-            if position.index == 0 {
-                if let Some(action) = play_action(item) {
-                    cx.services.carry_out(action, item);
+        let hero = hero_items(data, self.spotlight);
+        let offset = usize::from(!hero.is_empty());
+        if !hero.is_empty() && position.section == 0 {
+            let (item, _) = hero[self.hero.index % hero.len()];
+            match position.index {
+                0 => {
+                    if let Some(action) = play_action(item) {
+                        cx.services.carry_out(action, item);
+                    }
                 }
-            } else {
-                cx.nav.push(NavRequest::Push(Route::for_item(item)));
+                1 => cx.nav.push(NavRequest::Push(Route::for_item(item))),
+                bar => self.hero.show(bar - 2),
             }
             return;
         }
-        if let Some(item) = shelves(data, self.spotlight)
+        if let Some(item) = bands(data, self.spotlight)
             .get(position.section.saturating_sub(offset))
-            .and_then(|shelf| shelf.items.get(position.index))
+            .and_then(|band| band.item(position.index))
         {
             cx.nav.push(NavRequest::Push(Route::for_item(item)));
         }
@@ -728,139 +1002,149 @@ impl Browse for HomePage {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
     use jellyfin::models::BaseItemDto;
 
-    use super::{HomeData, HomeSection, ShelfId, hero_of, home_sections, shelves};
+    use super::{HERO_TURN, HeroFrom, HeroSize, HomeData, ShelfId, bands, hero_items, next_frame};
 
     fn item(id: &str) -> BaseItemDto {
         serde_json::from_value(serde_json::json!({ "Id": id, "Name": id, "Type": "Movie" })).expect("item")
     }
 
-    fn data(sections: Vec<HomeSection>) -> HomeData {
+    fn with_backdrop(id: &str) -> BaseItemDto {
+        let mut item = item(id);
+        item.backdrop_image_tags = vec!["tag".into()];
+        item
+    }
+
+    fn data() -> HomeData {
         HomeData {
-            sections,
-            resume: vec![item("resume")],
-            next_up: vec![item("next")],
-            favorites: vec![item("favorite")],
-            latest: vec![(item("movies"), vec![item("latest")])],
+            watching: vec![item("resume"), item("next")],
+            movies: vec![item("film")],
+            shows: vec![item("show")],
+            movies_link: None,
+            shows_link: None,
+            unwatched: Vec::new(),
         }
     }
 
-    fn shown(data: &HomeData, spotlight: bool) -> Vec<(ShelfId, String)> {
-        shelves(data, spotlight)
-            .into_iter()
-            .map(|shelf| (shelf.id, shelf.title))
+    /// Each band's shelves, by id.
+    fn shown(data: &HomeData, spotlight: bool) -> Vec<Vec<ShelfId>> {
+        bands(data, spotlight)
+            .iter()
+            .map(|band| band.shelves.iter().map(|shelf| shelf.id).collect())
             .collect()
     }
 
-    fn name(id: ShelfId, title: &str) -> (ShelfId, String) {
-        (id, title.to_owned())
-    }
-
+    /// Spotlight has what you're watching, then Latest Movies and Latest TV Shows side by side; a
+    /// phone stacks them.
     #[test]
-    fn default_home_sections() {
-        let sections = home_sections(&HashMap::new());
-        assert_eq!(
-            sections,
-            [
-                HomeSection::MyMedia,
-                HomeSection::Resume,
-                HomeSection::NextUp,
-                HomeSection::Latest
-            ]
-        );
-    }
-
-    #[test]
-    fn the_users_order_with_hidden_and_unknown_sections() {
-        let prefs: HashMap<String, String> = [
-            ("homesection0", "nextup"),
-            ("homesection1", "livetv"),
-            ("homesection2", "librarybuttons"),
-            ("homesection3", "none"),
-            ("homesection4", "nextup"),
-            ("homesection5", "none"),
-            ("homesection6", "none"),
-        ]
-        .into_iter()
-        .map(|(k, v)| (k.to_owned(), v.to_owned()))
-        .collect();
-        // Slots 7–9 default to none: no Continue Watching and no Latest.
-        assert_eq!(home_sections(&prefs), [HomeSection::NextUp, HomeSection::MyMedia]);
-    }
-
-    #[test]
-    fn favorites_go_just_before_the_latest_shelves() {
-        let data = data(home_sections(&HashMap::new()));
-        assert_eq!(
-            shown(&data, false),
-            [
-                name(ShelfId::Resume, "Continue Watching"),
-                name(ShelfId::NextUp, "Next Up"),
-                name(ShelfId::Favorites, "Favorites"),
-                name(ShelfId::Latest(0), "Latest movies"),
-            ]
-        );
-    }
-
-    #[test]
-    fn favorites_go_last_without_latest() {
-        let data = data(vec![HomeSection::NextUp, HomeSection::MyMedia]);
-        assert_eq!(
-            shown(&data, false),
-            [name(ShelfId::NextUp, "Next Up"), name(ShelfId::Favorites, "Favorites")]
-        );
-    }
-
-    #[test]
-    fn empty_shelves_are_left_out() {
-        let mut data = data(vec![HomeSection::Resume]);
-        data.resume.clear();
-        data.favorites.clear();
-        data.latest.clear();
-        assert!(shown(&data, false).is_empty());
-    }
-
-    /// Spotlight has no *My Media* (the tabs are the libraries), and its hero takes the first
-    /// Continue Watching item, which its own row then leaves out.
-    #[test]
-    fn spotlight_has_no_my_media_and_the_hero_leads() {
-        let mut data = data(home_sections(&HashMap::new()));
-        // Two resume items: the hero takes the first and the row under it has the second.
-        data.resume.push(item("resume-2"));
+    fn the_bands() {
+        let data = data();
         assert_eq!(
             shown(&data, true),
+            [vec![ShelfId::Watching], vec![ShelfId::Movies, ShelfId::Shows]]
+        );
+        assert_eq!(
+            shown(&data, false),
+            [vec![ShelfId::Watching], vec![ShelfId::Movies], vec![ShelfId::Shows]]
+        );
+    }
+
+    /// An empty shelf is left out: its partner takes the band, and a band with neither goes.
+    #[test]
+    fn empty_shelves_are_left_out() {
+        let mut data = data();
+        data.shows.clear();
+        assert_eq!(shown(&data, true), [vec![ShelfId::Watching], vec![ShelfId::Movies]]);
+        data.movies.clear();
+        data.watching.clear();
+        assert!(shown(&data, true).is_empty());
+    }
+
+    /// The cursor walks the Latest band as one row: the films, then the shows.
+    #[test]
+    fn a_band_is_one_row() {
+        let mut data = data();
+        data.movies.push(item("film-2"));
+        let bands = bands(&data, true);
+        let latest = &bands[1];
+        assert_eq!(latest.len(), 3);
+        let ids: Vec<&str> = (0..3)
+            .filter_map(|index| latest.item(index))
+            .map(|item| item.id.as_str())
+            .collect();
+        assert_eq!(ids, ["film", "film-2", "show"]);
+        assert!(latest.item(3).is_none());
+    }
+
+    /// The hero takes turns between what was just added (a film, then a show) and what hasn't
+    /// been watched, five at most, passing over what it can't show well: no backdrop, a special,
+    /// another of a show it already has. Continue Watching and Next Up stay in their row.
+    #[test]
+    fn the_hero_takes_turns_with_new_and_unwatched() {
+        let mut data = data();
+        data.watching = vec![with_backdrop("resume")];
+        let mut special = with_backdrop("special");
+        special.parent_index_number = Some(0);
+        let mut same_show = with_backdrop("show-again");
+        same_show.series_id = Some("show".into());
+        data.movies = vec![with_backdrop("film-1"), item("no-backdrop"), with_backdrop("film-2")];
+        data.shows = vec![special, with_backdrop("show")];
+        data.unwatched = vec![same_show, with_backdrop("film-1"), with_backdrop("old-film")];
+        let chosen: Vec<(&str, HeroFrom)> = hero_items(&data, true)
+            .into_iter()
+            .map(|(item, from)| (item.id.as_str(), from))
+            .collect();
+        assert_eq!(
+            chosen,
             [
-                name(ShelfId::Resume, "Continue Watching"),
-                name(ShelfId::NextUp, "Next Up"),
-                name(ShelfId::Favorites, "Favorites"),
-                name(ShelfId::Latest(0), "Latest movies"),
+                ("film-1", HeroFrom::Movie),
+                ("show-again", HeroFrom::Unwatched),
+                ("film-2", HeroFrom::Movie),
+                ("old-film", HeroFrom::Unwatched),
             ]
         );
-        let (item, from) = hero_of(&data, true).expect("a hero");
-        assert_eq!(item.id, "resume");
-        assert_eq!(from, super::HeroFrom::Resume);
-        // The row under the hero doesn't repeat it: no shelf has the item's id.
-        let mut rows = shelves(&data, true);
-        let row = rows.remove(0);
-        assert_eq!(row.items.len(), 1);
-        assert_eq!(row.items[0].id, "resume-2");
     }
 
     #[test]
-    fn the_hero_falls_back_to_next_up_then_latest() {
-        let mut data = data(home_sections(&HashMap::new()));
-        data.resume.clear();
-        let (item, from) = hero_of(&data, true).expect("a hero");
-        assert_eq!(item.id, "next");
-        assert_eq!(from, super::HeroFrom::NextUp);
-        data.next_up.clear();
-        let (item, from) = hero_of(&data, true).expect("a hero");
-        assert_eq!(item.id, "latest");
-        assert_eq!(from, super::HeroFrom::Latest);
+    fn nothing_to_show_no_hero() {
+        let mut data = data();
+        data.unwatched = vec![item("no-backdrop-either")];
+        assert!(hero_items(&data, true).is_empty(), "nothing it can show");
+        data.movies.clear();
+        data.shows.clear();
+        data.unwatched = vec![with_backdrop("film")];
+        assert_eq!(hero_items(&data, true).len(), 1, "the unwatched alone");
         // A phone has no hero.
-        assert!(hero_of(&data, false).is_none());
+        assert!(hero_items(&data, false).is_empty());
+    }
+
+    /// The hero gives the window's height over what goes under it, between its limits, and its
+    /// buttons keep their place above its flow.
+    #[test]
+    fn the_hero_fits_the_window() {
+        let at_900 = HeroSize::for_window(900.);
+        assert_eq!(at_900.flow, 330.);
+        assert_eq!(at_900.actions, 250.);
+        assert_eq!(at_900.height, 456.);
+        assert_eq!(HeroSize::for_window(1400.).flow, 394.);
+        assert_eq!(HeroSize::for_window(600.).flow, 280.);
+    }
+
+    /// The hero's next frame is the bar's next pixel, cut at the turn's end, and never zero or
+    /// a panic, even in the turn's last instant.
+    #[test]
+    fn the_heros_next_frame() {
+        // 44 points over 10 s at 100 %: a pixel every 10 / 44 s.
+        let pixel = HERO_TURN / 44.;
+        assert!((next_frame(0., Some(1.)) - pixel).abs() < 1e-9);
+        assert!((next_frame(pixel / 2., Some(1.)) - pixel / 2.).abs() < 1e-9);
+        // At 200 % twice as often.
+        assert!((next_frame(0., Some(2.)) - pixel / 2.).abs() < 1e-9);
+        // Animations off: the turn's end.
+        assert!((next_frame(4., None) - 6.).abs() < 1e-9);
+        // The last instant of a turn, where the floor is past the end.
+        assert_eq!(next_frame(HERO_TURN - 0.0006, Some(1.)), 0.001);
+        assert_eq!(next_frame(HERO_TURN - 0.0006, None), 0.001);
     }
 }

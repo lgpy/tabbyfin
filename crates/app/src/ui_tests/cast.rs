@@ -1288,7 +1288,7 @@ fn bar_label(movie: &BaseItemDto) -> String {
 /// there and so is the panel's card.
 fn cast_and_leave(harness: &mut Harness<'static, ShellRun>) -> BaseItemDto {
     super::step_until(harness, "Home's shelves", |harness| {
-        harness.query_by_role_and_label(Role::Button, "Resume").is_some()
+        harness.query_all_by_label("Continue Watching").next().is_some()
     });
     harness.state_mut().services().start_cast("fake-tv");
     super::step_until(harness, "the receiver to connect", |harness| {

@@ -291,6 +291,10 @@ pub struct BaseItemDto {
     pub taglines: Vec<String>,
     pub production_year: Option<i32>,
     pub premiere_date: Option<String>,
+    /// When the item was added to the library (`fields=DateCreated`), as the server writes it.
+    pub date_created: Option<String>,
+    /// A show's or folder's: when an item was last added under it.
+    pub date_last_media_added: Option<String>,
     pub official_rating: Option<String>,
     pub community_rating: Option<f32>,
     pub run_time_ticks: Option<Ticks>,
@@ -695,6 +699,7 @@ wire_enum!(ItemSortBy {
     Default = "Default",
     SortName = "SortName",
     DateCreated = "DateCreated",
+    DateLastContentAdded = "DateLastContentAdded",
     DatePlayed = "DatePlayed",
     PremiereDate = "PremiereDate",
     ProductionYear = "ProductionYear",
