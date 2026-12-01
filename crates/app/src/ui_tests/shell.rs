@@ -96,6 +96,26 @@ impl Bar {
         Self { harness }
     }
 
+    /// A shell with the animations setting on, as the app's default has it, stepping a 60 fps
+    /// frame at a time so a fade takes the frames it would.
+    fn animated(server: &FixtureServer) -> Self {
+        let run = ShellRun {
+            session: Some(session(server)),
+            offline: false,
+            services: None,
+            shell: None,
+            keys: Vec::new(),
+        };
+        let mut harness = crate::ui_tests::harness_builder(WINDOW)
+            .with_step_dt(1. / 60.)
+            .build_ui_state(|ui, run: &mut ShellRun| run.show(ui), run);
+        harness
+            .ctx
+            .global_style_mut(|style| style.animation_time = egui::Style::default().animation_time);
+        harness.step();
+        Self { harness }
+    }
+
     fn press(&mut self, key: Key) {
         self.press_modifiers(Modifiers::NONE, key);
     }
@@ -289,6 +309,47 @@ fn a_library_tab_opens_its_page() {
     );
     // Back appears once there's a page to go back to, and the Home tab returns.
     assert!(bar.harness.query_by_label("Back").is_some());
+}
+
+/// With the animations on, the tab being left fades out before the new tab's page comes in:
+/// Home is still drawn for the frames after the click, then gone, and the library is open.
+#[test]
+fn a_tab_switch_fades_the_tab_it_left_out_first() {
+    let _config = config_dir("shell-tab-turn");
+    let server = home_server();
+    let mut bar = Bar::animated(&server);
+    bar.step_until("Home's hero", |harness| {
+        harness.query_by_role_and_label(Role::Button, "Details").is_some()
+    });
+    let library = libraries()[0].clone();
+    bar.harness.get_by_role_and_label(Role::Tab, &library).click();
+    bar.step_until("the switch", |harness| {
+        harness
+            .get_by_role_and_label(Role::Tab, &library)
+            .accesskit_node()
+            .toggled()
+            == Some(Toggled::True)
+    });
+    // The tab has switched, and for the next frames Home is still drawn as it fades, drifting
+    // left, away from the tab picked on its right.
+    let details = |bar: &Bar| {
+        bar.harness
+            .query_by_role_and_label(Role::Button, "Details")
+            .map(|node| node.rect().left())
+    };
+    let at_rest = details(&bar).expect("Home is still drawn the frame of the switch");
+    bar.step();
+    bar.step();
+    bar.step();
+    let drifted = details(&bar).expect("Home fades out rather than vanishing");
+    assert!(
+        drifted < at_rest,
+        "Home drifts left as it goes: {drifted} from {at_rest}"
+    );
+    bar.step_until("Home to fade out and the library to open", |harness| {
+        harness.query_by_role_and_label(Role::Button, "Details").is_none()
+            && harness.query_by_role_and_label(Role::ComboBox, "Sort").is_some()
+    });
 }
 
 /// The arrows move along the bar and stop at either end: Left on the first tab stays there, and

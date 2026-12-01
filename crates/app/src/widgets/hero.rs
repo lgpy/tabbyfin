@@ -27,6 +27,7 @@ use jellyfin::models::{BaseItemDto, BaseItemKind, ImageType, MediaSourceInfo};
 
 use crate::i18n::tr;
 use crate::images::ImageCache;
+use crate::motion;
 use crate::theme::{self, text};
 use crate::widgets::text::{episode_label, runtime_text};
 use crate::widgets::{backdrop, image, progress, round_button};
@@ -101,6 +102,9 @@ pub struct Hero<'a> {
     /// rather than down from [`WORDS_TOP`]: Home's hero changes items under the pointer, and its
     /// buttons stay put.
     actions_at: Option<f32>,
+    /// The item the hero is turning from, and when the turn began: the picture crossfades from
+    /// it and the new item's words rise and fade in.
+    turning: Option<(&'a BaseItemDto, f64)>,
 }
 
 /// A hero drawn on a page: its rectangle (all of it, past the flow when the next row rises into
@@ -132,6 +136,7 @@ impl<'a> Hero<'a> {
             fade: None,
             progress: None,
             actions_at: None,
+            turning: None,
         }
     }
 
@@ -226,11 +231,22 @@ impl<'a> Hero<'a> {
         self
     }
 
+    /// The item the hero is turning from, and when the turn began (egui's clock): the picture
+    /// crossfades from `from`'s over [`motion::CROSSFADE`], and the new item's words rise and
+    /// fade in over [`motion::ENTER`]. The new item's buttons take clicks from the first frame.
+    /// With animations off the hero is drawn at its end state, as a hard cut.
+    pub fn turning(mut self, from: &'a BaseItemDto, since: f64) -> Self {
+        self.turning = Some((from, since));
+        self
+    }
+
     /// Draws the hero at the top of `ui`, taking its flow, and hands `actions` a `Ui` on the row
     /// under the synopsis (a horizontal layout [`HERO_ACTION`] tall). Returns the hero's
     /// rectangle.
     pub fn show(self, ui: &mut Ui, images: &mut ImageCache, actions: impl FnOnce(&mut Ui)) -> Shown {
         let tokens = theme::tokens_of(ui);
+        let ctx = ui.ctx().clone();
+        let now = ctx.input(|input| input.time);
         let width = ui.available_width();
         let flow = self.flow.unwrap_or(self.height);
         let (space, _) = ui.allocate_exact_size(vec2(width, flow), Sense::hover());
@@ -239,101 +255,126 @@ impl<'a> Hero<'a> {
         let art = self.picture.unwrap_or(self.item);
         let shapes = picture(ui, images, rect, art, fade);
         ui.painter().extend(shapes);
+        // A turn from the item before this one: its picture fades out over this one, and the
+        // words below rise and fade in.
+        let turning = self
+            .turning
+            .filter(|(_, since)| theme::animations(&ctx) && now - since < motion::CROSSFADE);
+        if let Some((from, since)) = turning {
+            let old = picture(ui, images, rect, from, fade);
+            let mut painter = ui.painter().clone();
+            painter.multiply_opacity(1. - motion::moved(since, now, motion::CROSSFADE));
+            painter.extend(old);
+            ctx.request_repaint();
+        }
+        let (words_alpha, lift) = match turning {
+            Some((_, since)) => {
+                let t = motion::progress(since, now, 0., motion::ENTER);
+                (t, motion::LIFT * (1. - t))
+            }
+            None => (1., 0.),
+        };
+        if words_alpha < 1. {
+            ctx.request_repaint();
+        }
 
         let left = rect.left() + WORDS_X;
         // What's left of the line beside the words' 40-point margin either side: a long name or
         // synopsis wraps or ends in an ellipsis inside the window rather than running past it.
         let words_w = (rect.right() - left - WORDS_X).max(1.);
-        let mut y = rect.top() + WORDS_TOP;
-        if let Some(actions) = self.actions_at {
-            y = y.max(rect.top() + actions - self.words_height(ui, images, words_w));
-        }
-        let mut overline = None;
-        if let Some(text) = &self.overline {
-            let label = text.to_uppercase();
-            if self.overline_link {
-                overline = Some(link(
+        let (overline, bottom) = motion::faded(ui, words_alpha, |ui| {
+            let mut y = rect.top() + WORDS_TOP + lift;
+            if let Some(actions) = self.actions_at {
+                y = y.max(rect.top() + actions - self.words_height(ui, images, words_w) + lift);
+            }
+            let mut overline = None;
+            if let Some(text) = &self.overline {
+                let label = text.to_uppercase();
+                if self.overline_link {
+                    overline = Some(link(
+                        ui,
+                        pos2(left, y),
+                        &label,
+                        text,
+                        text::font(ui, "xs"),
+                        tokens.brand,
+                    ));
+                } else {
+                    let rect = line(ui, pos2(left, y), &label, text::font(ui, "xs"), tokens.brand);
+                    painted_label(ui, rect, text, "hero overline");
+                }
+                y += ui.fonts_mut(|fonts| fonts.row_height(&text::font(ui, "xs"))) + 4.;
+            }
+            y = self.name(ui, images, pos2(left - 2., y), tokens, words_w);
+            let (meta, spoken) = meta_line(
+                ui,
+                pos2(left, y),
+                self.item,
+                self.runtime,
+                self.tail.as_deref(),
+                self.name_text.is_some(),
+                self.plain_meta,
+                tokens,
+            );
+            if !spoken.is_empty() {
+                painted_label(ui, meta, &spoken, "hero meta");
+            }
+            y = meta.bottom() + 10.;
+            if self.tagline
+                && let Some(tagline) = self.item.taglines.first()
+            {
+                y = paragraph(
                     ui,
                     pos2(left, y),
-                    &label,
-                    text,
-                    text::font(ui, "xs"),
-                    tokens.brand,
-                ));
-            } else {
-                let rect = line(ui, pos2(left, y), &label, text::font(ui, "xs"), tokens.brand);
-                painted_label(ui, rect, text, "hero overline");
+                    tagline,
+                    text::font(ui, "base"),
+                    tokens.ink_muted,
+                    words_w.min(OVERVIEW_W),
+                    1,
+                )
+                .bottom()
+                    + 8.;
             }
-            y += ui.fonts_mut(|fonts| fonts.row_height(&text::font(ui, "xs"))) + 4.;
-        }
-        y = self.name(ui, images, pos2(left - 2., y), tokens, words_w);
-        let (meta, spoken) = meta_line(
-            ui,
-            pos2(left, y),
-            self.item,
-            self.runtime,
-            self.tail.as_deref(),
-            self.name_text.is_some(),
-            self.plain_meta,
-            tokens,
-        );
-        if !spoken.is_empty() {
-            painted_label(ui, meta, &spoken, "hero meta");
-        }
-        y = meta.bottom() + 10.;
-        if self.tagline
-            && let Some(tagline) = self.item.taglines.first()
-        {
-            y = paragraph(
-                ui,
-                pos2(left, y),
-                tagline,
-                text::font(ui, "base"),
-                tokens.ink_muted,
-                words_w.min(OVERVIEW_W),
-                1,
-            )
-            .bottom()
-                + 8.;
-        }
-        let overview = self.item.overview.as_deref().unwrap_or_default();
-        if self.overview_lines > 0 && !overview.is_empty() {
-            let rect = paragraph(
-                ui,
-                pos2(left, y),
-                overview,
-                text::font(ui, "base"),
-                tokens.ink,
-                words_w.min(OVERVIEW_W),
-                self.overview_lines,
+            let overview = self.item.overview.as_deref().unwrap_or_default();
+            if self.overview_lines > 0 && !overview.is_empty() {
+                let rect = paragraph(
+                    ui,
+                    pos2(left, y),
+                    overview,
+                    text::font(ui, "base"),
+                    tokens.ink,
+                    words_w.min(OVERVIEW_W),
+                    self.overview_lines,
+                );
+                painted_label(ui, rect, overview, "hero overview");
+                y = rect.bottom() + 16.;
+            }
+            let row = Rect::from_min_size(pos2(left, y), vec2(width - 2. * WORDS_X, HERO_ACTION));
+            ui.scope_builder(
+                UiBuilder::new()
+                    .max_rect(row)
+                    .layout(Layout::left_to_right(Align::Center)),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 12.;
+                    actions(ui);
+                },
             );
-            painted_label(ui, rect, overview, "hero overview");
-            y = rect.bottom() + 16.;
-        }
-        let row = Rect::from_min_size(pos2(left, y), vec2(width - 2. * WORDS_X, HERO_ACTION));
-        ui.scope_builder(
-            UiBuilder::new()
-                .max_rect(row)
-                .layout(Layout::left_to_right(Align::Center)),
-            |ui| {
-                ui.spacing_mut().item_spacing.x = 12.;
-                actions(ui);
-            },
-        );
-        if let Some(fraction) = self.progress {
-            let bar = Rect::from_min_size(
-                pos2(left, y + HERO_ACTION + PROGRESS_BELOW),
-                vec2(PROGRESS_W, PROGRESS_H),
-            );
-            progress::paint(ui, bar, fraction, progress::PICTURE_TRACK, tokens.brand);
-        }
-        // The page goes on from under the hero: at the end of its flow, or past it where the words
-        // and the progress bar took more room (a larger text size), so the next row's title never
-        // runs into the hero's own.
-        let bottom = match self.progress {
-            Some(_) => y + HERO_ACTION + PROGRESS_BELOW + PROGRESS_H,
-            None => y + HERO_ACTION,
-        };
+            if let Some(fraction) = self.progress {
+                let bar = Rect::from_min_size(
+                    pos2(left, y + HERO_ACTION + PROGRESS_BELOW),
+                    vec2(PROGRESS_W, PROGRESS_H),
+                );
+                progress::paint(ui, bar, fraction, progress::PICTURE_TRACK, tokens.brand);
+            }
+            // The page goes on from under the hero: at the end of its flow, or past it where the
+            // words and the progress bar took more room (a larger text size), so the next row's
+            // title never runs into the hero's own.
+            let bottom = match self.progress {
+                Some(_) => y + HERO_ACTION + PROGRESS_BELOW + PROGRESS_H,
+                None => y + HERO_ACTION,
+            };
+            (overline, bottom)
+        });
         let cursor = ui.cursor().min.y;
         let end = cursor.max(bottom).max(rect.top() + flow);
         if end > cursor {

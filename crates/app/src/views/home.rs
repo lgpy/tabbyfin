@@ -316,6 +316,10 @@ struct HeroTurn {
     index: usize,
     /// When the shown item's turn began (egui's clock), or `None` while the turns wait.
     started: Option<f64>,
+    /// The item on show, and the one it turned from with when: a turn crossfades the picture and
+    /// brings the new item's words in, then is forgotten once that's over.
+    shown: Option<BaseItemDto>,
+    turning: Option<(BaseItemDto, f64)>,
 }
 
 impl HeroTurn {
@@ -348,6 +352,23 @@ impl HeroTurn {
     fn show(&mut self, index: usize) {
         self.index = index;
         self.started = None;
+    }
+
+    /// Notes the item on show, and returns the one the hero is turning from with when it started,
+    /// while that lasts: the picture crossfades from it and the new item's words rise in, whether
+    /// the turn was the timer's or a bar's.
+    fn crossfade(&mut self, item: &BaseItemDto, now: f64) -> Option<(&BaseItemDto, f64)> {
+        if self.shown.as_ref().is_none_or(|shown| shown.id != item.id) {
+            self.turning = self.shown.replace(item.clone()).map(|shown| (shown, now));
+        }
+        if self
+            .turning
+            .as_ref()
+            .is_some_and(|(_, since)| now - since >= motion::CROSSFADE)
+        {
+            self.turning = None;
+        }
+        self.turning.as_ref().map(|(from, since)| (from, *since))
     }
 }
 
@@ -780,11 +801,14 @@ fn show_hero(
         || cursor.selected().is_some_and(|position| position.section == 0)
         || !ctx.input(|input| input.viewport().focused.unwrap_or(true));
     let through = turn.tick(&ctx, items.len(), waiting);
-    let (item, _) = items[turn.index];
+    let index = turn.index;
+    let (item, _) = items[index];
     // The next items first, so the one a turn brings is the first to be ready.
     for offset in 1..items.len() {
-        hero::preload(&mut cx.services.images, items[(turn.index + offset) % items.len()].0);
+        hero::preload(&mut cx.services.images, items[(index + offset) % items.len()].0);
     }
+    let now = ui.input(|input| input.time);
+    let turning = turn.crossfade(item, now);
     let progress = card::progress(item);
     let resume = resume_point(item).is_some();
     let action = play_action(item);
@@ -792,6 +816,9 @@ fn show_hero(
         .flow(size.flow)
         .actions_at(size.actions)
         .tail(hero::genres(item, 2));
+    if let Some((from, since)) = turning {
+        build = build.turning(from, since);
+    }
     if let Some(fraction) = progress {
         build = build.progress(fraction);
     }
@@ -1004,7 +1031,8 @@ impl Browse for HomePage {
 mod tests {
     use jellyfin::models::BaseItemDto;
 
-    use super::{HERO_TURN, HeroFrom, HeroSize, HomeData, ShelfId, bands, hero_items, next_frame};
+    use super::{HERO_TURN, HeroFrom, HeroSize, HeroTurn, HomeData, ShelfId, bands, hero_items, next_frame};
+    use crate::motion;
 
     fn item(id: &str) -> BaseItemDto {
         serde_json::from_value(serde_json::json!({ "Id": id, "Name": id, "Type": "Movie" })).expect("item")
@@ -1146,5 +1174,29 @@ mod tests {
         // The last instant of a turn, where the floor is past the end.
         assert_eq!(next_frame(HERO_TURN - 0.0006, Some(1.)), 0.001);
         assert_eq!(next_frame(HERO_TURN - 0.0006, None), 0.001);
+    }
+
+    /// A turn — the timer's or a bar's — crossfades from the item it left, and once that's over
+    /// the hero is simply the new item: no fade is left to draw.
+    #[test]
+    fn a_turn_crossfades_from_the_item_it_left() {
+        let (first, second) = (with_backdrop("first"), with_backdrop("second"));
+        let mut turn = HeroTurn::default();
+        assert!(turn.crossfade(&first, 0.).is_none(), "the first item just shows");
+        assert!(turn.crossfade(&first, 1.).is_none(), "the same item keeps its place");
+        let (from, since) = turn.crossfade(&second, 2.).expect("a turn crossfades");
+        assert_eq!(from.id, first.id);
+        assert_eq!(since, 2.);
+        // Still turning from it halfway through, then simply there.
+        let (from, _) = turn
+            .crossfade(&second, 2. + motion::CROSSFADE / 2.)
+            .expect("still crossfading");
+        assert_eq!(from.id, first.id);
+        // A hair past the crossfade's end (floating point keeps 2. + 0.4 just under 0.4 over).
+        assert!(turn.crossfade(&second, 2. + motion::CROSSFADE + 0.01).is_none());
+        assert!(turn.crossfade(&second, 3.).is_none());
+        // A bar's click turns the same way, from whatever was showing.
+        let (from, _) = turn.crossfade(&first, 4.).expect("a click crossfades too");
+        assert_eq!(from.id, second.id);
     }
 }

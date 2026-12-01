@@ -1,6 +1,9 @@
 //! The app's animations: a page entering, the shelves' stagger, an image fading in, a toggle's
-//! pop, the player's prompt sliding in and its controls fading in, and a band unfolding under
-//! what opened it (a series' season episodes).
+//! pop, the player's prompt sliding in and its controls fading in and out, a band unfolding under
+//! what opened it (a series' season episodes), a toast sliding in and closing its room as it
+//! leaves, a hero crossfading to the next item's picture, the tab being left fading out before
+//! the new tab's page drifts in from the side of the tab picked, and a chosen pill (the segmented
+//! control's, the top bar's open tab) gliding to the choice clicked.
 //!
 //! egui can't move what a `Ui` lays out without moving the layout, so a lift is the room above
 //! the content closing as it rises, and a fade is the painter's opacity. An animation plays when
@@ -22,6 +25,30 @@ pub const LIFT: f32 = 12.;
 pub const ENTER: f64 = 0.260;
 /// How long a loaded image fades in.
 pub const FADE: f64 = 0.220;
+/// How long the player's controls take to fade out once their timer is up: quicker than they come
+/// in ([`FADE`]), since they're on their way out of the picture.
+pub const FADE_OUT: f64 = 0.200;
+/// How long a toast takes to slide in from the right and fade in. Past the 300 ms the rest keep
+/// to: a notice arrives while the eyes are elsewhere, so it shouldn't flash, and a toast stays up
+/// for seconds anyway.
+pub const TOAST_IN: f64 = 0.400;
+/// How long a toast takes to fade and slide out to the right.
+pub const TOAST_OUT: f64 = 0.200;
+/// How far, in points, a toast slides in from and out to the window's right edge.
+pub const TOAST_SLIDE: f32 = 16.;
+/// How long a hero's picture takes to crossfade to the next item's: long enough that a bright
+/// backdrop doesn't read as a flash, short enough that the words are up early in a turn.
+pub const CROSSFADE: f64 = 0.400;
+/// How long a chosen pill (the segmented control's, the top bar's open tab) takes to glide to
+/// the choice clicked.
+pub const PILL: f64 = 0.200;
+/// How long the page of the tab being left takes to fade out before the new tab's page rises in
+/// (`ENTER`): one after the other, so two pages' words are never drawn over each other.
+pub const TAB_OUT: f64 = 0.120;
+/// How far a tab's page drifts sideways as it comes in, from the side of the tab picked, and as
+/// the page it replaces goes, toward the other: the tabs are side by side, so the pages move
+/// across, not up.
+pub const TAB_SLIDE: f32 = 24.;
 /// How long a toggle's icon pops.
 pub const POP: f64 = 0.420;
 /// The delay between one shelf appearing and the next.
@@ -46,6 +73,146 @@ fn ease_out_quint(t: f32) -> f32 {
 pub fn progress(started: f64, now: f64, delay: f64, duration: f64) -> f32 {
     let t = ((now - started - delay) / duration).clamp(0., 1.) as f32;
     ease_out_quint(t)
+}
+
+/// How far into an animation that moves something already on screen (a crossfade, a pill
+/// gliding to another cell) something that started at `started` is, `ease_in_out_cubic`: gentle
+/// at both ends, so nothing entering is involved and nothing jolts as the move starts or stops.
+pub fn moved(started: f64, now: f64, duration: f64) -> f32 {
+    ease_in_out_cubic(((now - started) / duration).clamp(0., 1.) as f32)
+}
+
+/// The chosen pill of a row of cells (the segmented control's, the top bar's tabs), its left and
+/// right edges gliding to `to`, the chosen cell's rect, inside `track`, the row it slides along.
+///
+/// The edges glide in the track's own coordinates, so a page scrolling the row moves the pill
+/// with it rather than leaving it to catch up; the track's width is part of the key, so a resize
+/// (every cell moves) puts the pill in place at once instead of sliding it.
+pub fn glide_pill(ctx: &egui::Context, id: Id, track: Rect, to: Rect) -> Rect {
+    let key = (id, track.width().round() as i32);
+    let left = track.left() + glide(ctx, ("pill-left", key), to.left() - track.left());
+    let right = track.left() + glide(ctx, ("pill-right", key), to.right() - track.left());
+    Rect::from_min_max(egui::pos2(left, to.top()), egui::pos2(right, to.bottom()))
+}
+
+/// How much of `cell` the gliding `pill` covers, 0 to 1 across: a label's ink turns to the
+/// chosen ink as the pill arrives under it, and back as it leaves, so it never sits on the
+/// wrong ground (white words on a light track) while the pill is on its way.
+pub fn pill_cover(pill: Rect, cell: Rect) -> f32 {
+    if cell.width() <= 0. {
+        return 0.;
+    }
+    let overlap = pill.right().min(cell.right()) - pill.left().max(cell.left());
+    (overlap / cell.width()).clamp(0., 1.)
+}
+
+/// A value on its way to a new one, keyed on `id`: the chosen pill glides between its cells this
+/// way ([`glide_pill`]). A new value is eased to from wherever the old one had got to, so a change
+/// while it's moving carries on from there rather than jumping back.
+///
+/// The first time something asks, it's at once where it's asked to be. Asks for frames only
+/// while it moves.
+pub fn glide(ctx: &egui::Context, id: impl std::hash::Hash + std::fmt::Debug, to: f32) -> f32 {
+    #[derive(Clone, Copy)]
+    struct Glide {
+        from: f32,
+        to: f32,
+        started: f64,
+    }
+
+    impl Glide {
+        fn at(&self, now: f64) -> f32 {
+            // Quick off the mark, settling gently, as the pill shouldn't trail the click.
+            self.from + (self.to - self.from) * progress(self.started, now, 0., PILL)
+        }
+    }
+
+    let id = Id::unique(("motion-glide", id));
+    let now = ctx.input(|input| input.time);
+    if !theme::animations(ctx) {
+        let settled = Glide {
+            from: to,
+            to,
+            started: now,
+        };
+        ctx.data_mut(|data| data.insert_temp(id, settled));
+        return to;
+    }
+    let mut glide = ctx.data(|data| data.get_temp::<Glide>(id)).unwrap_or(Glide {
+        from: to,
+        to,
+        started: now,
+    });
+    if glide.to != to {
+        glide = Glide {
+            from: glide.at(now),
+            to,
+            started: now,
+        };
+    }
+    let value = glide.at(now);
+    // A glide that's arrived (or was never going anywhere) asks for nothing.
+    let moving = (glide.to - glide.from).abs() > f32::EPSILON && now - glide.started < PILL;
+    ctx.data_mut(|data| data.insert_temp(id, glide));
+    if moving {
+        ctx.request_repaint();
+    }
+    value
+}
+
+/// An opacity on its way in or out, `ease_out_quint` over the duration of the way it's going. A
+/// turn reverses from the opacity currently drawn rather than from either end, so the player's
+/// controls never jump when the pointer brings them back mid-fade.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Fade {
+    /// The opacity the current move began from, and when it did.
+    from: f32,
+    started: f64,
+    /// The opacity last drawn, which a turn starts from.
+    alpha: f32,
+    shown: bool,
+}
+
+impl Fade {
+    /// Whether it's heading for shown, for a test to read.
+    #[cfg(test)]
+    pub fn shown(&self) -> bool {
+        self.shown
+    }
+
+    /// Turns toward `shown`, from the opacity last drawn, unless it's already going that way.
+    pub fn turn(&mut self, shown: bool, now: f64) {
+        if self.shown == shown {
+            return;
+        }
+        self.from = self.alpha;
+        self.started = now;
+        self.shown = shown;
+    }
+
+    /// The opacity at `now`, over `fade_in` on its way in or `fade_out` on its way out.
+    pub fn at(&self, now: f64, fade_in: f64, fade_out: f64) -> f32 {
+        let target = if self.shown { 1. } else { 0. };
+        let duration = if self.shown { fade_in } else { fade_out };
+        let t = ((now - self.started) / duration.max(f64::EPSILON)).clamp(0., 1.) as f32;
+        self.from + (target - self.from) * ease_out_quint(t)
+    }
+
+    /// The opacity at `now` (see [`Self::at`]), asking `ctx` for frames while it moves and none
+    /// once it's settled. With animations off it's at its target at once.
+    pub fn alpha(&mut self, ctx: &egui::Context, now: f64, fade_in: f64, fade_out: f64) -> f32 {
+        self.alpha = if theme::animations(ctx) {
+            self.at(now, fade_in, fade_out)
+        } else if self.shown {
+            1.
+        } else {
+            0.
+        };
+        if (self.alpha - if self.shown { 1. } else { 0. }).abs() > f32::EPSILON {
+            ctx.request_repaint();
+        }
+        self.alpha
+    }
 }
 
 /// How long line `line` of a band's rows waits after the rows appear, so they come in one after
@@ -159,6 +326,47 @@ pub struct Unfolded<R> {
     pub settled: bool,
 }
 
+/// A height on its way to a new one, `ease_in_out_cubic` over [`UNFOLD`], as [`unfold`]'s band
+/// eases: what's below it moves with it rather than jumping, and it neither jolts as it starts nor
+/// overshoots. The toasts' rooms close this way, so the toasts above glide down.
+#[derive(Clone, Copy, Debug)]
+pub struct Room {
+    from: f32,
+    to: f32,
+    started: f64,
+}
+
+impl Room {
+    /// A room already `height` tall.
+    pub fn new(height: f32, now: f64) -> Self {
+        Self {
+            from: height,
+            to: height,
+            started: now,
+        }
+    }
+
+    /// Heads for `height` from wherever it is at `now`, unless that's already where it's going.
+    pub fn aim(&mut self, height: f32, now: f64) {
+        if (height - self.to).abs() <= 0.5 {
+            return;
+        }
+        self.from = self.at(now);
+        self.to = height;
+        self.started = now;
+    }
+
+    /// Its height at `now`.
+    pub fn at(&self, now: f64) -> f32 {
+        self.from + (self.to - self.from) * ease_in_out_cubic(((now - self.started) / UNFOLD).clamp(0., 1.) as f32)
+    }
+
+    /// Whether it's still moving at `now`.
+    pub fn moving(&self, now: f64) -> bool {
+        now - self.started < UNFOLD
+    }
+}
+
 /// Draws `content` in a band that unfolds under what's above it while `open`, and folds away
 /// once it isn't: its height eases to its content's, so what's below moves down (or up) with it
 /// instead of jumping, while the content slides down from under the band's top edge and fades
@@ -175,10 +383,8 @@ pub fn unfold<R>(
 ) -> Unfolded<R> {
     #[derive(Clone, Copy)]
     struct Fold {
-        /// The height the band eases `from`, `to` its content's, since `started`.
-        from: f32,
-        to: f32,
-        started: f64,
+        /// The height the band eases from, to its content's (see [`Room`]).
+        room: Room,
         /// When it began unfolding, or folding away.
         turned: f64,
         open: bool,
@@ -202,29 +408,22 @@ pub fn unfold<R>(
     let mut fold = fold
         .filter(|fold| fold.pass == pass || fold.pass + 1 == pass)
         .unwrap_or(Fold {
-            from: 0.,
-            to: 0.,
-            started: now,
+            room: Room::new(0., now),
             turned: now,
             open,
             pass,
         });
-    let height = |fold: &Fold| {
-        let t = ((now - fold.started) / UNFOLD).clamp(0., 1.) as f32;
-        fold.from + (fold.to - fold.from) * ease_in_out_cubic(t)
-    };
     if fold.open != open {
-        fold = Fold {
-            from: height(&fold),
-            to: if open { fold.to } else { 0. },
+        fold.room = Room {
+            from: fold.room.at(now),
+            to: if open { fold.room.to } else { 0. },
             started: now,
-            turned: now,
-            open,
-            pass,
         };
+        fold.turned = now;
+        fold.open = open;
     }
     fold.pass = pass;
-    let shown = height(&fold);
+    let shown = fold.room.at(now);
     // How open it looks: the slide and the fade, quick to come in and gentle to go.
     let turned = progress(fold.turned, now, 0., UNFOLD);
     let openness = if open { turned } else { 1. - turned };
@@ -244,20 +443,12 @@ pub fn unfold<R>(
 
     // The content's height moved (it loaded, or another took its place): ease on to it from
     // where the band is now, so it doesn't jump.
-    let target = if open { measured } else { 0. };
-    if (target - fold.to).abs() > 0.5 {
-        fold = Fold {
-            from: shown,
-            to: target,
-            started: now,
-            ..fold
-        };
-    }
+    fold.room.aim(if open { measured } else { 0. }, now);
     ctx.data_mut(|data| data.insert_temp(id, fold));
     if shown > 0. {
         ui.advance_cursor_after_rect(Rect::from_min_size(top, vec2(width, shown)));
     }
-    let settled = now - fold.started >= UNFOLD && now - fold.turned >= UNFOLD;
+    let settled = !fold.room.moving(now) && now - fold.turned >= UNFOLD;
     if !settled {
         ctx.request_repaint();
     }
@@ -281,7 +472,25 @@ pub fn faded<R>(ui: &mut Ui, alpha: f32, content: impl FnOnce(&mut Ui) -> R) -> 
 mod tests {
     use egui::{Context, RawInput};
 
-    use super::{ENTER, FADE, LIFT, POP, SHELF_STAGGER, appear, pop_scale, progress, shelf_delay};
+    use super::{
+        CROSSFADE, ENTER, FADE, FADE_OUT, Fade, LIFT, PILL, POP, Room, SHELF_STAGGER, UNFOLD, appear, glide, moved,
+        pill_cover, pop_scale, progress, shelf_delay,
+    };
+
+    #[test]
+    fn a_label_turns_as_the_pill_covers_it() {
+        use egui::{Rect, pos2};
+        let cell = Rect::from_min_max(pos2(100., 0.), pos2(200., 30.));
+        assert_eq!(pill_cover(cell, cell), 1.);
+        assert_eq!(
+            pill_cover(cell.translate(egui::vec2(150., 0.)), cell),
+            0.,
+            "a pill elsewhere"
+        );
+        let halfway = cell.translate(egui::vec2(-50., 0.));
+        assert!((pill_cover(halfway, cell) - 0.5).abs() < 1e-6);
+        assert_eq!(pill_cover(halfway, Rect::NOTHING), 0., "a cell with no width");
+    }
 
     #[test]
     fn an_entry_holds_still_through_its_delay_then_ends() {
@@ -317,6 +526,161 @@ mod tests {
         assert_eq!(progress(10., 10., 0., FADE), 0.);
         assert_eq!(progress(10., 10. + FADE, 0., FADE), 1.);
         assert!(progress(10., 10. + FADE / 2., 0., FADE) > 0.5);
+    }
+
+    #[test]
+    fn a_move_starts_and_stops_gently() {
+        // Nothing moves before its time, and it's at its end after.
+        assert_eq!(moved(10., 10., CROSSFADE), 0.);
+        assert_eq!(moved(10., 10. + CROSSFADE, CROSSFADE), 1.);
+        assert_eq!(moved(10., 10. + 2. * CROSSFADE, CROSSFADE), 1.);
+        // Eased in and out: barely off the mark early, nearly there late, halfway halfway.
+        let early = moved(10., 10. + CROSSFADE * 0.1, CROSSFADE);
+        let late = moved(10., 10. + CROSSFADE * 0.9, CROSSFADE);
+        let half = moved(10., 10. + CROSSFADE / 2., CROSSFADE);
+        assert!(early < 0.01 && late > 0.99, "{early} {late}");
+        assert!((half - 0.5).abs() < 1e-6, "{half}");
+    }
+
+    #[test]
+    fn a_room_eases_to_its_new_height_from_where_it_is() {
+        let mut room = Room::new(0., 0.);
+        room.aim(200., 1.);
+        assert_eq!(room.at(1.), 0., "it starts where it was");
+        let half = room.at(1. + UNFOLD / 2.);
+        assert!(half > 50. && half < 150., "{half}");
+        assert!(room.moving(1. + UNFOLD / 2.));
+        assert_eq!(room.at(1. + UNFOLD), 200.);
+        assert!(!room.moving(1. + UNFOLD));
+        // Closing again mid-way starts from the height it has reached, so nothing jumps.
+        let mid = room.at(1.5);
+        room.aim(0., 1.5);
+        assert!((room.at(1.5) - mid).abs() < 1e-3, "a new aim starts where it is");
+        assert!(room.at(1.5 + UNFOLD / 2.) < mid);
+        assert_eq!(room.at(1.5 + UNFOLD), 0.);
+        // Aiming where it's already going changes nothing.
+        let mut room = Room::new(10., 0.);
+        room.aim(10.5, 1.);
+        assert_eq!(room.at(0.), 10.);
+        assert!(!room.moving(1.));
+    }
+
+    #[test]
+    fn a_fade_turns_from_the_opacity_it_is_at() {
+        let ctx = animated();
+        let mut fade = Fade::default();
+        // Coming in from nothing over FADE.
+        fade.turn(true, 0.);
+        let part = fade.alpha(&ctx, FADE / 2., FADE, FADE_OUT);
+        assert!(part > 0. && part < 1., "{part}");
+        // Turned back mid-way, it carries on from there: no jump to either end.
+        fade.turn(false, FADE / 2.);
+        assert!((fade.alpha(&ctx, FADE / 2., FADE, FADE_OUT) - part).abs() < 1e-6);
+        // Out over FADE_OUT, which is quicker than FADE.
+        assert!(fade.alpha(&ctx, FADE / 2. + FADE_OUT / 2., FADE, FADE_OUT) < part);
+        assert_eq!(fade.alpha(&ctx, FADE / 2. + FADE_OUT, FADE, FADE_OUT), 0.);
+        assert_eq!(fade.alpha(&ctx, 10., FADE, FADE_OUT), 0.);
+    }
+
+    #[test]
+    fn a_fade_asks_for_frames_only_while_it_moves() {
+        let ctx = animated();
+        let fade = std::cell::RefCell::new(Fade::default());
+        let shown = std::cell::Cell::new(false);
+        let mut frame = |ui: &mut egui::Ui| {
+            let now = ui.input(|input| input.time);
+            let mut fade = fade.borrow_mut();
+            fade.turn(shown.get(), now);
+            fade.alpha(ui.ctx(), now, FADE, FADE_OUT);
+        };
+        // The first frames ask once anyway (fonts, the first pass).
+        assert_eq!(repaint_delay(&ctx, 0., &mut frame), std::time::Duration::ZERO);
+        assert_eq!(repaint_delay(&ctx, 0.1, &mut frame), std::time::Duration::ZERO);
+        // At rest, no frames are asked for.
+        assert_eq!(repaint_delay(&ctx, 0.2, &mut frame), std::time::Duration::MAX);
+        // Shown: a frame each while they fade in...
+        shown.set(true);
+        assert_eq!(repaint_delay(&ctx, 1., &mut frame), std::time::Duration::ZERO);
+        assert_eq!(repaint_delay(&ctx, 1.1, &mut frame), std::time::Duration::ZERO);
+        // ...and none once they're there.
+        repaint_delay(&ctx, 1.5, &mut frame);
+        assert_eq!(repaint_delay(&ctx, 2., &mut frame), std::time::Duration::MAX);
+        // Hidden again: a frame each while they fade out, and none once they're gone.
+        shown.set(false);
+        assert_eq!(repaint_delay(&ctx, 3., &mut frame), std::time::Duration::ZERO);
+        assert_eq!(repaint_delay(&ctx, 3.1, &mut frame), std::time::Duration::ZERO);
+        repaint_delay(&ctx, 3.5, &mut frame);
+        assert_eq!(repaint_delay(&ctx, 4., &mut frame), std::time::Duration::MAX);
+    }
+
+    #[test]
+    fn with_animations_off_a_fade_is_at_its_target_at_once() {
+        let ctx = Context::default();
+        ctx.all_styles_mut(|style| style.animation_time = 0.);
+        let mut fade = Fade::default();
+        fade.turn(true, 0.);
+        assert_eq!(fade.alpha(&ctx, 0., FADE, FADE_OUT), 1.);
+        fade.turn(false, 1.);
+        assert_eq!(fade.alpha(&ctx, 1., FADE, FADE_OUT), 0.);
+    }
+
+    #[test]
+    fn a_glide_is_in_place_first_then_eases_to_the_new_value() {
+        let ctx = animated();
+        // The first time it's asked, it's where it's asked to be.
+        assert_eq!(one_glide(&ctx, 0., 10.), 10.);
+        // Asked for another value, it starts from the one shown.
+        assert_eq!(one_glide(&ctx, 1., 20.), 10.);
+        let half = one_glide(&ctx, 1. + PILL / 2., 20.);
+        assert!(half > 10. && half < 20., "{half}");
+        assert_eq!(one_glide(&ctx, 1. + PILL, 20.), 20.);
+        // Asked for the same value again, it stays.
+        assert_eq!(one_glide(&ctx, 5., 20.), 20.);
+    }
+
+    #[test]
+    fn a_glide_asks_for_frames_only_while_it_moves() {
+        let ctx = animated();
+        let at = |time: f64, to: f32| {
+            repaint_delay(&ctx, time, move |ui: &mut egui::Ui| {
+                glide(ui.ctx(), "pill", to);
+            })
+        };
+        // The first frames ask once anyway.
+        assert_eq!(at(0., 0.), std::time::Duration::ZERO);
+        assert_eq!(at(0.1, 0.), std::time::Duration::ZERO);
+        assert_eq!(at(0.2, 0.), std::time::Duration::MAX, "nothing moved");
+        // A new value asks for the frames while it moves...
+        assert_eq!(at(0.3, 100.), std::time::Duration::ZERO);
+        assert_eq!(at(0.4, 100.), std::time::Duration::ZERO);
+        assert_eq!(at(0.5, 100.), std::time::Duration::ZERO);
+        // ...and none once it's there.
+        assert_eq!(at(0.6, 100.), std::time::Duration::MAX);
+        assert_eq!(at(1., 100.), std::time::Duration::MAX);
+        assert_eq!(at(2., 100.), std::time::Duration::MAX);
+    }
+
+    #[test]
+    fn with_animations_off_a_glide_jumps() {
+        let ctx = Context::default();
+        ctx.all_styles_mut(|style| style.animation_time = 0.);
+        assert_eq!(one_glide(&ctx, 0., 10.), 10.);
+        assert_eq!(one_glide(&ctx, 1., 20.), 20., "no glide without animations");
+        assert_eq!(one_glide(&ctx, 1. + PILL / 2., 20.), 20.);
+    }
+
+    /// What one glide reads at `time`, asked for `to`.
+    fn one_glide(ctx: &Context, time: f64, to: f32) -> f32 {
+        let mut value = f32::NAN;
+        let mut output = ctx.run_ui(
+            RawInput {
+                time: Some(time),
+                ..Default::default()
+            },
+            |ui| value = glide(ui.ctx(), "pill", to),
+        );
+        output.textures_delta.clear();
+        value
     }
 
     #[test]

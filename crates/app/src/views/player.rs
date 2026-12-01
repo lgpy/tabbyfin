@@ -201,10 +201,9 @@ pub struct PlayerPage {
     /// Seek-bar previews, once the session knows the server has tiles for this version.
     trickplay: Option<Trickplay>,
     controls_visible: bool,
-    /// The controls appeared since the last frame drawn, so they fade in each time they show,
-    /// and when they did.
-    controls_appeared: bool,
-    controls_since: Option<f64>,
+    /// The controls' opacity: they fade in each time they show and out when their timer runs out,
+    /// and a turn mid-fade carries on from where it is.
+    controls_fade: motion::Fade,
     /// The prompt showing, and when it appeared: each kind slides in when it appears.
     prompt_in: Option<(PromptKind, f64)>,
     hide_controls: task::Deadline,
@@ -252,8 +251,7 @@ impl PlayerPage {
             skipped_notice: task::Deadline::default(),
             trickplay: None,
             controls_visible: false,
-            controls_appeared: false,
-            controls_since: None,
+            controls_fade: motion::Fade::default(),
             prompt_in: None,
             hide_controls: task::Deadline::default(),
             menu_open: false,
@@ -333,9 +331,7 @@ impl PlayerPage {
         }
 
         let now = ui.input(|input| input.time);
-        if std::mem::take(&mut self.controls_appeared) || self.controls_since.is_none() {
-            self.controls_since = Some(now);
-        }
+        self.controls_fade.turn(self.controls_visible, now);
 
         // On a touch screen the video runs edge to edge, under the system's bars and the display
         // cutout, while the controls keep to the safe area (`phone::safe_area`). Elsewhere both
@@ -374,8 +370,10 @@ impl PlayerPage {
             loader(ui, window);
         }
         let mut bars = None;
-        if self.controls_visible {
-            let alpha = self.controls_alpha(ui.ctx(), now);
+        // They're drawn while they fade out too (their timer up, `controls_visible` false), and
+        // once they're gone the window takes the click again, as it does today.
+        let alpha = self.controls_fade.alpha(ui.ctx(), now, motion::FADE, motion::FADE_OUT);
+        if alpha > 0. {
             motion::faded(ui, alpha, |ui| {
                 if touch {
                     bars = Some(self.phone_controls(ui, &view, cx, window, safe));
@@ -425,19 +423,6 @@ impl PlayerPage {
         area.set_clip_rect(window);
         let response = video.show(&mut area, touch::sense(ui.ctx()));
         (Some(response), video.has_frame(), video.import_failed())
-    }
-
-    /// The controls' opacity at `now`: they fade in over [`motion::FADE`] after they show. Asks
-    /// for the frames while they fade.
-    fn controls_alpha(&self, ctx: &egui::Context, now: f64) -> f32 {
-        if !theme::animations(ctx) {
-            return 1.;
-        }
-        let alpha = motion::progress(self.controls_since.unwrap_or(now), now, 0., motion::FADE);
-        if alpha < 1. {
-            ctx.request_repaint();
-        }
-        alpha
     }
 
     /// The bar while no session is running (a reconnect, or the next item loading): Back stops
@@ -679,9 +664,6 @@ impl PlayerPage {
     /// Shows the controls, and hides them again after a few seconds without the mouse moving,
     /// unless paused or a menu is open.
     fn show_controls(&mut self) {
-        if !self.controls_visible {
-            self.controls_appeared = true;
-        }
         self.controls_visible = true;
         self.hide_controls.set(HIDE_CONTROLS_AFTER);
     }
@@ -3550,13 +3532,9 @@ mod tests {
         let _config = crate::ui_tests::ConfigDir::new("player-first-frame");
         let page = PlayerPage::new();
         // The page opens with them up (and the timer running), so the first session shows them
-        // on its first frame; `controls_appeared` is what starts their fade there.
+        // on its first frame; the fade turns toward shown there.
         assert!(page.controls_visible);
-        assert!(page.controls_appeared);
-        assert!(
-            page.controls_since.is_none(),
-            "the fade starts on the first frame drawn"
-        );
+        assert!(!page.controls_fade.shown(), "the fade starts on the first frame drawn");
     }
 
     // egui gives one line per notch, so these tests count notches.
