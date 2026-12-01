@@ -12,13 +12,14 @@ use std::time::{Duration, Instant};
 
 use egui::accesskit::Role;
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, FontId, Id, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
-    pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, FontId, Id, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 use egui_material_icons::MaterialIcon;
 use egui_material_icons::icons::{ICON_CHECK_CIRCLE, ICON_CLOSE, ICON_ERROR, ICON_INFO};
 
 use crate::i18n::tr;
+use crate::motion;
 use crate::theme::{self, SPACE, text};
 use crate::widgets::popup;
 
@@ -116,6 +117,17 @@ struct Shown {
     until: Instant,
     /// Where it was drawn last frame, to tell whether the pointer is on it.
     rect: Option<egui::Rect>,
+    /// When it first showed, and when it began going (egui's clock): a new toast slides in from
+    /// the right, and one on its way out slides back out.
+    appeared: Option<f64>,
+    leaving: Option<f64>,
+    /// The oldest, making way for a newer toast: it starts leaving as it's next drawn.
+    due: bool,
+    /// The height its words take, measured as it's drawn, and the room it takes up: closed from
+    /// nothing as it arrives and to nothing as it goes, so the toasts around it glide instead of
+    /// jumping.
+    height: f32,
+    room: motion::Room,
 }
 
 #[derive(Default)]
@@ -140,61 +152,153 @@ impl Toasts {
             toast,
             until,
             rect: None,
+            appeared: None,
+            leaving: None,
+            due: false,
+            height: 0.,
+            room: motion::Room::new(0., 0.),
         });
         self.next_id += 1;
-        if self.shown.len() > MAX_SHOWN {
-            self.shown.remove(0);
+        // The oldest makes way for the newest, as it would when its time was up, so it goes
+        // through the same way out as the others.
+        if self.shown.len() > MAX_SHOWN
+            && let Some(oldest) = self
+                .shown
+                .iter_mut()
+                .find(|shown| !shown.due && shown.leaving.is_none())
+        {
+            oldest.due = true;
         }
     }
 
-    /// Drops the toasts whose time is up. Returns how long until the next one goes.
-    fn expire(&mut self, now: Instant) -> Option<Duration> {
-        self.shown.retain(|shown| shown.until > now);
-        self.shown.iter().map(|shown| shown.until - now).min()
+    /// Ends every toast's time at once, for a test that can't wait a toast's seconds out.
+    #[cfg(test)]
+    pub(crate) fn expire_now(&mut self, now: Instant) {
+        for shown in &mut self.shown {
+            shown.until = shown.until.min(now);
+        }
+    }
+
+    /// Marks the toasts whose time is up as leaving, and drops those whose way out is over (at
+    /// once, with animations off). Returns how long until the next one's time is up: the ones on
+    /// their way out ask for the frames they need as they're drawn.
+    fn expire(&mut self, now: Instant, clock: f64, animated: bool) -> Option<Duration> {
+        self.shown.retain_mut(|shown| {
+            if shown.leaving.is_none() && (shown.due || shown.until <= now) {
+                shown.leaving = Some(clock);
+            }
+            match shown.leaving {
+                Some(_) if !animated => false,
+                Some(since) => clock - since < motion::TOAST_OUT + motion::UNFOLD,
+                None => true,
+            }
+        });
+        self.shown
+            .iter()
+            .filter(|shown| shown.leaving.is_none())
+            .map(|shown| shown.until.saturating_duration_since(now))
+            .min()
     }
 
     /// Draws the toasts over everything, newest nearest the corner. Returns the action whose
     /// button was clicked, for the app to carry out.
     pub fn show(&mut self, ctx: &egui::Context) -> Option<ToastAction> {
         let now = Instant::now();
+        let clock = ctx.input(|input| input.time);
+        let animated = theme::animations(ctx);
         // Before expiring: a toast under the pointer stays, even when the pointer hasn't moved
-        // since the frame that drew it.
+        // since the frame that drew it. One already on its way out doesn't come back for it.
         if let Some(pointer) = ctx.pointer_hover_pos() {
             for shown in &mut self.shown {
-                if shown.rect.is_some_and(|rect| rect.contains(pointer)) {
+                if shown.leaving.is_none() && shown.rect.is_some_and(|rect| rect.contains(pointer)) {
                     shown.until = shown.until.max(now + AFTER_HOVER);
                 }
             }
         }
-        if let Some(next) = self.expire(now) {
+        if let Some(next) = self.expire(now, clock, animated) {
             ctx.request_repaint_after(next);
         }
         if self.shown.is_empty() {
             return None;
         }
         let mut clicked = None;
-        let mut closed = Vec::new();
         egui::Area::new(Id::unique("toasts"))
             .anchor(Align2::RIGHT_BOTTOM, [-MARGIN, -MARGIN])
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing.y = GAP;
                 for shown in &mut self.shown {
-                    let drawn = ui.push_id(shown.id, |ui| draw(ui, &shown.toast)).inner;
+                    let (alpha, slide) = way(shown, clock, animated);
+                    // One on its way out takes no clicks: its buttons are hover targets only, so
+                    // a vanishing toast can't run its action.
+                    let sense = if shown.leaving.is_some() {
+                        Sense::hover()
+                    } else {
+                        Sense::CLICK
+                    };
+                    let drawn = if animated {
+                        // Its room is its own height while it's here, and none once its way out
+                        // is over: `motion::Room` eases the difference, as a band's unfold does.
+                        let gone = shown.leaving.is_some_and(|since| clock - since >= motion::TOAST_OUT);
+                        let height = shown.height;
+                        shown.room.aim(if gone { 0. } else { height }, clock);
+                        let room = shown.room.at(clock);
+                        let (slot, _) = ui.allocate_exact_size(vec2(WIDTH, room), Sense::hover());
+                        ui.push_id(shown.id, |ui| {
+                            let mut child = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_size(
+                                pos2(slot.left() + slide, slot.top()),
+                                vec2(WIDTH, f32::INFINITY),
+                            )));
+                            child.shrink_clip_rect(slot);
+                            child.set_opacity(child.painter().opacity() * alpha);
+                            draw(&mut child, &shown.toast, sense)
+                        })
+                        .inner
+                    } else {
+                        // With animations off a toast is drawn as it is, taking the room it needs.
+                        ui.push_id(shown.id, |ui| draw(ui, &shown.toast, sense)).inner
+                    };
                     if drawn.acted
                         && let Some((_, action)) = &shown.toast.action
                     {
                         clicked = Some(action.clone());
-                        closed.push(shown.id);
+                        // It goes the way the others do: out, then its room closes.
+                        shown.leaving.get_or_insert(clock);
                     }
                     if drawn.closed {
-                        closed.push(shown.id);
+                        shown.leaving.get_or_insert(clock);
                     }
+                    shown.height = drawn.rect.height();
                     shown.rect = Some(drawn.rect);
+                    shown.appeared.get_or_insert(clock);
+                    // A frame each while it moves; none once it's settled. One that has just
+                    // begun leaving is still fully drawn, so its way out asks for frames itself:
+                    // a toast whose time ran out has no pointer moving to wake the next frame.
+                    if animated && (alpha < 1. || shown.leaving.is_some() || shown.room.moving(clock)) {
+                        ctx.request_repaint();
+                    }
                 }
             });
-        self.shown.retain(|shown| !closed.contains(&shown.id));
         clicked
+    }
+}
+
+/// How shown a toast is at `clock`: its opacity, and how far right of its place it sits. It slides
+/// in over [`motion::TOAST_IN`] as it fades in, and back out over [`motion::TOAST_OUT`] as it
+/// fades out.
+fn way(shown: &Shown, clock: f64, animated: bool) -> (f32, f32) {
+    if !animated {
+        return (1., 0.);
+    }
+    match shown.leaving {
+        Some(since) => {
+            let t = motion::progress(since, clock, 0., motion::TOAST_OUT);
+            (1. - t, motion::TOAST_SLIDE * t)
+        }
+        None => {
+            let t = motion::progress(shown.appeared.unwrap_or(clock), clock, 0., motion::TOAST_IN);
+            (t, motion::TOAST_SLIDE * (1. - t))
+        }
     }
 }
 
@@ -222,7 +326,8 @@ struct Drawn {
 /// the text under it in the muted ink (the text alone is in the ink), and at its right end the
 /// action as a compact brand button and a round close button. Laid out by hand so the buttons
 /// centre on the toast however many lines the text takes, and a short text centres on them.
-fn draw(ui: &mut Ui, toast: &Toast) -> Drawn {
+/// `sense` is what its buttons take: clicks while it's up, hover only on its way out.
+fn draw(ui: &mut Ui, toast: &Toast, sense: Sense) -> Drawn {
     let tokens = theme::tokens_of(ui);
     let painter = ui.painter().clone();
     let action = toast
@@ -289,7 +394,7 @@ fn draw(ui: &mut Ui, toast: &Toast) -> Drawn {
         Vec2::splat(CLOSE),
     );
     let close = ui
-        .interact(close_rect, ui.scope_id().with("close"), Sense::CLICK)
+        .interact(close_rect, ui.scope_id().with("close"), sense)
         .on_hover_cursor(CursorIcon::PointingHand);
     close.widget_info(|| WidgetInfo::labeled(Role::Button, true, tr!("shell-toast-close")));
     let close = close.on_hover_text(tr!("shell-toast-close"));
@@ -307,7 +412,7 @@ fn draw(ui: &mut Ui, toast: &Toast) -> Drawn {
         );
         // `Sense::CLICK` without `FOCUSABLE`, like the close button (see the module's note).
         let button = ui
-            .interact(button_rect, ui.scope_id().with("action"), Sense::CLICK)
+            .interact(button_rect, ui.scope_id().with("action"), sense)
             .on_hover_cursor(CursorIcon::PointingHand);
         button.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
         let fill = if button.hovered() {
@@ -374,15 +479,62 @@ mod tests {
         let mut toasts = Toasts::default();
         toasts.push_at(Toast::info("saved"), now);
         toasts.push_at(Toast::error("failed"), now);
-        assert_eq!(toasts.expire(now), Some(SHOWN_FOR));
+        // With animations off a toast whose time is up goes at once.
+        assert_eq!(toasts.expire(now, 0., false), Some(SHOWN_FOR));
         assert_eq!(
-            toasts.expire(now + SHOWN_FOR),
+            toasts.expire(now + SHOWN_FOR, 0., false),
             Some(ERROR_SHOWN_FOR - SHOWN_FOR),
             "the info toast went"
         );
         assert_eq!(toasts.shown.len(), 1);
-        assert_eq!(toasts.expire(now + ERROR_SHOWN_FOR), None);
+        assert_eq!(toasts.expire(now + ERROR_SHOWN_FOR, 0., false), None);
         assert!(toasts.shown.is_empty());
+    }
+
+    /// With animations on a toast whose time is up stays drawn while it slides out, and only then
+    /// goes.
+    #[test]
+    fn an_expired_toast_goes_once_its_way_out_is_over() {
+        let now = Instant::now();
+        let mut toasts = Toasts::default();
+        toasts.push_at(Toast::info("saved"), now);
+        assert_eq!(
+            toasts.expire(now, 0., true),
+            Some(SHOWN_FOR),
+            "it's up until its time is"
+        );
+        assert_eq!(
+            toasts.expire(now + SHOWN_FOR, 5., true),
+            None,
+            "nothing left to wait for"
+        );
+        assert_eq!(toasts.shown.len(), 1, "it's still going");
+        assert!(toasts.shown[0].leaving.is_some());
+        toasts.expire(now + SHOWN_FOR, 5. + crate::motion::TOAST_OUT, true);
+        assert_eq!(toasts.shown.len(), 1, "its room is still closing");
+        toasts.expire(
+            now + SHOWN_FOR,
+            5. + crate::motion::TOAST_OUT + crate::motion::UNFOLD,
+            true,
+        );
+        assert!(toasts.shown.is_empty(), "its way out is over");
+    }
+
+    /// A toast that goes on hover holds its own: the pointer doesn't push its time up again.
+    #[test]
+    fn a_leaving_toast_is_not_kept_by_the_pointer() {
+        let now = Instant::now();
+        let mut toasts = Toasts::default();
+        toasts.push_at(Toast::info("saved"), now);
+        toasts.expire(now + SHOWN_FOR, 1., true);
+        assert!(toasts.shown[0].leaving.is_some());
+        // What `show` does to a toast the pointer is on, skipping the ones leaving.
+        for shown in &mut toasts.shown {
+            if shown.leaving.is_none() && shown.rect.is_some_and(|rect| rect.contains(egui::pos2(0., 0.))) {
+                shown.until = shown.until.max(now + Duration::from_secs(2));
+            }
+        }
+        assert_eq!(toasts.shown[0].until, now + SHOWN_FOR);
     }
 
     #[test]
@@ -392,7 +544,75 @@ mod tests {
         for i in 0..MAX_SHOWN + 2 {
             toasts.push_at(Toast::info(i.to_string()), now + Duration::from_millis(i as u64));
         }
+        // The oldest two make way at once: they're due, and with animations off they go.
+        toasts.expire(now + Duration::from_millis(10), 0., false);
         let texts: Vec<_> = toasts.shown.iter().map(|shown| shown.toast.text.as_str()).collect();
         assert_eq!(texts, ["2", "3", "4", "5"]);
+    }
+
+    /// A toast that's up and still asks for no frames: it waits for its time, it doesn't animate.
+    #[test]
+    fn a_settled_toast_asks_for_no_frames() {
+        use egui::{Context, RawInput};
+
+        let ctx = Context::default();
+        ctx.all_styles_mut(|style| style.animation_time = egui::Style::default().animation_time);
+        let toasts = std::cell::RefCell::new(Toasts::default());
+        toasts.borrow_mut().push_at(Toast::info("saved"), Instant::now());
+        let mut delay = Duration::ZERO;
+        // Two seconds of frames at 60 fps: its way in and its room are long over by then.
+        for step in 0..120 {
+            let time = f64::from(step) / 60.;
+            let mut output = ctx.run_ui(
+                RawInput {
+                    time: Some(time),
+                    ..Default::default()
+                },
+                |ui| {
+                    toasts.borrow_mut().show(ui.ctx());
+                },
+            );
+            output.textures_delta.clear();
+            delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        }
+        assert!(
+            delay > Duration::from_secs(1) && delay != Duration::MAX,
+            "a toast at rest waits for its time, not for a frame: {delay:?}"
+        );
+    }
+
+    /// A toast whose time runs out goes its way out on its own: the frame that finds it expired
+    /// asks for the next, though nothing else (a pointer, a key) would wake one.
+    #[test]
+    fn an_expired_toast_asks_for_the_frames_of_its_way_out() {
+        use egui::{Context, RawInput};
+
+        let ctx = Context::default();
+        ctx.all_styles_mut(|style| style.animation_time = egui::Style::default().animation_time);
+        let toasts = std::cell::RefCell::new(Toasts::default());
+        toasts.borrow_mut().push_at(Toast::info("saved"), Instant::now());
+        let frame = |time: f64| {
+            let mut output = ctx.run_ui(
+                RawInput {
+                    time: Some(time),
+                    ..Default::default()
+                },
+                |ui| {
+                    toasts.borrow_mut().show(ui.ctx());
+                },
+            );
+            output.textures_delta.clear();
+            output.viewport_output[&egui::ViewportId::ROOT].repaint_delay
+        };
+        for step in 0..120 {
+            frame(f64::from(step) / 60.);
+        }
+        toasts.borrow_mut().expire_now(Instant::now());
+        assert_eq!(frame(2.), Duration::ZERO, "its way out starts with a frame asked for");
+        assert_eq!(frame(2. + 1. / 60.), Duration::ZERO);
+        // Once it's gone, and its room closed, nothing is left to ask for.
+        frame(3.);
+        assert_eq!(frame(3. + 1. / 60.), Duration::MAX);
+        assert!(toasts.borrow().shown.is_empty());
     }
 }

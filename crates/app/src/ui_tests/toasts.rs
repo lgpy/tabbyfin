@@ -2,6 +2,7 @@
 //! the close button, and the cap on how many are up at once.
 
 use egui::accesskit::Role;
+use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 
 use crate::toasts::{Toast, ToastAction, Toasts};
@@ -29,6 +30,25 @@ fn toast_harness(toasts: Toasts) -> egui_kittest::Harness<'static, ToastRun> {
     build_harness(egui::vec2(800., 600.), ToastRun::new(toasts), |ui, state| {
         state.show(ui)
     })
+}
+
+/// The same, with the animations setting on, as the app's default has it, and steps of a 60 fps
+/// frame so a toast's way in and out take the frames it would.
+fn animated_harness(toasts: Toasts) -> Harness<'static, ToastRun> {
+    let harness = Harness::builder()
+        .with_size(egui::vec2(800., 600.))
+        .with_step_dt(1. / 60.)
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .with_context_setup(|ctx| {
+            egui_material_icons::initialize(ctx);
+            crate::theme::apply(ctx, &crate::config::Config::default());
+        })
+        .build_ui_state(|ui, state| state.show(ui), ToastRun::new(toasts));
+    harness
+        .ctx
+        .global_style_mut(|style| style.animation_time = egui::Style::default().animation_time);
+    harness
 }
 
 /// A toast draws its title and text, and its button's click comes back to the app as the
@@ -128,4 +148,35 @@ fn a_short_toast_centres_its_text_on_the_close_button() {
     let icon = ui.get_by_role_and_label(Role::Image, "Information").rect().center().y;
     assert!((text - close).abs() < 1., "the text sits off the close button's line");
     assert!((icon - close).abs() < 1., "the icon sits off the close button's line");
+}
+
+/// A toast on its way out is still drawn (it fades and slides away) but takes no clicks, and it's
+/// gone once its way out and its room closing are over.
+#[test]
+fn a_toast_going_away_is_drawn_but_takes_no_clicks() {
+    let mut toasts = Toasts::default();
+    toasts.push(Toast::info("Saved the playlist").action("Undo", ToastAction::OpenUrl("https://example.com".into())));
+    let mut ui = animated_harness(toasts);
+    ui.step();
+    assert!(ui.query_by_label("Saved the playlist").is_some());
+
+    // Its seconds are up: it starts fading out, and is still drawn for a moment.
+    let now = std::time::Instant::now();
+    ui.state_mut().toasts.expire_now(now);
+    ui.step();
+    ui.step();
+    assert!(
+        ui.query_by_label("Saved the playlist").is_some(),
+        "it went in one frame"
+    );
+    // Its buttons are hover targets then, so a click on it runs nothing and keeps it closed.
+    ui.get_by_label("Undo").click();
+    ui.step();
+    assert_eq!(ui.state().action, None, "a toast on its way out ran its action");
+
+    // Its fade, its room closing and the frames after are over within a second.
+    for _ in 0..60 {
+        ui.step();
+    }
+    assert!(ui.query_by_label("Saved the playlist").is_none(), "it never went");
 }

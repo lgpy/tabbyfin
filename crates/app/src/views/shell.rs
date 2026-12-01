@@ -317,6 +317,11 @@ pub struct Shell {
     /// search, SyncPlay or bottom bar. A session coming back online gets a new shell.
     online: bool,
     update_check: Option<Task<Option<Update>>>,
+    /// The tab being left, fading out over the new tab's page (`go_to_tab`).
+    tab_turn: Option<TabTurn>,
+    /// The page that came in by a tab switch, and the side it comes from: it drifts in from
+    /// there once the page it replaced has faded out, instead of rising in.
+    tab_entry: Option<(u64, f32)>,
     /// The player, while a session shows: from a session's start until playback ends for good
     /// (it stays through autoplay and reconnects). Leaving it stops playback; it keeps the
     /// session's video, menus and control state.
@@ -495,6 +500,8 @@ impl Shell {
             hiding: HidingBar::default(),
             tab_fit: None,
             compact: None,
+            tab_turn: None,
+            tab_entry: None,
         };
         // A new session starts with no menu left over from the last one.
         egui::Popup::close_id(cx.ctx, account_menu_id());
@@ -714,13 +721,69 @@ impl Shell {
                 // Each page's widgets and scroll areas live under its own id scope, so stacked
                 // pages can use the same names for theirs (two `"cast"` shelves, two
                 // `ScrollArea`s).
-                let entry = self.stack.last_mut().expect("the page stack is never empty");
+                let now = ui.input(|input| input.time);
+                let since = self.tab_turn.as_mut().map(|turn| *turn.since.get_or_insert(now));
+                if since.is_some_and(|since| now - since >= motion::TAB_OUT) {
+                    self.tab_turn = None;
+                }
+                let (entry, below) = self.stack.split_last_mut().expect("the page stack is never empty");
                 let serial = entry.serial;
-                ui.push_id(serial, |ui| {
-                    // A page rises in as it opens (the player takes the window on its own,
-                    // without the entry).
-                    motion::enter(ui, ("page", serial), 0.0, |ui| entry.page.show(ui, cx));
+                // A tab's page waits for the one it replaced to fade out, then drifts in from
+                // the side of the tab picked as it fades in. It keeps the id scope `push_id`
+                // gives, so nothing in it changes once it's in place.
+                let side = match self.tab_entry {
+                    Some((page, side)) if page == serial && theme::animations(ui.ctx()) => Some(side),
+                    _ => None,
+                };
+                let t = side.map(|_| {
+                    let started = motion::appear(ui.ctx(), ("page", serial));
+                    motion::progress(started, now, motion::TAB_OUT, motion::ENTER)
                 });
+                match (side, t) {
+                    (Some(side), Some(t)) if t < 1. => {
+                        let rect = ui.max_rect().translate(vec2(side * motion::TAB_SLIDE * (1. - t), 0.));
+                        ui.scope_builder(egui::UiBuilder::new().id_salt(serial).max_rect(rect), |ui| {
+                            motion::faded(ui, t, |ui| entry.page.show(ui, cx));
+                        });
+                        ui.ctx().request_repaint();
+                    }
+                    _ => {
+                        if t.is_some() {
+                            self.tab_entry = None;
+                        }
+                        ui.push_id(serial, |ui| {
+                            // A page rises in as it opens (the player takes the window on its
+                            // own, without the entry).
+                            motion::enter(ui, ("page", serial), 0., |ui| entry.page.show(ui, cx));
+                        });
+                    }
+                }
+                // The tab being left fades out over the new one, which waits out its delay
+                // unseen. It's drawn after it so its picture is the one behind the bar, and
+                // nothing under it takes the pointer until it's gone.
+                if let (Some(turn), Some(since)) = (self.tab_turn.as_mut(), since) {
+                    let leaving = match &mut turn.page {
+                        Some(page) => Some(page),
+                        None => below.iter_mut().find(|below| below.serial == turn.serial),
+                    };
+                    if let Some(leaving) = leaving {
+                        let gone = motion::progress(since, now, 0., motion::TAB_OUT);
+                        let alpha = 1. - gone;
+                        let asked = cx.nav.len();
+                        // The same id scope it had on top (as `push_id` gives), from the top of
+                        // the panel again, so its scroll stays where it was as it fades; it
+                        // drifts toward the side away from the tab picked.
+                        let rect = ui.max_rect().translate(vec2(-turn.side * motion::TAB_SLIDE * gone, 0.));
+                        let scope = egui::UiBuilder::new().id_salt(leaving.serial).max_rect(rect);
+                        ui.scope_builder(scope, |ui| {
+                            motion::faded(ui, alpha, |ui| leaving.page.show(ui, cx));
+                        });
+                        // It's on its way out: where it asks to go isn't anywhere.
+                        cx.nav.truncate(asked);
+                        ui.interact(ui.max_rect(), Id::unique("tab-turn-block"), Sense::click_and_drag());
+                    }
+                    ui.ctx().request_repaint();
+                }
             });
             cx.under_bar = None;
             // The floating bar goes over the page, in a layer of its own: drawn here so it is
@@ -1033,9 +1096,43 @@ impl Shell {
             self.search_text.clear();
             self.leave_search(cx.ctx);
         }
-        self.stack.truncate(keep);
+        let top = self.stack.last().map(|entry| entry.serial);
+        // Where the tab left and the one picked sit in the bar, for the side the pages move to.
+        let tabs = self.tabs();
+        let place =
+            |route: Option<Route>| route.and_then(|route| tabs.iter().position(|(_, tab)| same_tab(tab, &route)));
+        let from = place(self.open_tab());
+        let mut gone = self.stack.split_off(keep);
         if keep == 1 && route != root {
             self.push(route, cx);
+        }
+        // The page that was on top fades out before the new one rises in, unless nothing
+        // changed or the animations are off.
+        let new_top = self.stack.last().map(|entry| entry.serial);
+        // From the right for a tab to the right, from the left for one to its left; in place
+        // from a page that's no tab's (Search, Settings).
+        let side = match (from, place(self.open_tab())) {
+            (Some(from), Some(to)) if to > from => 1.,
+            (Some(from), Some(to)) if to < from => -1.,
+            _ => 0.,
+        };
+        self.tab_turn = None;
+        self.tab_entry = None;
+        if theme::animations(cx.ctx)
+            && let Some(serial) = top
+            && new_top != top
+        {
+            let page = gone
+                .iter()
+                .position(|entry| entry.serial == serial)
+                .map(|at| gone.swap_remove(at));
+            self.tab_turn = Some(TabTurn {
+                serial,
+                page,
+                since: None,
+                side,
+            });
+            self.tab_entry = new_top.map(|new_top| (new_top, side));
         }
         cx.ctx.request_repaint();
     }
@@ -1728,29 +1825,47 @@ impl Shell {
             egui::Stroke::new(1., tokens.surface_border),
             egui::StrokeKind::Inside,
         );
-        let mut x = pill.left() + TAB_INSET;
         let mut more_button = None;
         let radius = (TAB_H / 2. - TAB_INSET) as u8;
+        let mut x = pill.left() + TAB_INSET;
+        let cells: Vec<Rect> = widths
+            .iter()
+            .map(|&width| {
+                let cell = Rect::from_min_size(
+                    egui::pos2(x, pill.top() + TAB_INSET),
+                    vec2(width, TAB_H - 2. * TAB_INSET),
+                );
+                x += width;
+                cell
+            })
+            .collect();
+        let is_on = |tab: &Option<usize>| {
+            tab.and_then(|index| tabs.get(index))
+                .is_some_and(|(_, route)| open.as_ref().is_some_and(|open| same_tab(open, route)))
+        };
+        // The open tab's brand pill, under every label: it glides from the tab that was open to
+        // the one that is (`motion::glide_pill`), and a label's ink turns as it arrives.
+        let chosen = drawn
+            .iter()
+            .position(|(tab, _)| is_on(tab))
+            .and_then(|at| cells.get(at))
+            .map(|&cell| {
+                let chosen = motion::glide_pill(ui.ctx(), Id::unique("bar-tabs"), pill, cell);
+                ui.painter()
+                    .rect_filled(chosen, egui::CornerRadius::same(radius), tokens.brand);
+                chosen
+            });
         for (at, (tab, name)) in drawn.iter().enumerate() {
             let width = widths.get(at).copied().unwrap_or(0.);
-            let cell = Rect::from_min_size(
-                egui::pos2(x, pill.top() + TAB_INSET),
-                vec2(width, TAB_H - 2. * TAB_INSET),
-            );
-            x += width;
-            let on = tab
-                .and_then(|index| tabs.get(index))
-                .is_some_and(|(_, route)| open.as_ref().is_some_and(|open| same_tab(open, route)));
+            let cell = cells.get(at).copied().unwrap_or(Rect::NOTHING);
+            let on = is_on(tab);
             let focused = match tab {
                 Some(index) => keyboard == Some(BarItem::Tab(*index)),
                 None => keyboard == Some(BarItem::More),
             };
             let response = ui.interact(cell, Id::unique(("tab", at)), Sense::CLICK);
             response.widget_info(|| egui::WidgetInfo::selected(egui::accesskit::Role::Tab, true, on, name.as_str()));
-            if on {
-                ui.painter()
-                    .rect_filled(cell, egui::CornerRadius::same(radius), tokens.brand);
-            } else if response.hovered() || focused {
+            if !on && (response.hovered() || focused) {
                 ui.painter()
                     .rect_filled(cell, egui::CornerRadius::same(radius), tokens.inset_hover);
             }
@@ -1759,7 +1874,8 @@ impl Shell {
                 focus::ring(ui, cell, radius as f32, Place::Outside);
             }
             let font = text::font(ui, "sm");
-            let colour = if on { tokens.brand_foreground } else { tokens.ink };
+            let cover = chosen.map_or(0., |chosen| motion::pill_cover(chosen, cell));
+            let colour = tokens.ink.lerp_to_gamma(tokens.brand_foreground, cover);
             let mut job = egui::text::LayoutJob::single_section(name.clone(), egui::TextFormat::simple(font, colour));
             // *More*'s caret follows its word; the label takes what's left of the cell.
             let caret_room = match tab {
@@ -2672,6 +2788,20 @@ impl Shell {
             Err(err) => tracing::error!("TABBYFIN_ROUTE: couldn't load the item to play: {err}"),
         }
     }
+}
+
+/// The tab being left on a tab switch, fading out before the new tab's page drifts in.
+struct TabTurn {
+    /// The page's serial, which scopes its ids as it did on the stack.
+    serial: u64,
+    /// The page, when the switch took it off the stack; `None` while it's still on it, under
+    /// the new top (Home, left for a library).
+    page: Option<StackEntry>,
+    /// When its fade began: the first frame drawn after the switch.
+    since: Option<f64>,
+    /// The side the tab picked is on, 1 right or -1 left (0 for neither): this page drifts the
+    /// other way as it goes.
+    side: f32,
 }
 
 /// A page on the stack and the number that scopes its ids.
