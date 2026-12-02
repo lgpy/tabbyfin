@@ -15,7 +15,7 @@ use std::time::Duration;
 use jellyfin::models::BaseItemDto;
 use jellyfin::{Client, GeneralCommand, ItemsQuery, PlayCommand, PlayRequest, PlaystateCommand, PlaystateRequest};
 
-use crate::playback::{PlayOptions, SubtitleChoice, UiCommand, volume_max};
+use crate::playback::{PlayOptions, SubtitleChoice, UiCommand, step_volume};
 use crate::services::{AppEvent, Services};
 use crate::task::Task;
 use crate::toasts::Toast;
@@ -293,11 +293,16 @@ impl Services {
     }
 }
 
-/// The volume a remote step command asks for: up to the player's boost for local playback,
-/// 100 on a cast (a TV has none). `SetVolume` from the server stays within 0 to 100.
+/// The volume a remote step command asks for: up to the boost Settings allows for local
+/// playback, stopping on 100% on the way, and 100 on a cast (a TV has none). `SetVolume` from the
+/// server stays within 0 to 100.
 fn stepped_volume(volume: f64, step: f64, casting: bool) -> f64 {
-    let max = if casting { 100. } else { volume_max() };
-    (volume + step).clamp(0., max)
+    let max = if casting {
+        100.
+    } else {
+        crate::config::Config::load().volume_max()
+    };
+    step_volume(volume, step, max)
 }
 
 #[cfg(test)]
@@ -306,15 +311,13 @@ mod tests {
     use jellyfin::models::BaseItemDto;
 
     use super::{Placement, in_order, placement, stepped_volume};
-    use crate::playback::volume_max;
 
     #[test]
-    fn volume_steps_reach_the_boost_locally_and_stop_at_100_casting() {
+    fn volume_steps_stop_at_100_casting() {
         let step = crate::views::player::VOLUME_STEP;
-        assert_eq!(stepped_volume(120., step, false), (120. + step).min(volume_max()));
-        assert_eq!(stepped_volume(volume_max(), -step, false), volume_max() - step);
         assert_eq!(stepped_volume(100., step, true), 100.);
-        assert_eq!(stepped_volume(0., -step, false), 0.);
+        assert_eq!(stepped_volume(95., step, true), 100.);
+        assert_eq!(stepped_volume(0., -step, true), 0.);
     }
 
     fn item(id: &str) -> BaseItemDto {

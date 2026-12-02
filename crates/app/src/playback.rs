@@ -46,15 +46,12 @@ const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
 const VOLUME_REPORT_AFTER: Duration = Duration::from_secs(1);
 const DEFAULT_VOLUME: f64 = 100.;
 
-/// The most the volume reaches, in percent: mpv's boost on the desktop (`volume-max`), 100 on
-/// Android, whose players have no boost. What's reported to the server and what remote control
-/// sets stay within 0 to 100 either way.
-pub const fn volume_max() -> f64 {
-    if cfg!(target_os = "android") {
-        100.
-    } else {
-        player::MAX_VOLUME
-    }
+/// Where a volume step of `delta` from `volume` lands, within 0 and `max` (`Config::volume_max`):
+/// a step up that would cross 100% stops on it, so the boost is only ever entered from 100.
+/// What's reported to the server and what remote control sets stay within 0 to 100 either way.
+pub fn step_volume(volume: f64, delta: f64, max: f64) -> f64 {
+    let to = (volume + delta).clamp(0., max);
+    if volume < 100. && to > 100. { 100. } else { to }
 }
 
 /// The seconds a seek key or skip button jumps, as Settings offers them.
@@ -3282,7 +3279,7 @@ async fn run_session(
     let config = Config::load();
     apply_audio(&player, config.audio_settings()).await;
     player
-        .set_property("volume", volume.clamp(0., volume_max()))
+        .set_property("volume", volume.clamp(0., config.volume_max()))
         .await
         .map_err(|err| err.to_string())?;
     player
@@ -3707,7 +3704,11 @@ async fn apply_command(
                 .command(json!(["seek", position.as_secs_f64(), "absolute"]))
                 .await
         }
-        UiCommand::SetVolume(volume) => player.set_property("volume", volume.clamp(0., volume_max())).await,
+        UiCommand::SetVolume(volume) => {
+            player
+                .set_property("volume", volume.clamp(0., player::MAX_VOLUME))
+                .await
+        }
         UiCommand::SetMute(muted) => player.set_property("mute", muted).await,
         UiCommand::SetSubtitleDelay(seconds) => player.set_property("sub-delay", seconds).await,
         UiCommand::SetAudioDelay(seconds) => player.set_property("audio-delay", seconds).await,
@@ -3839,7 +3840,7 @@ mod tests {
     use super::{
         Adjustments, Ended, Outgoing, PlayOptions, PlaybackManager, Reporting, StepQuiet, SubtitleChoice, UiCommand,
         VOLUME_REPORT_AFTER, added_subtitle, adjacent, mpv_subtitle_id, mpv_track_id, reconnect_options, settle,
-        volume_level, volume_max,
+        step_volume, volume_level,
     };
 
     #[tokio::test]
@@ -4499,8 +4500,20 @@ mod tests {
 
     #[test]
     fn a_boosted_volume_reports_as_full() {
-        assert_eq!(volume_level(volume_max()), 100);
+        assert_eq!(volume_level(player::MAX_VOLUME), 100);
         assert_eq!(volume_level(125.), 100);
+    }
+
+    /// A step up stops on 100% before it goes past, and goes on from there; without the boost
+    /// 100% is the top.
+    #[test]
+    fn a_volume_step_stops_on_100_before_the_boost() {
+        assert_eq!(step_volume(98., 5., 150.), 100.);
+        assert_eq!(step_volume(100., 5., 150.), 105.);
+        assert_eq!(step_volume(148., 5., 150.), 150.);
+        assert_eq!(step_volume(105., -5., 150.), 100.);
+        assert_eq!(step_volume(100., 5., 100.), 100.);
+        assert_eq!(step_volume(2., -5., 100.), 0.);
     }
 
     #[test]
