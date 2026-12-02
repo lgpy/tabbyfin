@@ -3,7 +3,7 @@
 //! centred on it, and under it, centred, the series line, the title, the meta line and the
 //! genres. Then playing it across the page, with how much is left under Resume; the other
 //! actions as round buttons with their names under them; the synopsis's first lines with *More*
-//! for the rest; and the crew and studio as label and value rows.
+//! for the rest; and the tags.
 
 use egui::accesskit::Role;
 use egui::text::{LayoutJob, TextWrapping};
@@ -15,8 +15,8 @@ use jellyfin::models::{BaseItemDto, BaseItemKind};
 
 use super::header::{DownloadLook, action_look, bar_wash, header_image, meta_job};
 use super::{
-    ACTIONS, Asked, BACKDROP_FILL_W, COMPACT_BAND_H, COMPACT_IMAGE_TOP, COMPACT_OVERVIEW_ROWS, COMPACT_PICKER_LABEL_W,
-    COMPACT_POSTER_H, COMPACT_POSTER_W, COMPACT_TITLE_SIZE, Fills, ItemAction, ItemData, meta_line,
+    ACTIONS, Asked, BACKDROP_FILL_W, COMPACT_BAND_H, COMPACT_IMAGE_TOP, COMPACT_OVERVIEW_ROWS, COMPACT_POSTER_H,
+    COMPACT_POSTER_W, COMPACT_TITLE_SIZE, Fills, ItemAction, ItemData, meta_line,
 };
 use crate::browse::Position;
 use crate::i18n::tr;
@@ -138,7 +138,6 @@ pub(super) fn header(
         }
         round_actions(ui, data, actions, primary, selected, fills, download, asked);
         overview(ui, item, overview_open, asked);
-        details(ui, item);
         tags(ui, item);
     });
     Rect::from_min_max(top, pos2(ui.max_rect().right(), ui.cursor().min.y))
@@ -408,32 +407,6 @@ fn overview(ui: &mut Ui, item: &BaseItemDto, open: bool, asked: &mut Asked) {
         if response.clicked() {
             asked.toggle_overview = true;
         }
-    }
-}
-
-/// The directors, writers and studios, a row each: the name of the row in a muted column, then
-/// the names.
-fn details(ui: &mut Ui, item: &BaseItemDto) {
-    let rows = super::shelves::crew(item);
-    if rows.is_empty() {
-        return;
-    }
-    let tokens = theme::tokens_of(ui);
-    ui.add_space(6.);
-    for (name, value) in &rows {
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.;
-            let (cell, _) = ui.allocate_exact_size(vec2(COMPACT_PICKER_LABEL_W, 18.), Sense::hover());
-            ui.painter().text(
-                cell.left_center(),
-                egui::Align2::LEFT_CENTER,
-                name.as_str(),
-                text::font(ui, "sm"),
-                tokens.ink_muted,
-            );
-            let value = RichText::new(value).font(text::font(ui, "sm")).color(tokens.ink);
-            ui.add(Label::new(value).wrap());
-        });
     }
 }
 

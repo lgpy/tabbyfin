@@ -290,7 +290,6 @@ round actions          — From start, Shuffle, Trailer, Watched, Favorite, More
                          (surface, surface_border; inset_hover with brand outline and icon
                          while on) with its name in xs under it, 72 cells centred in a row
 synopsis               — base, 4 lines, then More / Less in brand (sm, strong)
-Director · Writers · Studio — sm rows, the name in a 76 muted column
 version                — the label in that column, the select across the rest, 40 tall
 Seasons (a series)     — a shelf of season posters (0.6 of a poster), the open one ringed in
                          brand with its name in brand, "n to watch" (xs) under each; the next
@@ -441,9 +440,7 @@ words at x 40:
 hero 560 tall           — Back in the bar, the item's library tab open
 version picker          — under the hero, in its row, where the item has more than one version
 chapters                — the shelf of today, at the page's 40 margin
-Cast & crew             — the crew line under the title (Director, Writers, Studio: each
-                          name sm ink_muted then the names sm ink, 8 apart, 32 between, rows
-                          with nothing left out), then round faces 88 across, 116 apart, name
+Cast & crew             — round faces 88 across, 116 apart, name
                           sm and role xs centred under (the pastel initial where there's no
                           photo)
 More like this          — posters 112 wide, 18 apart, as a shelf
