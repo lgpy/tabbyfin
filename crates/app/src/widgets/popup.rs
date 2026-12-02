@@ -735,8 +735,8 @@ pub fn frame(tokens: &theme::Tokens) -> egui::Frame {
 }
 
 /// A popup's frame over the video, `margin` inside: the player's menus and its up-next card. It
-/// draws in the player's own greys (`theme::over_video`) so it stays neutral over the picture, with a
-/// popup's radius and a shadow dark enough to lift it off a dark frame.
+/// draws in `theme::over_video`, the dark theme's surface whichever theme is chosen, with a popup's
+/// radius and a shadow dark enough to lift it off a dark frame.
 pub fn over_video_frame(margin: i8) -> egui::Frame {
     egui::Frame::new()
         .fill(theme::over_video::MENU)
@@ -766,8 +766,8 @@ fn reset(ctx: &egui::Context, id: Id, opened: Opened) {
 }
 
 /// One of a menu's rows in a list of the caller's own, `ui`'s width, filled with `fill` while
-/// `highlighted` or under the pointer (the player's menus keep their neutral grey over the
-/// video). It takes no focus: the list reads its keys itself. `slot` keeps the icon's room on a
+/// `highlighted` or under the pointer (the player's menus pass the dark theme's, whichever theme
+/// is chosen). It takes no focus: the list reads its keys itself. `slot` keeps the icon's room on a
 /// row without one, as a menu does once any of its rows has one.
 pub fn row(ui: &mut Ui, entry: &Entry, slot: bool, highlighted: bool, fill: Color32) -> Response {
     let height = row_height(ui);
