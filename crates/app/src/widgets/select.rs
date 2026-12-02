@@ -24,7 +24,7 @@ use crate::widgets::{focus, pill};
 
 /// The caret's size, and the room left and right of the name and caret.
 const CARET: f32 = 16.;
-const INSET: f32 = 12.;
+pub const INSET: f32 = 12.;
 
 /// A select under `id` over `labels` with `selected` chosen, `width` points wide and as tall as
 /// the theme's inputs. A click opens its menu; when `focusable`, egui's focus can rest on it and
@@ -43,7 +43,7 @@ pub fn select(
     let entries: Vec<Entry> = labels
         .iter()
         .enumerate()
-        .map(|(index, label)| Entry::new(*label).checked(index == selected))
+        .map(|(index, label)| Entry::new(*label).checked(index == selected).check_at_end())
         .collect();
     menu(ui, id, width, name, current, &entries, focusable)
 }
@@ -88,11 +88,13 @@ fn menu_with(
 ) -> (Response, Option<usize>) {
     let size = vec2(width, ui.spacing().interact_size.y);
     let response = button(ui, size, current, name, focusable);
-    show_menu(ui, id, name, response, entries, width, stay_open_on_toggle)
+    show_menu(ui, id, name, response, entries, width, INSET, stay_open_on_toggle)
 }
 
 /// `response`'s menu over `entries`, opened by a click, with the checked row chosen: the line
-/// picked. `width` is the menu's, at least 160 points.
+/// picked. `width` is the menu's, at least 160 points. It opens over the box, its labels
+/// `text_inset` in from the box's left as the value is, in the dark theme where the box is.
+#[expect(clippy::too_many_arguments, reason = "the box's shapes differ in their inset")]
 fn show_menu(
     ui: &mut Ui,
     id: Id,
@@ -100,6 +102,7 @@ fn show_menu(
     response: Response,
     entries: &[Entry<'_>],
     width: f32,
+    text_inset: f32,
     stay_open_on_toggle: bool,
 ) -> (Response, Option<usize>) {
     let by_pointer = response.is_pointer_button_down_on() || response.hovered();
@@ -120,7 +123,11 @@ fn show_menu(
         };
         PopupMenu::toggle(ui.ctx(), id, opened);
     }
-    let menu = PopupMenu::new(id).title(name).width(width.max(160.));
+    let menu = PopupMenu::new(id)
+        .title(name)
+        .width(width.max(160.))
+        .over_anchor(text_inset)
+        .dark(ui.visuals().dark_mode);
     let menu = if stay_open_on_toggle {
         menu.stay_open_on_toggle()
     } else {
@@ -164,9 +171,9 @@ fn pill_menu(
     let entries: Vec<Entry> = labels
         .iter()
         .enumerate()
-        .map(|(index, label)| Entry::new(*label).checked(index == selected))
+        .map(|(index, label)| Entry::new(*label).checked(index == selected).check_at_end())
         .collect();
-    show_menu(ui, id, name, response, &entries, width, false)
+    show_menu(ui, id, name, response, &entries, width, pill::CONTROL_PAD, false)
 }
 
 /// The select's box alone, `size` big, showing `value`; `name` is what AccessKit calls it. For

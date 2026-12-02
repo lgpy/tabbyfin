@@ -2,8 +2,9 @@
 //! pop, the player's prompt sliding in and its controls fading in and out, a band unfolding under
 //! what opened it (a series' season episodes), a toast sliding in and closing its room as it
 //! leaves, a hero crossfading to the next item's picture, the tab being left fading out before
-//! the new tab's page drifts in from the side of the tab picked, and a chosen pill (the segmented
-//! control's, the top bar's open tab) gliding to the choice clicked.
+//! the new tab's page drifts in from the side of the tab picked, the player's settings rows doing
+//! the same within their popover, and a chosen pill (the segmented control's, the top bar's open
+//! tab, the settings menu's) gliding to the choice clicked.
 //!
 //! egui can't move what a `Ui` lays out without moving the layout, so a lift is the room above
 //! the content closing as it rises, and a fade is the painter's opacity. An animation plays when
@@ -49,6 +50,12 @@ pub const TAB_OUT: f64 = 0.120;
 /// the page it replaces goes, toward the other: the tabs are side by side, so the pages move
 /// across, not up.
 pub const TAB_SLIDE: f32 = 24.;
+/// How long a menu's rows take to drift in from the side of the tab picked (the player's
+/// settings): a small popover's budget, and the time the tab's own pill takes to get there.
+pub const MENU_TAB: f64 = 0.200;
+/// How far a menu's rows drift in from: no more than the popover's margin, so they never cross
+/// its edge.
+pub const MENU_TAB_SLIDE: f32 = 12.;
 /// How long a toggle's icon pops: inside the 300 ms a control's feedback has, so a quick second
 /// click isn't waiting on the first one's flourish.
 pub const POP: f64 = 0.260;
@@ -269,6 +276,20 @@ pub fn sink(ui: &Ui, from: egui::layers::ShapeIdx, response: &egui::Response) {
         let list = graphics.entry(layer);
         let end = list.next_idx();
         list.transform_range(from, end, transform);
+    });
+}
+
+/// Moves what was painted in `ui`'s layer since `from` by `offset`: a slide that leaves the
+/// layout where it is, so a popover around it keeps its size.
+pub fn shift(ui: &Ui, from: egui::layers::ShapeIdx, offset: egui::Vec2) {
+    if offset == egui::Vec2::ZERO {
+        return;
+    }
+    let layer = ui.painter().layer_id();
+    ui.ctx().graphics_mut(|graphics| {
+        let list = graphics.entry(layer);
+        let end = list.next_idx();
+        list.transform_range(from, end, egui::emath::TSTransform::from_translation(offset));
     });
 }
 

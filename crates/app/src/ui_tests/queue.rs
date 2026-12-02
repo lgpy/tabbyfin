@@ -167,6 +167,21 @@ fn q_opens_the_panel_with_what_plays_and_what_is_next() {
     assert!(rows(&harness).is_empty(), "Esc closes the panel");
 }
 
+/// A queue of only the playing item has no button and Q opens nothing: the next episode is
+/// autoplay's, not the queue's. Queueing something brings the button.
+#[test]
+fn nothing_queued_has_no_queue_button() {
+    let _config = ConfigDir::new("queue-none");
+    let (_server, mut harness) = playing();
+    plain(&mut harness, egui::Key::Q);
+    assert!(rows(&harness).is_empty(), "Q opened a panel with nothing queued");
+    assert!(harness.query_by_label("Queue").is_none());
+
+    harness.state_mut().services().enqueue(vec![episode(2)], false);
+    harness.run();
+    assert!(harness.query_by_label("Queue").is_some());
+}
+
 /// With the panel open, Down walks the queued entries, Alt+Up and Alt+Down move the highlighted
 /// one (the highlight going with it) and Delete removes it.
 #[test]
@@ -301,8 +316,8 @@ fn remote_control_sets_repeat_and_shuffle() {
     );
 }
 
-/// The panel's repeat and shuffle are on the keyboard's way: with nothing queued Q starts on
-/// repeat, Enter flips it, Down goes to shuffle and Enter flips that.
+/// The panel's repeat and shuffle are on the keyboard's way: Q starts on the first entry, Up goes
+/// to shuffle and Enter flips it, Up again to repeat and Enter flips that.
 #[test]
 fn the_panels_toggles_work_from_the_keyboard() {
     use jellyfin::{PlaybackOrder, RepeatMode};
@@ -311,18 +326,20 @@ fn the_panels_toggles_work_from_the_keyboard() {
 
     let _config = ConfigDir::new("queue-toggle-keys");
     let (_server, mut harness) = playing();
+    harness.state_mut().services().enqueue(vec![episode(2)], false);
     harness.state_mut().commands();
 
     plain(&mut harness, egui::Key::Q);
+    plain(&mut harness, egui::Key::ArrowUp);
     plain(&mut harness, egui::Key::Enter);
-    plain(&mut harness, egui::Key::ArrowDown);
+    plain(&mut harness, egui::Key::ArrowUp);
     plain(&mut harness, egui::Key::Enter);
     let commands = harness.state_mut().commands();
     assert!(
         matches!(
             commands.as_slice(),
             [
-                UiCommand::SetQueueModes(RepeatMode::RepeatAll, PlaybackOrder::Default),
+                UiCommand::SetQueueModes(RepeatMode::RepeatNone, PlaybackOrder::Shuffle),
                 UiCommand::SetQueueModes(RepeatMode::RepeatAll, PlaybackOrder::Shuffle)
             ]
         ),
@@ -411,10 +428,10 @@ fn save_is_the_last_stop_of_the_panels_keys() {
     let (server, mut harness) = playing();
     server.json_value("POST", "/Playlists", &serde_json::json!({ "Id": "made" }));
 
-    // Nothing queued: no button to save.
+    // Nothing queued: no panel, so nothing to save.
     plain(&mut harness, egui::Key::Q);
+    assert!(rows(&harness).is_empty(), "Q opened a panel with nothing queued");
     assert!(harness.query_by_label("Save as playlist…").is_none());
-    plain(&mut harness, egui::Key::Q);
 
     harness.state_mut().services().enqueue(vec![episode(2)], false);
     plain(&mut harness, egui::Key::Q);

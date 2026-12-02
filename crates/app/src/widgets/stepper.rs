@@ -13,8 +13,8 @@ use crate::theme::text;
 use crate::widgets::round_button;
 
 const MIN_HEIGHT: f32 = 36.;
-const PILL_W: f32 = 128.;
-const PILL_H: f32 = 30.;
+pub const PILL_W: f32 = 128.;
+pub const PILL_H: f32 = 30.;
 /// The − and + circles, as tall as the pill, and their icons.
 const BUTTON: f32 = PILL_H;
 const ICON: f32 = 18.;

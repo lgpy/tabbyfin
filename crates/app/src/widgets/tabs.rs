@@ -1,11 +1,13 @@
-//! A row of equal tabs, each an icon and a label, with the open one lifted off a sunk track. The
-//! player's settings menu has one. It takes no keyboard focus, as the player's keys are
-//! `keys.rs`'s, and its colours are the caller's, since it may sit over the video.
+//! A row of equal tabs, each an icon and a label, with the open one lifted off a sunk track and
+//! gliding to the tab clicked. The player's settings menu has one. It takes no keyboard focus, as
+//! the player's keys are `keys.rs`'s, and its colours are the caller's, since it may sit over the
+//! video.
 
 use egui::accesskit::Role;
 use egui::{Color32, CursorIcon, Rect, Sense, Ui, WidgetInfo, pos2, vec2};
 use egui_material_icons::MaterialIcon;
 
+use crate::motion;
 use crate::theme::text;
 use crate::widgets::round_button;
 
@@ -41,6 +43,13 @@ pub fn bar<T: Copy + PartialEq>(ui: &mut Ui, tabs: &[Tab<T>], current: T, colour
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     ui.painter().rect_filled(rect, RADIUS, colours.track);
     let width = (rect.width() - 2. * INSET) / tabs.len() as f32;
+    // The open tab's fill glides to a tab clicked, as a segmented control's pill does.
+    if let Some(index) = tabs.iter().position(|tab| tab.value == current) {
+        let left = rect.left() + INSET + width * index as f32;
+        let cell = Rect::from_min_size(pos2(left, rect.top() + INSET), vec2(width, height - 2. * INSET));
+        let pill = motion::glide_pill(ui.ctx(), ui.scope_id().with("tabs-pill"), rect, cell);
+        ui.painter().rect_filled(pill, TAB_RADIUS, colours.selected);
+    }
     let mut chosen = None;
     for (index, tab) in tabs.iter().enumerate() {
         let left = rect.left() + INSET + width * index as f32;
@@ -51,9 +60,7 @@ pub fn bar<T: Copy + PartialEq>(ui: &mut Ui, tabs: &[Tab<T>], current: T, colour
         let selected = tab.value == current;
         response.widget_info(|| WidgetInfo::selected(Role::Tab, ui.is_enabled(), selected, tab.label));
         let color = if selected { colours.ink } else { colours.ink_muted };
-        if selected {
-            ui.painter().rect_filled(cell, TAB_RADIUS, colours.selected);
-        } else if response.hovered() {
+        if !selected && response.hovered() {
             ui.painter().rect_filled(cell, TAB_RADIUS, colours.hover);
         }
         let galley = ui.painter().layout_no_wrap(tab.label.to_owned(), font.clone(), color);

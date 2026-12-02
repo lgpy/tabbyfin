@@ -169,7 +169,7 @@ pub fn filter(ui: &mut Ui, label: &str, mark: Mark, highlighted: bool) -> Respon
 /// A control pill's height and radius, and the room either side of its label: 16, or 16 and 36 where
 /// a caret follows it.
 pub const CONTROL_H: f32 = 36.;
-const CONTROL_PAD: f32 = 16.;
+pub const CONTROL_PAD: f32 = 16.;
 const CONTROL_CARET_ROOM: f32 = 36.;
 
 /// How wide [`control`] draws `label`.

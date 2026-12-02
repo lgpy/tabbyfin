@@ -159,8 +159,13 @@ const CHAPTERS_W: f32 = 340.;
 const CHAPTERS_PAD: f32 = 6.;
 const CHAPTERS_MAX_H: f32 = 420.;
 const SETTINGS_W: f32 = 340.;
+/// A General tab row's height, a stepper's row's (the sleep timer's), so the tab's lines are
+/// even.
+const ROW_H: f32 = 36.;
 /// How many rows of a settings tab's track list show before it scrolls.
 const TRACK_ROWS: f32 = 5.;
+/// The room between a select's list and its rows, a menu's.
+const SELECT_FRAME: f32 = 6.;
 
 /// What the player's one prompt shows. Each kind slides in when it appears.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1194,8 +1199,12 @@ impl PlayerPage {
                     }
                     chapters_button = Some(chapters);
                 }
-                if !casting && !view.group {
-                    let open = egui::Popup::is_id_open(ui.ctx(), queue_id());
+                let open = egui::Popup::is_id_open(ui.ctx(), queue_id());
+                // A queue of only the playing item has nothing to show; the next episode is
+                // autoplay's, with the skip button and the up-next card. An open panel keeps its
+                // button while the last entry is removed from it.
+                let queued = open || cx.services.playback.queued().len() > 0;
+                if !casting && !view.group && queued {
                     let tip = tr!("player-queue");
                     let queue = menu_button(ui, ICON_PLAYLIST_PLAY, &tip, open);
                     if queue.clicked() {
@@ -1562,7 +1571,7 @@ impl PlayerPage {
         egui::Popup::menu(response)
             .id(chapters_id())
             .open_memory(None::<egui::SetOpenCommand>)
-            .align(RectAlign::TOP_END)
+            .align(egui::RectAlign::TOP_END)
             .align_alternatives(&[])
             .gap(4.)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -1618,21 +1627,13 @@ impl PlayerPage {
         egui::Popup::menu(response)
             .id(settings_id())
             .open_memory(None::<egui::SetOpenCommand>)
-            .align(RectAlign::TOP_END)
+            .align(egui::RectAlign::TOP_END)
             .align_alternatives(&[])
             .gap(4.)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .width(SETTINGS_W + 24.)
             .frame(popup::over_video_frame(12))
-            .show(|ui| {
-                ui.set_width(SETTINGS_W);
-                choice = settings_body(ui, menu, tab, true);
-                ui.add_space(8.);
-                popup::separator_in(ui, over_video::MENU_BORDER);
-                if let Some(picked) = settings_tabs(ui, tabs, tab) {
-                    tab = picked;
-                }
-            });
+            .show(|ui| choice = settings_popover(ui, menu, tabs, &mut tab));
         self.settings_tab = tab;
         self.apply_settings(choice, cx);
     }
@@ -1774,13 +1775,19 @@ impl PlayerPage {
         let entries: Vec<Entry> = view
             .versions
             .iter()
-            .map(|version| Entry::new(&version.name).checked(version.id == view.source_id))
+            .map(|version| {
+                Entry::new(&version.name)
+                    .checked(version.id == view.source_id)
+                    .check_at_end()
+            })
             .collect();
         let title = tr!("player-version");
         let shown = PopupMenu::new(versions_id())
             .title(&title)
-            .align(RectAlign::TOP_END)
+            .align(egui::RectAlign::TOP_END)
             .width(240.)
+            .over_anchor(select::INSET)
+            .dark(true)
             .show(response, &entries);
         if let Some(index) = shown.chosen {
             cx.services.reload(PlayOptions {
@@ -2447,11 +2454,6 @@ fn settings_id() -> Id {
     Id::unique("player_settings")
 }
 
-/// The second subtitle's menu, opened from its row in the settings menu.
-fn second_subtitle_id() -> Id {
-    settings_id().with("second_subtitle")
-}
-
 /// The player's chapters menu.
 fn chapters_id() -> Id {
     Id::unique("player_chapters")
@@ -2722,7 +2724,6 @@ fn settings_body(ui: &mut egui::Ui, menu: &SettingsMenu, tab: SettingsTab, prima
                 }
                 if let Some(aspect) = menu.aspect {
                     divider(ui);
-                    ui.add_space(8.);
                     choice.aspect = aspect_row(ui, aspect, keys);
                 }
                 // A group's pause is every member's, so its menu has no timer.
@@ -2731,18 +2732,14 @@ fn settings_body(ui: &mut egui::Ui, menu: &SettingsMenu, tab: SettingsTab, prima
                     choice.sleep = sleep_row(ui, menu);
                 }
                 divider(ui);
-                ui.add_space(8.);
                 adjusted |= speed_options(ui, menu, &mut adjustments, keys);
             } else {
                 adjusted |= speed_options(ui, menu, &mut adjustments, keys);
                 if let Some(aspect) = menu.aspect {
-                    ui.add_space(8.);
                     divider(ui);
-                    ui.add_space(8.);
                     choice.aspect = aspect_row(ui, aspect, keys);
                 }
                 if let Some(on) = menu.deinterlace {
-                    ui.add_space(8.);
                     divider(ui);
                     choice.deinterlace = deinterlace_row(ui, on);
                 }
@@ -2759,6 +2756,78 @@ fn settings_body(ui: &mut egui::Ui, menu: &SettingsMenu, tab: SettingsTab, prima
         choice.adjustments = Some(adjustments);
     }
     choice
+}
+
+/// The settings menu's popover: the open tab's rows, drifting in from the side of a tab just
+/// picked, and the tabs under them, which may change `tab`.
+fn settings_popover(
+    ui: &mut egui::Ui,
+    menu: &SettingsMenu,
+    tabs: &[SettingsTab],
+    tab: &mut SettingsTab,
+) -> SettingsChoice {
+    ui.set_width(SETTINGS_W);
+    let (alpha, offset) = tab_turn(ui, tabs, *tab);
+    let from = motion::shapes_from(ui);
+    let choice = motion::faded(ui, alpha, |ui| settings_body(ui, menu, *tab, true));
+    motion::shift(ui, from, vec2(offset, 0.));
+    ui.add_space(8.);
+    popup::separator_in(ui, over_video::MENU_BORDER);
+    if let Some(picked) = settings_tabs(ui, tabs, *tab) {
+        *tab = picked;
+    }
+    choice
+}
+
+/// How far the settings menu's rows are into coming in from the side of the tab picked: their
+/// opacity and their offset across. The menu hangs above its button by the size it had in the last
+/// pass, so a new tab, taller or shorter, asks for the pass again; drawn as it is, its first frame
+/// would hang out of place, over the bar. Opening the menu on a tab isn't a turn.
+fn tab_turn(ui: &egui::Ui, tabs: &[SettingsTab], tab: SettingsTab) -> (f32, f32) {
+    #[derive(Clone, Copy)]
+    struct Turn {
+        tab: SettingsTab,
+        pass: u64,
+        started: f64,
+        side: f32,
+    }
+
+    let ctx = ui.ctx();
+    let id = settings_id().with("turn");
+    let pass = ctx.cumulative_pass_nr();
+    let now = ctx.input(|input| input.time);
+    let last = ctx
+        .data(|data| data.get_temp::<Turn>(id))
+        .filter(|turn| turn.pass + 1 >= pass);
+    let turn = match last {
+        Some(turn) if turn.tab != tab => {
+            ctx.request_discard("the settings menu changed tabs");
+            let index = |tab| tabs.iter().position(|&shown| shown == tab);
+            let side = if index(tab) > index(turn.tab) { 1. } else { -1. };
+            Turn {
+                tab,
+                pass,
+                started: now,
+                side,
+            }
+        }
+        Some(turn) => Turn { pass, ..turn },
+        None => Turn {
+            tab,
+            pass,
+            started: f64::NEG_INFINITY,
+            side: 0.,
+        },
+    };
+    ctx.data_mut(|data| data.insert_temp(id, turn));
+    if !theme::animations(ctx) {
+        return (1., 0.);
+    }
+    let t = motion::progress(turn.started, now, 0., motion::MENU_TAB);
+    if t < 1. {
+        ctx.request_repaint();
+    }
+    (t, turn.side * motion::MENU_TAB_SLIDE * (1. - t))
 }
 
 /// The line between the settings menu's sections.
@@ -2851,73 +2920,94 @@ fn sync_row(ui: &mut egui::Ui) -> bool {
     popup::row(ui, &entry, true, false, over_video::ROW_HOVER).clicked()
 }
 
-/// The General tab's speed: its label with the keys that change it, then the speeds, or the note
+/// The General tab's speed: a row naming it that opens the speeds beside the menu, or the note
 /// in a SyncPlay group. Returns whether it moved.
 fn speed_options(ui: &mut egui::Ui, menu: &SettingsMenu, adjustments: &mut Adjustments, keys: bool) -> bool {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.), Sense::hover());
-    let name = ui.painter().text(
-        pos2(rect.left() + 8., rect.center().y),
-        Align2::LEFT_CENTER,
-        tr!("player-speed"),
-        theme::text::font(ui, "sm"),
-        over_video::MENU_INK,
-    );
-    if keys && !menu.in_group {
-        ui.painter().text(
-            pos2(name.right() + 8., rect.center().y),
-            Align2::LEFT_CENTER,
-            "[  ]",
-            theme::text::font(ui, "xs"),
-            over_video::MUTED_FOREGROUND,
-        );
-    }
     if menu.in_group {
-        ui.horizontal(|ui| {
-            ui.add_space(8.);
-            ui.label(
-                RichText::new(tr!("player-normal-in-syncplay"))
-                    .font(theme::text::font(ui, "sm"))
-                    .color(over_video::MUTED_FOREGROUND),
-            );
+        return labelled(ui, &tr!("player-speed"), None, |ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add_space(8.);
+                ui.label(
+                    RichText::new(tr!("player-normal-in-syncplay"))
+                        .font(theme::text::font(ui, "sm"))
+                        .color(over_video::MUTED_FOREGROUND),
+                );
+            });
+            false
         });
-        false
-    } else if let Some(speed) = speed_group(ui, adjustments.speed) {
-        adjustments.speed = speed;
-        true
-    } else {
-        false
     }
+    let current = adjustments.speed;
+    let selected = Adjustments::SPEEDS
+        .iter()
+        .position(|speed| (speed - current).abs() < 1e-6)
+        .unwrap_or(2);
+    let speeds = Adjustments::SPEEDS.map(speed_text);
+    let keys = keys.then_some("[  ]");
+    let Some(index) = select(ui, "speed", &tr!("player-speed"), keys, &speeds, selected) else {
+        return false;
+    };
+    adjustments.speed = Adjustments::SPEEDS[index];
+    true
 }
 
 /// The General tab's aspect row. Returns the mode picked.
 fn aspect_row(ui: &mut egui::Ui, aspect: Aspect, keys: bool) -> Option<Aspect> {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.), Sense::hover());
+    let selected = Aspect::ALL.iter().position(|&mode| mode == aspect).unwrap_or(0);
+    let modes = Aspect::ALL.map(aspect_text);
+    select(
+        ui,
+        "aspect",
+        &tr!("player-aspect"),
+        keys.then_some("a"),
+        &modes,
+        selected,
+    )
+    .map(|index| Aspect::ALL[index])
+}
+
+/// A General tab row: `label` and the keys that do the same on the left, and `add`'s control in
+/// the rest of the line. Returns what `add` does.
+fn labelled<R>(ui: &mut egui::Ui, label: &str, keys: Option<&str>, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let width = |text: &str, size| {
+        let font = theme::text::font(ui, size);
+        ui.painter()
+            .layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER)
+            .size()
+            .x
+    };
+    let keys_w = keys.map_or(0., |keys| width(keys, "xs") + 8.);
+    let label_w = 8. + width(label, "sm") + keys_w + 4.;
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(vec2(label_w, ROW_H), Sense::hover());
+        labelled_in(ui, rect, label, keys);
+        add(ui)
+    })
+    .inner
+}
+
+/// Paints a General tab row's `label` and keys at the left of `rect`.
+fn labelled_in(ui: &egui::Ui, rect: Rect, label: &str, keys: Option<&str>) {
     let name = ui.painter().text(
         pos2(rect.left() + 8., rect.center().y),
         Align2::LEFT_CENTER,
-        tr!("player-aspect"),
+        label,
         theme::text::font(ui, "sm"),
         over_video::MENU_INK,
     );
-    if keys {
+    if let Some(keys) = keys {
         ui.painter().text(
             pos2(name.right() + 8., rect.center().y),
             Align2::LEFT_CENTER,
-            "a",
+            keys,
             theme::text::font(ui, "xs"),
             over_video::MUTED_FOREGROUND,
         );
     }
-    aspect_group(ui, aspect)
 }
 
-/// The General tab's deinterlacing row. Returns the new state, clicked.
+/// The General tab's deinterlacing toggle. Returns the state clicked.
 fn deinterlace_row(ui: &mut egui::Ui, on: bool) -> Option<bool> {
-    let label = tr!("player-deinterlace");
-    let entry = Entry::new(label.as_str()).checked(on).tint(over_video::BRAND);
-    popup::row(ui, &entry, true, false, over_video::ROW_HOVER)
-        .clicked()
-        .then_some(!on)
+    labelled(ui, &tr!("player-deinterlace"), None, |ui| on_off(ui, on))
 }
 
 /// The General tab's sleep timer. Returns the choice clicked.
@@ -2929,32 +3019,17 @@ fn sleep_row(ui: &mut egui::Ui, menu: &SettingsMenu) -> Option<SleepChoice> {
 
 /// The General tab's playback info toggle. Returns the state clicked.
 fn info_row(ui: &mut egui::Ui, menu: &SettingsMenu, keys: bool) -> Option<bool> {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.), Sense::hover());
-    ui.painter().text(
-        pos2(rect.left() + 8., rect.center().y),
-        Align2::LEFT_CENTER,
-        tr!("player-info-title"),
-        theme::text::font(ui, "sm"),
-        over_video::MENU_INK,
-    );
-    if keys {
-        ui.painter().text(
-            pos2(rect.right() - 8., rect.center().y),
-            Align2::RIGHT_CENTER,
-            "i",
-            theme::text::font(ui, "xs"),
-            over_video::MUTED_FOREGROUND,
-        );
-    }
-    let (off, on) = (tr!("settings-off"), tr!("settings-on"));
-    let colours = segmented::Colours {
-        track: over_video::MENU_INSET,
-        hover: over_video::MENU_INSET_HOVER,
-        ink: over_video::MENU_INK,
-        chosen: over_video::BRAND,
-        chosen_ink: over_video::BRAND_FOREGROUND,
-    };
-    segmented::show(ui, &[off, on], Some(usize::from(menu.info)), colours).map(|index| index == 1)
+    labelled(ui, &tr!("player-info-title"), keys.then_some("i"), |ui| {
+        on_off(ui, menu.info)
+    })
+}
+
+/// Off and On, the one that's true chosen, at the right as wide as a stepper's pill, so the
+/// General tab's short controls line up. Returns the state clicked.
+fn on_off(ui: &mut egui::Ui, on: bool) -> Option<bool> {
+    ui.add_space((ui.available_width() - stepper::PILL_W).max(0.));
+    let labels = [tr!("settings-off"), tr!("settings-on")];
+    segmented::show(ui, &labels, Some(usize::from(on)), segmented_colours()).map(|index| index == 1)
 }
 
 /// The settings menu's tabs. Returns the tab clicked.
@@ -2993,48 +3068,107 @@ fn second_subtitle(ui: &mut egui::Ui, menu: &SettingsMenu) -> Option<i32> {
     let title = tr!("player-second-subtitle");
     let entry = Entry::new(title.as_str()).detail(name);
     let row = popup::row(ui, &entry, false, false, over_video::ROW_HOVER);
-    let id = second_subtitle_id();
-    // egui keeps one popup open at a time, and the settings menu is it: the second subtitle's
-    // list has a state of its own, which closes when it isn't drawn for a pass (another tab, the
-    // settings menu closed).
+    side_menu(ui, &row, "second_subtitle", &menu.secondary_choices, selected)
+}
+
+/// The list a settings row opens beside the menu, `name` telling it from the others, its
+/// choices with the `selected` one ticked. Returns the choice picked.
+fn side_menu(ui: &mut egui::Ui, row: &Response, name: &str, choices: &[Choice], selected: i32) -> Option<i32> {
+    let id = settings_id().with(name);
+    let list = egui::Popup::menu(row)
+        .id(id)
+        .align(RectAlign::LEFT_START)
+        .gap(4.)
+        .width(SETTINGS_W + 12.)
+        .frame(popup::over_video_frame(6));
+    hanging(ui, id, row, list, |ui| {
+        ui.set_width(SETTINGS_W);
+        track_list(ui, name, "", choices, Some(selected))
+    })
+}
+
+/// A General tab row that picks one of a few values: its label and keys at the left, and in the
+/// column the other rows have their controls the app's select box. Its list opens over the box as
+/// every select's does ([`popup::over_anchor`]), though hung by hand: egui keeps one popup open at
+/// a time, and the settings menu is it. Returns the index picked.
+fn select(
+    ui: &mut egui::Ui,
+    name: &str,
+    label: &str,
+    keys: Option<&str>,
+    values: &[String],
+    selected: usize,
+) -> Option<usize> {
+    let id = settings_id().with(name);
+    labelled(ui, label, keys, |ui| {
+        ui.add_space((ui.available_width() - stepper::PILL_W).max(0.));
+        let size = vec2(stepper::PILL_W, ui.spacing().interact_size.y);
+        let button = select::button(ui, size, &values[selected], label, false);
+        let row_h = popup::row_height(ui);
+        let separated = vec![false; values.len()];
+        // Too many values to lie over the box, the list hangs under it.
+        let at = popup::over_anchor(button.rect, select::INSET, 0., &separated, Some(selected), row_h)
+            .unwrap_or_else(|| Rect::from_min_size(button.rect.left_bottom(), vec2(button.rect.width(), 0.)));
+        let list = egui::Popup::menu(&button)
+            .id(id)
+            .anchor(at)
+            .align(RectAlign {
+                parent: Align2::LEFT_TOP,
+                child: Align2::LEFT_TOP,
+            })
+            .align_alternatives(&[])
+            .gap(0.)
+            .width(at.width())
+            .frame(popup::over_video_frame(SELECT_FRAME as i8));
+        hanging(ui, id, &button, list, |ui| {
+            ui.set_width(at.width() - 2. * SELECT_FRAME);
+            ui.spacing_mut().item_spacing.y = 0.;
+            let mut picked = None;
+            for (index, value) in values.iter().enumerate() {
+                let entry = Entry::new(value.as_str()).checked(index == selected).check_at_end();
+                if popup::row(ui, &entry, false, false, over_video::ROW_HOVER).clicked() {
+                    picked = Some(index);
+                }
+            }
+            picked
+        })
+    })
+}
+
+/// A list hung from `trigger` while the settings menu is open: `list`, opened and closed by the
+/// trigger, closed by a pick or a click outside. Returns what `content` picked.
+fn hanging<R>(
+    ui: &mut egui::Ui,
+    id: Id,
+    trigger: &Response,
+    list: egui::Popup<'_>,
+    content: impl FnOnce(&mut Ui) -> Option<R>,
+) -> Option<R> {
+    // egui keeps one popup open at a time, and the settings menu is it: a hung list has a state
+    // of its own, which closes when it isn't drawn for a pass (another tab, the settings menu
+    // closed).
     let pass = ui.ctx().cumulative_pass_nr();
-    let mut state = ui
-        .ctx()
-        .data(|data| data.get_temp::<SecondSubtitleMenu>(id).unwrap_or_default());
+    let mut state = ui.ctx().data(|data| data.get_temp::<SideMenu>(id).unwrap_or_default());
     if state.pass + 1 < pass {
         state.open = false;
     }
-    if row.clicked() {
+    if trigger.clicked() {
         state.open = !state.open;
     }
     let mut picked = None;
     let mut clicked_outside = false;
     if state.open
-        && let Some(shown) = egui::Popup::menu(&row)
-            .id(id)
+        && let Some(shown) = list
             .open(true)
-            .align(RectAlign::LEFT_START)
-            .gap(4.)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .width(SETTINGS_W + 12.)
-            .frame(popup::over_video_frame(6))
-            .show(|ui| {
-                ui.set_width(SETTINGS_W);
-                picked = track_list(
-                    ui,
-                    "player-second-subtitle",
-                    "",
-                    &menu.secondary_choices,
-                    Some(selected),
-                );
-            })
+            .show(|ui| picked = content(ui))
     {
         clicked_outside = shown.response.clicked_elsewhere();
     }
-    // The settings menu stays open while its second subtitle's list is: it sees a click in it as
-    // a click outside.
+    // The settings menu stays open while a hung list is: it sees a click in it as a click
+    // outside.
     popup::mark_submenu(ui, id, state.open);
-    if picked.is_some() || (clicked_outside && !row.clicked()) {
+    if picked.is_some() || (clicked_outside && !trigger.clicked()) {
         state.open = false;
     }
     state.pass = pass;
@@ -3042,9 +3176,9 @@ fn second_subtitle(ui: &mut egui::Ui, menu: &SettingsMenu) -> Option<i32> {
     picked
 }
 
-/// Whether the second subtitle's menu is open, and the pass it was last drawn in.
+/// Whether a side list is open, and the pass it was last drawn in.
 #[derive(Clone, Copy, Default)]
-struct SecondSubtitleMenu {
+struct SideMenu {
     open: bool,
     pass: u64,
 }
@@ -3058,22 +3192,6 @@ fn aspect_text(aspect: Aspect) -> String {
         Aspect::Widescreen => "16:9".into(),
         Aspect::Standard => "4:3".into(),
     }
-}
-
-/// The aspect modes, the chosen one in the player's lilac. Returns the mode clicked.
-fn aspect_group(ui: &mut egui::Ui, current: Aspect) -> Option<Aspect> {
-    let labels = Aspect::ALL.map(aspect_text);
-    let chosen = Aspect::ALL.iter().position(|&aspect| aspect == current);
-    segmented::show(ui, &labels, chosen, segmented_colours()).map(|index| Aspect::ALL[index])
-}
-
-/// The speed choices, the chosen one in the player's lilac. Returns the speed clicked.
-fn speed_group(ui: &mut egui::Ui, current: f64) -> Option<f64> {
-    let labels = Adjustments::SPEEDS.map(speed_text);
-    let chosen = Adjustments::SPEEDS
-        .iter()
-        .position(|speed| (speed - current).abs() < 1e-6);
-    segmented::show(ui, &labels, chosen, segmented_colours()).map(|index| Adjustments::SPEEDS[index])
 }
 
 fn segmented_colours() -> segmented::Colours {
@@ -3207,7 +3325,7 @@ mod tests {
     use super::{
         CONTROL, ICON_SETTINGS, MAX_STEPS_PER_SCROLL, PIXELS_PER_NOTCH, PlayerPage, SETTINGS_W, SettingsTab,
         VOLUME_STEP, control, delay_stepper, delay_text, lit_button, menu_button, press_settings, scroll_steps,
-        settings_id, settings_tabs, slider_volume, speed_group, stepped_delay, time_at, toggle_menu, wheel_notches,
+        settings_id, settings_tabs, slider_volume, stepped_delay, time_at, toggle_menu, wheel_notches,
     };
     use crate::widgets::popup::{self, Entry};
 
@@ -3511,6 +3629,81 @@ mod tests {
         assert!(harness.query_by_label("Second - English").is_none());
     }
 
+    /// The popover hangs above its button. Switching from a short tab to a tall one, no frame
+    /// draws it at the short tab's height, which would hang its tabs down over the button.
+    #[test]
+    fn a_taller_tab_never_hangs_the_menu_over_its_button() {
+        use crate::playback::SubtitleChoice;
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable as _;
+
+        let menu = super::SettingsMenu {
+            adjustments: super::Adjustments::default(),
+            in_group: false,
+            casting: true,
+            audio: None,
+            subtitle: SubtitleChoice::Off,
+            audio_choices: Vec::new(),
+            subtitle_choices: Vec::new(),
+            default_audio: None,
+            default_subtitle: None,
+            can_search: false,
+            can_sync: false,
+            info: false,
+            sleep_offered: true,
+            sleep: super::SleepChoice::Off,
+            sleep_text: "Off".into(),
+            secondary: None,
+            secondary_choices: Vec::new(),
+            aspect: Some(super::Aspect::Fit),
+            deinterlace: Some(false),
+        };
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(480., 600.))
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .with_context_setup(|ctx| {
+                egui_material_icons::initialize(ctx);
+                crate::theme::apply(ctx, &crate::config::Config::default());
+            })
+            .build_ui_state(
+                move |ui, tab: &mut SettingsTab| {
+                    ui.add_space(520.);
+                    let trigger = menu_button(ui, ICON_SETTINGS, "Playback settings", true);
+                    if trigger.clicked() {
+                        toggle_menu(ui.ctx(), settings_id());
+                    }
+                    egui::Popup::menu(&trigger)
+                        .id(settings_id())
+                        .open_memory(None::<egui::SetOpenCommand>)
+                        .align(egui::RectAlign::TOP_END)
+                        .align_alternatives(&[])
+                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                        .width(SETTINGS_W + 24.)
+                        .frame(popup::over_video_frame(12))
+                        .show(|ui| super::settings_popover(ui, &menu, &SettingsTab::ALL, tab));
+                },
+                SettingsTab::Audio,
+            );
+        harness.step();
+        harness.get_by_label("Playback settings").click();
+        for _ in 0..4 {
+            harness.step();
+        }
+        let button_top = harness.get_by_label("Playback settings").rect().top();
+        let tabs_bottom = |harness: &Harness<'_, SettingsTab>| harness.get_by_label("General").rect().bottom();
+        assert!(tabs_bottom(&harness) <= button_top);
+        harness.get_by_label("General").click();
+        for frame in 0..6 {
+            harness.step();
+            assert!(
+                tabs_bottom(&harness) <= button_top,
+                "frame {frame} hung the menu over its button"
+            );
+        }
+        assert_eq!(*harness.state(), SettingsTab::General);
+    }
+
     #[test]
     fn a_stepper_offers_its_reset_only_away_from_the_default() {
         use egui_kittest::Harness;
@@ -3567,33 +3760,63 @@ mod tests {
         assert_eq!(Minutes(45).stepped(Step::Reset), Off);
     }
 
+    /// The speed row's select opens the speeds over its box; a pick sets it and closes the list.
     #[test]
-    fn the_speeds_are_one_choice() {
+    fn the_speed_row_opens_its_speeds_over_its_box() {
+        use crate::playback::SubtitleChoice;
         use egui::accesskit::{Role, Toggled};
         use egui_kittest::Harness;
         use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
+        let menu = super::SettingsMenu {
+            adjustments: super::Adjustments::default(),
+            in_group: false,
+            casting: false,
+            audio: None,
+            subtitle: SubtitleChoice::Off,
+            audio_choices: Vec::new(),
+            subtitle_choices: Vec::new(),
+            default_audio: None,
+            default_subtitle: None,
+            can_search: false,
+            can_sync: false,
+            info: false,
+            sleep_offered: false,
+            sleep: super::SleepChoice::Off,
+            sleep_text: String::new(),
+            secondary: None,
+            secondary_choices: Vec::new(),
+            aspect: None,
+            deinterlace: None,
+        };
         let mut harness = Harness::builder()
-            .with_size(egui::vec2(340., 60.))
+            .with_size(egui::vec2(800., 400.))
             .allow_missing_glyphs()
             .with_accessibility_check(false)
             .build_ui_state(
-                |ui, speed: &mut f64| {
-                    if let Some(chosen) = speed_group(ui, *speed) {
-                        *speed = chosen;
-                    }
+                move |ui, adjustments: &mut super::Adjustments| {
+                    let rect = egui::Rect::from_min_size(egui::pos2(420., 300.), egui::vec2(SETTINGS_W, 40.));
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                        super::speed_options(ui, &menu, adjustments, false);
+                    });
                 },
-                1.,
+                super::Adjustments::default(),
             );
         harness.step();
-        let normal = harness.get_by_label("1×");
-        assert_eq!(normal.accesskit_node().role(), Role::RadioButton);
-        assert_eq!(normal.accesskit_node().toggled(), Some(Toggled::True));
+        let row = harness.get_by_label("Speed");
+        assert_eq!(row.accesskit_node().role(), Role::ComboBox);
+        assert!(harness.query_by_label("1.5×").is_none());
 
+        row.click();
+        harness.step();
+        harness.step();
+        let normal = harness.get_by_label("1×");
+        assert_eq!(normal.accesskit_node().toggled(), Some(Toggled::True));
         harness.get_by_label("1.5×").click();
         harness.step();
         harness.step();
-        assert_eq!(*harness.state(), 1.5);
+        assert_eq!(harness.state().speed, 1.5);
+        assert!(harness.query_by_label("1.5×").is_none(), "the list stayed open");
     }
 
     #[test]

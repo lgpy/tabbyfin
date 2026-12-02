@@ -2,6 +2,9 @@
 //! rows to pick from. Every list-style popup is one of these (an item's More and context menus,
 //! the version pickers, the account menu), so they look and behave alike:
 //!
+//! - a select's menu ([`PopupMenu::over_anchor`]) opens over its box rather than under it, as
+//!   wide as the box, its chosen row lying where the box shows the value, with the tick at the
+//!   row's end;
 //! - the pointer and the keyboard share one highlight, a filled row. A menu opened from the
 //!   keyboard starts on its checked row, or its first; one opened with a click starts on none,
 //!   until the pointer or an arrow picks one. A list taller than its panel or sheet opens
@@ -100,6 +103,7 @@ pub struct Entry<'a> {
     detail: Option<Cow<'a, str>>,
     danger: bool,
     separated: bool,
+    check_at_end: bool,
 }
 
 impl<'a> Entry<'a> {
@@ -114,6 +118,7 @@ impl<'a> Entry<'a> {
             detail: None,
             danger: false,
             separated: false,
+            check_at_end: false,
         }
     }
 
@@ -146,6 +151,13 @@ impl<'a> Entry<'a> {
         self
     }
 
+    /// The check of a [`checked`](Self::checked) row at its end rather than before its label, as
+    /// a select's list has it: the labels then start where the select's box shows its value.
+    pub fn check_at_end(mut self) -> Self {
+        self.check_at_end = true;
+        self
+    }
+
     /// A state turned on or off by picking it (Watched, Favorite), which its icon shows.
     pub fn toggled(mut self, on: bool) -> Self {
         self.toggled = Some(on);
@@ -171,7 +183,7 @@ impl<'a> Entry<'a> {
     }
 
     fn has_slot(&self) -> bool {
-        self.icon.is_some() || self.checked.is_some()
+        self.icon.is_some() || (self.checked.is_some() && !self.check_at_end)
     }
 
     fn has_check(&self) -> bool {
@@ -219,6 +231,8 @@ pub struct PopupMenu<'a> {
     title: Option<&'a str>,
     hung: bool,
     stay_open_on_toggle: bool,
+    over_anchor: Option<f32>,
+    dark: bool,
 }
 
 impl<'a> PopupMenu<'a> {
@@ -232,6 +246,8 @@ impl<'a> PopupMenu<'a> {
             title: None,
             hung: false,
             stay_open_on_toggle: false,
+            over_anchor: None,
+            dark: false,
         }
     }
 
@@ -247,6 +263,22 @@ impl<'a> PopupMenu<'a> {
     /// rows are a sheet's, for a finger.
     pub fn hung(mut self) -> Self {
         self.hung = true;
+        self
+    }
+
+    /// A select's menu: it opens over its box, at least as wide, with its checked row where the
+    /// box shows the value and the labels lined up with it, `text_inset` being how far in from
+    /// the box's left edge the value starts. The pointer is then already on the chosen value,
+    /// and the others are a short move up or down. A long menu (one with a filter field, or one
+    /// that scrolls) hangs under its box as other menus do.
+    pub fn over_anchor(mut self, text_inset: f32) -> Self {
+        self.over_anchor = Some(text_inset);
+        self
+    }
+
+    /// Drawn in the dark theme whichever is chosen: for a menu over the video.
+    pub fn dark(mut self, dark: bool) -> Self {
+        self.dark = dark;
         self
     }
 
@@ -475,10 +507,19 @@ impl<'a> PopupMenu<'a> {
             } else {
                 self.width
             };
-            let anchor_at = if self.at_pointer {
-                PopupAnchor::PointerFixed
-            } else {
-                PopupAnchor::from(anchor)
+            let style = ctx.global_style();
+            let row_h = row_height_in(&style, touch);
+            let separated: Vec<bool> = entries.iter().map(|entry| entry.separated).collect();
+            let over = self
+                .over_anchor
+                .filter(|_| !self.at_pointer && !filtering)
+                .map(|text_inset| text_inset - if slot { SLOT_W + ROW_INSET } else { 0. })
+                .and_then(|text_inset| over_anchor(anchor.rect, text_inset, width, &separated, checked, row_h));
+            let width = over.map_or(width, |rect| rect.width());
+            let (anchor_at, align) = match (over, self.at_pointer) {
+                (Some(rect), _) => (PopupAnchor::ParentRect(rect), OVER),
+                (None, true) => (PopupAnchor::PointerFixed, self.align),
+                (None, false) => (PopupAnchor::from(anchor), self.align),
             };
             let open_memory = if self.opening {
                 Some(SetOpenCommand::Bool(true))
@@ -490,8 +531,9 @@ impl<'a> PopupMenu<'a> {
                 anchor,
                 anchor_at,
                 open_memory,
-                self.align,
-                false,
+                align,
+                over.is_some(),
+                self.dark,
                 width,
                 PAD,
                 |ui| {
@@ -524,10 +566,15 @@ impl<'a> PopupMenu<'a> {
 
 /// Marks the popup `id` as the submenu of the menu `ui` draws in, while `open`. A click in a
 /// popup of its own is a click outside the menu that holds it, which egui would close: it spares
-/// only a submenu the menu's state names.
+/// only a submenu the menu's state names. A menu with several submenus names the open one: a
+/// closed one clears the name only when it's its own.
 pub fn mark_submenu(ui: &Ui, id: Id, open: bool) {
     egui::menu::MenuState::from_id(ui.ctx(), ui.layer_id().id, |state| {
-        state.open_item = open.then_some(id);
+        if open {
+            state.open_item = Some(id);
+        } else if state.open_item == Some(id) {
+            state.open_item = None;
+        }
     });
 }
 
@@ -606,6 +653,7 @@ pub fn panel<R>(
         None,
         align,
         true,
+        false,
         width,
         PANEL_PAD,
         content,
@@ -677,11 +725,15 @@ fn show_panel<R>(
     open_memory: Option<SetOpenCommand>,
     align: RectAlign,
     pin_align: bool,
+    dark: bool,
     width: f32,
     pad: f32,
     content: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
     let ctx = anchor.ctx.clone();
+    // A menu over its box (pinned there) lies where it is from its first frame: it doesn't move
+    // out of anything.
+    let over = align == OVER;
     // Opening, the panel fades in and moves out of what it hangs from.
     let t = if theme::animations(&ctx) {
         let now = ctx.input(|input| input.time);
@@ -693,7 +745,11 @@ fn show_panel<R>(
     } else {
         1.
     };
-    let tokens = theme::tokens(&ctx.global_style().visuals);
+    let tokens = if dark {
+        &theme::Tokens::DARK
+    } else {
+        theme::tokens(&ctx.global_style().visuals)
+    };
     let frame = frame(tokens)
         .corner_radius(CornerRadius::same(RADIUS))
         .inner_margin(Margin::same(pad as i8));
@@ -701,7 +757,7 @@ fn show_panel<R>(
         .kind(egui::PopupKind::Popup)
         .open_memory(open_memory)
         .align(align)
-        .gap(GAP - SLIDE * (1. - t))
+        .gap(if over { 0. } else { GAP - SLIDE * (1. - t) })
         .width(width)
         .layout(Layout::top_down_justified(Align::Min))
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -716,6 +772,9 @@ fn show_panel<R>(
     };
     popup
         .show(|ui| {
+            if dark {
+                ui.style_mut().visuals = egui::Visuals::dark();
+            }
             ui.set_opacity(t);
             // An `Area` shrinks to its contents; the panel keeps its width as they change.
             ui.set_width(width - 2. * pad);
@@ -782,12 +841,52 @@ pub fn row(ui: &mut Ui, entry: &Entry, slot: bool, highlighted: bool, fill: Colo
 ///
 /// A finger's height with touch.
 pub fn row_height(ui: &Ui) -> f32 {
-    let height = ROW_H.max(text::font(ui, "sm").size + 20.);
-    if crate::layout::touch(ui.ctx()) {
+    row_height_in(ui.style(), crate::layout::touch(ui.ctx()))
+}
+
+fn row_height_in(style: &egui::Style, touch: bool) -> f32 {
+    let height = ROW_H.max(text::font_of(style, "sm").size + 20.);
+    if touch {
         height.max(crate::layout::TARGET)
     } else {
         height
     }
+}
+
+/// A panel's top left on the top left of the rect it hangs from: a menu over its box.
+const OVER: RectAlign = RectAlign {
+    parent: Align2::LEFT_TOP,
+    child: Align2::LEFT_TOP,
+};
+
+/// Where a select's list goes over its box `anchor`, rows `row_h` tall (`separated` saying which
+/// have a line above them): its `checked` row (or its first) lies on the box, middle on middle,
+/// and its labels start `text_inset` in from the box's left as the value does. It's the box's
+/// width, the labels' room kept either side, or `min_width` if that's wider, growing to the
+/// right. `None` when the list would scroll, and so hangs under its box.
+pub fn over_anchor(
+    anchor: Rect,
+    text_inset: f32,
+    min_width: f32,
+    separated: &[bool],
+    checked: Option<usize>,
+    row_h: f32,
+) -> Option<Rect> {
+    if separated.is_empty() {
+        return None;
+    }
+    let line = 2. * PAD + 1.;
+    let lines = |rows: &[bool]| rows.iter().skip(1).filter(|&&separated| separated).count() as f32;
+    let height = row_h * separated.len() as f32 + line * lines(separated) + 2. * PAD;
+    if height > MAX_H + 2. * PAD {
+        return None;
+    }
+    let chosen = checked.unwrap_or(0).min(separated.len() - 1);
+    let above = row_h * chosen as f32 + line * lines(&separated[..=chosen]);
+    let shift = PAD + ROW_INSET - text_inset;
+    let top = anchor.center().y - row_h / 2. - above - PAD;
+    let width = (anchor.width() + 2. * shift).max(min_width);
+    Some(Rect::from_min_size(pos2(anchor.left() - shift, top), vec2(width, 0.)))
 }
 
 /// A sheet's row: a list row's height on a phone, taller with larger text.
@@ -853,7 +952,7 @@ fn paint_row(ui: &Ui, rect: Rect, entry: &Entry, slot: bool, highlight: Option<C
 
     let mut x = rect.left() + inset;
     if slot {
-        let icon = if entry.has_check() {
+        let icon = if entry.has_check() && !entry.check_at_end {
             Some(ICON_CHECK)
         } else {
             entry.icon
@@ -881,6 +980,20 @@ fn paint_row(ui: &Ui, rect: Rect, entry: &Entry, slot: bool, highlight: Option<C
     }
 
     let mut right = rect.right() - inset;
+    if entry.check_at_end && entry.has_check() {
+        let font = text::icon(ui, ICON_CHECK.font_family());
+        let tint = entry.tint.unwrap_or(tokens.brand);
+        painter.text(
+            pos2(right - slot_w / 2., rect.center().y),
+            Align2::CENTER_CENTER,
+            ICON_CHECK.codepoint,
+            font,
+            tint,
+        );
+    }
+    if entry.check_at_end {
+        right -= slot_w + inset;
+    }
     if let Some(detail) = &entry.detail {
         let galley = painter.layout_no_wrap(detail.to_string(), detail_font, tokens.ink_muted);
         right -= galley.size().x;
