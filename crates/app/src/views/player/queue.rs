@@ -77,16 +77,17 @@ struct Asked {
 
 impl PlayerPage {
     /// Opens the queue panel if it's closed, closes it if it's open: the button's click, and the
-    /// Q key (which starts the highlight on the first queued entry, or on the toggles).
+    /// Q key (which starts the highlight on the first queued entry). With nothing queued there's
+    /// no button, so Q opens nothing either.
     pub(super) fn toggle_queue(&mut self, cx: &mut PageCx, from_keyboard: bool) {
         if egui::Popup::is_id_open(cx.ctx, queue_id()) {
             self.close_queue(cx.ctx);
             return;
         }
-        self.queue.highlight = from_keyboard.then(|| match cx.services.playback.queued().len() {
-            0 => Entry::Repeat,
-            _ => Entry::Item(0),
-        });
+        if cx.services.playback.queued().len() == 0 {
+            return;
+        }
+        self.queue.highlight = from_keyboard.then_some(Entry::Item(0));
         self.queue.scroll = true;
         egui::Popup::open_id(cx.ctx, queue_id());
         self.show_controls();

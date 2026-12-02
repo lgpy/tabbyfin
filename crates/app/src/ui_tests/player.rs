@@ -133,7 +133,7 @@ fn the_volume_boost_waits_at_100() {
     config.save().expect("the config saves");
     let server = FixtureServer::start();
     let mut harness = desktop_player(&server);
-    let mut set_volume = |harness: &mut Harness<'static, PlayerRun>, level: f64| {
+    let set_volume = |harness: &mut Harness<'static, PlayerRun>, level: f64| {
         harness.state_mut().now_playing_mut().expect("the session").volume = level;
     };
     harness.state_mut().commands();
