@@ -218,15 +218,11 @@ item-director = Realização
 item-writers = Argumento
 item-studio = Estúdio
 item-playlist-not-yours = Esta lista de reprodução pertence a outra pessoa e não pode ser alterada.
-item-ends-at = Termina às { $time }
+item-ends-note = termina às { $time }
 item-film-count = { $count ->
     [one] { $count } filme
    *[other] { $count } filmes
     }
-item-facts-genres = Géneros
-item-facts-studio = Estúdio
-item-facts-audio = Áudio
-item-facts-subtitles = Legendas
 item-collection = Coleção
 item-playlist-overline = Lista
 person-actor = Ator
@@ -954,6 +950,20 @@ subtitle-search-rating = Classificação { $rating }
 subtitle-search-row-label = { $name }, { $detail }
 
 subtitle-sync-entry = Sincronizar legenda…
+item-media-info = Informação multimédia
+media-info = Informação multimédia
+media-info-none = O servidor não diz nada sobre as faixas desta versão.
+media-info-video = Vídeo
+media-info-audio = Áudio
+media-info-subtitles = Legendas
+media-info-file = Ficheiro
+media-info-default = Predefinida
+media-info-forced = Forçada
+media-info-external = Externa
+media-info-channels = { $count ->
+    [one] { $count } canal
+   *[other] { $count } canais
+    }
 subtitle-sync-title = Sincronizar legenda
 subtitle-sync-loading = A carregar legendas…
 subtitle-sync-none = Este item não tem legendas no servidor.

@@ -3,7 +3,7 @@
 //! scales it) and a cozy ink. Where the ink differs (the player, which stays on
 //! `theme::over_video`), the caller recolours it with `.color(…)`.
 
-use egui::{RichText, Ui};
+use egui::{Color32, FontId, RichText, Ui};
 
 use crate::theme::{self, text};
 
@@ -50,6 +50,22 @@ pub fn overline(ui: &Ui, line: &str) -> RichText {
 /// fixed size like the hero's name, which the text size setting doesn't scale.
 pub fn page_title(ui: &Ui, line: impl Into<String>) -> RichText {
     RichText::new(line)
-        .font(egui::FontId::proportional(34.))
+        .font(page_title_font())
         .color(theme::tokens_of(ui).ink)
+}
+
+/// [`page_title`]'s font.
+pub fn page_title_font() -> FontId {
+    FontId::proportional(34.)
+}
+
+/// How far below the top of its line `font`'s baseline sits, so text of two sizes on one line
+/// (a page title and its count) can stand on the same baseline rather than share a centre.
+pub fn baseline(ui: &Ui, font: FontId) -> f32 {
+    let galley = ui.painter().layout_no_wrap("x".to_owned(), font, Color32::WHITE);
+    galley
+        .rows
+        .first()
+        .and_then(|row| row.row.glyphs.first().map(|glyph| row.pos.y + glyph.pos.y))
+        .unwrap_or_default()
 }

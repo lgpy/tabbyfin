@@ -218,15 +218,11 @@ item-director = Dirección
 item-writers = Guion
 item-studio = Estudio
 item-playlist-not-yours = Esta lista es de otra persona; no se puede cambiar.
-item-ends-at = Termina a las { $time }
+item-ends-note = termina a las { $time }
 item-film-count = { $count ->
     [one] { $count } película
    *[other] { $count } películas
     }
-item-facts-genres = Géneros
-item-facts-studio = Estudio
-item-facts-audio = Audio
-item-facts-subtitles = Subtítulos
 item-collection = Colección
 item-playlist-overline = Lista
 person-actor = Actor
@@ -954,6 +950,20 @@ subtitle-search-rating = Valoración { $rating }
 subtitle-search-row-label = { $name }, { $detail }
 
 subtitle-sync-entry = Sincronizar subtítulo…
+item-media-info = Información multimedia
+media-info = Información multimedia
+media-info-none = El servidor no dice nada de las pistas de esta versión.
+media-info-video = Vídeo
+media-info-audio = Audio
+media-info-subtitles = Subtítulos
+media-info-file = Archivo
+media-info-default = Predeterminada
+media-info-forced = Forzada
+media-info-external = Externa
+media-info-channels = { $count ->
+    [one] { $count } canal
+   *[other] { $count } canales
+    }
 subtitle-sync-title = Sincronizar subtítulo
 subtitle-sync-loading = Cargando subtítulos…
 subtitle-sync-none = Este elemento no tiene subtítulos en el servidor.

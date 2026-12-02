@@ -188,6 +188,7 @@ pub(super) fn action_look(action: ItemAction, item: &BaseItemDto, episode: Optio
         | ItemAction::AddToPlaylist
         | ItemAction::SearchSubtitles
         | ItemAction::SyncSubtitles
+        | ItemAction::MediaInfo
         | ItemAction::EditPlaylist
         | ItemAction::DeletePlaylist => ActionLook {
             icon: ICON_MORE_HORIZ,

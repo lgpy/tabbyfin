@@ -205,12 +205,14 @@ pub fn control_as(
 }
 
 /// How a control pill differs from the library's: whether egui's focus can rest on it (Tab, and
-/// Enter or Space press it), for a page without a cursor of its own (Settings), the widest
-/// it grows, its label ending in an ellipsis past that, and whether it's disabled (muted, and
-/// taking no clicks: a search kind with nothing in it).
+/// Enter or Space press it), for a page without a cursor of its own (Settings), the narrowest it
+/// draws (room kept for its other choices, so the pills after it don't move as it changes), the
+/// widest it grows, its label ending in an ellipsis past that, and whether it's disabled (muted,
+/// and taking no clicks: a search kind with nothing in it).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Options {
     pub focusable: bool,
+    pub min_width: Option<f32>,
     pub max_width: Option<f32>,
     pub disabled: bool,
 }
@@ -229,7 +231,9 @@ pub fn control_with(
 ) -> Response {
     let tokens = theme::tokens_of(ui);
     let font = text::font(ui, "sm");
-    let width = control_width(ui, label, caret).min(options.max_width.unwrap_or(f32::INFINITY));
+    let width = control_width(ui, label, caret)
+        .max(options.min_width.unwrap_or(0.))
+        .min(options.max_width.unwrap_or(f32::INFINITY));
     let sense = if options.disabled {
         Sense::hover()
     } else if options.focusable {

@@ -113,16 +113,15 @@ fn an_episodes_series_line_opens_the_series() {
 /// The movie the fixtures give, whose page has Spotlight's hero and facts panel.
 const MOVIE: &str = "d265861eae31cee1d44b13adac305eac";
 
-/// A movie's page in Spotlight: the facts panel at the hero's right reads the item's own streams
-/// (Audio and Subtitles), and leaves out a row with nothing to say (the fixture has no genres or
-/// studio).
+/// A movie's page in Spotlight: the genres end the meta line, the studio is on the crew line
+/// under Cast & crew, and the tracks are left to More's *Media info*, not drawn on the hero.
 #[test]
-fn the_film_page_has_the_facts_panel() {
+fn the_film_pages_facts_are_in_the_meta_and_crew_lines() {
     let _config = ConfigDir::new("item-facts");
     let server = FixtureServer::start();
     let mut movie: serde_json::Value = fixture_json("item_movie");
-    movie["Genres"] = serde_json::json!([]);
-    movie["Studios"] = serde_json::json!([]);
+    movie["Genres"] = serde_json::json!(["Comedy", "Drama"]);
+    movie["Studios"] = serde_json::json!([{ "Name": "Harbourlight Pictures", "Id": "studio" }]);
     movie["Overview"] = serde_json::json!("A quiet film about tests.");
     server.json_value("GET", "/Items/d265861eae31cee1d44b13adac305eac", &movie);
     let name = movie["Name"].as_str().unwrap_or_default().to_owned();
@@ -135,28 +134,23 @@ fn the_film_page_has_the_facts_panel() {
             cx,
         )
     });
-    ui.step_until("the facts panel", |harness| {
-        harness.query_by_label_contains("Audio:").is_some()
+    ui.step_until("the crew line", |harness| {
+        harness.query_by_label("Harbourlight Pictures").is_some()
     });
 
     let harness = ui.harness();
-    let audio = harness
-        .get_by_label_contains("Audio:")
-        .accesskit_node()
-        .value()
-        .unwrap_or_default();
-    assert_eq!(audio, "Audio: English · mono, Japanese · mono");
-    let subtitles = harness
-        .get_by_label_contains("Subtitles:")
-        .accesskit_node()
-        .value()
-        .unwrap_or_default();
-    assert_eq!(subtitles, "Subtitles: English");
     assert!(
-        harness.query_by_label_contains("Genres:").is_none(),
-        "a row with nothing to say is left out"
+        harness.query_all_by_label_contains("Comedy, Drama").next().is_some(),
+        "the genres end the meta line"
     );
-    assert!(harness.query_by_label_contains("Studio:").is_none());
+    assert!(
+        harness.query_by_label("Studio").is_some(),
+        "the crew line names its row"
+    );
+    assert!(
+        harness.query_all_by_label_contains("Audio").next().is_none(),
+        "the tracks are Media info's, not the hero's"
+    );
     // Painted text is still read out: the synopsis and the meta line are labels of their own.
     assert!(
         harness.query_by_label_contains("A quiet film about tests.").is_some(),
@@ -165,6 +159,40 @@ fn the_film_page_has_the_facts_panel() {
     assert!(
         harness.query_all_by_label_contains("2024 ·").next().is_some(),
         "the meta line is read"
+    );
+}
+
+/// More's *Media info* opens a dialog on the version the page shows, a line per track.
+#[test]
+fn more_opens_the_media_info() {
+    let _config = ConfigDir::new("item-media-info");
+    let server = FixtureServer::start();
+    let movie: serde_json::Value = fixture_json("item_movie");
+    server.json_value("GET", "/Items/d265861eae31cee1d44b13adac305eac", &movie);
+    let name = movie["Name"].as_str().unwrap_or_default().to_owned();
+    let mut ui = PageHarness::new(session(&server), move |cx| {
+        crate::views::open(
+            Route::Item {
+                id: MOVIE.to_owned(),
+                name,
+            },
+            cx,
+        )
+    });
+    ui.step_until("the More button", |harness| {
+        harness.query_by_role_and_label(Role::Button, "More").is_some()
+    });
+    ui.harness().get_by_role_and_label(Role::Button, "More").click();
+    ui.step_until("the menu", |harness| {
+        harness.query_by_role_and_label(Role::MenuItem, "Media info").is_some()
+    });
+    ui.harness().get_by_role_and_label(Role::MenuItem, "Media info").click();
+    ui.step_until("the dialog", |harness| {
+        harness.query_by_label_contains("Japanese · mono").is_some()
+    });
+    assert!(
+        ui.harness().query_by_label_contains("English · mono").is_some(),
+        "each audio track has its line"
     );
 }
 
@@ -981,8 +1009,8 @@ fn a_long_name_stays_inside_a_narrow_window() {
     );
 }
 
-/// A music video's page in Spotlight: every item kind heads with the hero, so its page has the
-/// facts panel rather than the classic desktop header.
+/// A music video's page in Spotlight: every item kind heads with the hero, its genres in the meta
+/// line, rather than the classic desktop header.
 #[test]
 fn a_music_videos_page_heads_with_spotlights_hero() {
     let _config = ConfigDir::new("item-music-video");
@@ -1011,8 +1039,8 @@ fn a_music_videos_page_heads_with_spotlights_hero() {
             cx,
         )
     });
-    ui.step_until("the hero's facts", |harness| {
-        harness.query_by_label("Genres: Pop").is_some()
+    ui.step_until("the hero's meta line", |harness| {
+        harness.query_all_by_label_contains("Pop").next().is_some()
     });
     assert!(
         ui.harness().query_by_role_and_label(Role::Label, "Thriller").is_some(),

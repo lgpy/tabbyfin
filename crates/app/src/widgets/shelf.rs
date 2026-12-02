@@ -61,7 +61,40 @@ pub fn shelf_with_gaps(
     padding: f32,
     cards: impl FnOnce(&mut Ui),
 ) -> Rect {
-    shelf_inner(ui, id, title, None, None, gap, title_gap, padding, cards)
+    shelf_inner(ui, id, title, None, None, None, gap, title_gap, padding, cards)
+}
+
+/// [`shelf_with_gaps`] with something of the caller's between the title and the cards (the item
+/// page's crew line under *Cast & crew*), drawn inset `padding` like the title.
+#[allow(clippy::too_many_arguments)]
+pub fn shelf_with_line(
+    ui: &mut Ui,
+    id: impl Hash + std::fmt::Debug,
+    title: &str,
+    line: impl FnOnce(&mut Ui),
+    gap: f32,
+    title_gap: f32,
+    padding: f32,
+    cards: impl FnOnce(&mut Ui),
+) -> Rect {
+    let mut line = Some(line);
+    let mut under = |ui: &mut Ui| {
+        if let Some(line) = line.take() {
+            line(ui);
+        }
+    };
+    shelf_inner(
+        ui,
+        id,
+        title,
+        None,
+        None,
+        Some(&mut under),
+        gap,
+        title_gap,
+        padding,
+        cards,
+    )
 }
 
 /// A link written at the right of a shelf's title row, for the page that lists everything the
@@ -88,7 +121,7 @@ pub fn shelf_see_all(
     padding: f32,
     cards: impl FnOnce(&mut Ui),
 ) -> Rect {
-    shelf_inner(ui, id, title, None, Some(see_all), gap, title_gap, padding, cards)
+    shelf_inner(ui, id, title, None, Some(see_all), None, gap, title_gap, padding, cards)
 }
 
 /// [`shelf_with_gaps`] with a title that is a link: `opened` is set when it's clicked, for a
@@ -104,7 +137,7 @@ pub fn shelf_linked(
     padding: f32,
     cards: impl FnOnce(&mut Ui),
 ) -> Rect {
-    shelf_inner(ui, id, title, Some(opened), None, gap, title_gap, padding, cards)
+    shelf_inner(ui, id, title, Some(opened), None, None, gap, title_gap, padding, cards)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -114,6 +147,7 @@ fn shelf_inner(
     title: &str,
     opened: Option<&mut bool>,
     see_all: Option<SeeAll<'_>>,
+    under: Option<&mut dyn FnMut(&mut Ui)>,
     gap: f32,
     title_gap: f32,
     padding: f32,
@@ -228,6 +262,14 @@ fn shelf_inner(
             }
         });
     });
+    if let Some(under) = under {
+        ui.horizontal(|ui| {
+            if padding > 0. {
+                ui.add_space(padding);
+            }
+            ui.vertical(|ui| under(ui));
+        });
+    }
     ui.add_space(title_gap);
 
     // The glide: a click starts one (or aims a running one further), and each frame of one moves

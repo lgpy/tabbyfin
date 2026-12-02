@@ -27,6 +27,7 @@
 mod children;
 mod compact;
 mod header;
+mod media_info;
 pub mod prefetch;
 mod series;
 mod shelves;
@@ -34,7 +35,7 @@ mod spotlight;
 
 use egui::{Align, Id, Margin, Rect, RectAlign, Response, Ui};
 use egui_material_icons::icons::{
-    ICON_CHECK, ICON_CHECK_CIRCLE, ICON_DELETE, ICON_EDIT, ICON_FAVORITE, ICON_PLAYLIST_ADD, ICON_REPLAY,
+    ICON_CHECK, ICON_CHECK_CIRCLE, ICON_DELETE, ICON_EDIT, ICON_FAVORITE, ICON_INFO, ICON_PLAYLIST_ADD, ICON_REPLAY,
     ICON_SUBTITLES, ICON_SYNC,
 };
 use jellyfin::models::{BaseItemDto, BaseItemKind, ChapterInfo, ItemField, ItemSortBy};
@@ -148,6 +149,8 @@ pub enum ItemAction {
     /// manage subtitles.
     SearchSubtitles,
     SyncSubtitles,
+    /// Opens *Media info* ([`media_info::MediaInfo`]) on the version the page shows.
+    MediaInfo,
     /// Rename or share. Offered on every playlist; the server refuses other users' ones.
     EditPlaylist,
     /// Only offered when the server says the user may delete it.
@@ -256,6 +259,9 @@ pub fn more_actions(item: &BaseItemDto, up_next: Option<&BaseItemDto>, subtitles
     }
     if is_playable(item) {
         actions.push(ItemAction::SyncSubtitles);
+    }
+    if is_playable(item) && !item.media_sources.is_empty() {
+        actions.push(ItemAction::MediaInfo);
     }
     if item.kind == BaseItemKind::Playlist {
         actions.push(ItemAction::EditPlaylist);
@@ -368,9 +374,9 @@ const ACTIONS: usize = 0;
 /// The version picker; Left and Right change it.
 const PICKERS: usize = 1;
 
-/// Where the rest of the page's sections sit: Spotlight leads with the cast and More like this
-/// (the item's own cards above them where it has any) and keeps the chapters and the extras for
-/// after them; a phone has the chapters and the item's own cards first, as it always has.
+/// Where the rest of the page's sections sit: Spotlight has the item's own cards where it has any,
+/// then the chapters, the cast and More like this, and keeps the extras for last; a phone has the
+/// chapters and the item's own cards first, as it always has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Slots {
     pub chapters: usize,
@@ -386,13 +392,13 @@ impl Slots {
     pub(super) fn of(hero_page: bool) -> Self {
         match hero_page {
             // The item's own cards first (a collection's films, a show's season line and its
-            // episodes), then the cast, More like this, the chapters and the extras.
+            // episodes), then the chapters, the cast, More like this and the extras.
             true => Self {
                 children: 2,
                 episodes: 3,
-                people: 4,
-                similar: 5,
-                chapters: 6,
+                chapters: 4,
+                people: 5,
+                similar: 6,
                 extras: 7,
             },
             false => Self {
@@ -563,6 +569,7 @@ pub struct ItemPage {
     can_search_subtitles: bool,
     edit_playlist: Option<EditPlaylist>,
     delete_playlist: Option<DeletePlaylist>,
+    media_info: Option<media_info::MediaInfo>,
 }
 
 impl ItemPage {
@@ -598,6 +605,7 @@ impl ItemPage {
             can_search_subtitles: false,
             edit_playlist: None,
             delete_playlist: None,
+            media_info: None,
         }
     }
 
@@ -1117,6 +1125,11 @@ impl ItemPage {
             ItemAction::DeletePlaylist => {
                 self.delete_playlist = Some(DeletePlaylist::new(&data.item));
             }
+            ItemAction::MediaInfo => {
+                if let Some(source) = spotlight::selected_source(&data.item, self.version) {
+                    self.media_info = Some(media_info::MediaInfo::new(&data.item.name, source));
+                }
+            }
             // Handled above.
             ItemAction::More | ItemAction::Resume(_) | ItemAction::PlayFromStart | ItemAction::Play => {}
         }
@@ -1320,15 +1333,15 @@ impl ItemPage {
                         pickers = Some(header::pickers_row(ui, data, selected, version, hero_page, &mut asked));
                     }
                     // The shelves in the layout's order: Spotlight leads with the item's own cards
-                    // where it has any (a collection's films under its hero) and then the cast and
-                    // More like this, keeping the chapters and the extras for after them; a phone
-                    // has the chapters and the cards first, as it always has.
+                    // where it has any (a collection's films under its hero), then the chapters,
+                    // the cast and More like this, keeping the extras for last; a phone has the
+                    // chapters and the cards first, as it always has.
                     let order: &[Shelf] = match hero_page {
                         true => &[
                             Shelf::Children,
+                            Shelf::Chapters,
                             Shelf::People,
                             Shelf::Similar,
-                            Shelf::Chapters,
                             Shelf::Extras,
                         ],
                         false => &[
@@ -1742,6 +1755,7 @@ fn more_entry(action: ItemAction, item: &BaseItemDto, download: &DownloadLook) -
         ItemAction::AddToPlaylist => Entry::new(tr!("item-add-to-playlist")).icon(ICON_PLAYLIST_ADD),
         ItemAction::SearchSubtitles => Entry::new(tr!("item-search-subtitles")).icon(ICON_SUBTITLES),
         ItemAction::SyncSubtitles => Entry::new(tr!("subtitle-sync-entry")).icon(ICON_SYNC),
+        ItemAction::MediaInfo => Entry::new(tr!("item-media-info")).icon(ICON_INFO),
         ItemAction::EditPlaylist => Entry::new(tr!("item-edit")).icon(ICON_EDIT),
         _ => Entry::new(tr!("item-delete-playlist"))
             .icon(ICON_DELETE)
@@ -1949,6 +1963,11 @@ impl Page for ItemPage {
             && !dialog.show(cx)
         {
             self.delete_playlist = None;
+        }
+        if let Some(dialog) = &mut self.media_info
+            && !dialog.show(cx)
+        {
+            self.media_info = None;
         }
     }
 }
@@ -2370,9 +2389,9 @@ mod tests {
         assert!(item_actions(&series, Some(&episode), false).contains(&ItemAction::PlayFromStart));
     }
 
-    /// The sections' order: Spotlight leads with the item's own cards, then the cast and More like
-    /// this, and keeps the chapters and the extras for after them; a phone has the chapters and
-    /// the cards first, as it always has.
+    /// The sections' order: Spotlight leads with the item's own cards, then the chapters, the cast
+    /// and More like this, and keeps the extras for last; a phone has the chapters and the cards
+    /// first, as it always has.
     #[test]
     fn the_sections_follow_the_layouts_order() {
         let spotlight = Slots::of(true);
@@ -2380,12 +2399,12 @@ mod tests {
             [
                 spotlight.children,
                 spotlight.episodes,
+                spotlight.chapters,
                 spotlight.people,
-                spotlight.similar,
-                spotlight.chapters
+                spotlight.similar
             ],
             [2, 3, 4, 5, 6],
-            "cast and More like this before the chapters on a desktop"
+            "the chapters before the cast and More like this on a desktop"
         );
         let phone = Slots::of(false);
         assert_eq!(

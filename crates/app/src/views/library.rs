@@ -67,9 +67,12 @@ const SPOTLIGHT_GAP: f32 = 21.;
 const SPOTLIGHT_LETTERS_EDGE: f32 = 4.;
 /// What the grid keeps clear of its scroll bar, at its right.
 const SPOTLIGHT_RIGHT: f32 = 12.;
-/// Under the title, and between the pills and the grid, on a desktop.
-const TITLE_GAP: f32 = 15.;
-const PILLS_GAP: f32 = 22.;
+/// Under the title, on a desktop.
+const TITLE_GAP: f32 = 36.;
+/// The widest a sort or filter pill keeps itself for its longest choice: past it, the pill
+/// grows only while that choice is shown.
+const PILL_STEADY_MAX: f32 = 180.;
+const PILLS_GAP: f32 = 43.;
 /// The narrowest a phone's grid makes a card: three across a phone in portrait.
 const COMPACT_CARD_MIN_W: f32 = 84.;
 const COMPACT_CARD_GAP: f32 = 12.;
@@ -1102,12 +1105,23 @@ impl LibraryPage {
         let tools = self.tools();
         let mut action = None;
         let mut values_button = None;
-        ui.horizontal(|ui| {
+        // The header's gaps are its own: it's drawn in the grid's scroll (spaced by the grid's
+        // gap) when there are items, and above an empty or loading page (spaced by nothing)
+        // otherwise, and it mustn't move as a filter switches between the two.
+        let spacing = ui.spacing().item_spacing.y;
+        ui.spacing_mut().item_spacing.y = 0.;
+        ui.horizontal_top(|ui| {
             ui.add_space(SPOTLIGHT_PADDING);
             ui.label(label::page_title(ui, &self.title));
             if let Some(total) = self.total {
                 ui.add_space(12.);
-                ui.label(label::muted(ui, item_count(total)));
+                // On the title's baseline, as a line of type would set it, not at its middle.
+                let drop = label::baseline(ui, label::page_title_font())
+                    - label::baseline(ui, crate::theme::text::font(ui, "sm"));
+                ui.vertical(|ui| {
+                    ui.add_space(drop.max(0.));
+                    ui.label(label::muted(ui, item_count(total)));
+                });
             }
         });
         ui.add_space(TITLE_GAP);
@@ -1143,6 +1157,7 @@ impl LibraryPage {
                     });
                 });
             });
+        ui.spacing_mut().item_spacing.y = spacing;
         if let Some(anchor) = values_button
             && self.value_filters.show(&anchor, &self.values, &mut self.view)
         {
@@ -1214,12 +1229,33 @@ impl LibraryPage {
                 let label = value_filters::summary(view);
                 let name = tr!("library-filter-values");
                 let on = value_filters::chosen_count(view) > 0;
-                let response = pill::control_as(ui, &label, &name, Some(&label), on, true, selected);
+                // At least as wide as its name, so a short value doesn't pull the pills after
+                // it in.
+                let options = pill::Options {
+                    min_width: Some(pill::control_width(ui, &name, true)),
+                    ..Default::default()
+                };
+                let response = pill::control_with(ui, &label, &name, Some(&label), on, true, selected, options);
                 let action = response.clicked().then_some(ToolAction::OpenValues);
                 (response, action)
             }
-            // The order button, *Clear filters* and a phone's button are the same as the strip's.
-            Tool::Order | Tool::Clear | Tool::Filters => self.tool(ui, tool, selected),
+            // *Clear filters* as the strip's, but as tall as the pills, so its text sits on
+            // their line rather than at the top of the row.
+            Tool::Clear => {
+                let text = ui.painter().layout_no_wrap(
+                    tr!("library-filter-clear"),
+                    crate::theme::text::font(ui, "sm"),
+                    egui::Color32::WHITE,
+                );
+                let size = vec2(text.size().x + 2. * ui.spacing().button_padding.x, pill::CONTROL_H);
+                ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+                    ui.set_min_height(pill::CONTROL_H);
+                    self.tool(ui, tool, selected)
+                })
+                .inner
+            }
+            // The order button and a phone's button are the same as the strip's.
+            Tool::Order | Tool::Filters => self.tool(ui, tool, selected),
         }
     }
 
@@ -2133,7 +2169,37 @@ impl<'a> Pill<'a> {
         };
         let lines: Vec<&str> = self.labels.iter().map(String::as_str).collect();
         let id = ui.make_persistent_id(self.id);
-        select::pill(ui, id, &self.name, &value, &lines, self.chosen, self.on, selected)
+        let options = pill::Options {
+            min_width: Some(self.steady_width(ui)),
+            ..Default::default()
+        };
+        select::pill_with(
+            ui,
+            id,
+            &self.name,
+            &value,
+            &lines,
+            self.chosen,
+            self.on,
+            selected,
+            options,
+        )
+    }
+
+    /// The width the pill keeps whatever it shows: its widest text (the name, or any choice it
+    /// can show), up to [`PILL_STEADY_MAX`], so the pills after it hardly move as the choice
+    /// changes. A filter's first line ("any") is never on it: it shows its name instead.
+    fn steady_width(&self, ui: &Ui) -> f32 {
+        let shown = if self.filter {
+            self.labels.get(1..).unwrap_or_default()
+        } else {
+            self.labels
+        };
+        std::iter::once(&self.name)
+            .chain(shown)
+            .map(|text| pill::control_width(ui, text, true))
+            .fold(0., f32::max)
+            .min(PILL_STEADY_MAX)
     }
 }
 

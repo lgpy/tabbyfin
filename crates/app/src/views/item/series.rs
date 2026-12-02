@@ -81,6 +81,7 @@ pub(super) fn hero(
     };
     let look = spotlight::Look {
         play,
+        play_note: None,
         resume,
         resume_note: next.and_then(|episode| hero::time_left(episode, episode.run_time_ticks)),
         shuffle_button: false,

@@ -1,18 +1,18 @@
 //! Spotlight's top for an item's page: the hero at 560 (the item's logo art or its name, the
-//! meta line with when it ends, the tagline and three lines of synopsis), the actions row of
-//! `button::brand_note` and the frosted round toggles, and the frosted facts panel at the hero's
-//! right. The version picker, where the item has more than one, is the row the page draws under
-//! the hero (`header::pickers_row`), out of the panel's way.
+//! meta line ending with its genres, the tagline and three lines of synopsis) and the actions row
+//! of `button::brand_note`, whose note says when the item will be over, and the frosted round
+//! toggles. The picture's right is left to the picture: the item's tracks are More's *Media
+//! info* (`media_info.rs`) and its studio is on the crew line under Cast & crew. The version
+//! picker, where the item has more than one, is the row the page draws under the hero
+//! (`header::pickers_row`).
 //!
 //! A collection's hero is shorter (360, with its films rising into its fade at 330) and a
-//! playlist's shorter still (280), both with their count and total in the meta line; neither has
-//! a facts panel, having no media of its own.
+//! playlist's shorter still (280), both with their count and total in the meta line.
 //!
-//! The numbers are `docs/DESIGN.md`'s (*Spotlight*): the hero's heights, the panel's 270 wide at
-//! the hero's right with its 82-point label column, the words' 40-point margin.
+//! The numbers are `docs/DESIGN.md`'s (*Spotlight*): the hero's heights and the words' 40-point
+//! margin.
 
-use egui::text::{LayoutJob, TextFormat, TextWrapping};
-use egui::{Align2, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Rect, Response, Ui};
 use egui_material_icons::MaterialIcon;
 use egui_material_icons::icons::{
     ICON_CHECK, ICON_CHECK_CIRCLE, ICON_FAVORITE, ICON_MORE_HORIZ, ICON_PLAY_ARROW, ICON_SHUFFLE,
@@ -21,12 +21,12 @@ use jellyfin::Ticks;
 use jellyfin::models::{BaseItemDto, BaseItemKind, MediaSourceInfo};
 
 use super::header::{self, DownloadLook};
-use super::{ACTIONS, Asked, Fills, ItemAction, ItemData, SPOTLIGHT_PADDING};
+use super::{ACTIONS, Asked, Fills, ItemAction, ItemData};
 use crate::browse::Position;
 use crate::i18n::tr;
 use crate::images::ImageCache;
 use crate::item_menu::{is_favorite, is_played};
-use crate::theme::{self, text};
+use crate::theme;
 use crate::widgets::hero::{self, Hero};
 use crate::widgets::text::{episode_label, runtime_text};
 use crate::widgets::{button, card};
@@ -40,17 +40,6 @@ pub(super) const COLLECTION_FLOW: f32 = 330.;
 pub(super) const PLAYLIST_H: f32 = 280.;
 /// The name's size on an item's page.
 const NAME_SIZE: f32 = 48.;
-
-/// The facts panel's width, its room inside, its rows' pitch and the label column's width.
-const FACTS_W: f32 = 270.;
-const FACTS_PAD: f32 = 18.;
-const FACTS_TOP_PAD: f32 = 14.;
-const FACTS_ROW: f32 = 24.;
-const FACTS_LABEL_W: f32 = 82.;
-/// How far under the hero's top it sits, opposite the actions.
-const FACTS_TOP: f32 = 330.;
-/// The narrowest hero that keeps the panel clear of the words and actions.
-const FACTS_MIN_W: f32 = 780.;
 
 /// The hero for `data` and its actions. Returns the hero's rectangle, for the cursor scrolling
 /// back to the actions.
@@ -67,8 +56,8 @@ pub(super) fn top(
     asked: &mut Asked,
 ) -> Rect {
     let item = &data.item;
-    // The version the page shows: its runtime, its tracks and when it ends are the meta line's,
-    // `Ends at`'s, the Resume note's and the facts panel's, as playing it will be.
+    // The version the page shows: its runtime and when it ends are the meta line's and the Play
+    // and Resume notes', as playing it will be.
     let source = selected_source(item, version);
     let runtime = source.and_then(|source| source.run_time_ticks).or(item.run_time_ticks);
     let height = match item.kind {
@@ -100,25 +89,28 @@ pub(super) fn top(
                 true => item.name.clone(),
                 false => format!("{label} · {}", item.name),
             };
-            let build = build
-                .fade(200.)
-                .name_text(name)
-                .tagline()
-                .tail(item_tail(item, runtime));
+            let build = build.fade(200.).name_text(name).tagline().tail(hero::genres(item, 3));
             match &item.series_name {
                 Some(series) => build.overline_link(series.clone()),
                 None => build,
             }
         }
-        _ => build.fade(200.).tagline().tail(item_tail(item, runtime)),
+        _ => build.fade(200.).tagline().tail(hero::genres(item, 3)),
     };
     if let Some(fraction) = card::progress(item) {
         build = build.progress(fraction);
     }
+    let ends = hero::ends_note(item, runtime);
+    // Resume says what's left and when that will be over: `1h 2m left · ends 22:24`.
+    let resume_note = match (hero::time_left(item, runtime), &ends) {
+        (Some(left), Some(ends)) => Some(format!("{left} · {ends}")),
+        (left, ends) => left.or_else(|| ends.clone()),
+    };
     let look = Look {
         play: tr!("item-play"),
+        play_note: ends,
         resume: tr!("item-resume"),
-        resume_note: hero::time_left(item, runtime),
+        resume_note,
         shuffle_button: true,
     };
     let shown = build.show(ui, images, |ui| {
@@ -133,7 +125,6 @@ pub(super) fn top(
             name: item.series_name.clone().unwrap_or_default(),
         });
     }
-    facts(ui, item, source, shown.rect);
     shown.rect
 }
 
@@ -157,10 +148,12 @@ fn first_art(data: &ItemData) -> &BaseItemDto {
 }
 
 /// What a hero's actions say where pages differ: the Play and Resume labels (a show's name the
-/// episode they start), the time left beside Resume, and whether Shuffle is a button beside Play
-/// all (a collection's, a playlist's) or a round toggle.
+/// episode they start), their notes (when it ends beside Play, the time left and when it ends
+/// beside Resume), and whether Shuffle is a button beside Play all (a collection's, a
+/// playlist's) or a round toggle.
 pub(super) struct Look {
     pub play: String,
+    pub play_note: Option<String>,
     pub resume: String,
     pub resume_note: Option<String>,
     pub shuffle_button: bool,
@@ -228,7 +221,7 @@ pub(super) fn action_row(
             ItemAction::Resume(_) => {
                 button::brand_note(ui, ICON_PLAY_ARROW, &look.resume, look.resume_note.as_deref(), ringed)
             }
-            ItemAction::Play => button::brand_note(ui, ICON_PLAY_ARROW, &look.play, None, ringed),
+            ItemAction::Play => button::brand_note(ui, ICON_PLAY_ARROW, &look.play, look.play_note.as_deref(), ringed),
             _ => {
                 let look = header::action_look(action, item, None);
                 toggled_off(ui, look.icon, &look.tooltip, ringed)
@@ -259,87 +252,6 @@ pub(super) fn toggle(ui: &mut Ui, icon: MaterialIcon, label: &str, on: bool, sca
 /// A frosted round button that isn't a toggle.
 pub(super) fn toggled_off(ui: &mut Ui, icon: MaterialIcon, label: &str, ringed: bool) -> Response {
     button::frosted_round(ui, icon, label, button::OVER_PICTURE, button::ICON_SIZE, None, ringed)
-}
-
-/// The frosted facts panel at the hero's right: genres, studio, audio and subtitles as `sm` rows
-/// with their names muted in an 82-point column. Rows with nothing to say are left out, and the
-/// panel with them; a window too narrow for it beside the words has none either.
-fn facts(ui: &Ui, item: &BaseItemDto, source: Option<&MediaSourceInfo>, hero: Rect) -> Rect {
-    let tokens = theme::tokens_of(ui);
-    let mut rows: Vec<(String, String)> = Vec::new();
-    let genres = item.genres.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
-    if !genres.is_empty() {
-        rows.push((tr!("item-facts-genres"), genres));
-    }
-    let studios = item
-        .studios
-        .iter()
-        .take(2)
-        .map(|studio| studio.name.clone())
-        .collect::<Vec<_>>()
-        .join(", ");
-    if !studios.is_empty() {
-        rows.push((tr!("item-facts-studio"), studios));
-    }
-    let (audio, subtitles) = hero::tracks(source);
-    if !audio.is_empty() {
-        rows.push((tr!("item-facts-audio"), audio.join(", ")));
-    }
-    if !subtitles.is_empty() {
-        rows.push((tr!("item-facts-subtitles"), subtitles));
-    }
-    if rows.is_empty() || hero.width() < FACTS_MIN_W {
-        return Rect::NOTHING;
-    }
-    let panel = Rect::from_min_size(
-        pos2(hero.right() - SPOTLIGHT_PADDING - FACTS_W, hero.top() + FACTS_TOP),
-        vec2(FACTS_W, 2. * FACTS_TOP_PAD + FACTS_ROW * rows.len() as f32),
-    );
-    ui.painter().rect(
-        panel,
-        tokens.radius_surface,
-        button::frost(tokens),
-        Stroke::new(1., tokens.surface_border),
-        StrokeKind::Inside,
-    );
-    let font = text::font(ui, "sm");
-    for (index, (label, value)) in rows.iter().enumerate() {
-        let y = panel.top() + FACTS_TOP_PAD + FACTS_ROW * index as f32;
-        ui.painter().text(
-            pos2(panel.left() + FACTS_PAD, y),
-            Align2::LEFT_TOP,
-            label,
-            font.clone(),
-            tokens.ink_muted,
-        );
-        // The value is one line, cut with an ellipsis where the column is full.
-        let mut job = LayoutJob::single_section(
-            value.clone(),
-            TextFormat {
-                font_id: font.clone(),
-                color: tokens.ink,
-                ..Default::default()
-            },
-        );
-        job.wrap = TextWrapping::truncate_at_width(FACTS_W - FACTS_PAD - FACTS_LABEL_W - FACTS_PAD);
-        let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-        ui.painter()
-            .galley(pos2(panel.left() + FACTS_LABEL_W, y), galley, tokens.ink);
-        // The row is painted text: a reader still gets "Audio: English · 5.1".
-        let row = Rect::from_min_size(
-            pos2(panel.left() + FACTS_PAD, y),
-            vec2(FACTS_W - 2. * FACTS_PAD, FACTS_ROW),
-        );
-        let response = ui.interact(row, ui.scope_id().with(("fact", index)), Sense::hover());
-        let name = format!("{label}: {value}");
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Label, true, &name));
-    }
-    panel
-}
-
-/// What ends the meta line after its rating: when it will be over, else its genres.
-fn item_tail(item: &BaseItemDto, runtime: Option<Ticks>) -> String {
-    hero::ends_at_in(item, runtime).unwrap_or_else(|| hero::genres(item, 3))
 }
 
 /// A collection's line: `7 films · 1993–2023 · 15h 40m`.
