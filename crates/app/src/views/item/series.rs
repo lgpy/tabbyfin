@@ -1,8 +1,9 @@
-//! A show's page on Spotlight, and a season's: the show's hero 420 tall, the seasons as one line
+//! A show's page on Spotlight, and a season's: the show's hero, a film's in height and in where its
+//! words and actions sit, the seasons as one line
 //! under it (a poster each, with the open one's facts and actions beside them), and the open
 //! season's episodes as a grid across the page.
 //!
-//! `docs/DESIGN.md`'s *Spotlight*, "A show's page": the hero's 420, the season posters 64 × 96,
+//! `docs/DESIGN.md`'s *Spotlight*, "A show's page": the hero's 520, the season posters 64 × 96,
 //! 20 apart, the open one ringed `brand`, the rule after them and the facts in what's left, and
 //! the episodes five across the content width, 24 apart. A season's own page is laid out the same
 //! way with that season open: it leads with its series (`ItemData::series_item`).
@@ -24,8 +25,7 @@ use crate::widgets::season_line::{Facts, SeasonLine};
 use crate::widgets::text::{episode_label, runtime_text};
 use crate::widgets::{episode_card, menu};
 
-/// The hero's height on a show's page, and the name's size on it.
-const HERO_H: f32 = 420.;
+/// The name's size on a show's hero.
 const NAME_SIZE: f32 = 48.;
 /// Between the season line and the episode grid.
 const GRID_GAP: f32 = 24.;
@@ -45,8 +45,8 @@ pub(super) fn line_len(data: &ItemData) -> usize {
 }
 
 /// The show's hero: its backdrop, logo or name, "2016 · 5 seasons · Horror, Fantasy, Drama", the
-/// synopsis, and the actions the page offers — Resume (or Play) of the next episode with what's
-/// left of it, then the frosted round toggles. Returns the hero's rectangle, for the cursor to
+/// tagline and synopsis, and the actions the page offers — Resume (or Play) of the next episode
+/// with what's left of it and when it ends, as a film's, then the frosted round toggles. Returns the hero's rectangle, for the cursor to
 /// scroll the actions back into view.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn hero(
@@ -62,11 +62,14 @@ pub(super) fn hero(
     let item = &data.item;
     let shown = data.series_item();
     let next = data.up_next.as_ref();
-    let mut build = Hero::new(shown, HERO_H)
+    // A film's hero, to the point: the same height, fade and room for the words, so the actions
+    // are where they are on a film's page.
+    let mut build = Hero::new(shown, spotlight::HERO_H)
         .name_size(NAME_SIZE)
-        .overview_lines(2)
+        .tagline()
+        .overview_lines(spotlight::OVERVIEW_LINES)
         .plain_meta()
-        .fade(180.)
+        .fade(spotlight::HERO_FADE)
         .tail(meta_tail(shown, data));
     if let Some(fraction) = next.and_then(crate::widgets::card::progress) {
         build = build.progress(fraction);
@@ -79,11 +82,15 @@ pub(super) fn hero(
         ),
         None => (tr!("item-play"), tr!("item-resume")),
     };
+    let (play_note, resume_note) = match next {
+        Some(episode) => spotlight::notes(episode, episode.run_time_ticks),
+        None => (None, None),
+    };
     let look = spotlight::Look {
         play,
-        play_note: None,
+        play_note,
         resume,
-        resume_note: next.and_then(|episode| hero::time_left(episode, episode.run_time_ticks)),
+        resume_note,
         shuffle_button: false,
     };
     build

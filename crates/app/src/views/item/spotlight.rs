@@ -31,8 +31,13 @@ use crate::widgets::hero::{self, Hero};
 use crate::widgets::text::{episode_label, runtime_text};
 use crate::widgets::{button, card};
 
-/// An item's hero on its page, a show's and a playlist's (DESIGN's numbers).
-pub(super) const HERO_H: f32 = 560.;
+/// An item's hero on its page, a film's, an episode's and a show's alike (DESIGN's numbers), so
+/// the name, the meta line and the actions are in the same places on every one of them.
+pub(super) const HERO_H: f32 = 520.;
+/// How far that hero fades into the page.
+pub(super) const HERO_FADE: f32 = 200.;
+/// The synopsis' lines on that hero.
+pub(super) const OVERVIEW_LINES: usize = 3;
 /// A collection's hero, and how far of it its films take before they begin: they rise into its
 /// fade from 330, as Home's Continue Watching row does.
 pub(super) const COLLECTION_H: f32 = 360.;
@@ -67,7 +72,7 @@ pub(super) fn top(
     };
     let mut build = Hero::new(item, height)
         .name_size(NAME_SIZE)
-        .overview_lines(3)
+        .overview_lines(OVERVIEW_LINES)
         .runtime(runtime);
     build = match item.kind {
         BaseItemKind::BoxSet => build
@@ -89,23 +94,22 @@ pub(super) fn top(
                 true => item.name.clone(),
                 false => format!("{label} · {}", item.name),
             };
-            let build = build.fade(200.).name_text(name).tagline().tail(hero::genres(item, 3));
+            let build = build
+                .fade(HERO_FADE)
+                .name_text(name)
+                .tagline()
+                .tail(hero::genres(item, 3));
             match &item.series_name {
                 Some(series) => build.overline_link(series.clone()),
                 None => build,
             }
         }
-        _ => build.fade(200.).tagline().tail(hero::genres(item, 3)),
+        _ => build.fade(HERO_FADE).tagline().tail(hero::genres(item, 3)),
     };
     if let Some(fraction) = card::progress(item) {
         build = build.progress(fraction);
     }
-    let ends = hero::ends_note(item, runtime);
-    // Resume says what's left and when that will be over: `1h 2m left · ends 22:24`.
-    let resume_note = match (hero::time_left(item, runtime), &ends) {
-        (Some(left), Some(ends)) => Some(format!("{left} · {ends}")),
-        (left, ends) => left.or_else(|| ends.clone()),
-    };
+    let (ends, resume_note) = notes(item, runtime);
     let look = Look {
         play: tr!("item-play"),
         play_note: ends,
@@ -126,6 +130,17 @@ pub(super) fn top(
         });
     }
     shown.rect
+}
+
+/// What Play and Resume say at their right for `item` running `runtime`: when it will be over
+/// (`ends 23:41`), and what's left and when that will be over (`1h 2m left · ends 22:24`).
+pub(super) fn notes(item: &BaseItemDto, runtime: Option<Ticks>) -> (Option<String>, Option<String>) {
+    let ends = hero::ends_note(item, runtime);
+    let resume = match (hero::time_left(item, runtime), &ends) {
+        (Some(left), Some(ends)) => Some(format!("{left} · {ends}")),
+        (left, ends) => left.or_else(|| ends.clone()),
+    };
+    (ends, resume)
 }
 
 /// The media source a page is showing: the version picked in its picker, or the item's own.
