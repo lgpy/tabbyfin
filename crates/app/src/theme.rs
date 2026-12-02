@@ -1280,10 +1280,4 @@ pub mod over_video {
     /// The unfilled part of the seek and volume sliders: white at 20 %, the slider bar
     /// behind its fill.
     pub const SEEK_TRACK: Color32 = Color32::from_rgba_premultiplied(51, 51, 51, 51);
-
-    /// The ring around a slider's thumb: white at 50 %.
-    pub const THUMB_RING: Color32 = Color32::from_rgba_premultiplied(128, 128, 128, 128);
-
-    /// A slider's thumb, inside its ring.
-    pub const THUMB: Color32 = Tokens::DARK.inset;
 }

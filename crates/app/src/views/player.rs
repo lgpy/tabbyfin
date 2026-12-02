@@ -117,10 +117,9 @@ const PADDING: f32 = 16.;
 const GAP: f32 = theme::SPACE.md;
 /// The seek bar's row: 24 points high around its track.
 const SEEK_H: f32 = 24.;
-/// The slider track inside that row, and its thumb: a 16-point circle with a 1-point ring.
+/// The slider track inside that row, and its thumb: a 16-point white dot.
 const TRACK_H: f32 = 6.;
 const THUMB_R: f32 = 8.;
-const THUMB_RING: f32 = 1.;
 /// The bottom bar's height: its top padding, the seek bar, the gap below it, the controls and
 /// the bottom padding.
 const BOTTOM_BAR_H: f32 = 32. + SEEK_H + 8. + PLAY_CONTROL + PADDING;
@@ -1341,14 +1340,15 @@ impl PlayerPage {
         let painter = ui.painter();
         painter.rect_filled(track, CornerRadius::same(TRACK_H as u8 / 2), over_video::SEEK_TRACK);
         let filled = Rect::from_min_max(track.min, pos2(track.left() + track.width() * fraction, track.bottom()));
-        painter.rect_filled(filled, CornerRadius::same(TRACK_H as u8 / 2), over_video::FOREGROUND);
+        painter.rect_filled(filled, CornerRadius::same(TRACK_H as u8 / 2), over_video::BRAND);
         // Where 100% is, when the slider goes past it.
         if max > 100. {
             let x = track.left() + track.width() * (100. / max) as f32;
             let mark = Rect::from_center_size(pos2(x, track.center().y), vec2(2., TRACK_H + 4.));
             painter.rect_filled(mark, CornerRadius::ZERO, over_video::MUTED_FOREGROUND);
         }
-        slider_thumb(painter, pos2(filled.right(), track.center().y));
+        // The seek bar's white dot, so the two sliders read as one kind.
+        painter.circle_filled(pos2(filled.right(), track.center().y), THUMB_R, over_video::FOREGROUND);
 
         let pressed = response.is_pointer_button_down_on();
         let released = response.clicked() || response.drag_stopped();
@@ -2519,13 +2519,6 @@ fn menu_button(ui: &mut egui::Ui, icon: MaterialIcon, tooltip: &str, open: bool)
 fn ghost_hover() -> Color32 {
     let [r, g, b, _] = over_video::MENU_INSET.to_srgba_unmultiplied();
     Color32::from_rgba_unmultiplied(r, g, b, 128)
-}
-
-/// The volume slider's thumb: a 16-point circle whose 1-point ring is the bar's colour at half
-/// strength around a dark middle. The seek bar's is a white dot.
-fn slider_thumb(painter: &egui::Painter, center: egui::Pos2) {
-    painter.circle_filled(center, THUMB_R, over_video::THUMB_RING);
-    painter.circle_filled(center, THUMB_R - THUMB_RING, over_video::THUMB);
 }
 
 /// A prompt's countdown pill (Skip intro, Play now): `BRAND` with the dark ink on it.
