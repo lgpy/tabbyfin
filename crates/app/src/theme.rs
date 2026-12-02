@@ -916,28 +916,22 @@ mod tests {
         assert_eq!(tokens(&egui::Visuals::light()), &Tokens::LIGHT);
     }
 
-    /// The player's menus stay neutral greys over the picture, whatever the theme.
+    /// The player is dark whatever the theme, in the dark theme's own colours: its menus are a
+    /// popup's surface and its rows hover as a popup's do, and its accent is the dark lilac.
     #[test]
-    fn the_player_has_its_own_greys() {
+    fn the_player_wears_the_dark_palette() {
         use super::over_video;
-        assert_eq!(over_video::MENU, egui::Color32::from_rgb(0x0a, 0x0a, 0x0a));
-        assert_eq!(over_video::MENU_BORDER, egui::Color32::from_rgb(0x26, 0x26, 0x26));
-        assert_eq!(over_video::MENU_INK, egui::Color32::from_rgb(0xfa, 0xfa, 0xfa));
-        assert_eq!(over_video::MENU_INSET, egui::Color32::from_rgb(0x26, 0x26, 0x26));
-        assert_eq!(over_video::MENU_INSET_HOVER, egui::Color32::from_rgb(0x2f, 0x2f, 0x2f));
-        assert_eq!(over_video::TAB_TRACK, egui::Color32::from_rgb(0x17, 0x17, 0x17));
-        assert_eq!(over_video::ROW_HOVER, over_video::MENU_INSET);
-    }
-
-    /// The player's accents are the dark theme's lilac in either theme, since it's always dark,
-    /// and its menu rows hover in a neutral grey rather than the theme's tinted one.
-    #[test]
-    fn the_player_borrows_the_dark_brand() {
-        use super::over_video;
+        assert_eq!(over_video::MENU, Tokens::DARK.surface);
+        assert_eq!(over_video::MENU_BORDER, Tokens::DARK.surface_border);
+        assert_eq!(over_video::MENU_INK, Tokens::DARK.ink);
+        assert_eq!(over_video::ROW_HOVER, Tokens::DARK.inset_hover);
+        assert_eq!(over_video::TAB_TRACK, Tokens::DARK.inset);
         assert_eq!(over_video::BRAND, egui::Color32::from_rgb(0xc3, 0x96, 0xe7));
         assert_eq!(over_video::BRAND_FOREGROUND, Tokens::DARK.brand_foreground);
-        assert_eq!(over_video::ROW_HOVER, egui::Color32::from_rgb(0x26, 0x26, 0x26));
-        assert_ne!(over_video::ROW_HOVER, Tokens::DARK.inset_hover);
+        assert_eq!(
+            over_video::SCRIM,
+            egui::Color32::from_rgba_unmultiplied(0x0e, 0x0b, 0x16, 179)
+        );
     }
 
     #[test]
@@ -1193,29 +1187,39 @@ mod tests {
 }
 
 /// Colours over the video. The player stays dark whatever the theme, since its controls sit on
-/// the picture; these are its colours, so views don't scatter black and white literals.
+/// the picture; these are its colours, so views don't scatter literals. They're the dark theme's
+/// plum and lilac, so the player reads as the same app as the pages behind it.
 pub mod over_video {
     use egui::Color32;
 
     use super::Tokens;
 
+    /// The dark backdrop's top end, which every wash over the picture is a shade of.
+    const NIGHT: (u8, u8, u8) = (0x0e, 0x0b, 0x16);
+
+    /// [`NIGHT`] at `alpha`.
+    const fn night(alpha: u8) -> Color32 {
+        Color32::from_rgba_unmultiplied_const(NIGHT.0, NIGHT.1, NIGHT.2, alpha)
+    }
+
     /// A menu's surface over the video: the settings menu, the up-next card, a prompt.
-    pub const MENU: Color32 = Color32::from_rgb(0x0a, 0x0a, 0x0a);
+    pub const MENU: Color32 = Tokens::DARK.surface;
 
     /// A menu's outline.
-    pub const MENU_BORDER: Color32 = Color32::from_rgb(0x26, 0x26, 0x26);
+    pub const MENU_BORDER: Color32 = Tokens::DARK.surface_border;
 
     /// Text and icons in the menus.
-    pub const MENU_INK: Color32 = Color32::from_rgb(0xfa, 0xfa, 0xfa);
+    pub const MENU_INK: Color32 = Tokens::DARK.ink;
 
     /// A menu row's highlight, and the tracks of the speed and stepper controls.
-    pub const MENU_INSET: Color32 = Color32::from_rgb(0x26, 0x26, 0x26);
+    pub const MENU_INSET: Color32 = Tokens::DARK.inset_hover;
 
     /// The chosen settings tab, and a speed or stepper track under the pointer.
-    pub const MENU_INSET_HOVER: Color32 = Color32::from_rgb(0x2f, 0x2f, 0x2f);
+    pub const MENU_INSET_HOVER: Color32 = Tokens::DARK.surface_border;
 
-    /// The settings menu's tab track, with the chosen tab in [`MENU_INSET_HOVER`] on it.
-    pub const TAB_TRACK: Color32 = Color32::from_rgb(0x17, 0x17, 0x17);
+    /// The settings menu's tab track, sunk into the menu, with the chosen tab in
+    /// [`MENU_INSET_HOVER`] on it.
+    pub const TAB_TRACK: Color32 = Tokens::DARK.inset;
 
     /// The player's one accent, the dark theme's `brand` whichever theme is chosen: the seek
     /// bar's played part, the chosen track, speed and chapter, and a prompt's main button.
@@ -1229,7 +1233,7 @@ pub mod over_video {
     /// Text and icons on [`BRAND`].
     pub const BRAND_FOREGROUND: Color32 = Tokens::DARK.brand_foreground;
 
-    /// A menu row under the pointer: a neutral grey rather than the theme's tinted one.
+    /// A menu row under the pointer, as a popup's row hovers anywhere else.
     pub const ROW_HOVER: Color32 = MENU_INSET;
 
     /// A round button's circle over the video, under the pointer or while its menu is open, and
@@ -1242,32 +1246,33 @@ pub mod over_video {
     /// Under a menu or prompt surface.
     pub const SHADOW: Color32 = Color32::from_black_alpha(110);
 
-    /// Behind the picture, and its letterbox bars.
+    /// Behind the picture, and its letterbox bars: black, as the film's own bars are.
     pub const BACKDROP: Color32 = Color32::BLACK;
 
     /// Where the top bar's gradient starts (it fades to [`CLEAR`]).
-    pub const SCRIM: Color32 = Color32::from_black_alpha(179);
+    pub const SCRIM: Color32 = night(179);
 
     /// Where the control bar's gradient starts, a little darker for the seek bar's sake.
-    pub const SCRIM_STRONG: Color32 = Color32::from_black_alpha(204);
+    pub const SCRIM_STRONG: Color32 = night(204);
 
-    pub const CLEAR: Color32 = Color32::from_black_alpha(0);
+    pub const CLEAR: Color32 = night(0);
     /// Over the whole picture while a phone's controls show, so the ones in the middle read on
     /// a bright frame.
-    pub const VEIL: Color32 = Color32::from_black_alpha(64);
+    pub const VEIL: Color32 = night(64);
     /// Behind a phone's sheet, over the picture beside it.
-    pub const SHEET_BACKDROP: Color32 = Color32::from_black_alpha(140);
+    pub const SHEET_BACKDROP: Color32 = night(140);
 
     /// Cards and labels floating on the picture: the up-next card, the seek preview's time.
-    pub const SURFACE: Color32 = Color32::from_black_alpha(204);
+    pub const SURFACE: Color32 = night(204);
 
     /// Small labels in the bars (Transcoding, the speed).
-    pub const SURFACE_SUBTLE: Color32 = Color32::from_black_alpha(128);
+    pub const SURFACE_SUBTLE: Color32 = night(128);
 
-    pub const FOREGROUND: Color32 = Color32::WHITE;
+    /// Text and icons on the picture.
+    pub const FOREGROUND: Color32 = Tokens::DARK.ink;
 
-    /// White at 70 %.
-    pub const MUTED_FOREGROUND: Color32 = Color32::from_rgba_premultiplied(179, 179, 179, 179);
+    /// Secondary text on the picture and in the menus.
+    pub const MUTED_FOREGROUND: Color32 = Tokens::DARK.ink_muted;
 
     /// Chapter marks on the seek bar and the preview's outline: white at 60 %.
     pub const MARK: Color32 = Color32::from_rgba_premultiplied(153, 153, 153, 153);
@@ -1279,6 +1284,6 @@ pub mod over_video {
     /// The ring around a slider's thumb: white at 50 %.
     pub const THUMB_RING: Color32 = Color32::from_rgba_premultiplied(128, 128, 128, 128);
 
-    /// A slider's thumb, inside its ring: near-black, as the player has always drawn it.
-    pub const THUMB: Color32 = Color32::from_rgb(0x0a, 0x0a, 0x0a);
+    /// A slider's thumb, inside its ring.
+    pub const THUMB: Color32 = Tokens::DARK.inset;
 }
