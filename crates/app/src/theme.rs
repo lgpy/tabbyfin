@@ -1230,6 +1230,10 @@ pub mod over_video {
     /// `BRAND_FOREGROUND` at 20 %: the open part of a ring on a `BRAND` fill (the skip button's).
     pub const BRAND_TRACK: Color32 = Color32::from_rgba_premultiplied(6, 4, 10, 51);
 
+    /// The volume slider's fill past 100%, a warning that the sound is boosted: the dark
+    /// theme's `warning` amber.
+    pub const BOOST: Color32 = Tokens::DARK.warning;
+
     /// Text and icons on [`BRAND`].
     pub const BRAND_FOREGROUND: Color32 = Tokens::DARK.brand_foreground;
 

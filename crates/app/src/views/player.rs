@@ -1338,12 +1338,25 @@ impl PlayerPage {
         let fraction = (volume / max).clamp(0., 1.) as f32;
         let track = Rect::from_center_size(rect.center(), vec2(rect.width(), TRACK_H));
         let painter = ui.painter();
-        painter.rect_filled(track, CornerRadius::same(TRACK_H as u8 / 2), over_video::SEEK_TRACK);
-        let filled = Rect::from_min_max(track.min, pos2(track.left() + track.width() * fraction, track.bottom()));
-        painter.rect_filled(filled, CornerRadius::same(TRACK_H as u8 / 2), over_video::BRAND);
-        // Where 100% is, when the slider goes past it.
-        if max > 100. {
-            let x = track.left() + track.width() * (100. / max) as f32;
+        let radius = CornerRadius::same(TRACK_H as u8 / 2);
+        painter.rect_filled(track, radius, over_video::SEEK_TRACK);
+        let x_at = |fraction: f32| track.left() + track.width() * fraction;
+        let filled = Rect::from_min_max(track.min, pos2(x_at(fraction), track.bottom()));
+        // Where 100% is, when the slider goes past it. The fill past it is amber, a warning that
+        // the sound is boosted and may distort; the lilac up to the mark is square where they meet.
+        let full = (max > 100.).then(|| x_at((100. / max) as f32));
+        match full {
+            Some(x) if filled.right() > x => {
+                let lilac = Rect::from_min_max(track.min, pos2(x, track.bottom()));
+                let amber = Rect::from_min_max(pos2(x, track.top()), filled.max);
+                painter.rect_filled(lilac, CornerRadius { ne: 0, se: 0, ..radius }, over_video::BRAND);
+                painter.rect_filled(amber, CornerRadius { nw: 0, sw: 0, ..radius }, over_video::BOOST);
+            }
+            _ => {
+                painter.rect_filled(filled, radius, over_video::BRAND);
+            }
+        }
+        if let Some(x) = full {
             let mark = Rect::from_center_size(pos2(x, track.center().y), vec2(2., TRACK_H + 4.));
             painter.rect_filled(mark, CornerRadius::ZERO, over_video::MUTED_FOREGROUND);
         }
