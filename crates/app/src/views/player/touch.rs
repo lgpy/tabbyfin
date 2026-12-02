@@ -361,7 +361,7 @@ fn level(ui: &Ui, rect: Rect, icon: egui_material_icons::MaterialIcon, fraction:
     let radius = CornerRadius::same(TRACK_H as u8 / 2);
     painter.rect_filled(track, radius, over_video::SEEK_TRACK);
     let filled = Rect::from_min_max(track.min, pos2(track.left() + track.width() * fraction, track.bottom()));
-    painter.rect_filled(filled, radius, over_video::FOREGROUND);
+    painter.rect_filled(filled, radius, over_video::BRAND);
     painter.text(
         pos2(pill.right() - 18., pill.center().y),
         Align2::RIGHT_CENTER,
