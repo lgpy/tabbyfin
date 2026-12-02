@@ -630,8 +630,9 @@ fn page_with_similar_card(server: &FixtureServer) -> (PageHarness, egui::Pos2) {
     (ui, card.center())
 }
 
-/// A film's page on a desktop leads with its cast and More like this, then its chapters (the
-/// spec's order); a phone keeps the chapters with the item, as it always had them.
+/// A film's page on a desktop has its chapters, then its cast and More like this (the spec's
+/// order); a phone has the chapters first too. The window is tall enough to show every shelf,
+/// since an off-screen label's rectangle says nothing about where it was laid out.
 #[test]
 fn a_films_shelves_follow_the_layouts_order() {
     let _config = ConfigDir::new("item-shelf-order");
@@ -652,18 +653,15 @@ fn a_films_shelves_follow_the_layouts_order() {
             .collect()
     };
 
-    let mut desktop = PageHarness::new(session(&server), open);
+    let mut desktop = PageHarness::sized(egui::vec2(1000., 1600.), session(&server), open);
     desktop.step_until("the film's shelves", |harness| {
-        harness.query_by_role_and_label(Role::Label, "Chapters").is_some()
+        harness.query_by_role_and_label(Role::Label, "More like this").is_some()
     });
     let [cast, similar, chapters] = order(desktop.harness())[..] else {
         panic!("three shelves");
     };
-    assert!(cast < similar, "cast above More like this: {cast} and {similar}");
-    assert!(
-        similar < chapters,
-        "More like this above the chapters: {similar} and {chapters}"
-    );
+    assert!(chapters < cast, "the chapters above the cast: {chapters} and {cast}");
+    assert!(cast < similar, "the cast above More like this: {cast} and {similar}");
 
     let mut phone = PageHarness::compact(egui::vec2(369., 760.), session(&server), open);
     phone.step_until("the film's shelves", |harness| {

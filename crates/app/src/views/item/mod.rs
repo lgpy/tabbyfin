@@ -189,7 +189,7 @@ pub fn item_actions(item: &BaseItemDto, up_next: Option<&BaseItemDto>, subtitles
     if downloadable(item) {
         actions.push(ItemAction::Download);
     }
-    if !more_actions(item, up_next, subtitles, false).is_empty() {
+    if !more_actions(item, subtitles, false).is_empty() {
         actions.push(ItemAction::More);
     }
     actions
@@ -206,50 +206,33 @@ fn downloadable(item: &BaseItemDto) -> bool {
 }
 
 /// [`item_actions`] as Spotlight's hero shows them. A collection and a playlist have Play all,
-/// Shuffle and More rather than the header's Watched and Favorite, which say nothing about a list;
-/// a show's hero has the Resume (or Play) with its Shuffle, and its Watched, Favorite and More,
-/// which keep *From start* and Download for the menu. Either way nothing is lost: what leaves the
-/// row goes into More.
+/// Shuffle and More rather than the header's Watched and Favorite, which say nothing about a list,
+/// and those go into More so nothing is lost. A show's hero has a film's row, with Shuffle after
+/// its Resume (or Play), so the two pages offer the same buttons in the same places.
 pub fn hero_actions(item: &BaseItemDto, up_next: Option<&BaseItemDto>, subtitles: bool) -> Vec<ItemAction> {
     let list = matches!(item.kind, BaseItemKind::BoxSet | BaseItemKind::Playlist);
-    let show = matches!(item.kind, BaseItemKind::Series | BaseItemKind::Season);
     let mut actions: Vec<ItemAction> = item_actions(item, up_next, subtitles)
         .into_iter()
         .filter(|action| match action {
             ItemAction::TogglePlayed | ItemAction::ToggleFavorite => !list,
-            ItemAction::PlayFromStart | ItemAction::Download => !show,
             ItemAction::More => false,
             _ => true,
         })
         .collect();
-    if !more_actions(item, up_next, subtitles, true).is_empty() {
+    if !more_actions(item, subtitles, true).is_empty() {
         actions.push(ItemAction::More);
     }
     actions
 }
 
 /// What the More menu offers, in order. `subtitles`: the user may manage subtitles. `hero`: the
-/// page is Spotlight's, whose hero left some of the item's actions out of its row (a list's
-/// Watched and Favorite, a show's From start and Download), so they're here instead.
-pub fn more_actions(item: &BaseItemDto, up_next: Option<&BaseItemDto>, subtitles: bool, hero: bool) -> Vec<ItemAction> {
+/// page is Spotlight's, whose hero leaves a list's Watched and Favorite out of its row, so
+/// they're here instead.
+pub fn more_actions(item: &BaseItemDto, subtitles: bool, hero: bool) -> Vec<ItemAction> {
     let mut actions = Vec::new();
-    if hero {
-        match item.kind {
-            BaseItemKind::BoxSet | BaseItemKind::Playlist => {
-                actions.push(ItemAction::TogglePlayed);
-                actions.push(ItemAction::ToggleFavorite);
-            }
-            BaseItemKind::Series | BaseItemKind::Season => {
-                let resume = up_next.map_or_else(|| resume_point(item), resume_point);
-                if resume.is_some() {
-                    actions.push(ItemAction::PlayFromStart);
-                }
-                if downloadable(item) {
-                    actions.push(ItemAction::Download);
-                }
-            }
-            _ => {}
-        }
+    if hero && matches!(item.kind, BaseItemKind::BoxSet | BaseItemKind::Playlist) {
+        actions.push(ItemAction::TogglePlayed);
+        actions.push(ItemAction::ToggleFavorite);
     }
     if can_add_to_playlist(item) {
         actions.push(ItemAction::AddToPlaylist);
@@ -1141,12 +1124,7 @@ impl ItemPage {
         let Load::Loaded(data) = &self.data else {
             return None;
         };
-        let actions = more_actions(
-            &data.item,
-            data.up_next.as_ref(),
-            self.can_search_subtitles,
-            self.hero_page,
-        );
+        let actions = more_actions(&data.item, self.can_search_subtitles, self.hero_page);
         let download = header::download_look(&cx.services.downloads, &data.item);
         let entries: Vec<Entry> = actions
             .iter()
@@ -2345,8 +2323,8 @@ mod tests {
     }
 
     /// What leaves Spotlight's hero goes into its More menu, so it has everything the header's row
-    /// has: a collection's Watched and Favorite (which is why a collection always has a More), a
-    /// show's From start and Download.
+    /// has: a collection's Watched and Favorite (which is why a collection always has a More). A
+    /// show's row is a film's, From start and Download included, with Shuffle after its Resume.
     #[test]
     fn the_heros_row_keeps_what_its_more_menu_takes() {
         let collection = collection();
@@ -2356,7 +2334,7 @@ mod tests {
             [ItemAction::PlayAll, ItemAction::Shuffle, ItemAction::More],
             "a list's Watched and Favorite go to More"
         );
-        let more = more_actions(&collection, None, false, true);
+        let more = more_actions(&collection, false, true);
         assert_eq!(more, [ItemAction::TogglePlayed, ItemAction::ToggleFavorite]);
 
         let (series, episode) = show();
@@ -2365,28 +2343,21 @@ mod tests {
             row,
             [
                 ItemAction::Resume(Ticks(10_000_000)),
+                ItemAction::PlayFromStart,
                 ItemAction::Shuffle,
                 ItemAction::TogglePlayed,
                 ItemAction::ToggleFavorite,
+                ItemAction::Download,
                 ItemAction::More,
             ],
-            "a show's From start and Download go to More"
+            "a show's row is a film's"
         );
-        let more = more_actions(&series, Some(&episode), false, true);
+        assert_eq!(more_actions(&series, false, true), [ItemAction::AddToPlaylist]);
         assert_eq!(
-            more,
-            [
-                ItemAction::PlayFromStart,
-                ItemAction::Download,
-                ItemAction::AddToPlaylist
-            ]
+            row,
+            item_actions(&series, Some(&episode), false),
+            "the phone's row is the same"
         );
-        // A phone's header keeps them in its own row, so its menu doesn't repeat them.
-        assert_eq!(
-            more_actions(&series, Some(&episode), false, false),
-            [ItemAction::AddToPlaylist]
-        );
-        assert!(item_actions(&series, Some(&episode), false).contains(&ItemAction::PlayFromStart));
     }
 
     /// The sections' order: Spotlight leads with the item's own cards, then the chapters, the cast

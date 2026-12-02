@@ -115,7 +115,7 @@ fn enter_on_more_opens_its_menu_for_the_keyboard() {
 
     // Tab stays in the menu, and Esc closes it.
     menu_key(&mut ui, Key::Tab);
-    assert_eq!(rows(&ui, Role::MenuItem), ["Download all episodes", "Add to playlist…"]);
+    assert_eq!(rows(&ui, Role::MenuItem), ["Add to playlist…"]);
     menu_key(&mut ui, Key::Escape);
     ui.step();
     assert!(rows(&ui, Role::MenuItem).is_empty(), "Esc closes the menu");

@@ -407,7 +407,7 @@ veil                   — backdrop colour at that height @ 90 %, solid over the
                          fading to clear by 780 (what the words sit on, on any picture)
 top wash               — backdrop::wash over the top 110 (0.8 → 0), for the bar
 bottom fade            — backdrop::fade_into over the bottom 120–220, into the page: 220 on Home,
-                         200 on a film's or an episode's page, 180 on a show's, 140 on a
+                         200 on a film's, an episode's or a show's page, 140 on a
                          collection's and 120 on a playlist's
 words at x 40:
   [overline]           — xs brand: CONTINUE WATCHING, COLLECTION, PLAYLIST, MOVIES · 48 FILMS
@@ -437,7 +437,8 @@ words at x 40:
 **An item's page** (a film, an episode, a collection, a playlist) scrolls its sections one after another, nothing behind tabs:
 
 ```
-hero 560 tall           — Back in the bar, the item's library tab open
+hero 520 tall           — Back in the bar, the item's library tab open; a show's is the same
+                          height with its words and actions in the same places
 version picker          — under the hero, in its row, where the item has more than one version
 chapters                — the shelf of today, at the page's 40 margin
 Cast & crew             — round faces 88 across, 116 apart, name
@@ -447,7 +448,7 @@ More like this          — posters 112 wide, 18 apart, as a shelf
 extras, …               — the shelves of today, in the same order, at the page's 40 margin
 ```
 
-The picture's right is the picture's alone: the meta line ends with the item's genres (three at most), and Play's note says when the item will be over in the reader's own time ("ends 23:41"), Resume's what's left and when that will be over ("1h 2m left · ends 22:24"). The tracks are More's *Media info*: a dialog 560 wide on the version the page shows, Video, Audio, Subtitles and File in a muted 96 column with a sm line per track beside it (`1080p · H264 · SDR · 23.976 fps · 8.2 Mb/s`, `English · 5.1 · AC3 · 640 kb/s · Default`, `MKV · 6.1 GB · 9.1 Mb/s`), and Close. An episode's name is its "S4:E1 · Name" (the meta line leaves the label out), and the series above it is the overline, a link to the series' page. A film's, an episode's, a collection's and a playlist's page each offer every action an item has: Play/Resume (with the time left), From start, Shuffle, Trailer, Watched, Favorite, Download and More as frosted round toggles, or as Play all and Shuffle written out for a collection or a playlist, which keeps More for its editing.
+The picture's right is the picture's alone: the meta line ends with the item's genres (three at most), and Play's note says when the item will be over in the reader's own time ("ends 23:41"), Resume's what's left and when that will be over ("1h 2m left · ends 22:24"). The tracks are More's *Media info*: a dialog 560 wide on the version the page shows, Video, Audio, Subtitles and File in a muted 96 column with a sm line per track beside it (`1080p · H264 · SDR · 23.976 fps · 8.2 Mb/s`, `English · 5.1 · AC3 · 640 kb/s · Default`, `MKV · 6.1 GB · 9.1 Mb/s`), and Close. An episode's name is its "S4:E1 · Name" (the meta line leaves the label out), and the series above it is the overline, a link to the series' page. A film's, an episode's, a show's, a collection's and a playlist's page each offer every action an item has: Play/Resume (with the time left), From start, Shuffle, Trailer, Watched, Favorite, Download and More as frosted round toggles, or as Play all and Shuffle written out for a collection or a playlist, which keeps More for its editing.
 
 A collection is the same top (overline COLLECTION, "7 films · 1993–2023 · 15h 40m"), shorter: its hero is 360 tall and its films rise into the fade at 330, as posters 112 wide, 21 apart, in order and unnumbered. A playlist's hero is 280 tall (overline PLAYLIST, count and total, Play all, Shuffle, More), then a row per entry (`media_row::entry`): place number, poster 36 × 50, name over year and genres, runtime and the Watched toggle at the right, and the ↑ ↓ ✕ on the row that's active (its room kept either way); the active one on inset_hover.
 
@@ -456,8 +457,10 @@ A collection is the same top (overline COLLECTION, "7 films · 1993–2023 · 15
 **A show's page** fills the window; what doesn't fit carries on below:
 
 ```
-hero 420 tall            — logo, year · seasons · genres, overview, Resume S4:E1 (or Play
-                           S1:E1) with time left, round Shuffle, Watched, Favorite, More
+hero 520 tall            — a film's: logo, year · seasons · genres, tagline, overview, Resume
+                           S4:E1 (or Play S1:E1) with its notes, then a film's round toggles
+                           with Shuffle after Resume (From start, Shuffle, Watched, Favorite,
+                           Download, More)
 season line              — the seasons as posters 64 × 96, 20 apart, names (xs) centred under;
                            the open one ringed brand (2.5), the others under a 35 % veil of
                            backdrop_top; then a 1 pt rule, and the open season's facts filling
