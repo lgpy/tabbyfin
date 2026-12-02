@@ -97,25 +97,60 @@ fn the_volume_keys_are_down_and_up_and_m_mutes() {
     let mut harness = desktop_player(&server);
     harness.state_mut().commands();
 
-    // A full volume to start with: down moves it, and up goes on into the boost (volume-max is
-    // 150 on the desktop), since the test's volume is still 100 when it's pressed.
+    // A full volume to start with: down moves it, and up stays at 100 (the boost is off by
+    // default), since the test's volume is still 100 when it's pressed.
     plain(&mut harness, egui::Key::ArrowDown);
-    let sent = harness.state_mut().commands();
-    assert!(
-        matches!(sent.as_slice(), [UiCommand::SetVolume(level)] if *level == 95.),
-        "{sent:?}"
-    );
+    assert_eq!(volumes(&mut harness), [95.]);
 
     plain(&mut harness, egui::Key::ArrowUp);
-    let sent = harness.state_mut().commands();
-    assert!(
-        matches!(sent.as_slice(), [UiCommand::SetVolume(level)] if *level == 105.),
-        "{sent:?}"
-    );
+    assert_eq!(volumes(&mut harness), [100.]);
 
     plain(&mut harness, egui::Key::M);
     let sent = harness.state_mut().commands();
     assert!(matches!(sent.as_slice(), [UiCommand::ToggleMute]), "{sent:?}");
+}
+
+/// The volumes the page has asked for since this was last asked.
+fn volumes(harness: &mut Harness<'static, PlayerRun>) -> Vec<f64> {
+    harness
+        .state_mut()
+        .commands()
+        .into_iter()
+        .filter_map(|command| match command {
+            UiCommand::SetVolume(level) => Some(level),
+            _ => None,
+        })
+        .collect()
+}
+
+/// With the boost on in Settings, Up stops on 100% on the way, a press right after it (a held
+/// key) stays there, and a press after a pause goes past.
+#[test]
+fn the_volume_boost_waits_at_100() {
+    let _config = ConfigDir::new("player-boost");
+    let mut config = crate::config::Config::load();
+    config.volume_boost = Some(true);
+    config.save().expect("the config saves");
+    let server = FixtureServer::start();
+    let mut harness = desktop_player(&server);
+    let mut set_volume = |harness: &mut Harness<'static, PlayerRun>, level: f64| {
+        harness.state_mut().now_playing_mut().expect("the session").volume = level;
+    };
+    harness.state_mut().commands();
+
+    set_volume(&mut harness, 97.);
+    plain(&mut harness, egui::Key::ArrowUp);
+    assert_eq!(volumes(&mut harness), [100.]);
+
+    set_volume(&mut harness, 100.);
+    plain(&mut harness, egui::Key::ArrowUp);
+    assert_eq!(volumes(&mut harness), [100.], "a held key stays on 100%");
+
+    // Each step is a quarter of a second: two of them are a pause.
+    harness.step();
+    harness.step();
+    plain(&mut harness, egui::Key::ArrowUp);
+    assert_eq!(volumes(&mut harness), [105.]);
 }
 
 /// PgDn seeks to the next chapter and PgUp to the current one's start.

@@ -67,7 +67,7 @@ use crate::markers::{self, Segment, SegmentKind};
 use crate::motion;
 use crate::playback::{
     Adjustments, Aspect, NowPlaying, PlayOptions, SLEEP_MINUTES, SleepTimer, SubtitleChoice, UiCommand, Version,
-    volume_max,
+    step_volume,
 };
 use crate::services::{AppEvent, Services};
 use crate::task;
@@ -97,6 +97,15 @@ use crate::widgets::video::Video;
 
 /// Volume percent per key press, wheel notch or remote volume step.
 pub const VOLUME_STEP: f64 = 5.;
+
+/// How long, in seconds, the volume rests on 100% before a step up takes it into the boost: a
+/// held key or a flick of the wheel stops there, and a fresh press after a pause goes on.
+const BOOST_PAUSE: f64 = 0.4;
+
+/// The slider's points either side of the 100% mark that all mean 100%, so a drag parks there
+/// and has to be pulled on past it. More after the mark than before, since that's the way in.
+const BOOST_BAND_BEFORE: f32 = 3.;
+const BOOST_BAND_AFTER: f32 = 10.;
 /// Trackpad points per wheel notch, for platforms that send pixel deltas (macOS): three lines of
 /// 30. egui's line deltas are notches already (X11, Windows and Wayland report one per notch),
 /// so only the pixel deltas are divided.
@@ -183,6 +192,11 @@ pub struct PlayerPage {
     /// The volume shown while the user drags the slider; playback's updates leave it alone then.
     adjusting_volume: bool,
     volume: f64,
+    /// The most the volume reaches here (`Config::volume_max`): 100, or the boost when
+    /// Settings allows it. Read with the other settings when a session starts.
+    volume_max: f64,
+    /// When a step up was last held on 100% ([`BOOST_PAUSE`]).
+    held_at_full: Option<f64>,
     /// Wheel lines not yet turned into a volume step, so trackpad deltas add up instead of
     /// being ignored.
     scroll_pending: f32,
@@ -242,6 +256,8 @@ impl PlayerPage {
             scrub: None,
             adjusting_volume: false,
             volume: 0.,
+            volume_max: config.volume_max(),
+            held_at_full: None,
             scroll_pending: 0.,
             paused_before_click: false,
             auto_skipped: Vec::new(),
@@ -473,6 +489,7 @@ impl PlayerPage {
         // session.
         let config = crate::config::Config::load();
         self.show_remaining = config.show_remaining_time.unwrap_or(false);
+        self.volume_max = config.volume_max();
         self.show_controls();
         // A new item's prompt slides in again.
         self.prompt_in = None;
@@ -760,19 +777,31 @@ impl PlayerPage {
         }
     }
 
+    /// A step from a key or the wheel. A step up stops on 100% before the boost, and it takes a
+    /// pause there ([`BOOST_PAUSE`]) before the next one goes past, so a held key parks on 100%.
     fn change_volume(&mut self, delta: f64, cx: &mut PageCx) {
         let (volume, max) = match cx.services.cast.casting() {
             Some(casting) => (Some(casting.volume), 100.),
             None => (
                 cx.services.playback.now_playing().map(|state| state.volume),
-                volume_max(),
+                self.volume_max,
             ),
         };
         let Some(volume) = volume else {
             return;
         };
-        cx.services
-            .control(UiCommand::SetVolume((volume + delta).clamp(0., max)));
+        let now = cx.ctx.input(|input| input.time);
+        let mut to = step_volume(volume, delta, max);
+        if delta > 0. && volume <= 100. && to >= 100. && max > 100. {
+            let resting = self.held_at_full.is_none_or(|held| now - held >= BOOST_PAUSE);
+            if volume < 100. || !resting {
+                to = 100.;
+                self.held_at_full = Some(now);
+            } else {
+                self.held_at_full = None;
+            }
+        }
+        cx.services.control(UiCommand::SetVolume(to));
         self.show_controls();
     }
 
@@ -1333,7 +1362,7 @@ impl PlayerPage {
         let max = if cx.services.cast.casting().is_some() {
             100.
         } else {
-            volume_max()
+            self.volume_max
         };
         let fraction = (volume / max).clamp(0., 1.) as f32;
         let track = Rect::from_center_size(rect.center(), vec2(rect.width(), TRACK_H));
@@ -1373,7 +1402,7 @@ impl PlayerPage {
         if let Some(pos) = response.interact_pointer_pos()
             && (pressed || released)
         {
-            let value = (((pos.x - rect.left()) / rect.width()).clamp(0., 1.) as f64 * max).round();
+            let value = slider_volume(pos.x - rect.left(), rect.width(), max).round();
             if value != self.volume {
                 self.volume = value;
                 cx.services.control(UiCommand::SetVolume(value));
@@ -2534,6 +2563,25 @@ fn ghost_hover() -> Color32 {
     Color32::from_rgba_unmultiplied(r, g, b, 128)
 }
 
+/// The volume at `x` points along a slider `width` wide that reaches `max`. Past 100% the 100%
+/// mark holds a band of its own ([`BOOST_BAND_BEFORE`], [`BOOST_BAND_AFTER`]), and the stretches
+/// either side share out the rest, so a drag parks on 100% and is pulled on past it.
+fn slider_volume(x: f32, width: f32, max: f64) -> f64 {
+    let x = x.clamp(0., width);
+    if max <= 100. {
+        return f64::from(x / width) * max;
+    }
+    let mark = width * (100. / max) as f32;
+    let (below, above) = (mark - BOOST_BAND_BEFORE, mark + BOOST_BAND_AFTER);
+    if x < below {
+        f64::from(x / below) * 100.
+    } else if x <= above {
+        100.
+    } else {
+        100. + f64::from((x - above) / (width - above)) * (max - 100.)
+    }
+}
+
 /// A prompt's countdown pill (Skip intro, Play now): `BRAND` with the dark ink on it.
 fn pill_colours() -> countdown_pill::Colours {
     countdown_pill::Colours {
@@ -3159,9 +3207,25 @@ mod tests {
     use super::{
         CONTROL, ICON_SETTINGS, MAX_STEPS_PER_SCROLL, PIXELS_PER_NOTCH, PlayerPage, SETTINGS_W, SettingsTab,
         VOLUME_STEP, control, delay_stepper, delay_text, lit_button, menu_button, press_settings, scroll_steps,
-        settings_id, settings_tabs, speed_group, stepped_delay, time_at, toggle_menu, wheel_notches,
+        settings_id, settings_tabs, slider_volume, speed_group, stepped_delay, time_at, toggle_menu, wheel_notches,
     };
     use crate::widgets::popup::{self, Entry};
+
+    /// With the boost, the points round the 100% mark all mean 100%, and the ends still reach 0
+    /// and the top; without it the slider is a straight line to 100.
+    #[test]
+    fn the_volume_slider_parks_on_100() {
+        let (width, max) = (96., 150.);
+        let mark = width * 100. / 150.;
+        assert_eq!(slider_volume(0., width, max), 0.);
+        assert_eq!(slider_volume(width, width, max), max);
+        for x in [mark - 2., mark, mark + 5., mark + 9.] {
+            assert_eq!(slider_volume(x, width, max), 100., "at {x}");
+        }
+        assert!(slider_volume(mark - 4., width, max) < 100.);
+        assert!(slider_volume(mark + 11., width, max) > 100.);
+        assert_eq!(slider_volume(width / 2., width, 100.), 50.);
+    }
 
     /// The gear stands in for a tab whose button this item doesn't have.
     #[test]

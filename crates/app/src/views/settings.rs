@@ -690,6 +690,15 @@ fn passthrough_truehd_row() -> Row {
     )
     .with_detail(tr!("settings-passthrough-truehd-detail"))
 }
+fn volume_boost_row() -> Row {
+    plain(
+        Section::Audio,
+        tr!("settings-volume-boost"),
+        "volume_boost",
+        tr!("settings-volume-boost-unset"),
+    )
+    .with_detail(tr!("settings-volume-boost-detail"))
+}
 fn audio_exclusive_row() -> Row {
     plain(
         Section::Audio,
@@ -976,6 +985,7 @@ fn all_rows() -> Vec<Row> {
         passthrough_dts_hd_row(),
         passthrough_truehd_row(),
         audio_exclusive_row(),
+        volume_boost_row(),
         subtitles_note_row(),
         subtitle_color_row(),
         subtitle_style_row(),
@@ -2326,6 +2336,11 @@ impl SettingsPage {
         let current = self.config.audio_exclusive.unwrap_or(false);
         if let Some(edit) = toggle(ui, &self.search, audio_exclusive_row(), current, Some(false)) {
             self.save(|config| config.audio_exclusive = edit.or_unset());
+        }
+
+        let current = self.config.volume_boost.unwrap_or(false);
+        if let Some(edit) = toggle(ui, &self.search, volume_boost_row(), current, Some(false)) {
+            self.save(|config| config.volume_boost = edit.or_unset());
         }
     }
 

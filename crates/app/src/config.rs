@@ -110,6 +110,10 @@ pub struct Config {
     /// Exclusive access to the audio device, where the output has such a mode. `None` means no.
     #[serde(default)]
     pub audio_exclusive: Option<bool>,
+    /// Let the volume go past 100% (mpv's boost, up to `player::MAX_VOLUME`), which can
+    /// distort. `None` means no.
+    #[serde(default)]
+    pub volume_boost: Option<bool>,
     /// Play the next episode when one ends. `None` means yes.
     #[serde(default)]
     pub autoplay_next_episode: Option<bool>,
@@ -547,6 +551,16 @@ impl Config {
     }
 
     /// The audio output's settings for a player.
+    /// The most the volume reaches, in percent: 100, or mpv's boost when Settings allows it on
+    /// the desktop. Android's players have no boost.
+    pub fn volume_max(&self) -> f64 {
+        if !cfg!(target_os = "android") && self.volume_boost.unwrap_or(false) {
+            player::MAX_VOLUME
+        } else {
+            100.
+        }
+    }
+
     pub fn audio_settings(&self) -> player::AudioSettings {
         let on = |setting: Option<bool>| setting.unwrap_or(false);
         player::AudioSettings {
