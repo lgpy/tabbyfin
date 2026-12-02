@@ -414,31 +414,13 @@ fn overview(ui: &mut Ui, item: &BaseItemDto, open: bool, asked: &mut Asked) {
 /// The directors, writers and studios, a row each: the name of the row in a muted column, then
 /// the names.
 fn details(ui: &mut Ui, item: &BaseItemDto) {
-    let people = |kind: &str| -> String {
-        item.people
-            .iter()
-            .filter(|person| person.kind.as_deref() == Some(kind))
-            .map(|person| person.name.as_str())
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    let studios = item
-        .studios
-        .iter()
-        .map(|studio| studio.name.as_str())
-        .collect::<Vec<_>>()
-        .join(", ");
-    let rows = [
-        (tr!("item-director"), people("Director")),
-        (tr!("item-writers"), people("Writer")),
-        (tr!("item-studio"), studios),
-    ];
-    if rows.iter().all(|(_, value)| value.is_empty()) {
+    let rows = super::shelves::crew(item);
+    if rows.is_empty() {
         return;
     }
     let tokens = theme::tokens_of(ui);
     ui.add_space(6.);
-    for (name, value) in rows.iter().filter(|(_, value)| !value.is_empty()) {
+    for (name, value) in &rows {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.;
             let (cell, _) = ui.allocate_exact_size(vec2(COMPACT_PICKER_LABEL_W, 18.), Sense::hover());

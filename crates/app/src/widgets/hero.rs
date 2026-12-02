@@ -23,7 +23,7 @@ use egui::{
 };
 use egui_material_icons::icons::ICON_STAR;
 use jellyfin::Ticks;
-use jellyfin::models::{BaseItemDto, BaseItemKind, ImageType, MediaSourceInfo};
+use jellyfin::models::{BaseItemDto, BaseItemKind, ImageType};
 
 use crate::i18n::tr;
 use crate::images::ImageCache;
@@ -288,6 +288,12 @@ impl<'a> Hero<'a> {
             let mut y = rect.top() + WORDS_TOP + lift;
             if let Some(actions) = self.actions_at {
                 y = y.max(rect.top() + actions - self.words_height(ui, images, words_w) + lift);
+            } else {
+                // Stacked down, the name gets the room of the tallest logo and sits at its
+                // bottom, so a wide logo or a short name doesn't pull the meta line and the
+                // actions up: they're where they are on every item's page. A name taller than
+                // that (two lines at a large text size) still pushes them down.
+                y += (NAME * LOGO_TIMES + 14. - self.name_height(ui, images, words_w)).max(0.);
             }
             let mut overline = None;
             if let Some(text) = &self.overline {
@@ -322,6 +328,18 @@ impl<'a> Hero<'a> {
                 painted_label(ui, meta, &spoken, "hero meta");
             }
             y = meta.bottom() + 10.;
+            // Stacked down, the actions sit under the room of a full tagline and synopsis, so a
+            // short synopsis or a missing tagline leaves the gap above the buttons rather than
+            // moving them.
+            let words_end = self.actions_at.is_none().then(|| {
+                let base = ui.fonts_mut(|fonts| fonts.row_height(&text::font(ui, "base")));
+                let tagline = if self.tagline { base + 8. } else { 0. };
+                let overview = match self.overview_lines {
+                    0 => 0.,
+                    lines => lines as f32 * base + 16.,
+                };
+                y + tagline + overview
+            });
             if self.tagline
                 && let Some(tagline) = self.item.taglines.first()
             {
@@ -350,6 +368,9 @@ impl<'a> Hero<'a> {
                 );
                 painted_label(ui, rect, overview, "hero overview");
                 y = rect.bottom() + 16.;
+            }
+            if let Some(end) = words_end {
+                y = y.max(end);
             }
             let row = Rect::from_min_size(pos2(left, y), vec2(width - 2. * WORDS_X, HERO_ACTION));
             ui.scope_builder(
@@ -572,10 +593,11 @@ pub fn time_left(item: &BaseItemDto, runtime: Option<Ticks>) -> Option<String> {
     Some(tr!("item-left", time = runtime_text(remaining)))
 }
 
-/// When the item will be over if it's started now, in the reader's own time: `Ends at 23:41`,
-/// from what is left of it, counted from `runtime` (the chosen version's, when it has one). `None`
-/// without a runtime, or where the system can't say the time.
-pub fn ends_at_in(item: &BaseItemDto, runtime: Option<Ticks>) -> Option<String> {
+/// When the item will be over if it's started now, in the reader's own time, as a Play or
+/// Resume button's note: `ends 23:41`, from what is left of it, counted from `runtime` (the
+/// chosen version's, when it has one). `None` without a runtime, or where the system can't say
+/// the time.
+pub fn ends_note(item: &BaseItemDto, runtime: Option<Ticks>) -> Option<String> {
     let runtime = runtime.filter(|ticks| ticks.0 > 0)?;
     let position = item
         .user_data
@@ -583,66 +605,12 @@ pub fn ends_at_in(item: &BaseItemDto, runtime: Option<Ticks>) -> Option<String> 
         .map_or(Ticks(0), |data| data.playback_position_ticks.min(Ticks(runtime.0)));
     let left = Duration::from(Ticks((runtime.0 - position.0).max(0)));
     let (hour, minute) = crate::localtime::hour_minute(SystemTime::now() + left)?;
-    Some(tr!("item-ends-at", time = format!("{hour:02}:{minute:02}")))
-}
-
-/// The audio and subtitle tracks of the version a page is showing, as the facts panel names them:
-/// "English · 5.1" for each audio track, and the subtitles' languages together. Each list is
-/// empty when the version has no track of that kind.
-pub fn tracks(source: Option<&MediaSourceInfo>) -> (Vec<String>, String) {
-    use jellyfin::models::MediaStreamType;
-
-    let audio = source
-        .into_iter()
-        .flat_map(|source| &source.media_streams)
-        .filter(|stream| stream.kind == MediaStreamType::Audio)
-        .map(|stream| {
-            let mut parts = Vec::new();
-            if let Some(name) = stream
-                .language
-                .as_deref()
-                .map(language_name)
-                .filter(|name| !name.is_empty())
-            {
-                parts.push(name);
-            }
-            if let Some(layout) = stream.channel_layout.as_deref().filter(|layout| !layout.is_empty()) {
-                parts.push(layout.to_owned());
-            }
-            if parts.is_empty() {
-                // A track with no kingdom of its own is its display title, or its number.
-                parts.push(
-                    stream
-                        .display_title
-                        .clone()
-                        .unwrap_or_else(|| tr!("player-track-number", index = stream.index)),
-                );
-            }
-            parts.join(" · ")
-        })
-        .collect::<Vec<_>>();
-    let mut subtitles: Vec<String> = Vec::new();
-    for stream in source.into_iter().flat_map(|source| &source.media_streams) {
-        if stream.kind != MediaStreamType::Subtitle {
-            continue;
-        }
-        let name = stream
-            .language
-            .as_deref()
-            .map(language_name)
-            .filter(|name| !name.is_empty())
-            .or_else(|| stream.display_title.clone())
-            .unwrap_or_else(|| tr!("player-track-number", index = stream.index));
-        if !subtitles.contains(&name) {
-            subtitles.push(name);
-        }
-    }
-    (audio, subtitles.join(", "))
+    Some(tr!("item-ends-note", time = format!("{hour:02}:{minute:02}")))
 }
 
 /// A stream language code in its own name: `eng` is English, `pt-br` Brazilian Portuguese (the
 /// server's own spelling is kept). A code this doesn't know is upper-cased.
-fn language_name(code: &str) -> String {
+pub fn language_name(code: &str) -> String {
     match code.to_ascii_lowercase().as_str() {
         "eng" | "en" | "en-us" | "en-gb" => "English",
         "spa" | "es" | "es-es" => "Spanish",
@@ -673,6 +641,24 @@ fn language_name(code: &str) -> String {
         "cat" | "ca" => "Catalan",
         "glg" | "gl" => "Galician",
         "eus" | "baq" | "eu" => "Basque",
+        "bul" | "bg" => "Bulgarian",
+        "hrv" | "scr" | "hr" => "Croatian",
+        "srp" | "scc" | "sr" => "Serbian",
+        "slk" | "slo" | "sk" => "Slovak",
+        "slv" | "sl" => "Slovenian",
+        "est" | "et" => "Estonian",
+        "lav" | "lv" => "Latvian",
+        "lit" | "lt" => "Lithuanian",
+        "isl" | "ice" | "is" => "Icelandic",
+        "ind" | "id" => "Indonesian",
+        "msa" | "may" | "ms" => "Malay",
+        "tha" | "th" => "Thai",
+        "vie" | "vi" => "Vietnamese",
+        "fil" | "tl" | "tgl" => "Filipino",
+        "fas" | "per" | "fa" => "Persian",
+        "ben" | "bn" => "Bengali",
+        "tam" | "ta" => "Tamil",
+        "tel" | "te" => "Telugu",
         other => return other.to_uppercase(),
     }
     .to_owned()
@@ -832,45 +818,34 @@ mod tests {
         assert_eq!(fades, 1, "the fade into the page, once over both backdrops");
     }
 
-    /// `Ends at` follows the version the page picked: an item whose own runtime the server
+    /// When it ends follows the version the page picked: an item whose own runtime the server
     /// doesn't give still says when the chosen source will be over.
     #[test]
-    fn ends_at_follows_the_chosen_versions_runtime() {
+    fn the_end_follows_the_chosen_versions_runtime() {
         let item = BaseItemDto {
             name: "Film".into(),
             ..Default::default()
         };
-        assert_eq!(ends_at_in(&item, item.run_time_ticks), None, "no runtime to count from");
-        assert_eq!(ends_at_in(&item, Some(Ticks(0))), None);
+        assert_eq!(ends_note(&item, item.run_time_ticks), None, "no runtime to count from");
+        assert_eq!(ends_note(&item, Some(Ticks(0))), None);
         assert!(
-            ends_at_in(&item, Some(Ticks(600_000_000))).is_some(),
+            ends_note(&item, Some(Ticks(600_000_000))).is_some(),
             "a version that says how long it runs"
         );
     }
 
-    /// The Resume note and the facts come from the version the page picked, as playing it would:
-    /// a shorter cut says less time is left, and its tracks are its own.
+    /// The Resume note comes from the version the page picked, as playing it would: a shorter
+    /// cut says less time is left.
     #[test]
-    fn the_resume_note_and_the_tracks_follow_the_chosen_version() {
+    fn the_resume_note_follows_the_chosen_version() {
         let item: BaseItemDto = serde_json::from_value(serde_json::json!({
             "Id": "film",
             "Name": "Film",
             "RunTimeTicks": 66_000_000_000i64,
             "UserData": { "PlaybackPositionTicks": 0 },
             "MediaSources": [
-                {
-                    "Id": "long",
-                    "RunTimeTicks": 66_000_000_000i64,
-                    "MediaStreams": [
-                        { "Type": "Audio", "Index": 1, "Language": "eng", "ChannelLayout": "5.1" },
-                        { "Type": "Subtitle", "Index": 2, "Language": "spa" }
-                    ]
-                },
-                {
-                    "Id": "short",
-                    "RunTimeTicks": 36_000_000_000i64,
-                    "MediaStreams": [{ "Type": "Audio", "Index": 1, "Language": "jpn", "ChannelLayout": "stereo" }]
-                }
+                { "Id": "long", "RunTimeTicks": 66_000_000_000i64 },
+                { "Id": "short", "RunTimeTicks": 36_000_000_000i64 }
             ]
         }))
         .expect("a film with two versions");
@@ -879,14 +854,5 @@ mod tests {
         let short = &item.media_sources[1];
         assert_eq!(time_left(&item, long.run_time_ticks).as_deref(), Some("1h 50m left"));
         assert_eq!(time_left(&item, short.run_time_ticks).as_deref(), Some("1h left"));
-        assert_eq!(
-            tracks(Some(long)),
-            (vec!["English · 5.1".to_owned()], "Spanish".to_owned())
-        );
-        assert_eq!(
-            tracks(Some(short)),
-            (vec!["Japanese · stereo".to_owned()], String::new())
-        );
-        assert_eq!(tracks(None), (Vec::new(), String::new()), "no version, no tracks");
     }
 }

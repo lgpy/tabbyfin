@@ -130,35 +130,11 @@ fn show_menu(
     (response, chosen)
 }
 
-/// A select as a Spotlight control pill ([`pill::control_as`]): `value` is what it says (the
+/// A select as a Spotlight control pill ([`pill::control_with`]): `value` is what it says (the
 /// chosen name, or what the filter is called while nothing is chosen), `on` makes it `brand` while
-/// a filter is applied, and `ringed` is the page's cursor on it. It takes no focus: the pages
-/// with pills have a cursor, and Enter there steps it instead.
-#[allow(clippy::too_many_arguments)]
-pub fn pill(
-    ui: &mut Ui,
-    id: Id,
-    name: &str,
-    value: &str,
-    labels: &[&str],
-    selected: usize,
-    on: bool,
-    ringed: bool,
-) -> (Response, Option<usize>) {
-    pill_with(
-        ui,
-        id,
-        name,
-        value,
-        labels,
-        selected,
-        on,
-        ringed,
-        pill::Options::default(),
-    )
-}
-
-/// [`pill`] with [`pill::Options`]: Settings' pickers take egui's focus and stay within a width.
+/// a filter is applied, and `ringed` is the page's cursor on it. By default it takes no focus: the
+/// pages with pills have a cursor, and Enter there steps it instead; Settings' pickers take egui's
+/// focus and stay within a width through `options`.
 #[allow(clippy::too_many_arguments)]
 pub fn pill_with(
     ui: &mut Ui,

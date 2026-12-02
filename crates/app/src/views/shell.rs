@@ -1684,9 +1684,8 @@ impl Shell {
         let open = self.open_tab();
         let tabs = tabs.as_slice();
 
-        // The left: the app's icon, in the same place on every page. Where there's a page to go
-        // back to it's the Back button too: under the pointer, or with the bar's keyboard on it,
-        // a back arrow on a frosted disc takes its place, so going back never moves anything.
+        // The left: the app's icon on Home, and where there's a page to go back to, the Back
+        // button in its place: a back arrow on a frosted disc, so going back never moves anything.
         let left_w = FLOATING_LOGO;
         let icon = Rect::from_center_size(
             egui::pos2(rect.left() + FLOATING_INSET + FLOATING_LOGO / 2., rect.center().y),
@@ -1699,11 +1698,7 @@ impl Shell {
             response.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, &back));
             let ringed = keyboard == Some(BarItem::Back);
             let from = motion::shapes_from(ui);
-            if response.hovered() || ringed {
-                button::frosted_disc(ui, disc, ICON_ARROW_BACK, BAR_GLYPH, response.hovered(), ringed);
-            } else {
-                paint_logo(ui, logo.as_ref(), icon);
-            }
+            button::frosted_disc(ui, disc, ICON_ARROW_BACK, BAR_GLYPH, response.hovered(), ringed);
             motion::sink(ui, from, &response);
             let response = response
                 .on_hover_cursor(egui::CursorIcon::PointingHand)

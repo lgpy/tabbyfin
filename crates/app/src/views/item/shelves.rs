@@ -1,7 +1,8 @@
 //! The item page's shelves under its children: chapters, cast & crew, extras and "More like
 //! this". Each returns its rectangle, for the cursor scrolling it into view.
 
-use egui::{Rect, Ui};
+use egui::{Rect, RichText, Ui};
+use jellyfin::models::BaseItemDto;
 
 use super::{
     Asked, COMPACT_CARD_GAP, COMPACT_CARD_SCALE, COMPACT_FACE, ItemData, SHELF_TITLE_GAP, SPOTLIGHT_FACE,
@@ -12,6 +13,7 @@ use crate::downloads::Downloads;
 use crate::i18n::tr;
 use crate::images::ImageCache;
 use crate::nav::Route;
+use crate::theme::{self, text};
 use crate::widgets::text::CARD_GAP;
 use crate::widgets::{card, menu, shelf};
 
@@ -54,7 +56,54 @@ pub(super) fn chapters_shelf(
     )
 }
 
-/// The people shelf: each one's photo or initials, role and job, opening their page.
+/// The item's directors, writers and studios, each row's name and the names, leaving out the
+/// rows with nothing in them: Spotlight's crew line and a phone's rows under the synopsis.
+pub(super) fn crew(item: &BaseItemDto) -> Vec<(String, String)> {
+    let people = |kind: &str| -> String {
+        item.people
+            .iter()
+            .filter(|person| person.kind.as_deref() == Some(kind))
+            .map(|person| person.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let studios = item
+        .studios
+        .iter()
+        .map(|studio| studio.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    [
+        (tr!("item-director"), people("Director")),
+        (tr!("item-writers"), people("Writer")),
+        (tr!("item-studio"), studios),
+    ]
+    .into_iter()
+    .filter(|(_, names)| !names.is_empty())
+    .collect()
+}
+
+/// Spotlight's crew line under *Cast & crew*: each row's name in `ink_muted`, then the names in
+/// `ink`, at `sm`, 32 between rows, wrapping where the window is narrow.
+fn crew_line(ui: &mut Ui, rows: &[(String, String)]) {
+    let tokens = theme::tokens_of(ui);
+    let font = text::font(ui, "sm");
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(0., 4.);
+        for (index, (name, names)) in rows.iter().enumerate() {
+            if index > 0 {
+                ui.add_space(32.);
+            }
+            ui.label(RichText::new(name).font(font.clone()).color(tokens.ink_muted));
+            ui.add_space(8.);
+            ui.label(RichText::new(names).font(font.clone()).color(tokens.ink));
+        }
+    });
+    ui.add_space(6.);
+}
+
+/// The people shelf: each one's photo or initials, role and job, opening their page. On
+/// Spotlight the crew line ([`crew`]) sits between its title and the faces.
 pub(super) fn people_shelf(
     ui: &mut Ui,
     data: &ItemData,
@@ -66,14 +115,22 @@ pub(super) fn people_shelf(
 ) -> Rect {
     let people = &data.item.people;
     // Spotlight shows round faces 88 across, 116 apart; a phone's are smaller, closer together.
-    let (face, gap) = match crate::layout::compact(ui.ctx()) {
+    let compact = crate::layout::compact(ui.ctx());
+    let (face, gap) = match compact {
         true => (COMPACT_FACE, COMPACT_CARD_GAP / 2.),
         false => (SPOTLIGHT_FACE, SPOTLIGHT_FACE_GAP),
     };
-    shelf::shelf_with_gaps(
+    // A phone lists the crew under its synopsis instead.
+    let rows = if compact { Vec::new() } else { crew(&data.item) };
+    shelf::shelf_with_line(
         ui,
         "people",
         &tr!("item-cast-and-crew"),
+        |ui| {
+            if !rows.is_empty() {
+                crew_line(ui, &rows);
+            }
+        },
         gap,
         SHELF_TITLE_GAP,
         0.,

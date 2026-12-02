@@ -219,15 +219,11 @@ item-director = Director
 item-writers = Writers
 item-studio = Studio
 item-playlist-not-yours = This playlist belongs to someone else; it can't be changed.
-item-ends-at = Ends at { $time }
+item-ends-note = ends { $time }
 item-film-count = { $count ->
     [one] { $count } film
    *[other] { $count } films
     }
-item-facts-genres = Genres
-item-facts-studio = Studio
-item-facts-audio = Audio
-item-facts-subtitles = Subtitles
 item-collection = Collection
 item-playlist-overline = Playlist
 person-actor = Actor
@@ -953,6 +949,20 @@ subtitle-search-rating = Rated { $rating }
 subtitle-search-row-label = { $name }, { $detail }
 
 subtitle-sync-entry = Sync subtitle…
+item-media-info = Media info
+media-info = Media info
+media-info-none = The server says nothing about this version's tracks.
+media-info-video = Video
+media-info-audio = Audio
+media-info-subtitles = Subtitles
+media-info-file = File
+media-info-default = Default
+media-info-forced = Forced
+media-info-external = External
+media-info-channels = { $count ->
+    [one] { $count } channel
+   *[other] { $count } channels
+    }
 subtitle-sync-title = Sync subtitle
 subtitle-sync-loading = Loading subtitles…
 subtitle-sync-none = This item has no subtitles on the server.
