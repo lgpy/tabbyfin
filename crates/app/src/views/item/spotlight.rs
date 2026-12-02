@@ -2,7 +2,7 @@
 //! meta line ending with its genres, the tagline and three lines of synopsis) and the actions row
 //! of `button::brand_note`, whose note says when the item will be over, and the frosted round
 //! toggles. The picture's right is left to the picture: the item's tracks are More's *Media
-//! info* (`media_info.rs`) and its studio is on the crew line under Cast & crew. The version
+//! info* (`media_info.rs`). The version
 //! picker, where the item has more than one, is the row the page draws under the hero
 //! (`header::pickers_row`).
 //!

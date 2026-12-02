@@ -113,10 +113,11 @@ fn an_episodes_series_line_opens_the_series() {
 /// The movie the fixtures give, whose page has Spotlight's hero and facts panel.
 const MOVIE: &str = "d265861eae31cee1d44b13adac305eac";
 
-/// A movie's page in Spotlight: the genres end the meta line, the studio is on the crew line
-/// under Cast & crew, and the tracks are left to More's *Media info*, not drawn on the hero.
+/// A movie's page in Spotlight: the genres end the meta line, there's no crew line (the faces
+/// under Cast & crew name the director and writers), and the tracks are left to More's *Media
+/// info*, not drawn on the hero.
 #[test]
-fn the_film_pages_facts_are_in_the_meta_and_crew_lines() {
+fn the_film_pages_facts_are_in_the_meta_line() {
     let _config = ConfigDir::new("item-facts");
     let server = FixtureServer::start();
     let mut movie: serde_json::Value = fixture_json("item_movie");
@@ -134,8 +135,8 @@ fn the_film_pages_facts_are_in_the_meta_and_crew_lines() {
             cx,
         )
     });
-    ui.step_until("the crew line", |harness| {
-        harness.query_by_label("Harbourlight Pictures").is_some()
+    ui.step_until("the synopsis", |harness| {
+        harness.query_by_label_contains("A quiet film about tests.").is_some()
     });
 
     let harness = ui.harness();
@@ -144,8 +145,8 @@ fn the_film_pages_facts_are_in_the_meta_and_crew_lines() {
         "the genres end the meta line"
     );
     assert!(
-        harness.query_by_label("Studio").is_some(),
-        "the crew line names its row"
+        harness.query_by_label("Harbourlight Pictures").is_none(),
+        "the studio isn't listed"
     );
     assert!(
         harness.query_all_by_label_contains("Audio").next().is_none(),
