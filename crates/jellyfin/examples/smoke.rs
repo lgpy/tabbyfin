@@ -222,14 +222,25 @@ async fn main() -> anyhow::Result<()> {
     let entries = client.playlist_items(&playlist, &[]).await?.items;
     ensure!(ids(&entries) == [movie.id.clone()], "remove didn't stick");
     ensure!(!client.playlist_is_public(&playlist).await?, "a new playlist is shared");
-    client
-        .update_playlist(&playlist, Some("smoke test renamed"), Some(true))
-        .await?;
-    ensure!(client.playlist_is_public(&playlist).await?, "sharing didn't stick");
-    ensure!(
-        client.item(&playlist, &[]).await?.name == "smoke test renamed",
-        "rename didn't stick"
-    );
+    // The rename is re-sent until it reads back: 10.11 and 12.2 both keep an API-created
+    // playlist's name in an XML file, and a save that loses the race with another writer of that
+    // file is dropped ("The process cannot access the file ..."), leaving the old name. The next
+    // save is uncontended, so one more attempt settles it.
+    let mut name = String::new();
+    for attempt in 0..5 {
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        client
+            .update_playlist(&playlist, Some("smoke test renamed"), Some(true))
+            .await?;
+        ensure!(client.playlist_is_public(&playlist).await?, "sharing didn't stick");
+        name = client.item(&playlist, &[]).await?.name;
+        if name == "smoke test renamed" {
+            break;
+        }
+    }
+    ensure!(name == "smoke test renamed", "rename didn't stick (read {name:?})");
     client.delete_item(&playlist).await?;
     ok("playlist created (private), added to, reordered, trimmed, renamed, shared and deleted");
 
