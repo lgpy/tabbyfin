@@ -30,7 +30,7 @@ use crate::images::ImageCache;
 use crate::motion;
 use crate::theme::{self, text};
 use crate::widgets::text::{episode_label, runtime_text};
-use crate::widgets::{backdrop, image, progress, round_button};
+use crate::widgets::{backdrop, focus, image, progress, round_button};
 
 /// How wide a hero's backdrop is asked for.
 const BACKDROP_W: u32 = 1920;
@@ -48,6 +48,24 @@ const LOGO_MAX_W: f32 = 360.;
 /// fades into the page at most.
 const TOP_WASH: f32 = 110.;
 const FADE_MAX: f32 = 220.;
+/// A phone's hero: the backdrop in a band at its own shape, the words under it on the page, and
+/// its actions 48 tall under them.
+pub const PHONE_BAND_H: f32 = 300.;
+const PHONE_FADE: f32 = 140.;
+/// The words' first logo line starts this far above the band's bottom, on its fade, as the
+/// picked mockup has them.
+const PHONE_WORDS_OVERLAP: f32 = 50.;
+const PHONE_ACTION: f32 = 48.;
+pub const PHONE_NAME: f32 = 34.;
+/// A phone hero's bars: 10 × 5 each, 8 apart, the shown one 44 wide, each taking clicks over 24
+/// points of height.
+pub const PHONE_BAR_H: f32 = 5.;
+const PHONE_BAR_W: f32 = 10.;
+const PHONE_BAR_SHOWN_W: f32 = 44.;
+const PHONE_BAR_GAP: f32 = 8.;
+const PHONE_BAR_HIT_H: f32 = 24.;
+const PHONE_LOGO_MAX_W: f32 = 260.;
+const PHONE_LOGO_H: f32 = 84.;
 /// The veil over the words: solid over this much of the left, clear by the second.
 const VEIL_SOLID: f32 = 360.;
 const VEIL_CLEAR: f32 = 780.;
@@ -105,6 +123,8 @@ pub struct Hero<'a> {
     /// The item the hero is turning from, and when the turn began: the picture crossfades from
     /// it and the new item's words rise and fade in.
     turning: Option<(&'a BaseItemDto, f64)>,
+    /// A phone's hero: the side margin its words and actions keep. `None` for Spotlight's.
+    phone: Option<f32>,
 }
 
 /// A hero drawn on a page: its rectangle (all of it, past the flow when the next row rises into
@@ -137,7 +157,16 @@ impl<'a> Hero<'a> {
             progress: None,
             actions_at: None,
             turning: None,
+            phone: None,
         }
+    }
+
+    /// A phone's hero: the backdrop in its own 300-point band, the words left-aligned under it
+    /// at `side` from the window's edges, and the actions 48 tall under them. The caller draws
+    /// the actions; [`phone_bars`] goes under them, centred.
+    pub fn phone(mut self, side: f32) -> Self {
+        self.phone = Some(side);
+        self
     }
 
     /// How much of the page's flow the hero takes, when it isn't all of its height: Home's
@@ -244,6 +273,9 @@ impl<'a> Hero<'a> {
     /// under the synopsis (a horizontal layout [`HERO_ACTION`] tall). Returns the hero's
     /// rectangle.
     pub fn show(self, ui: &mut Ui, images: &mut ImageCache, actions: impl FnOnce(&mut Ui)) -> Shown {
+        if let Some(side) = self.phone {
+            return self.show_phone(ui, images, side, actions);
+        }
         let tokens = theme::tokens_of(ui);
         let ctx = ui.ctx().clone();
         let now = ctx.input(|input| input.time);
@@ -406,6 +438,142 @@ impl<'a> Hero<'a> {
         Shown { rect, overline }
     }
 
+    /// A phone's hero: the backdrop in a [`PHONE_BAND_H`] band edge to edge, faded into the page
+    /// over its bottom [`PHONE_FADE`], the words left-aligned under it at `side`, then the
+    /// actions in a `Ui` [`PHONE_ACTION`] tall. A turn crossfades the picture from the item it
+    /// left and rises the new words in, as Spotlight's does.
+    fn show_phone(self, ui: &mut Ui, images: &mut ImageCache, side: f32, actions: impl FnOnce(&mut Ui)) -> Shown {
+        let ctx = ui.ctx().clone();
+        let now = ctx.input(|input| input.time);
+        let width = ui.available_width();
+        let start = ui.cursor().min;
+        let band = Rect::from_min_size(start, vec2(width, PHONE_BAND_H));
+        let art = self.picture.unwrap_or(self.item);
+        ui.painter().extend(backdrop_of(ui, images, band, art));
+        let turning = self
+            .turning
+            .filter(|(_, since)| theme::animations(&ctx) && now - since < motion::CROSSFADE);
+        if let Some((from, since)) = turning {
+            let old = backdrop_of(ui, images, band, from);
+            let mut painter = ui.painter().clone();
+            painter.multiply_opacity(1. - motion::moved(since, now, motion::CROSSFADE));
+            painter.extend(old);
+            ctx.request_repaint();
+        }
+        ui.painter().extend(phone_veils(ui, band));
+        ui.allocate_exact_size(vec2(width, PHONE_BAND_H), Sense::hover());
+        let (words_alpha, lift) = match turning {
+            Some((_, since)) => {
+                let t = motion::progress(since, now, 0., motion::ENTER);
+                (t, motion::LIFT * (1. - t))
+            }
+            None => (1., 0.),
+        };
+        if words_alpha < 1. {
+            ctx.request_repaint();
+        }
+        let tokens = theme::tokens_of(ui);
+        let left = start.x + side;
+        let words_w = (width - 2. * side).max(1.);
+        let (_, bottom) = motion::faded(ui, words_alpha, |ui| {
+            let mut y = ui.cursor().min.y - PHONE_WORDS_OVERLAP + lift;
+            y = self.phone_name(ui, images, pos2(left, y), tokens, words_w);
+            let (meta, spoken) = meta_line(
+                ui,
+                pos2(left, y),
+                self.item,
+                self.runtime,
+                self.tail.as_deref(),
+                self.name_text.is_some(),
+                self.plain_meta,
+                tokens,
+            );
+            if !spoken.is_empty() {
+                painted_label(ui, meta, &spoken, "hero meta");
+            }
+            y = meta.bottom() + 10.;
+            let overview = self.item.overview.as_deref().unwrap_or_default();
+            if self.overview_lines > 0 && !overview.is_empty() {
+                let rect = paragraph(
+                    ui,
+                    pos2(left, y),
+                    overview,
+                    text::font(ui, "base"),
+                    tokens.ink,
+                    words_w,
+                    self.overview_lines,
+                );
+                painted_label(ui, rect, overview, "hero overview");
+                y = rect.bottom() + 16.;
+            }
+            let row = Rect::from_min_size(pos2(left, y), vec2(words_w, PHONE_ACTION));
+            ui.scope_builder(
+                UiBuilder::new()
+                    .max_rect(row)
+                    .layout(Layout::left_to_right(Align::Center)),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 12.;
+                    actions(ui);
+                },
+            );
+            ((), y + PHONE_ACTION)
+        });
+        let cursor = ui.cursor().min.y;
+        let bottom = bottom.max(cursor);
+        if bottom > cursor {
+            ui.add_space(bottom - cursor);
+        }
+        let rect = Rect::from_min_max(start, pos2(start.x + width, bottom));
+        Shown { rect, overline: None }
+    }
+
+    /// A phone's name: the item's logo art at most 260 × 84, or the name at 34, at `at`.
+    /// Returns the y under it.
+    fn phone_name(&self, ui: &mut Ui, images: &mut ImageCache, at: Pos2, tokens: &theme::Tokens, words_w: f32) -> f32 {
+        if let Some(text) = &self.name_text {
+            let rect = paragraph(
+                ui,
+                at,
+                text,
+                FontId::proportional(self.name_size),
+                tokens.ink,
+                words_w.min(600.),
+                2,
+            );
+            painted_label(ui, rect, text, "hero name");
+            return rect.bottom() + 10.;
+        }
+        if let Some(request) = self.item.image(ImageType::Logo) {
+            // Twice the 260 points it's drawn at most, so it stays sharp on a high-DPI screen.
+            let request = request.fill_width(2 * PHONE_LOGO_MAX_W as u32);
+            if let Some(texture) = images.get(&request) {
+                let size = texture.size_vec2();
+                let ratio = (size.x / size.y.max(1.)).max(0.05);
+                let height = PHONE_LOGO_H.min(PHONE_LOGO_MAX_W / ratio);
+                let rect = Rect::from_min_size(at, vec2(height * ratio, height));
+                let tint = if !tokens.dark && images.is_white_logo(&request).unwrap_or(false) {
+                    tokens.ink
+                } else {
+                    Color32::WHITE
+                };
+                egui::Image::new(&texture).tint(tint).paint_at(ui, rect);
+                painted_label(ui, rect, &self.item.name, "hero name");
+                return rect.bottom() + 12.;
+            }
+        }
+        let rect = paragraph(
+            ui,
+            at,
+            &self.item.name,
+            FontId::proportional(self.name_size),
+            tokens.ink,
+            words_w.min(600.),
+            2,
+        );
+        painted_label(ui, rect, &self.item.name, "hero name");
+        rect.bottom() + 10.
+    }
+
     /// How tall the words above the actions are, with the room under each: what [`Self::show`]
     /// draws from the overline to the synopsis, measured the same way.
     fn words_height(&self, ui: &Ui, images: &mut ImageCache, words_w: f32) -> f32 {
@@ -542,6 +710,88 @@ pub fn picture(ui: &Ui, images: &mut ImageCache, rect: Rect, item: &BaseItemDto,
 fn backdrop_of(ui: &Ui, images: &mut ImageCache, rect: Rect, item: &BaseItemDto) -> Vec<egui::Shape> {
     let backdrop_request = item.backdrop_image();
     image::banner(ui, images, rect, backdrop_request.as_ref(), Some(item), BACKDROP_W)
+}
+
+/// What goes over a phone hero's backdrop: the wash under the floating top row, and the fade
+/// into the page at its bottom. No left veil: the words sit under the picture, not on it.
+fn phone_veils(ui: &Ui, band: Rect) -> [egui::Shape; 2] {
+    let tokens = theme::tokens_of(ui);
+    let window = ui.ctx().viewport_rect();
+    [
+        backdrop::wash(
+            Rect::from_min_max(band.min, pos2(band.right(), band.top() + TOP_WASH)),
+            window,
+            0.8,
+            0.,
+            tokens,
+        ),
+        backdrop::fade_into(
+            Rect::from_min_max(pos2(band.left(), band.bottom() - PHONE_FADE), band.max),
+            window,
+            0.,
+            tokens,
+        ),
+    ]
+}
+
+/// A phone hero's turn bars, centred under its actions at `y`, `2` below them: the desktop's 10
+/// × 5 bars, the shown one 44 wide and filling with `over_video::BRAND` as its turn runs, the
+/// others white at 59 % (92 % under the pointer) in the dark theme and `ink_muted` at 50 % in
+/// the light. `titles` names a bar to AccessKit and its tooltip. Returns the one clicked.
+pub fn phone_bars(
+    ui: &mut Ui,
+    centre: f32,
+    y: f32,
+    titles: &[String],
+    shown: usize,
+    through: Option<f32>,
+    ringed: Option<usize>,
+) -> Option<usize> {
+    if titles.is_empty() {
+        return None;
+    }
+    let tokens = theme::tokens_of(ui);
+    let width = (titles.len() - 1) as f32 * (PHONE_BAR_W + PHONE_BAR_GAP) + PHONE_BAR_SHOWN_W;
+    let mut x = centre - width / 2.;
+    let mut clicked = None;
+    for (index, title) in titles.iter().enumerate() {
+        let is_shown = index == shown;
+        let w = if is_shown { PHONE_BAR_SHOWN_W } else { PHONE_BAR_W };
+        let bar = Rect::from_min_size(pos2(x, y), vec2(w, PHONE_BAR_H));
+        let hit = Rect::from_center_size(bar.center(), vec2(w + PHONE_BAR_GAP, PHONE_BAR_HIT_H));
+        let response = ui.interact(hit, ui.scope_id().with(("phone_hero_bar", index)), Sense::CLICK);
+        let name = tr!("home-hero-show", name = title.as_str());
+        response.widget_info(|| egui::WidgetInfo::selected(egui::accesskit::Role::Button, true, is_shown, &name));
+        let response = response.on_hover_text(title);
+        if is_shown {
+            progress::paint(
+                ui,
+                bar,
+                through.unwrap_or(1.),
+                progress::PICTURE_TRACK,
+                crate::theme::over_video::BRAND,
+            );
+        } else if tokens.dark {
+            let alpha = if response.hovered() { 235 } else { 150 };
+            ui.painter().rect_filled(
+                bar,
+                egui::CornerRadius::same((PHONE_BAR_H / 2.).round() as u8),
+                Color32::from_white_alpha(alpha),
+            );
+        } else {
+            let track = tokens.ink_muted.gamma_multiply(0.5);
+            ui.painter()
+                .rect_filled(bar, egui::CornerRadius::same((PHONE_BAR_H / 2.).round() as u8), track);
+        }
+        if ringed == Some(index) {
+            focus::ring(ui, bar, PHONE_BAR_H / 2., focus::Place::Outside);
+        }
+        if response.clicked() {
+            clicked = Some(index);
+        }
+        x += w + PHONE_BAR_GAP;
+    }
+    clicked
 }
 
 /// What goes over a hero's backdrop: the veil solid over the left and clear by [`VEIL_CLEAR`],

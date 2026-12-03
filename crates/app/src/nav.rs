@@ -27,8 +27,6 @@ pub enum Route {
         id: String,
         name: String,
     },
-    /// The user's libraries, the phone's bottom bar's second place.
-    Libraries,
     Search,
     /// What the user marked favorite, the desktop bar's last tab.
     Favorites,
@@ -64,8 +62,8 @@ pub enum NavRequest {
     Push(Route),
     /// Closes the top page, like the Back button.
     Back,
-    /// Puts the keyboard in the top bar's search box, opening it. A page's own menu asks for
-    /// this on Ctrl/Cmd+F: egui keeps the keys while a popup is open, so the shell's binding
-    /// never sees that key, and the account menu has always closed itself and focused the box.
+    /// Puts the keyboard in a page's own search field, opening the results where the page has
+    /// none. A page's own menu asks for this on Ctrl/Cmd+F: egui keeps the keys while a popup is
+    /// open, so the shell's binding never sees that key.
     OpenSearch,
 }

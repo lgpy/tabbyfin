@@ -8,15 +8,20 @@
 //! go back to) and the app's icon, in the middle a frosted pill of tabs — Home, each of the
 //! user's library views in the server's order, Favorites — and at the right Search, SyncPlay, the
 //! cast button and the account. The open tab is the brand pill; none is open on Search, a person,
-//! Settings or Downloads. The search box and Settings left the bar: Search is a page with a field
-//! of its own (`Page::focus_search_field`), as Settings is (a phone's top bar keeps a box for
-//! the page that filters itself, `Page::own_search`), and Settings is in the account menu. The
-//! bar slides up out of the window
-//! while the page scrolls down and comes back as it scrolls up, by the same run of scroll as the
-//! phone's bottom bar. A phone in portrait keeps its own top and bottom bars.
+//! Settings or Downloads. The bar has no search box: Search is a page with a field of its own
+//! (`Page::focus_search_field`), as Settings is, and Settings is in the account menu. The bar
+//! slides up out of the window while the page scrolls down and comes back as it scrolls up.
 //!
-//! The keyboard walks the bar: Up past a page's first row moves into it, Left and Right move
-//! along, Enter presses, Down or Esc goes back to the page with its cursor where it was. The
+//! A phone in portrait (`layout::Size::Compact`) has the same look in its own frame, floating
+//! over the page: a top row with the mascot (or Back) at the left and Search, SyncPlay, the cast
+//! button and the account at the right, and a frosted dock at the bottom with the same tabs (the
+//! open one a `brand` pill with its icon and name, the rest icon-only; libraries that don't fit
+//! fold into *More*). Both slide away while the page scrolls down, the row up and the dock down;
+//! the dock also goes while the soft keyboard is up. Pages keep room at their end for the dock,
+//! and a page that isn't headed by a picture keeps the row's 56 at its top (`layout::bar_room`).
+//!
+//! The keyboard walks the desktop bar: Up past a page's first row moves into it, Left and Right
+//! move along, Enter presses, Down or Esc goes back to the page with its cursor where it was. The
 //! account menu and the SyncPlay panel are panels drawn and driven here: their keys are read
 //! before egui's focus pass can hand them to a button or card behind them.
 //!
@@ -31,26 +36,22 @@
 //! player is closed, the now-casting bar floats over the pages, which keep room under their
 //! last row for it, and brings the player back (`views::casting`).
 //!
-//! On a phone the search box is the app's one text field: typing opens the results page (or comes
-//! back to it from a page opened from them), clearing it closes them, and Enter or Down moves into
-//! the results, which hand Up and Shift+Tab back to the box; Esc gives the keyboard back to the
-//! page. On a desktop the search page has its own field and keys, and the shell's box floats
-//! under the bar over a page that searches itself (Settings), which it filters instead; Ctrl/Cmd+F
-//! reaches the page's field, or that box, from anywhere.
+//! Search, Ctrl/Cmd+F and the Search page's own keys live in `views::search`; Settings' field
+//! filters it (`Page::focus_search_field`), so the shell only asks the page on top for its field
+//! and opens the results where there is none.
 //!
 //! While a playback session shows, [`views::player::PlayerPage`] takes the window: no bar,
 //! the video and its controls filling it, and the player's keys working. Going back stops
 //! playback; the player closing leaves fullscreen.
 
 use egui::accesskit::Role;
-use egui::{
-    Align, Color32, Id, Key, Layout, Modifiers, Rect, RectAlign, Response, RichText, Sense, Ui, UiBuilder, vec2,
-};
+use egui::{Align, Color32, Id, Key, Layout, Modifiers, Rect, RectAlign, Response, Sense, Ui, UiBuilder, vec2};
 use egui_material_icons::MaterialIcon;
 use egui_material_icons::icons::{
-    ICON_ARROW_BACK, ICON_CAST, ICON_CAST_CONNECTED, ICON_CLOSE, ICON_CLOUD_OFF, ICON_DOWNLOAD, ICON_EXPAND_MORE,
-    ICON_GROUPS, ICON_HOME, ICON_LOGOUT, ICON_PHONELINK, ICON_REPEAT, ICON_REPEAT_ONE, ICON_SEARCH, ICON_SETTINGS,
-    ICON_SHUFFLE, ICON_SWAP_HORIZ, ICON_VIDEO_LIBRARY,
+    ICON_ARROW_BACK, ICON_CAST, ICON_CAST_CONNECTED, ICON_CLOUD_OFF, ICON_DOWNLOAD, ICON_EXPAND_MORE, ICON_FAVORITE,
+    ICON_FOLDER, ICON_GROUPS, ICON_HOME, ICON_HOME_STORAGE, ICON_LIBRARY_MUSIC, ICON_LOGOUT, ICON_MOVIE,
+    ICON_PHONELINK, ICON_PLAYLIST_PLAY, ICON_REPEAT, ICON_REPEAT_ONE, ICON_SEARCH, ICON_SETTINGS, ICON_SHUFFLE,
+    ICON_SWAP_HORIZ, ICON_TV, ICON_VIDEO_LIBRARY,
 };
 use jellyfin::models::BaseItemDto;
 use jellyfin::{GroupInfo, GroupState, PlayQueue, RepeatMode, ShuffleMode};
@@ -58,7 +59,6 @@ use jellyfin::{GroupInfo, GroupState, PlayQueue, RepeatMode, ShuffleMode};
 use crate::browse::Move;
 use crate::config::{Config, SavedServer};
 use crate::i18n::tr;
-use crate::keyboard::Kind;
 use crate::keys::{self, Action, Press, Scope};
 use crate::layout;
 use crate::motion;
@@ -81,7 +81,7 @@ use crate::widgets::list_row::{self, Handle, Handles, Leading, ListRow, ListRowR
 use crate::widgets::popup;
 use crate::widgets::popup::PopupMenu;
 use crate::widgets::round_button::RoundButton;
-use crate::widgets::{backdrop, field, label, state, surface};
+use crate::widgets::{backdrop, label, state, surface};
 
 /// The size of the bar's buttons, and of the slot each takes (so the right-hand side lines up
 /// whatever the icon is).
@@ -104,20 +104,26 @@ const TAB_SIDE_GAP: f32 = 16.;
 const MORE_CARET_ROOM: f32 = 18.;
 /// The app icon's size in the bar.
 const FLOATING_LOGO: f32 = 32.;
-/// The compact layout's top bar (a phone in portrait): shorter, with the app's icon smaller.
-const COMPACT_BAR_H: f32 = 56.;
-const COMPACT_LOGO: f32 = 32.;
-/// The compact layout's bottom bar, above the gesture bar's inset.
-const NAV_H: f32 = 64.;
-/// The places the bottom bar leads to, in its order. Search is the top bar's button and
-/// Settings is in the account menu, as on a phone's other apps. Each name is called while the
-/// bar draws, so a change of language shows at once.
-const PLACES: [(MaterialIcon, fn() -> String); 2] = [
-    (ICON_HOME, || tr!("shell-home")),
-    (ICON_VIDEO_LIBRARY, || tr!("shell-libraries")),
-];
-/// The search box's id: it gives its focus back when the keyboard leaves it.
-const SEARCH_ID: &str = "top_bar_search";
+/// A phone's floating row: its buttons 40 across (22-point glyphs), 8 down from the window's
+/// top, and the room left under them.
+const PHONE_BUTTON: f32 = 40.;
+const PHONE_GLYPH: f32 = 22.;
+const PHONE_TOP_MARGIN: f32 = 8.;
+/// A phone's side margin.
+const PHONE_SIDE: f32 = 16.;
+/// The dock: 24 in from each side, 6 inside its ends, its tabs 48 tall on its 60, and the room
+/// the open tab's icon and label take.
+const PHONE_DOCK_SIDE: f32 = 24.;
+const PHONE_DOCK_INSET: f32 = 6.;
+const PHONE_TAB_H: f32 = 48.;
+const PHONE_TAB_ICON: f32 = 24.;
+const PHONE_OPEN_ICON: f32 = 44.;
+const PHONE_OPEN_NAME_ROOM: f32 = 18.;
+/// An icon-only tab's room: a finger's width, so a tap never lands between two.
+const PHONE_TAB_W: f32 = 48.;
+/// The room between the dock's tabs.
+const PHONE_TAB_GAP: f32 = 4.;
+const PHONE_DOCK_RADIUS: u8 = 30;
 /// The account menu's width, and its id.
 const ACCOUNT_MENU_W: f32 = 276.;
 /// A phone's account menu, which hangs from the avatar as it always has.
@@ -344,17 +350,6 @@ pub struct Shell {
     /// A phone's account menu: the saved accounts to switch to, read from the config when the
     /// menu opens (the desktop's menu offers *Switch user* instead).
     accounts: Vec<SavedServer>,
-    /// The search box's text.
-    search_text: String,
-    /// The page on top that the box searches (`Page::own_search`), by its serial, with the
-    /// box's text from before it, put back when the page is no longer on top.
-    own_search: Option<(u64, String)>,
-    /// The box takes the keyboard when it draws next (opened from the bar, Ctrl+F or a route).
-    want_search_focus: bool,
-    /// The box had the keyboard when the last frame ended: what this frame's key routing saw
-    /// (`keys::take` runs before egui changes the focus). The box's own keys are read on this
-    /// rather than `Memory::has_focus`, which later events in the frame could have changed.
-    search_focused: bool,
     /// The SyncPlay panel's keyboard highlight: `None` when a click opened the panel, until an
     /// arrow key picks an entry.
     syncplay_highlight: Option<Highlight>,
@@ -480,10 +475,6 @@ impl Shell {
             bar_key: None,
             account_highlight: None,
             accounts: Vec::new(),
-            search_text: String::new(),
-            own_search: None,
-            want_search_focus: false,
-            search_focused: false,
             syncplay_highlight: None,
             syncplay_scroll: false,
             cast_highlight: None,
@@ -559,8 +550,7 @@ impl Shell {
             Some(scope) => vec![scope, Scope::Shell],
             // No cursor of its own: Up (and Shift+Tab) leaves for the bar.
             None if !layout::compact(ctx) => vec![Scope::BarEntry, Scope::Shell],
-            // A phone has no floating bar for Up to reach: its top and bottom bars are egui's
-            // own controls, which Tab walks, as they always have.
+            // A phone's frame is egui's own controls, which Tab walks, as they always have.
             None => vec![Scope::Shell],
         }
     }
@@ -571,12 +561,10 @@ impl Shell {
     /// last frame stays up while the next one loads.
     pub fn player_started(&mut self, ctx: &egui::Context) {
         self.player.get_or_insert_with(player::PlayerPage::new);
-        // The player takes the window, and the bar's keyboard and menus leave with the bar. The
-        // search box would otherwise keep egui's keyboard (and the player's keys) while it's
+        // The player takes the window, and the bar's keyboard and menus leave with the bar. A
+        // search field would otherwise keep egui's keyboard (and the player's keys) while it's
         // hidden.
         self.bar_key = None;
-        self.want_search_focus = false;
-        self.search_focused = false;
         self.syncplay_highlight = None;
         self.syncplay_scroll = false;
         egui::Popup::close_id(ctx, account_menu_id());
@@ -585,12 +573,9 @@ impl Shell {
         egui::Popup::close_id(ctx, syncplay_panel_id());
         egui::Popup::close_id(ctx, cast_panel_id());
         self.cast_highlight = None;
-        ctx.memory_mut(|memory| memory.surrender_focus(Id::unique(SEARCH_ID)));
         // The player takes every key: nothing else may keep egui's focus, or egui would keep
         // the keyboard (`keys.rs`) while the player's keys are needed.
-        if let Some(focused) = ctx.memory(|memory| memory.focused())
-            && focused != Id::unique(SEARCH_ID)
-        {
+        if let Some(focused) = ctx.memory(|memory| memory.focused()) {
             ctx.memory_mut(|memory| memory.surrender_focus(focused));
         }
         ctx.request_repaint();
@@ -634,20 +619,22 @@ impl Shell {
             backdrop::fill_window(ui, theme::tokens_of(ui));
             let compact = layout::compact(ui.ctx());
             self.follow_layout(compact, cx);
-            // The bar's keys, read before anything of the page draws, so egui's focus pass can't
-            // hand them to a button or a card behind the bar.
-            self.sync_own_search(compact);
-            self.search_box_keys(cx);
+            // The panels' keys, read before anything of the page draws, so egui's focus pass
+            // can't hand them to a button or a card behind them.
             self.syncplay_panel_keys(cx);
             self.cast_panel_keys(cx);
             self.account_menu_keys(cx);
-            // The bar slides out of the way while the page scrolls down: the phone's bottom bar
-            // at the floor, Spotlight's floating bar at the top, both by last frame's scroll (the
-            // page draws after it). A bar the keyboard is in stays.
+            // The frame slides out of the way while the page scrolls down: a phone's top row
+            // upwards and its dock down, Spotlight's bar upwards, all by last frame's scroll
+            // (the page draws after them). A bar the keyboard is in stays.
             let serial = self.stack.last().expect("the page stack is never empty").serial;
-            let room = if compact { 2. * NAV_H } else { 2. * FLOATING_H };
+            let room = if compact {
+                layout::PHONE_TOP_H + layout::PHONE_DOCK_ROOM
+            } else {
+                2. * FLOATING_H
+            };
             self.hiding.follow(serial, layout::take_page_scroll(ui.ctx()), room);
-            if self.bar_key.is_some() || self.search_focused || self.want_search_focus {
+            if self.bar_key.is_some() {
                 self.hiding.hidden = false;
             }
             let slide = if theme::animations(ui.ctx()) {
@@ -657,7 +644,7 @@ impl Shell {
             };
             let shown = ui.ctx().animate_bool_with_time_and_easing(
                 Id::unique(if compact {
-                    "bottom_bar_shown"
+                    "phone_frame_shown"
                 } else {
                     "floating_bar_shown"
                 }),
@@ -669,44 +656,26 @@ impl Shell {
             // behind the bar (its picture, and a wash for the bar over it). The bar's rectangle
             // is only known once it's laid out.
             let mut under_bar = UnderBar::reserve(ui.painter());
-            if compact {
-                // A phone's bar keeps its round buttons 4 from the edges, whose circles bring
-                // them in far enough.
-                let bar = egui::Panel::top("top_bar")
-                    .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 0)))
-                    .show_separator_line(false)
-                    .show(ui, |ui| self.compact_top_bar(ui, cx))
-                    .response
-                    .rect;
-                under_bar.bar = bar;
-                // The bottom bar goes while the soft keyboard is up, as an Android app's does:
-                // the keyboard would push it up over the page.
-                if self.online && !layout::keyboard_open(ui.ctx()) && shown > 0. {
-                    // As it slides it leaves the page more room, all of it once it's below the
-                    // window's edge (the gesture bar's inset under it too).
-                    let inset = ui.ctx().viewport_rect().bottom() - ui.max_rect().bottom();
-                    let height = NAV_H * shown - inset * (1. - shown);
-                    egui::Panel::bottom("bottom_bar")
-                        .exact_size(height.max(0.))
-                        .frame(egui::Frame::NONE)
-                        .show_separator_line(false)
-                        .show(ui, |ui| self.bottom_bar(ui, shown, cx));
-                }
-            } else {
-                // Spotlight's bar floats over the page, so the page starts at the window's top
-                // and its picture runs behind the bar; the bar's own rectangle is the room the
-                // page may paint into.
-                under_bar.bar = Rect::from_min_size(ui.max_rect().min, vec2(ui.max_rect().width(), FLOATING_H));
-            }
+            under_bar.bar = Rect::from_min_size(
+                ui.max_rect().min,
+                vec2(
+                    ui.max_rect().width(),
+                    if compact { layout::PHONE_TOP_H } else { FLOATING_H },
+                ),
+            );
             cx.under_bar = Some(under_bar);
             // While the now-casting bar floats over the page, the page keeps room under its last
-            // row for it, so nothing is left covered at the end of its scroll. The page's own
-            // bottom padding comes on top of that.
-            let room = if casting::has_bar(cx.services) {
+            // row for it, so nothing is left covered at the end of its scroll. A phone's page
+            // also keeps room for the dock at its end. The page's own bottom padding comes on
+            // top of that.
+            let mut room = if casting::has_bar(cx.services) {
                 casting::room(compact)
             } else {
                 0.
             };
+            if compact && self.online {
+                room += layout::PHONE_DOCK_ROOM;
+            }
             // A page whose own picture heads it starts at the window's top (Home's hero, an
             // item's banner, Settings' brand wash); the rest keep clear of the floating bar by
             // the bar's height, which they add inside their own content (and scroll away with
@@ -794,14 +763,17 @@ impl Shell {
                 }
             });
             cx.under_bar = None;
-            // The floating bar goes over the page, in a layer of its own: drawn here so it is
-            // over everything the page painted, including what it put in the under-bar slot.
-            if !compact {
+            // The bar goes over the page, in a layer of its own: drawn here so it is over
+            // everything the page painted, including what it put in the under-bar slot. A
+            // phone's top row and dock float the same way.
+            if compact {
+                self.phone_frame(ui, shown, cx);
+            } else {
                 self.floating_bar(ui, shown, cx);
             }
-            // Just above the bottom bar on a phone, where it is now.
+            // Just above the dock on a phone, where it is now.
             let floor = if compact {
-                ui.ctx().content_rect().bottom() - NAV_H * shown
+                ui.ctx().content_rect().bottom() - layout::PHONE_DOCK_ROOM * shown
             } else {
                 ui.ctx().content_rect().bottom()
             };
@@ -850,7 +822,8 @@ impl Shell {
         tabs
     }
 
-    /// How many tabs the bar has: none on a phone or offline, where the bar has no tabs.
+    /// How many tabs the bar's keyboard has: none on a phone (the dock's tabs are egui's own
+    /// controls) or offline, where the bar has no tabs.
     fn tab_count(&self, ctx: &egui::Context) -> usize {
         if layout::compact(ctx) {
             return 0;
@@ -865,7 +838,7 @@ impl Shell {
 
     /// The route of the tab that's open, if any: Home on Home, a library's while the page on top
     /// is its grid or a page opened from it, Favorites on Favorites. Nothing on Search, a person,
-    /// Settings, Downloads or the libraries' page.
+    /// Settings or Downloads.
     fn open_tab(&self) -> Option<Route> {
         let top = &self.stack.last().expect("the page stack is never empty").route;
         match top {
@@ -886,12 +859,9 @@ impl Shell {
                     Route::FavoritesOf(_) => Some(Route::Favorites),
                     _ => None,
                 }),
-            Route::Search
-            | Route::Person { .. }
-            | Route::Libraries
-            | Route::Settings
-            | Route::SettingsSection(_)
-            | Route::Downloads => None,
+            Route::Search | Route::Person { .. } | Route::Settings | Route::SettingsSection(_) | Route::Downloads => {
+                None
+            }
         }
     }
 
@@ -943,9 +913,9 @@ impl Shell {
                 return;
             }
             match action {
-                // The results page hands Up and Shift+Tab from its first row back to the box.
+                // The results page hands Up and Shift+Tab from its first row back to its field.
                 Action::Move(Move::Up | Move::PrevSection) if self.top_is_search() => {
-                    self.focus_search(cx);
+                    self.focus_page_search(cx);
                     return;
                 }
                 // Up past the page's first row moves into the top bar.
@@ -959,7 +929,7 @@ impl Shell {
         }
         // A page with no keyboard cursor of its own (Settings, Downloads) has nothing for Up to
         // reach first: it goes into the bar, which is how the bar's Back, tabs and buttons are
-        // reached from there. A phone has no floating bar to go into (its bars are egui's own
+        // reached from there. A phone has no bar the keyboard walks (its frame is egui's own
         // focus walk's). A field or picker with egui's focus keeps the arrows (`keys::take`
         // leaves them with egui), so typing is never taken over.
         if !layout::compact(cx.ctx)
@@ -991,7 +961,7 @@ impl Shell {
     /// letter would otherwise land behind the bar. The events stay in egui's input; nothing
     /// listens for text while no widget has the focus.
     fn type_letters(&mut self, cx: &mut PageCx) {
-        if self.player.is_some() || self.bar_key.is_some() || self.search_focused || keys::egui_wants_keys(cx.ctx) {
+        if self.player.is_some() || self.bar_key.is_some() || keys::egui_wants_keys(cx.ctx) {
             return;
         }
         let texts: Vec<String> = cx.ctx.input(|input| {
@@ -1051,12 +1021,13 @@ impl Shell {
         self.hiding.hidden = false;
     }
 
-    /// Back to the page from the bar or the search box, with its cursor shown where it was:
-    /// a Down on the page only shows a hidden cursor, it doesn't move it.
+    /// Back to the page from the bar, with its cursor shown where it was: a Down on the page
+    /// only shows a hidden cursor, it doesn't move it.
     fn leave_top_bar(&mut self, cx: &mut PageCx) {
         self.bar_key = None;
-        cx.ctx
-            .memory_mut(|memory| memory.surrender_focus(Id::unique(SEARCH_ID)));
+        if let Some(focused) = cx.ctx.memory(|memory| memory.focused()) {
+            cx.ctx.memory_mut(|memory| memory.surrender_focus(focused));
+        }
         self.top_mut().on_key(Action::Move(Move::Down), cx);
         cx.ctx.request_repaint();
     }
@@ -1095,15 +1066,6 @@ impl Shell {
         } else {
             1
         };
-        if self
-            .stack
-            .iter()
-            .skip(keep)
-            .any(|entry| matches!(entry.route, Route::Search))
-        {
-            self.search_text.clear();
-            self.leave_search(cx.ctx);
-        }
         let top = self.stack.last().map(|entry| entry.serial);
         // Where the tab left and the one picked sit in the bar, for the side the pages move to.
         let tabs = self.tabs();
@@ -1170,7 +1132,7 @@ impl Shell {
         }
         if keys::take_exact(ctx, Modifiers::COMMAND, Key::F) {
             self.close_syncplay_panel(ctx);
-            self.focus_search(cx);
+            self.open_search(cx);
             return;
         }
         let entries = entries_of(&cx.services.syncplay);
@@ -1381,15 +1343,8 @@ impl Shell {
         // A cast button is one of the bar's: frosted round like Search and SyncPlay, and off
         // (saying why) while a SyncPlay group has the room.
         let enabled = casting || !cx.services.in_group();
-        let button = match layout::compact(ui.ctx()) {
-            // A phone's top bar keeps its own round button.
-            true => bar_button(icon, &label, highlighted)
-                .on(casting)
-                .enabled(enabled)
-                .show(ui),
-            // Spotlight's is one of the bar's frosted round buttons, off (saying why) while a
-            // SyncPlay group has the room.
-            false if enabled => button::frosted_round(
+        let button = match enabled {
+            true => button::frosted_round(
                 ui,
                 icon,
                 &label,
@@ -1453,31 +1408,16 @@ impl Shell {
         ctx.request_repaint();
     }
 
-    /// Puts the keyboard in the search box. The page's cursor goes, so Esc back to the page
-    /// shows it where it was instead of moving it a row.
-    fn focus_search(&mut self, cx: &mut PageCx) {
-        if !self.online {
-            return;
-        }
-        // A desktop's search page has its own field, which takes the keyboard itself.
-        if !layout::compact(cx.ctx) && self.own_search.is_none() && self.top_mut().focus_search_field(cx.ctx) {
-            self.bar_key = None;
-            self.top_mut().hide_cursor();
-            self.hiding.hidden = false;
-            return;
-        }
-        self.want_search_focus = true;
+    /// Puts the keyboard in the top page's own search field, where it has one (Search, Settings).
+    /// The page's cursor goes, so Esc back to the page shows it where it was instead of moving
+    /// it a row.
+    fn focus_page_search(&mut self, cx: &mut PageCx) {
         self.bar_key = None;
         self.top_mut().hide_cursor();
-        // The box rides with the bar, which must be in the window for it.
         self.hiding.hidden = false;
-        cx.ctx.request_repaint();
-    }
-
-    /// Gives the keyboard up, so the page's keys work again.
-    fn leave_search(&mut self, ctx: &egui::Context) {
-        ctx.memory_mut(|memory| memory.surrender_focus(Id::unique(SEARCH_ID)));
-        ctx.request_repaint();
+        if self.top_mut().focus_search_field(cx.ctx) {
+            cx.ctx.request_repaint();
+        }
     }
 
     fn can_go_back(&self) -> bool {
@@ -1502,142 +1442,25 @@ impl Shell {
         self.search_page() == Some(self.stack.len() - 1)
     }
 
-    /// Hands the box to the page on top when it searches itself, showing its filter (which the
-    /// page can change too: a Settings menu entry clears it), and gives the box its text from
-    /// before back once that page isn't on top.
-    fn sync_own_search(&mut self, compact: bool) {
-        let entry = self.stack.last().expect("the page stack is never empty");
-        // Only a phone's bar has a box to hand over: on the desktop a page that filters itself
-        // (Settings) has a field of its own.
-        let owner = entry
-            .page
-            .own_search()
-            .filter(|_| compact)
-            .map(|text| (entry.serial, text.to_owned()));
-        let same = owner.as_ref().map(|(serial, _)| *serial) == self.own_search.as_ref().map(|(serial, _)| *serial);
-        if !same && let Some((_, before)) = self.own_search.take() {
-            self.search_text = before;
+    /// The Search button and Ctrl/Cmd+F: the page's own field where it has one (Search, and
+    /// Settings), otherwise the results page opened with its field taking the keyboard.
+    fn open_search(&mut self, cx: &mut PageCx) {
+        if !self.online {
+            return;
         }
-        if let Some((serial, text)) = owner {
-            let before = std::mem::replace(&mut self.search_text, text);
-            if !same {
-                self.own_search = Some((serial, before));
-            }
-        }
-        // A phone's box shows the search page's own query: a window turned from a desktop's
-        // layout to a phone's has the term in the page's field, which the box now covers.
-        if compact
-            && self.own_search.is_none()
-            && !self.search_focused
-            && !self.want_search_focus
-            && self.top_is_search()
-        {
-            let query = self
-                .stack
-                .last()
-                .and_then(|entry| entry.page.search_query())
-                .map(str::to_owned);
-            if let Some(query) = query
-                && query != self.search_text
-            {
-                self.search_text = query;
-            }
-        }
-    }
-
-    /// The box changed: over a page that searches itself, the page filters by it; otherwise the
-    /// results open as soon as there's a term (or come back from a page opened from them), and
-    /// close when it's empty.
-    fn search_changed(&mut self, cx: &mut PageCx) {
-        if self.own_search.is_some() {
-            let text = self.search_text.clone();
-            self.top_mut().set_own_search(&text);
+        self.bar_key = None;
+        self.hiding.hidden = false;
+        if self.top_mut().focus_search_field(cx.ctx) {
+            self.top_mut().hide_cursor();
             cx.ctx.request_repaint();
             return;
         }
-        let term = self.search_text.trim().to_owned();
-        if term.is_empty() {
-            // On a phone the results are a place of the bottom bar, and the box lives on their
-            // page: clearing it empties the page rather than closing it.
-            if layout::compact(cx.ctx) && self.top_is_search() {
-                let fresh = views::open(Route::Search, cx);
-                self.stack.last_mut().expect("the page stack is never empty").page = fresh;
-            } else if let Some(index) = self.search_page() {
-                self.stack.remove(index);
-            }
-            cx.ctx.request_repaint();
-            return;
+        if !self.top_is_search() {
+            self.push(Route::Search, cx);
         }
-        let index = match self.search_page() {
-            Some(index) => {
-                self.stack.truncate(index + 1);
-                index
-            }
-            None => {
-                self.push(Route::Search, cx);
-                self.stack.len() - 1
-            }
-        };
-        self.stack[index].page.set_search_term(&term, cx);
+        self.top_mut().focus_search_field(cx.ctx);
+        self.top_mut().hide_cursor();
         cx.ctx.request_repaint();
-    }
-
-    /// The search box's keys, which egui's `TextEdit` would otherwise take: Esc gives the
-    /// keyboard back, Enter and Down move into the results, and Tab stays in the box. Read
-    /// before the box draws, so they don't also move its caret. Modifiers match exactly: Shift
-    /// or Alt with a key is the widget's own (Alt+Down mustn't open the results).
-    fn search_box_keys(&mut self, cx: &mut PageCx) {
-        if !self.search_focused {
-            return;
-        }
-        let ctx = cx.ctx;
-        if keys::take_exact(ctx, Modifiers::NONE, Key::Escape) {
-            self.escape_search(cx);
-            return;
-        }
-        // Tab is swallowed: handing it to egui would move the focus to a button behind the box
-        // and the app would lose the keyboard (the box's filter keeps egui from taking it).
-        keys::take_exact(ctx, Modifiers::NONE, Key::Tab);
-        keys::take_exact(ctx, Modifiers::SHIFT, Key::Tab);
-        let enter = keys::take_exact(ctx, Modifiers::NONE, Key::Enter);
-        let down = keys::take_exact(ctx, Modifiers::NONE, Key::ArrowDown);
-        if enter || down {
-            self.enter_search_results(cx);
-        }
-    }
-
-    /// Esc in the search box: over the results, closes them and clears the box, back to the
-    /// page they were opened from; over a page that searches itself, clears its search too, as
-    /// its own box did; over another page, back to that page.
-    fn escape_search(&mut self, cx: &mut PageCx) {
-        if self.own_search.is_some() {
-            self.search_text.clear();
-            self.top_mut().set_own_search("");
-            self.leave_top_bar(cx);
-        } else if self.top_is_search() {
-            self.stack.pop();
-            self.search_text.clear();
-            self.leave_search(cx.ctx);
-        } else {
-            self.leave_top_bar(cx);
-        }
-    }
-
-    /// Enter or Down in the search box. With the results on top it asks them to take the
-    /// keyboard (`Page::enter_results`); if they have nothing to move onto yet (still
-    /// searching, or nothing found) the box keeps it. With no results page on top (the box
-    /// over another page) the keyboard goes back to that page instead.
-    fn enter_search_results(&mut self, cx: &mut PageCx) {
-        if self.top_is_search() {
-            let took = self.stack.last_mut().is_some_and(|entry| entry.page.enter_results(cx));
-            if took {
-                cx.ctx
-                    .memory_mut(|memory| memory.surrender_focus(Id::unique(SEARCH_ID)));
-                cx.ctx.request_repaint();
-            }
-        } else {
-            self.leave_top_bar(cx);
-        }
     }
 
     /// Spotlight's bar, over the page: Back (when there's somewhere to go) and the app's icon at
@@ -2007,175 +1830,268 @@ impl Shell {
         }
     }
 
-    /// The top bar of a phone in portrait (`layout::Size::Compact`), whose bottom bar has the
-    /// places to go: Back or the app's icon, the title, and Search, SyncPlay and the account at
-    /// the right. Over the search results, and over a page that searches itself (Settings) while
-    /// its search is open, the search box takes the title's place and the buttons', as the bar
-    /// has no room for both.
-    fn compact_top_bar(&mut self, ui: &mut egui::Ui, cx: &mut PageCx) {
-        let can_go_back = self.can_go_back();
-        let in_group = cx.services.in_group();
-        let own_searching = self.own_search.is_some()
-            && (self.search_focused || self.want_search_focus || !self.search_text.trim().is_empty());
-        let searching = self.top_is_search() || own_searching;
-        let title = self.top().title();
-        let logo = self.logo.clone();
-        let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), COMPACT_BAR_H), Sense::hover());
-        ui.scope_builder(
-            UiBuilder::new()
-                .max_rect(bar)
-                .layout(Layout::left_to_right(Align::Center)),
-            |ui| {
-                // Apart enough that the buttons' 48-point targets don't overlap.
-                ui.spacing_mut().item_spacing.x = 8.;
-                if can_go_back {
-                    if bar_button(ICON_ARROW_BACK, &tr!("shell-back"), false)
-                        .show(ui)
-                        .clicked()
-                    {
-                        self.bar_key = None;
-                        cx.nav.push(NavRequest::Back);
-                    }
-                } else {
-                    // Where Back would be: the icon, centred on the same slot.
-                    ui.add_space((BAR_BUTTON - COMPACT_LOGO) / 2.);
-                    logo_image(ui, logo.as_ref(), COMPACT_LOGO);
-                    ui.add_space((BAR_BUTTON - COMPACT_LOGO) / 2.);
-                }
-                if searching {
-                    let left = ui.cursor().min.x;
-                    let rect = Rect::from_min_max(
-                        egui::pos2(left, bar.center().y - BAR_BUTTON / 2.),
-                        egui::pos2(bar.right() - 4., bar.center().y + BAR_BUTTON / 2.),
-                    );
-                    self.search_box(ui, rect, false, cx);
-                    return;
-                }
-                let count = if cx.services.cast.has_devices() { 4. } else { 3. };
-                let buttons = count * (BAR_BUTTON + ui.spacing().item_spacing.x);
-                let room = (ui.available_width() - buttons).max(0.);
-                ui.scope(|ui| {
-                    ui.set_max_width(room);
-                    ui.add(egui::Label::new(RichText::new(title).font(text::font(ui, "lg")).strong()).truncate());
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    self.account_button(ui, cx, false);
-                    if !self.online {
-                        ui.add(OfflineTag);
-                        return;
-                    }
-                    let syncplay = bar_button(ICON_GROUPS, &tr!("shell-syncplay"), false)
-                        .on(in_group)
-                        .show(ui);
-                    if syncplay.clicked() {
-                        self.bar_key = None;
-                        self.toggle_syncplay_panel(cx);
-                    }
-                    self.syncplay_panel(&syncplay, cx);
-                    self.cast_button(ui, cx, false);
-                    if bar_button(ICON_SEARCH, &tr!("shell-search"), false).show(ui).clicked() {
-                        self.open_search(cx);
-                    }
-                });
-            },
-        );
-    }
-
-    /// The Search button and Ctrl/Cmd+F: the box (a phone's) or the field (a desktop page's, as
-    /// Settings has) of a page that searches itself, otherwise the results page with the
-    /// keyboard in its box.
-    fn open_search(&mut self, cx: &mut PageCx) {
-        let own = self.own_search.is_some() || (!layout::compact(cx.ctx) && self.top().own_search().is_some());
-        if !own && !self.top_is_search() {
-            self.push(Route::Search, cx);
+    /// A phone's frame over the page: its floating top row of a mascot (or Back) and the round
+    /// buttons, and the frosted dock at the bottom. Both slide with `shown`: 1 in place, 0 out of
+    /// the window on the side each leaves by. The dock goes while the soft keyboard is up.
+    fn phone_frame(&mut self, ui: &mut egui::Ui, shown: f32, cx: &mut PageCx) {
+        self.phone_top_row(ui, shown, cx);
+        if self.online && !layout::keyboard_open(ui.ctx()) {
+            self.phone_dock(ui, shown, cx);
         }
-        self.focus_search(cx);
     }
 
-    /// The compact layout's bottom bar: Home and Libraries, each an equal share of the width and
-    /// the bar's height, an icon over an `xs` label. The open place has its icon
-    /// in `brand` on an `inset_hover` pill. It's on the floor of the window: filled with the
-    /// backdrop's bottom colour down under the gesture bar, with a hairline over it, as the top
-    /// bar meets a scrolled page.
-    ///
-    /// `shown` is how far it has slid up into place: 0 is all the way below the window's edge.
-    /// It takes taps only once it's fully up.
-    fn bottom_bar(&mut self, ui: &mut egui::Ui, shown: f32, cx: &mut PageCx) {
-        let tokens = theme::tokens_of(ui);
-        let window = ui.ctx().viewport_rect();
-        let floor_top = ui.max_rect().bottom();
-        let top = egui::lerp(window.bottom()..=floor_top - NAV_H, shown);
+    /// A phone's top row, floating over the page inside the safe area: the app's icon on a tab,
+    /// or a frosted Back disc on a pushed page, at the left, and Search, SyncPlay, the cast
+    /// button while there's a TV and the account at the right, frosted round buttons 40 across,
+    /// 8 apart. Over Search, the page has the field; the row only carries its buttons.
+    fn phone_top_row(&mut self, ui: &mut egui::Ui, shown: f32, cx: &mut PageCx) {
+        let window = ui.ctx().content_rect();
         let rect = Rect::from_min_size(
-            egui::pos2(ui.max_rect().left(), top),
-            vec2(ui.max_rect().width(), NAV_H),
+            egui::pos2(window.left(), window.top() - layout::PHONE_TOP_H * (1. - shown)),
+            vec2(window.width(), layout::PHONE_TOP_H),
         );
-        let sense = if shown >= 1. { Sense::CLICK } else { Sense::hover() };
-        let floor = Rect::from_x_y_ranges(window.x_range(), rect.top()..=window.bottom());
-        let painter = ui.painter().with_clip_rect(window);
-        painter.rect_filled(floor, 0., tokens.backdrop_bottom);
-        painter.hline(
-            window.x_range(),
-            rect.top(),
-            egui::Stroke::new(1., tokens.surface_border),
-        );
-        let open = self.place();
-        let width = rect.width() / PLACES.len() as f32;
-        for (index, &(icon, name)) in PLACES.iter().enumerate() {
-            let cell = Rect::from_min_size(
-                egui::pos2(rect.left() + width * index as f32, rect.top()),
-                vec2(width, rect.height()),
-            );
-            let response = ui.interact(cell, Id::unique("bottom_bar").with(index), sense);
-            let on = index == open;
-            let name = name();
-            response.widget_info(|| egui::WidgetInfo::selected(Role::Tab, true, on, name.as_str()));
-            let icon_center = egui::pos2(cell.center().x, cell.top() + 22.);
-            if on || response.is_pointer_button_down_on() {
-                let pill = Rect::from_center_size(icon_center, vec2(56., 30.));
-                painter.rect_filled(pill, 15., tokens.inset_hover);
-            }
-            let colour = if on { tokens.brand } else { tokens.ink_muted };
-            crate::widgets::round_button::glyph(ui, icon_center, icon, 24., colour);
-            painter.text(
-                egui::pos2(cell.center().x, cell.top() + 48.),
-                egui::Align2::CENTER_CENTER,
-                &name,
-                text::font(ui, "xs"),
-                if on { tokens.ink } else { tokens.ink_muted },
-            );
-            if response.clicked() {
-                self.go_to(index, cx);
-            }
-        }
+        egui::Area::new(Id::unique("phone_top_row"))
+            .fixed_pos(rect.min)
+            .order(egui::Order::Middle)
+            .interactable(shown >= 0.98)
+            .movable(false)
+            .show(ui.ctx(), |ui| {
+                ui.set_min_size(rect.size());
+                ui.set_max_size(rect.size());
+                let row = Rect::from_min_size(
+                    egui::pos2(rect.left() + PHONE_SIDE, rect.top() + PHONE_TOP_MARGIN),
+                    vec2(rect.width() - 2. * PHONE_SIDE, PHONE_BUTTON),
+                );
+                ui.scope_builder(
+                    UiBuilder::new()
+                        .max_rect(row)
+                        .layout(Layout::left_to_right(Align::Center)),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = 8.;
+                        if self.can_go_back() {
+                            let back = tr!("shell-back");
+                            let disc = button::frosted_round(
+                                ui,
+                                ICON_ARROW_BACK,
+                                &back,
+                                PHONE_BUTTON,
+                                PHONE_GLYPH,
+                                None,
+                                false,
+                            );
+                            if disc.clicked() {
+                                self.bar_key = None;
+                                cx.nav.push(NavRequest::Back);
+                            }
+                        } else {
+                            // The mascot on a tab, in the room Back takes so nothing moves.
+                            let (slot, _) = ui.allocate_exact_size(vec2(PHONE_BUTTON, PHONE_BUTTON), Sense::hover());
+                            paint_logo(
+                                ui,
+                                self.logo.as_ref(),
+                                Rect::from_center_size(slot.center(), egui::Vec2::splat(FLOATING_LOGO)),
+                            );
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            self.account_button(ui, cx, false);
+                            if !self.online {
+                                ui.add(OfflineTag);
+                                return;
+                            }
+                            self.cast_button(ui, cx, false);
+                            // On while in a group.
+                            let syncplay = button::frosted_round(
+                                ui,
+                                ICON_GROUPS,
+                                &tr!("shell-syncplay"),
+                                PHONE_BUTTON,
+                                PHONE_GLYPH,
+                                Some(cx.services.in_group()),
+                                false,
+                            );
+                            if syncplay.clicked() {
+                                self.bar_key = None;
+                                self.toggle_syncplay_panel(cx);
+                            }
+                            self.syncplay_panel(&syncplay, cx);
+                            let search = button::frosted_round(
+                                ui,
+                                ICON_SEARCH,
+                                &tr!("shell-search"),
+                                PHONE_BUTTON,
+                                PHONE_GLYPH,
+                                None,
+                                false,
+                            );
+                            if search.clicked() {
+                                self.open_search(cx);
+                            }
+                        });
+                    },
+                );
+            });
     }
 
-    /// Which of the bottom bar's places is open: the page just above Home names it, so a page
-    /// opened from a library is still under Libraries.
-    fn place(&self) -> usize {
-        match self.stack.get(1).map(|entry| &entry.route) {
-            Some(Route::Libraries) => 1,
-            _ => 0,
+    /// A phone's dock: a frosted pill floating 8 above the gesture bar, 24 in from each side, 60
+    /// tall, radius 30, with a soft shadow. Its tabs are the desktop bar's; the open one is a
+    /// `brand` pill 48 tall with its icon and name, the rest icons in `ink_muted`, sharing the
+    /// width. Libraries that don't fit fold into *More*, which opens a menu of them.
+    fn phone_dock(&mut self, ui: &mut egui::Ui, shown: f32, cx: &mut PageCx) {
+        let tabs = self.tabs();
+        if tabs.is_empty() {
+            return;
         }
+        let window = ui.ctx().content_rect();
+        // Slid down by its own room plus a margin, it is clear of the window's edge.
+        let lift = (1. - shown) * (layout::PHONE_DOCK_ROOM + 24.);
+        let rect = Rect::from_min_size(
+            egui::pos2(
+                window.left() + PHONE_DOCK_SIDE,
+                window.bottom() - layout::PHONE_DOCK_LIFT - layout::PHONE_DOCK_H + lift,
+            ),
+            vec2(window.width() - 2. * PHONE_DOCK_SIDE, layout::PHONE_DOCK_H),
+        );
+        let open = self.open_tab();
+        let open_index = open
+            .as_ref()
+            .and_then(|open| tabs.iter().position(|(_, route)| same_tab(open, route)));
+        let room = rect.width() - 2. * PHONE_DOCK_INSET;
+        let cells = dock_cells(ui, &tabs, open_index, room);
+        let hidden: Vec<usize> = (1..tabs.len().saturating_sub(1))
+            .filter(|index| !cells.iter().any(|(cell, _)| *cell == DockCell::Tab(*index)))
+            .collect();
+        egui::Area::new(Id::unique("phone_dock"))
+            .fixed_pos(rect.min)
+            .order(egui::Order::Middle)
+            .interactable(shown >= 0.98)
+            .movable(false)
+            .show(ui.ctx(), |ui| {
+                ui.set_min_size(rect.size());
+                ui.set_max_size(rect.size());
+                let tokens = theme::tokens_of(ui);
+                let painter = ui.painter().clone();
+                let shadow = egui::epaint::Shadow {
+                    offset: [0, 6],
+                    blur: 24,
+                    spread: 0,
+                    color: Color32::from_black_alpha(70),
+                };
+                let radius = egui::CornerRadius::same(PHONE_DOCK_RADIUS);
+                painter.add(shadow.as_shape(rect, radius));
+                painter.rect(
+                    rect,
+                    radius,
+                    button::frost(tokens),
+                    egui::Stroke::new(1., tokens.surface_border),
+                    egui::StrokeKind::Inside,
+                );
+                let total: f32 =
+                    cells.iter().map(|(_, width)| *width).sum::<f32>() + PHONE_TAB_GAP * (cells.len() - 1) as f32;
+                let mut x = rect.center().x - total / 2.;
+                let mut more: Option<Response> = None;
+                for (cell, width) in &cells {
+                    let cell_rect = Rect::from_min_size(
+                        egui::pos2(x, rect.center().y - PHONE_TAB_H / 2.),
+                        vec2(*width, PHONE_TAB_H),
+                    );
+                    match cell {
+                        DockCell::Tab(index) => {
+                            let (name, route) = &tabs[*index];
+                            let on = Some(*index) == open_index;
+                            let response = ui.interact(cell_rect, Id::unique(("dock_tab", index)), Sense::CLICK);
+                            response.widget_info(|| egui::WidgetInfo::selected(Role::Tab, true, on, name.as_str()));
+                            if on {
+                                painter.rect_filled(cell_rect, 24., tokens.brand);
+                                crate::widgets::round_button::glyph(
+                                    ui,
+                                    egui::pos2(cell_rect.left() + 26., cell_rect.center().y),
+                                    tab_icon(route),
+                                    PHONE_TAB_ICON,
+                                    tokens.brand_foreground,
+                                );
+                                let mut job = egui::text::LayoutJob::single_section(
+                                    name.clone(),
+                                    egui::TextFormat::simple(text::font(ui, "sm"), tokens.brand_foreground),
+                                );
+                                job.wrap.max_width =
+                                    (cell_rect.width() - PHONE_OPEN_ICON - PHONE_OPEN_NAME_ROOM).max(0.);
+                                job.wrap.max_rows = 1;
+                                let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+                                painter.galley(
+                                    egui::pos2(cell_rect.left() + 44., cell_rect.center().y - galley.size().y / 2.),
+                                    galley,
+                                    tokens.brand_foreground,
+                                );
+                            } else {
+                                crate::widgets::round_button::glyph(
+                                    ui,
+                                    cell_rect.center(),
+                                    tab_icon(route),
+                                    PHONE_TAB_ICON,
+                                    tokens.ink_muted,
+                                );
+                            }
+                            if response.clicked() {
+                                self.go_to_tab(route.clone(), cx);
+                            }
+                        }
+                        DockCell::More => {
+                            let name = tr!("shell-more-tabs");
+                            let response = ui.interact(cell_rect, Id::unique("dock_more"), Sense::CLICK);
+                            response.widget_info(|| egui::WidgetInfo::labeled(Role::Tab, true, name.as_str()));
+                            crate::widgets::round_button::glyph(
+                                ui,
+                                cell_rect.center(),
+                                ICON_EXPAND_MORE,
+                                PHONE_TAB_ICON,
+                                tokens.ink_muted,
+                            );
+                            if response.clicked() {
+                                self.toggle_more_menu(cx);
+                            }
+                            more = Some(response);
+                        }
+                    }
+                    x += *width + PHONE_TAB_GAP;
+                }
+                if let Some(anchor) = more {
+                    self.dock_more_menu(&anchor, &tabs, &hidden, open.as_ref(), cx);
+                }
+            });
     }
 
-    /// The bottom bar's place `index`: its page right above Home, closing the pages there were.
-    /// The open place goes back to its first page.
-    fn go_to(&mut self, index: usize, cx: &mut PageCx) {
-        let current = self.place();
-        let keep = if index == current && index != 0 { 2 } else { 1 };
-        if self.stack[keep.min(self.stack.len())..]
+    /// The menu under the dock's *More*: the libraries it folded away, the open one marked.
+    fn dock_more_menu(
+        &mut self,
+        anchor: &Response,
+        tabs: &[(String, Route)],
+        hidden: &[usize],
+        open: Option<&Route>,
+        cx: &mut PageCx,
+    ) {
+        if hidden.is_empty() {
+            return;
+        }
+        let entries: Vec<popup::Entry> = hidden
             .iter()
-            .any(|entry| matches!(entry.route, Route::Search))
+            .map(|&index| {
+                let (name, route) = &tabs[index];
+                let checked = open.is_some_and(|open| same_tab(open, route));
+                popup::Entry::new(name.clone())
+                    .keyed(format!("tab:{index}"))
+                    .checked(checked)
+            })
+            .collect();
+        let shown = popup::PopupMenu::new(more_menu_id())
+            .title(&tr!("shell-more-tabs"))
+            .width(ACCOUNT_MENU_W)
+            .show(anchor, &entries);
+        if let Some(chosen) = shown.chosen
+            && let Some(&index) = hidden.get(chosen)
+            && let Some((_, route)) = tabs.get(index)
         {
-            self.search_text.clear();
-            self.leave_search(cx.ctx);
+            self.go_to_tab(route.clone(), cx);
         }
-        self.stack.truncate(keep);
-        if index != current && index == 1 {
-            self.push(Route::Libraries, cx);
-        }
-        self.bar_key = None;
-        cx.ctx.request_repaint();
     }
 
     /// The account button and its menu: the user's pastel avatar, opening a panel under it with
@@ -2334,7 +2250,7 @@ impl Shell {
             .width(COMPACT_ACCOUNT_MENU_W)
             .show(anchor, &entries);
         if shown.search {
-            self.focus_search(cx);
+            self.open_search(cx);
         }
         if let Some(index) = shown.chosen
             && let Some(action) = actions.get(index).copied()
@@ -2548,98 +2464,6 @@ impl Shell {
         chosen
     }
 
-    /// The search box at `rect`, in the middle of the bar: sign-in's field (`field::single_line`'s
-    /// font, colours and margin) with the search icon inside its left end and, while it has text,
-    /// a clear button inside its right end.
-    fn search_box(&mut self, ui: &mut egui::Ui, rect: Rect, highlighted: bool, cx: &mut PageCx) {
-        // `Memory::has_focus`, not `Response::has_focus`: the latter also wants the window to be
-        // focused, which an Xvfb display without a window manager never is.
-        let focused = ui.ctx().memory(|memory| memory.has_focus(Id::unique(SEARCH_ID)));
-        // Over a page that searches itself, the hint names it ("Search settings").
-        let hint = match self.own_search {
-            Some(_) => tr!("shell-search-page", page = self.top().title().to_lowercase()),
-            None => tr!("shell-search"),
-        };
-        let mut clear_clicked = false;
-        let response = ui
-            .scope_builder(
-                UiBuilder::new()
-                    .max_rect(rect)
-                    .layout(Layout::left_to_right(Align::Center)),
-                |ui| {
-                    let tokens = theme::tokens_of(ui);
-                    let clear = !self.search_text.is_empty();
-                    let mut field = egui::TextEdit::singleline(&mut self.search_text)
-                        .id(Id::unique(SEARCH_ID))
-                        .font(text::font(ui, "base"))
-                        .text_color(tokens.ink)
-                        .desired_width(rect.width())
-                        .margin(egui::Margin {
-                            left: field::leading_room(ui).round() as i8,
-                            right: if clear { field::TRAILING as i8 } else { 12 },
-                            top: 9,
-                            bottom: 9,
-                        })
-                        // The box locks the focus keys: egui must neither move the keyboard on
-                        // Tab nor drop it on Esc before the box reads Esc (`search_box_keys`),
-                        // or the app would stop getting keys until something was clicked.
-                        .event_filter(egui::EventFilter {
-                            tab: true,
-                            horizontal_arrows: true,
-                            vertical_arrows: true,
-                            escape: true,
-                        });
-                    // The hint only while the box doesn't have the keyboard, as on sign-in:
-                    // egui keeps it beside the caret, where it reads as typed text.
-                    if !focused {
-                        field = field.hint_text(egui::RichText::new(hint.as_str()).color(tokens.ink_muted));
-                    }
-                    let response = ui.add(field);
-                    // Drawn over the field, or the field's own background would cover it.
-                    field::leading(ui, &response, ICON_SEARCH);
-                    if clear {
-                        // Not focusable, like the app's other painted controls: a Tab that gave
-                        // egui the keyboard would take the box's keys.
-                        clear_clicked = field::trailing_button(ui, ICON_CLOSE, &tr!("shell-clear-search"))
-                            .focus(Focus::Skip)
-                            .show_at(
-                                ui,
-                                field::trailing_center(&response),
-                                Id::unique("top_bar_search_clear"),
-                            )
-                            .clicked();
-                    }
-                    response
-                },
-            )
-            .inner;
-        // The keyboard is a search one while the box has it, and the box comes back above the
-        // keyboard when it opens over it.
-        field::shown(&response, Kind::Search);
-        // Clearing keeps the keyboard in the box; the results close through `search_changed`
-        // from the empty text, as clearing with the keyboard does.
-        if clear_clicked {
-            self.search_text.clear();
-            self.want_search_focus = true;
-        }
-        if std::mem::take(&mut self.want_search_focus) {
-            response.request_focus();
-        }
-        // A click into the box takes the keyboard as `focus_search` does: the bar's keyboard
-        // and the page's cursor go, so leaving the box doesn't land on either.
-        if response.gained_focus() {
-            self.bar_key = None;
-            self.top_mut().hide_cursor();
-        }
-        self.search_focused = ui.ctx().memory(|memory| memory.has_focus(Id::unique(SEARCH_ID)));
-        if response.changed() || clear_clicked {
-            self.search_changed(cx);
-        }
-        if highlighted && !focused {
-            focus::ring_widget(ui, &response);
-        }
-    }
-
     fn navigate(&mut self, cx: &mut PageCx) {
         if cx.nav.is_empty() {
             return;
@@ -2675,17 +2499,14 @@ impl Shell {
         self.push(route, cx);
     }
 
-    /// Closes the top page, unless it's Home. Leaving the results clears the box they were
-    /// for; coming back to them (from an item opened there) puts the keyboard in the box again.
+    /// Closes the top page, unless it's Home. Coming back to the results (from an item opened
+    /// there) puts the keyboard in their field again.
     fn back(&mut self, cx: &mut PageCx) {
-        if self.stack.len() > 1
-            && let Some(entry) = self.stack.pop()
-            && matches!(entry.route, Route::Search)
-        {
-            self.search_text.clear();
-            self.leave_search(cx.ctx);
-        } else if self.top_is_search() {
-            self.focus_search(cx);
+        if self.stack.len() > 1 {
+            self.stack.pop();
+        }
+        if self.top_is_search() {
+            self.focus_page_search(cx);
         }
     }
 
@@ -2731,14 +2552,14 @@ impl Shell {
                 self.push(route, cx);
             }
             Some(Start::Search(term)) => {
-                tracing::info!("TABBYFIN_ROUTE: typing {term:?} into the search box");
-                self.search_text = term;
-                self.want_search_focus = true;
-                self.search_changed(cx);
-                // A desktop's search page has its own field, which shows the term.
-                if !layout::compact(cx.ctx) {
-                    self.want_search_focus = false;
+                tracing::info!("TABBYFIN_ROUTE: typing {term:?} into the search field");
+                if !self.top_is_search() {
+                    self.push(Route::Search, cx);
                 }
+                if let Some(entry) = self.stack.last_mut() {
+                    entry.page.set_search_term(&term, cx);
+                }
+                self.focus_page_search(cx);
             }
             Some(Start::Play {
                 id,
@@ -2827,12 +2648,6 @@ struct StackEntry {
     page: Box<dyn Page>,
 }
 
-/// The app's icon, `size` across, in the bar's layout.
-fn logo_image(ui: &mut Ui, logo: Option<&egui::TextureHandle>, size: f32) {
-    let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
-    paint_logo(ui, logo, rect);
-}
-
 /// The app's icon over `rect`, taking no room of its own.
 fn paint_logo(ui: &Ui, logo: Option<&egui::TextureHandle>, rect: Rect) {
     if let Some(logo) = logo {
@@ -2845,12 +2660,78 @@ fn paint_logo(ui: &Ui, logo: Option<&egui::TextureHandle>, rect: Rect) {
     }
 }
 
-/// A top-bar button: every item takes the same round slot, with the keyboard's ring around it
-/// while the bar's keyboard is on it.
-fn bar_button(icon: MaterialIcon, label: &str, highlighted: bool) -> RoundButton<'_> {
-    RoundButton::icon(icon, label)
-        .size(BAR_BUTTON, BAR_ICON)
-        .ringed(highlighted)
+/// One cell of a phone's dock: a tab's index in the bar's tabs, or *More* for the libraries that
+/// didn't fit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DockCell {
+    Tab(usize),
+    More,
+}
+
+/// The dock's cells and their widths, filling `room`: all the tabs while they fit, otherwise
+/// Home, as many libraries as fit, *More* and Favorites. The open tab is wider for its name.
+fn dock_cells(ui: &Ui, tabs: &[(String, Route)], open: Option<usize>, room: f32) -> Vec<(DockCell, f32)> {
+    let libs = tabs.len().saturating_sub(2);
+    for shown in (0..=libs).rev() {
+        let mut cells = vec![DockCell::Tab(0)];
+        cells.extend((1..=shown).map(DockCell::Tab));
+        if shown < libs {
+            cells.push(DockCell::More);
+        }
+        if tabs.len() >= 2 {
+            cells.push(DockCell::Tab(tabs.len() - 1));
+        }
+        let open_w = open
+            .filter(|index| cells.contains(&DockCell::Tab(*index)))
+            .map_or(0., |index| {
+                let font = text::font(ui, "sm");
+                let name_w = ui.fonts_mut(|fonts| {
+                    fonts
+                        .layout_no_wrap(tabs[index].0.clone(), font, Color32::WHITE)
+                        .size()
+                        .x
+                });
+                let max_open = (room * 0.6).max(PHONE_OPEN_ICON + PHONE_OPEN_NAME_ROOM + 40.);
+                (PHONE_OPEN_ICON + name_w + PHONE_OPEN_NAME_ROOM).min(max_open)
+            });
+        let open_drawn = f32::from(u8::from(
+            open.is_some_and(|index| cells.contains(&DockCell::Tab(index))),
+        ));
+        let icons = cells.len() as f32 - open_drawn;
+        let gaps = PHONE_TAB_GAP * (cells.len().saturating_sub(1)) as f32;
+        let icon_w = (room - open_w - gaps) / icons.max(1.);
+        if icon_w >= PHONE_TAB_W || shown == 0 {
+            return cells
+                .into_iter()
+                .map(|cell| {
+                    let width = match cell {
+                        DockCell::Tab(index) if Some(index) == open => open_w,
+                        _ => icon_w.max(PHONE_TAB_W),
+                    };
+                    (cell, width)
+                })
+                .collect();
+        }
+    }
+    Vec::new()
+}
+
+/// A tab's glyph: its place's kind of library.
+fn tab_icon(route: &Route) -> MaterialIcon {
+    match route {
+        Route::Home => ICON_HOME,
+        Route::Favorites | Route::FavoritesOf(_) => ICON_FAVORITE,
+        Route::Library { collection_type, .. } => match collection_type {
+            Some(jellyfin::models::CollectionType::Movies) => ICON_MOVIE,
+            Some(jellyfin::models::CollectionType::TvShows) => ICON_TV,
+            Some(jellyfin::models::CollectionType::Music) => ICON_LIBRARY_MUSIC,
+            Some(jellyfin::models::CollectionType::HomeVideos) => ICON_HOME_STORAGE,
+            Some(jellyfin::models::CollectionType::BoxSets) => ICON_FOLDER,
+            Some(jellyfin::models::CollectionType::Playlists) => ICON_PLAYLIST_PLAY,
+            _ => ICON_VIDEO_LIBRARY,
+        },
+        _ => ICON_VIDEO_LIBRARY,
+    }
 }
 
 /// A row of the account menu: its icon and line, [`ACCOUNT_ROW_H`] tall, filled with
@@ -3269,7 +3150,7 @@ mod tests {
     const ALL: TabFit = TabFit { shown: 2, more: false };
 
     /// A bar that hides needs the page to have somewhere to go.
-    const ROOM: f32 = 2. * super::NAV_H;
+    const ROOM: f32 = crate::layout::PHONE_TOP_H + crate::layout::PHONE_DOCK_ROOM;
 
     fn scrolled(delta: f32, offset: f32) -> Option<PageScroll> {
         Some(PageScroll {

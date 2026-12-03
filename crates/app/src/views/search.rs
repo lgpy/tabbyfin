@@ -1,17 +1,15 @@
-//! Search results for the term typed in the app's one search field.
+//! Search results for the term typed in the page's field.
 //!
-//! **On a desktop (Spotlight)** the page has the field itself: 640 × 52, centred under the bar,
-//! the search icon in its left end and *Clear* in its right while it has text, focused as the page
-//! opens (and whenever Ctrl/Cmd+F or the bar's Search button asks, `Page::focus_search_field`).
-//! Empty, it lists the recent searches as pills (a click runs one again) and *Recently added*; with
-//! a term, a pill per kind with its count (All, Films & shows, Episodes, People; the chosen one in
-//! `brand`) narrows the results, which are *Films & shows* as posters, *Episodes* as stills and
-//! *People* as round faces. Enter in the field keeps the term among the recent ones (as does
-//! opening a result) and, with Down, moves into the results; Up from the first row comes back.
-//! Esc leaves the page.
-//!
-//! **On a phone** the box is the shell's (in the top bar): typing there opens this page, which holds
-//! a grid per kind (Movies, Shows and Episodes) as wide as the window, and clearing the box closes it.
+//! **On a desktop (Spotlight)** the page has a 640 × 52 field centred under the bar; **on a
+//! phone** the field is 48 tall across the page under the floating top row. Both have the search
+//! icon in their left end and *Clear* in their right while they have text, and take the keyboard
+//! as the page opens (and whenever Ctrl/Cmd+F or the bar's Search button asks,
+//! `Page::focus_search_field`). Empty, the page lists the recent searches as pills (a click runs
+//! one again) and *Recently added*; with a term, Spotlight shows a pill per kind with its count
+//! (All, Films & shows, Episodes, People; the chosen one in `brand`) over the results as posters,
+//! stills and round faces, while a phone lists each kind as a grid. Enter in the field keeps the
+//! term among the recent ones (as does opening a result) and, with Down, moves into the results;
+//! Up from the first row comes back. Esc leaves the page.
 //!
 //! The page searches the term it was given 300 ms after the last change, so a word typed at speed
 //! costs one request; a spinner stands in while the search is out. Results aren't reloaded when watch
@@ -56,6 +54,10 @@ const GROUP_GAP: f32 = 24.;
 const FIELD_W: f32 = 640.;
 const FIELD_H: f32 = 52.;
 const FIELD_TOP: f32 = 18.;
+/// A phone's field: 48 tall, the window's width less its 16-point sides, 12 under the top
+/// row's room.
+const PHONE_FIELD_H: f32 = 48.;
+const PHONE_FIELD_TOP: f32 = 12.;
 /// Spotlight's words and cards start at x 40.
 const SPOT_PADDING: f32 = 40.;
 /// Spotlight's cards at a 1000-point window (they grow with the window, `layout::wide_scale`):
@@ -144,7 +146,7 @@ pub struct SearchPage {
     add_to_playlist: Option<AddToPlaylist>,
     /// Laid out as Spotlight's page last frame (everything but a phone).
     spotlight: bool,
-    /// Spotlight's field, as typed.
+    /// The page's field, as typed.
     text: String,
     /// The field takes the keyboard on the next frame: as the page opens, and when asked.
     want_focus: bool,
@@ -381,7 +383,7 @@ impl Page for SearchPage {
             return;
         }
         self.term = term.to_owned();
-        // Spotlight's field shows what was typed; a phone's box is the shell's.
+        // The field shows what was typed (the shell's own request could have another term).
         if self.text.trim() != term {
             self.text = term.to_owned();
         }
@@ -406,18 +408,11 @@ impl Page for SearchPage {
         true
     }
 
+    /// Puts the keyboard in the page's field: Ctrl/Cmd+F and the bar's Search on either layout.
     fn focus_search_field(&mut self, ctx: &egui::Context) -> bool {
-        if !self.spotlight {
-            return false;
-        }
         self.want_focus = true;
         ctx.request_repaint();
         true
-    }
-
-    /// The query, as both layouts' fields show it: Spotlight's field and a phone's bar's box.
-    fn search_query(&self) -> Option<&str> {
-        Some(&self.text)
     }
 
     fn hide_cursor(&mut self) {
@@ -451,7 +446,8 @@ impl Page for SearchPage {
         if self.spotlight {
             self.show_spotlight(ui, cx);
         } else {
-            // Only reachable if the page were opened without the box saying anything.
+            self.phone_field(ui, cx);
+            // Only reachable if the page were opened without the field saying anything.
             if self.term.is_empty() {
                 state::message(ui, tr!("search-type-to-search"));
             } else {
@@ -485,6 +481,55 @@ impl Page for SearchPage {
 }
 
 impl SearchPage {
+    /// A phone's field, under its floating top row: the window's width less its sides, the
+    /// search icon inside it and *Clear* while it has text. Its keys are read before it draws,
+    /// as Spotlight's are: Esc leaves the page, Enter and Down move into the results, and Tab
+    /// stays in the field.
+    fn phone_field(&mut self, ui: &mut Ui, cx: &mut PageCx) {
+        let ctx = ui.ctx().clone();
+        let id = field_id();
+        let focused = ctx.memory(|memory| memory.has_focus(id));
+        if focused {
+            if keys::take_exact(&ctx, Modifiers::NONE, Key::Escape) {
+                cx.nav.push(NavRequest::Back);
+            }
+            keys::take_exact(&ctx, Modifiers::NONE, Key::Tab);
+            keys::take_exact(&ctx, Modifiers::SHIFT, Key::Tab);
+            let enter = keys::take_exact(&ctx, Modifiers::NONE, Key::Enter);
+            let down = keys::take_exact(&ctx, Modifiers::NONE, Key::ArrowDown);
+            if enter && !self.term.is_empty() {
+                let term = self.term.clone();
+                self.remember(&term);
+            }
+            if (enter || down) && self.enter_results(cx) {
+                ctx.memory_mut(|memory| memory.surrender_focus(id));
+            }
+        }
+        let side = layout::side(&ctx);
+        ui.add_space(layout::bar_room(&ctx) + PHONE_FIELD_TOP);
+        let rect = Rect::from_min_size(
+            pos2(ui.max_rect().left() + side, ui.cursor().top()),
+            vec2(ui.available_width() - 2. * side, PHONE_FIELD_H),
+        );
+        ui.allocate_rect(rect, Sense::hover());
+        let hint = tr!("search-field-hint");
+        let field::Searched { response, cleared } =
+            field::search(ui, id, rect, &mut self.text, &hint, &field::SEARCH_PHONE);
+        if cleared {
+            self.text.clear();
+            self.want_focus = true;
+        }
+        if std::mem::take(&mut self.want_focus) {
+            response.request_focus();
+            self.cursor.hide();
+        }
+        if response.changed() || cleared {
+            let term = self.text.trim().to_owned();
+            self.set_search_term(&term, cx);
+        }
+        ui.add_space(16.);
+    }
+
     /// Spotlight's page: the field, then what the term has found (or the recent searches and
     /// *Recently added* while it's empty).
     fn show_spotlight(&mut self, ui: &mut Ui, cx: &mut PageCx) {
@@ -510,7 +555,7 @@ impl SearchPage {
         }
 
         // Spotlight's bar floats over the page, and the field stays under it: the room is the
-        // page's, above the field (0 on a phone, whose top bar is a panel).
+        // page's, above the field.
         ui.add_space(layout::bar_room(ui.ctx()) + FIELD_TOP);
         let field = self.field(ui, cx);
         ui.add_space(26.);

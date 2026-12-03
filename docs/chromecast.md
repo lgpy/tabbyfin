@@ -148,7 +148,7 @@ The look below was settled with mockups.
   - **On the desktop** it floats over the bottom of every page: at most 640 wide, 68 tall and 24 up from the bottom, in a popup's frame with radius 18. In the light theme it has a `brand` hairline and a deeper shadow, so it stands off a pale page.
   - **The pages keep room for it**: while it shows, the shell's page panel has a bottom margin of the bar's height, lift and a gap, so a page's last row is never left under it.
   - **Its contents:** a 16:9 thumbnail, the episode's name (`sm`), and a `brand` cast mark beside *Series · on <TV>* (`xs`, muted). At the right end are the time and a pause button. The progress runs along its bottom edge in `brand` over `inset`.
-  - **On a phone** it's full width less 8 on each side, 64 tall, sitting just above the bottom bar. It names only the TV and has no time.
+  - **On a phone** it's full width less 8 on each side, 64 tall, sitting just above the dock. It names only the TV and has no time.
 
 ### Android
 

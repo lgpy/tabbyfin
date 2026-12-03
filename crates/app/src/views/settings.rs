@@ -30,8 +30,8 @@
 //! The page's search field filters it while it's on top: every row of every store by its
 //! section, label, description and key, leaving out the sections with nothing left; a menu entry
 //! leaves the search. On the desktop the field is the page's own, at the right of its title
-//! (Ctrl/Cmd+F focuses it, `Page::focus_search_field`); on a phone it's the top bar's search box
-//! (`Page::own_search`).
+//! (Ctrl/Cmd+F focuses it, `Page::focus_search_field`); on a phone it's at the top of the list and
+//! of what a search finds there, and Ctrl/Cmd+F or the top row's Search puts the keyboard in it.
 //!
 //! On the desktop (not `layout::Size::Compact`) the page is Spotlight's (`docs/DESIGN.md`): a
 //! brand wash behind the top, the title and the search field, the menu at the left with each
@@ -39,8 +39,8 @@
 //! block centred once the column is as wide as it gets.
 //!
 //! On a phone in portrait (`layout::Size::Compact`) the page is a list of the sections by
-//! store instead, each opening on a page of its own ([`Route::SettingsSection`]); the top bar's
-//! Search button still filters every row, the results replacing the list while there's a term.
+//! store instead, each opening on a page of its own ([`Route::SettingsSection`]); the field
+//! still filters every row, the results replacing the list while there's a term.
 //!
 //! The page isn't on the browse cursor: [`Page::scope`] is `None`, so egui's own focus handles
 //! Tab (the menu, then the sections' controls, scrolling each into view, then the search field),
@@ -1629,19 +1629,16 @@ impl Page for SettingsPage {
         Self::title_for(self.only)
     }
 
-    /// A section's own page has nothing to search but what it shows.
-    fn own_search(&self) -> Option<&str> {
-        self.only.is_none().then_some(self.search.text.as_str())
-    }
-
-    fn set_own_search(&mut self, text: &str) {
+    /// The tests' way to type into the field without a keyboard.
+    #[cfg(test)]
+    fn set_test_search(&mut self, text: &str) {
         self.search.text = text.to_owned();
     }
 
-    /// The desktop's page has its own search field, which Ctrl/Cmd+F puts the keyboard in; a
-    /// phone's has the top bar's box.
+    /// The page's own search field takes the keyboard (Ctrl/Cmd+F, the bar's Search): the list of
+    /// sections on a phone or the desktop's, and none on a section's own page.
     fn focus_search_field(&mut self, ctx: &egui::Context) -> bool {
-        if self.only.is_some() || self.compact {
+        if self.only.is_some() {
             return false;
         }
         self.want_field_focus = true;
@@ -1733,6 +1730,26 @@ impl SettingsPage {
     /// The search field: a pill 42 tall at the right of the title, with the search icon in it and
     /// a clear button while it has text. Esc clears it and gives the keyboard back.
     fn search_field(&mut self, ui: &mut Ui, rect: Rect, right: f32) {
+        let width = SEARCH_W.min((rect.width() - 2. * SPOT_SIDE - 220.).max(160.));
+        let pill = Rect::from_min_size(pos2(right - width, rect.top() + TITLE_Y + 4.), vec2(width, SEARCH_H));
+        let hint = tr!("shell-search-page", page = self.title().to_lowercase());
+        self.search_in(ui, pill, &hint);
+    }
+
+    /// A phone's search field, across the page above the sections: 44 tall, a pill, the search
+    /// icon in it and a clear button while it has text.
+    fn phone_search_field(&mut self, ui: &mut Ui) {
+        let pill = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 44.));
+        ui.allocate_rect(pill, Sense::hover());
+        let hint = tr!("shell-search-page", page = self.title().to_lowercase());
+        self.search_in(ui, pill, &hint);
+        ui.add_space(SPACE.lg);
+    }
+
+    /// The field drawn in `pill`, its keys read before it draws: Esc clears it and gives the
+    /// keyboard back. It takes the keyboard when `want_field_focus` asks (Ctrl/Cmd+F and the
+    /// bar's Search).
+    fn search_in(&mut self, ui: &mut Ui, pill: Rect, hint: &str) {
         let ctx = ui.ctx().clone();
         let id = field_id();
         if ctx.memory(|memory| memory.has_focus(id))
@@ -1741,11 +1758,8 @@ impl SettingsPage {
             self.search.text.clear();
             ctx.memory_mut(|memory| memory.surrender_focus(id));
         }
-        let width = SEARCH_W.min((rect.width() - 2. * SPOT_SIDE - 220.).max(160.));
-        let pill = Rect::from_min_size(pos2(right - width, rect.top() + TITLE_Y + 4.), vec2(width, SEARCH_H));
-        let hint = tr!("shell-search-page", page = self.title().to_lowercase());
         let field::Searched { response, cleared } =
-            field::search(ui, id, pill, &mut self.search.text, &hint, &field::SEARCH_INLINE);
+            field::search(ui, id, pill, &mut self.search.text, hint, &field::SEARCH_INLINE);
         if cleared {
             self.search.text.clear();
             self.want_field_focus = true;
@@ -1793,9 +1807,15 @@ impl SettingsPage {
             .show(ui, |ui| {
                 let side = crate::layout::side(ui.ctx()).min(PAGE_PADDING);
                 egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(side as i8, PAGE_PADDING as i8))
+                    .inner_margin(egui::Margin {
+                        left: side as i8,
+                        right: side as i8,
+                        top: (PAGE_PADDING + crate::layout::bar_room(ui.ctx())) as i8,
+                        bottom: PAGE_PADDING as i8,
+                    })
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
+                        self.phone_search_field(ui);
                         for (index, store) in Store::ALL.into_iter().enumerate() {
                             if index > 0 {
                                 ui.add_space(SECTION_GAP);
@@ -1841,9 +1861,9 @@ impl SettingsPage {
                 let pad = if spotlight.is_some() {
                     SPOT_TOP_PAD
                 } else {
-                    // Spotlight's bar floats over the page: a section's own page (or what a search
-                    // finds in it) gives the bar its room at the top, where the page's own scroll
-                    // takes it away. A phone's bar is a panel, and its room is 0.
+                    // Spotlight's bar and a phone's top row float over the page: a section's own
+                    // page (or what a search finds in it) gives the bar its room at the top,
+                    // where the page's own scroll takes it away.
                     PAGE_PADDING + crate::layout::bar_room(ui.ctx())
                 };
                 // A nested `vertical` Ui, not `with_layout` around the whole column: a frame's
@@ -1853,6 +1873,9 @@ impl SettingsPage {
                     ui.vertical(|ui| {
                         ui.set_width(column);
                         ui.add_space(pad);
+                        if spotlight.is_none() && self.only.is_none() {
+                            self.phone_search_field(ui);
+                        }
                         let starts = self.sections(ui, cx, pad, spotlight.is_some());
                         ui.add_space(PAGE_PADDING);
                         if searching {
@@ -1878,7 +1901,7 @@ impl SettingsPage {
             });
         // Spotlight's title, search field and menu stay put above and beside the column, so the
         // room the floating bar would give back as it slides away is never used: the column's
-        // scroll doesn't hide it. A phone's still does, its rows running up to the top bar.
+        // scroll doesn't hide it. A phone's still does, its rows running up to the top row.
         if spotlight.is_none() {
             backdrop::scroll_edge(ui, &area);
         }

@@ -16,7 +16,6 @@ pub mod frosted;
 pub mod hero;
 pub mod image;
 pub mod label;
-pub mod library_banner;
 pub mod list_row;
 pub mod mascot;
 pub mod media_row;

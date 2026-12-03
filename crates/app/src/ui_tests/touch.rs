@@ -3,7 +3,7 @@
 //! stacked header, and a long press opening a card's menu.
 
 use egui::accesskit::{Role, Toggled};
-use egui::{Event, Pos2, TouchDeviceId, TouchId, TouchPhase};
+use egui::{Event, MouseWheelSource, MouseWheelUnit, Pos2, TouchDeviceId, TouchId, TouchPhase, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable};
 use jellyfin::models::CollectionType;
@@ -69,7 +69,10 @@ fn phone_shell(server: &FixtureServer) -> Harness<'static, ShellRun> {
     };
     let mut harness = build_harness(PHONE, run, |ui, run| run.show(ui));
     crate::layout::set_touch(&harness.ctx, true);
-    harness.step();
+    // The frame slides in over the first frames; a test's first tap finds it in place.
+    for _ in 0..6 {
+        harness.step();
+    }
     harness
 }
 
@@ -115,12 +118,27 @@ fn tap(harness: &mut Harness<'static, ShellRun>, name: &str) {
     }
 }
 
-/// The bottom bar leads to its two places, each right above Home, and shows which is open; the
-/// top bar has Search, SyncPlay and the account, but no Settings, and Home leaves *My Media* to
-/// the bottom bar.
+/// A wheel over the page's middle, `delta` points down (negative scrolls down the page).
+fn wheel(harness: &mut Harness<'static, ShellRun>, delta: f32) {
+    let middle = harness.ctx.content_rect().center();
+    harness.hover_at(middle);
+    harness.step();
+    harness.input_mut().events.push(Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta: vec2(0., delta),
+        phase: TouchPhase::Move,
+        source: MouseWheelSource::Unknown,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.step();
+}
+
+/// The dock leads to the desktop bar's tabs (Home, each library view, Favorites), each right
+/// above Home, and shows which is open; the top row has Search, SyncPlay and the account, but no
+/// Settings, and Home leaves *My Media* to the tabs.
 #[test]
-fn the_bottom_bar_opens_its_places_above_home() {
-    let _config = config_dir("touch-bottom-bar");
+fn the_dock_opens_its_tabs_above_home() {
+    let _config = config_dir("touch-dock-tabs");
     let server = home_server();
     let mut harness = phone_shell(&server);
     step_until(&mut harness, "Home", |harness| {
@@ -130,41 +148,317 @@ fn the_bottom_bar_opens_its_places_above_home() {
         harness.query_by_label("My Media").is_none(),
         "no libraries shelf on a phone"
     );
+    for tab in ["Home", "Collections", "More", "Favorites"] {
+        harness.get_by_role_and_label(Role::Tab, tab);
+    }
     assert!(place_selected(&harness, "Home"));
     assert!(harness.query_by_role_and_label(Role::Tab, "Search").is_none());
     assert!(harness.query_by_role_and_label(Role::Tab, "Settings").is_none());
     assert!(
         harness.query_by_role_and_label(Role::Button, "Settings").is_none(),
-        "no Settings button in a phone's top bar"
+        "no Settings button in a phone's top row"
     );
     assert!(harness.query_by_role_and_label(Role::Button, "Search").is_some());
 
-    tap(&mut harness, "Libraries");
-    step_until(&mut harness, "the Libraries page", |harness| {
-        harness.query_by_role_and_label(Role::Button, "Movies").is_some()
+    tap(&mut harness, "Collections");
+    step_until(&mut harness, "the Collections library", |harness| {
+        harness.query_by_role_and_label(Role::ComboBox, "Sort").is_some()
     });
-    assert!(place_selected(&harness, "Libraries"));
+    assert!(place_selected(&harness, "Collections"));
     assert!(!place_selected(&harness, "Home"));
-
-    // A library opened from there is still under Libraries, and Libraries again goes back to
-    // the list.
-    harness.get_by_role_and_label(Role::Button, "Movies").click();
-    step_until(&mut harness, "the library", |harness| {
-        harness.query_by_label("Back").is_some()
-            && harness.query_by_label("Movies").is_some()
-            && harness.query_by_role_and_label(Role::Button, "Movies").is_none()
-    });
-    assert!(place_selected(&harness, "Libraries"));
-    tap(&mut harness, "Libraries");
-    step_until(&mut harness, "the list again", |harness| {
-        harness.query_by_role_and_label(Role::Button, "Movies").is_some()
-    });
 
     tap(&mut harness, "Home");
     assert!(place_selected(&harness, "Home"));
     assert!(
         harness.query_by_label("Back").is_none(),
         "Home is at the bottom of the stack"
+    );
+}
+
+/// Settings' search on a phone is the page's own field: typing filters the list, and Esc clears
+/// it while the field is still drawn.
+#[test]
+fn a_phones_settings_search_field_filters_the_list() {
+    let _config = config_dir("touch-settings-search");
+    let server = home_server();
+    let account = session(&server);
+    let label = format!(
+        "{} on {}",
+        account.user.name,
+        account
+            .server
+            .server_name
+            .as_deref()
+            .expect("the fixture names its server")
+    );
+    let mut harness = phone_shell(&server);
+    step_until(&mut harness, "Home", |harness| {
+        harness.query_by_label("Continue Watching").is_some()
+    });
+    harness.get_by_role_and_label(Role::Button, &label).click();
+    step_until(&mut harness, "the account menu", |harness| {
+        harness.query_by_label("Sign out").is_some()
+    });
+    harness.get_by_label("Settings").click();
+    step_until(&mut harness, "the sections", |harness| {
+        harness.query_by_role_and_label(Role::Button, "Playback").is_some()
+    });
+    assert_eq!(
+        harness.query_all_by_role(Role::TextInput).count(),
+        1,
+        "the list's own search field"
+    );
+    harness.get_by_role(Role::TextInput).click();
+    for _ in 0..3 {
+        harness.step();
+    }
+    harness.input_mut().events.push(Event::Text("playback".to_owned()));
+    step_until(&mut harness, "the filtered list", |harness| {
+        harness.query_by_role_and_label(Role::Button, "Appearance").is_none()
+    });
+    assert!(
+        harness
+            .query_all_by_label("Play the next episode automatically")
+            .next()
+            .is_some(),
+        "the matching section stays"
+    );
+    assert!(
+        harness.query_all_by_label("Theme").next().is_none(),
+        "the other sections are gone"
+    );
+    assert_eq!(
+        harness.query_all_by_role(Role::TextInput).count(),
+        1,
+        "the field stays over what it finds"
+    );
+}
+
+/// The soft keyboard takes the dock away (the page runs to the keyboard's top) but not the top
+/// row.
+#[test]
+fn the_soft_keyboard_hides_the_dock() {
+    let _config = config_dir("touch-keyboard-dock");
+    let server = home_server();
+    let mut harness = phone_shell(&server);
+    step_until(&mut harness, "Home", |harness| {
+        harness.query_by_label("Continue Watching").is_some()
+    });
+    harness.input_mut().safe_area_insets = Some(egui::SafeAreaInsets(egui::epaint::MarginF32 {
+        bottom: 220.,
+        ..Default::default()
+    }));
+    for _ in 0..4 {
+        harness.step();
+    }
+    assert!(
+        harness.query_by_role_and_label(Role::Tab, "Home").is_none(),
+        "the dock goes while the keyboard is up"
+    );
+    assert!(
+        harness.query_by_role_and_label(Role::Button, "Search").is_some(),
+        "the top row stays"
+    );
+}
+
+/// A page pushed from a library keeps that library's tab open, and Back goes to the library.
+#[test]
+fn the_open_tab_follows_a_pushed_page() {
+    let _config = config_dir("touch-dock-open-tab");
+    let server = home_server();
+    server.json("GET", "/Items/d265861eae31cee1d44b13adac305eac", "item_movie");
+    let mut harness = phone_shell(&server);
+    step_until(&mut harness, "Home", |harness| {
+        harness.query_by_label("Continue Watching").is_some()
+    });
+    tap(&mut harness, "Collections");
+    step_until(&mut harness, "the Collections grid", |harness| {
+        harness.query_by_label("2 items").is_some()
+    });
+    harness.get_by_role_and_label(Role::Button, "Test Movie (2024)").click();
+    step_until(&mut harness, "the film's page", |harness| {
+        harness.query_by_label("Back").is_some()
+            && harness
+                .query_by_role_and_label(Role::Button, "Test Movie (2024)")
+                .is_none()
+    });
+    assert!(place_selected(&harness, "Collections"), "the film is under Collections");
+    assert!(!place_selected(&harness, "Home"));
+
+    harness.get_by_label("Back").click();
+    step_until(&mut harness, "the grid again", |harness| {
+        harness.query_by_label("2 items").is_some()
+    });
+    assert!(place_selected(&harness, "Collections"));
+}
+
+/// A server with ten library views: the dock can't hold them all.
+fn many_libraries_server() -> (FixtureServer, Vec<String>) {
+    let server = FixtureServer::start();
+    let libs: Vec<String> = (1..=10).map(|index| format!("Library {index}")).collect();
+    let views = serde_json::json!({
+        "Items": libs.iter().enumerate().map(|(index, name)| serde_json::json!({
+            "Id": format!("library-{index}"),
+            "Name": name,
+            "Type": "CollectionFolder",
+            "CollectionType": "movies"
+        })).collect::<Vec<_>>(),
+        "TotalRecordCount": libs.len()
+    });
+    server.json_value("GET", "/UserViews", &views);
+    server.json_value(
+        "GET",
+        "/UserItems/Resume",
+        &serde_json::json!({ "Items": [], "TotalRecordCount": 0 }),
+    );
+    server.json_value(
+        "GET",
+        "/Shows/NextUp",
+        &serde_json::json!({ "Items": [], "TotalRecordCount": 0 }),
+    );
+    server.json_value(
+        "GET",
+        "/Items",
+        &serde_json::json!({ "Items": [], "TotalRecordCount": 0 }),
+    );
+    (server, libs)
+}
+
+/// Libraries that don't fit fold into *More*, whose menu opens their page.
+#[test]
+fn the_docks_overflow_folds_into_more() {
+    let _config = config_dir("touch-dock-more");
+    let (server, libs) = many_libraries_server();
+    let mut harness = phone_shell(&server);
+    step_until(&mut harness, "the dock", |harness| {
+        harness.query_by_role_and_label(Role::Tab, "Home").is_some()
+    });
+    let drawn: Vec<String> = harness
+        .query_all_by_role(Role::Tab)
+        .filter_map(|tab| tab.accesskit_node().label())
+        .collect();
+    assert!(drawn.contains(&"More".to_owned()), "{drawn:?}");
+    assert_eq!(drawn.last().map(String::as_str), Some("Favorites"));
+    let hidden: Vec<&String> = libs.iter().filter(|name| !drawn.contains(name)).collect();
+    assert!(!hidden.is_empty(), "some libraries folded away");
+
+    harness.get_by_role_and_label(Role::Tab, "More").click();
+    step_until(&mut harness, "the More menu", |harness| {
+        harness.query_by_label(hidden[0]).is_some()
+    });
+    harness.get_by_label(hidden[0]).click();
+    step_until(&mut harness, "the library's page", |harness| {
+        harness.query_by_role_and_label(Role::ComboBox, "Sort").is_some()
+    });
+}
+
+/// The top row and the dock slide away as the page scrolls down, and a scroll up brings them
+/// back.
+#[test]
+fn the_frame_hides_on_scroll_and_returns() {
+    let _config = config_dir("touch-frame-scroll");
+    let server = home_server();
+    let mut harness = phone_shell(&server);
+    step_until(&mut harness, "Home", |harness| {
+        harness.query_by_label("Continue Watching").is_some()
+    });
+    let shown = |harness: &Harness<'static, ShellRun>| {
+        harness
+            .query_by_role_and_label(Role::Button, "Search")
+            .is_some_and(|search| search.rect().top() >= 0.)
+            && harness
+                .query_by_role_and_label(Role::Tab, "Home")
+                .is_some_and(|home| home.rect().bottom() <= harness.ctx.content_rect().bottom())
+    };
+    assert!(shown(&harness), "the frame starts in the window");
+
+    for _ in 0..8 {
+        wheel(&mut harness, -220.);
+    }
+    step_until(&mut harness, "the frame away", |harness| {
+        harness.state().shell.as_ref().is_some_and(Shell::bar_hidden)
+    });
+    assert!(!shown(&harness), "the frame is away");
+
+    for _ in 0..8 {
+        wheel(&mut harness, 220.);
+    }
+    step_until(&mut harness, "the frame back", |harness| {
+        harness.state().shell.as_ref().is_some_and(|shell| !shell.bar_hidden())
+    });
+    step_until(&mut harness, "its buttons in place", shown);
+}
+
+/// Home's hero on a phone: Resume across the width with the time left in it, Details beside it
+/// as a round button, and the shelves under them.
+#[test]
+fn a_phones_home_hero_resumes_across_the_page() {
+    let _config = config_dir("touch-home-hero");
+    let server = FixtureServer::start();
+    let views: serde_json::Value = crate::ui_tests::fixture_json("user_views");
+    let movie = views["Items"]
+        .as_array()
+        .expect("views")
+        .iter()
+        .find(|view| view["CollectionType"] == "movies")
+        .cloned()
+        .expect("a movies library");
+    server.json_value(
+        "GET",
+        "/UserViews",
+        &serde_json::json!({ "Items": [movie], "TotalRecordCount": 1 }),
+    );
+    server.json_value(
+        "GET",
+        "/UserItems/Resume",
+        &serde_json::json!({ "Items": [], "TotalRecordCount": 0 }),
+    );
+    server.json_value(
+        "GET",
+        "/Shows/NextUp",
+        &serde_json::json!({ "Items": [], "TotalRecordCount": 0 }),
+    );
+    let mut film: serde_json::Value = crate::ui_tests::fixture_json("item_movie");
+    film["UserData"]["PlaybackPositionTicks"] = serde_json::json!(240_000_000i64);
+    film["UserData"]["PlayedPercentage"] = serde_json::json!(40.);
+    film["UserData"]["Played"] = serde_json::json!(false);
+    film["Overview"] = serde_json::json!("A film about a film, long enough to take a line.");
+    film["Genres"] = serde_json::json!(["Drama", "Thriller"]);
+    server.json_value(
+        "GET",
+        "/Items",
+        &serde_json::json!({ "Items": [film], "TotalRecordCount": 1 }),
+    );
+
+    let mut harness = phone_shell(&server);
+    step_until(&mut harness, "Home's hero", |harness| {
+        harness.query_by_role_and_label(Role::Button, "Resume").is_some()
+    });
+    step_until(&mut harness, "the shelves", |harness| {
+        harness.query_by_label_contains("Latest Movies").is_some()
+    });
+    let page = PHONE.x - 2. * 8.;
+    let resume = harness.get_by_role_and_label(Role::Button, "Resume").rect();
+    assert!((resume.height() - 48.).abs() < 1., "Resume 48 tall: {resume:?}");
+    let across = page - 2. * 16. - 60.;
+    assert!(
+        (resume.width() - across).abs() < 1.,
+        "Resume across the page less 60: {} and {across}",
+        resume.width()
+    );
+    let details = harness.get_by_role_and_label(Role::Button, "Details").rect();
+    assert!(
+        (details.width() - 48.).abs() < 1.,
+        "Details a 48 round button: {details:?}"
+    );
+    assert!((details.left() - resume.right()).abs() <= 12., "Details beside Resume");
+    assert!(
+        harness.query_by_label_contains("A film about a film").is_some(),
+        "the overview is under the band"
+    );
+    assert!(
+        harness.query_by_label_contains("Latest TV Shows").is_none(),
+        "no shows shelf on this server"
     );
 }
 
@@ -182,10 +476,13 @@ fn search_opens_from_the_top_bar() {
     let focused = harness.ctx.memory(|memory| memory.focused());
     assert_eq!(
         focused,
-        Some(egui::Id::unique("top_bar_search")),
-        "the box has the keyboard"
+        Some(crate::views::search::field_id()),
+        "the page's field has the keyboard"
     );
-    assert!(harness.query_by_label("Type in the search box to search.").is_some());
+    assert!(
+        harness.query_by_label("Type in the search box to search.").is_some(),
+        "the results page says what to do"
+    );
     assert!(harness.query_by_label("Back").is_some(), "Back closes the results");
 }
 
@@ -342,7 +639,7 @@ fn a_phones_season_page_asks_for_nothing_of_its_series() {
 }
 
 /// A phone's Settings is a page of ordinary controls: Up and Shift+Tab stay with egui, as they
-/// always did, since a phone has no floating bar for them to reach.
+/// always did, since a phone's frame is egui's own focus walk and not a bar the keyboard enters.
 #[test]
 fn a_phones_settings_keeps_up_and_shift_tab_for_egui() {
     let _config = config_dir("touch-settings-keys");

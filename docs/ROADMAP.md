@@ -45,7 +45,7 @@ Done: keyboard navigation everywhere, library sort and filters, favorites, cast 
 | 3.1 | **Playlist sharing and reordering** | P3 | S | Playlists are shared with everyone or no one; sharing with chosen users needs admin rights to list them. Entries move with buttons and keys, not by dragging. |
 | 3.2 | **Remote trailers** | P3 | S | Untested: the dev server won't take `RemoteTrailers` through an item update, so the dev data has none. |
 | 3.3 | **Other media types** | P3 | L | Music, Live TV, books and photos are out of v1 scope. Music would be first, since mpv already plays audio. |
-| 3.4 | **Spotlight on a phone** | P1 | L | The desktop is Spotlight's throughout (*Done* above). A phone in portrait (`layout::Size::Compact`) keeps the cozy layout: its bottom bar, the item page's card, Libraries and Settings' list. Its own Spotlight pass is open; `docs/DESIGN.md`'s *Spotlight* section says what it follows. |
+| 3.4 | **Spotlight on a phone** | P1 | L | The desktop is Spotlight's throughout (*Done* above). A phone in portrait (`layout::Size::Compact`) has Spotlight's frame (a floating top row and dock) and Home; its item pages, library, search, Favorites, person, Downloads and Settings are still the cozy layout and get their own passes. `docs/DESIGN.md` says what each follows. |
 
 ## 4. Accounts and settings
 

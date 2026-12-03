@@ -411,6 +411,89 @@ fn frosted_round_in(
         .on_hover_text(label)
 }
 
+/// A phone hero's main action: `width` × 48, `brand`, its icon and label centred together, a
+/// note at its right end (the time left) and, while `progress` is given, the watched share of
+/// it darkened from the left (black at 18 % in the dark theme, 24 % in the light): the progress
+/// is the button's own fill, with no separate bar. Clicks only; `ringed` draws a page cursor's
+/// ring.
+pub fn brand_wide(
+    ui: &mut Ui,
+    icon: MaterialIcon,
+    label: &str,
+    note: Option<&str>,
+    progress: Option<f32>,
+    width: f32,
+    ringed: bool,
+) -> Response {
+    let tokens = theme::tokens_of(ui);
+    let height = 48.;
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::CLICK);
+    let response = crate::layout::grow(ui, response, Sense::CLICK);
+    let from = motion::shapes_from(ui);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+    let fill = if response.hovered() {
+        tokens.brand_hover
+    } else {
+        tokens.brand
+    };
+    ui.painter().rect_filled(rect, tokens.radius_control, fill);
+    if let Some(fraction) = progress {
+        let mut done = rect;
+        done.set_width(rect.width() * fraction.clamp(0., 1.));
+        let radius = tokens.radius_control;
+        let corners = egui::CornerRadius {
+            nw: radius,
+            sw: radius,
+            ne: 0,
+            se: 0,
+        };
+        let shade = if tokens.dark {
+            Color32::from_black_alpha(46)
+        } else {
+            Color32::from_black_alpha(60)
+        };
+        ui.painter().rect_filled(done, corners, shade);
+    }
+    let label_w = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), text::font(ui, "base"), tokens.brand_foreground)
+        .size()
+        .x;
+    let note_w = note.map_or(0., |note| {
+        ui.painter()
+            .layout_no_wrap(note.to_owned(), text::font(ui, "xs"), tokens.brand_foreground)
+            .size()
+            .x
+            + 14.
+    });
+    let content = 30. + label_w;
+    let x = rect.center().x - (content + note_w) / 2. + 2.;
+    round_button::glyph(ui, pos2(x + 12., rect.center().y), icon, 24., tokens.brand_foreground);
+    ui.painter().text(
+        pos2(x + 30., rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        text::font(ui, "base"),
+        tokens.brand_foreground,
+    );
+    if let Some(note) = note {
+        ui.painter().text(
+            pos2(rect.right() - 16., rect.center().y),
+            egui::Align2::RIGHT_CENTER,
+            note,
+            text::font(ui, "xs"),
+            tokens.brand_foreground.gamma_multiply(0.8),
+        );
+    }
+    if ringed {
+        focus::ring(ui, rect, tokens.radius_control as f32, Place::Outside);
+    }
+    motion::sink(ui, from, &response);
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(label)
+}
+
 /// [`brand_icon_wide`] for a hero, over a picture: [`OVER_PICTURE`] tall, as wide as its icon and
 /// label need plus room for `note` at its right end (a resume point's "1h 2m left", in `xs` at
 /// 75 % of the label's colour). Clicks only; `ringed` draws a page cursor's ring.
