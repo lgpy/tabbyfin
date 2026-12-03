@@ -131,7 +131,7 @@ fn mockup_buttons_actions() {
 
 /// The buttons that aren't boxes
 /// `subtle` and `link` in the text flow, `text` enabled and disabled, and the page's icon
-/// actions: `brand_icon_wide` with the keyboard's ring, and `quiet_icon` off, on and ringed.
+/// actions: `brand_wide` with the keyboard's ring and its note, and `quiet_icon` off, on and ringed.
 #[test]
 fn mockup_buttons_misc() {
     Mockup::new("buttons.misc")
@@ -151,12 +151,20 @@ fn mockup_buttons_misc() {
                         shown(ui, "text", |ui| button::text(ui, "Clear filters", true));
                         shown(ui, "disabled", |ui| button::text(ui, "Clear filters", false));
                     });
-                    states(ui, "button::brand_icon_wide and button::quiet_icon", |ui| {
-                        shown(ui, "", |ui| {
-                            button::brand_icon_wide(ui, ICON_PLAY_ARROW, "Play", false, button::COZY_HEIGHT)
+                    states(ui, "button::brand_wide and button::quiet_icon", |ui| {
+                        shown(ui, "brand_wide: a phone page's Resume", |ui| {
+                            button::brand_wide(
+                                ui,
+                                ICON_PLAY_ARROW,
+                                "Resume",
+                                Some("1h 2m left"),
+                                Some(0.4),
+                                300.,
+                                false,
+                            )
                         });
                         shown(ui, "ringed", |ui| {
-                            button::brand_icon_wide(ui, ICON_PLAY_ARROW, "Play", true, button::COZY_HEIGHT);
+                            button::brand_wide(ui, ICON_PLAY_ARROW, "Resume", None, None, 300., true);
                         });
                         shown(ui, "", |ui| {
                             button::quiet_icon(ui, ICON_FAVORITE, "Favorite", None, 1., false);

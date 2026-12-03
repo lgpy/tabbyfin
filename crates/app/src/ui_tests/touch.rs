@@ -54,7 +54,6 @@ impl ShellRun {
             services,
             nav: &mut nav,
             render_state: None,
-            under_bar: None,
         };
         let shell = self.shell.get_or_insert_with(|| Shell::new(&mut cx));
         shell.show(ui, Vec::new(), &mut cx);
@@ -596,26 +595,19 @@ fn a_phones_account_menu_switches_between_saved_accounts() {
     assert!(switched, "Alice was picked to switch to");
 }
 
-/// A phone's season page asks for nothing of its series: its own episodes come with the page,
-/// and the series' picture and its seasons are Spotlight's.
+/// A phone's season page leads with its series, as Spotlight's does: the series' name, its
+/// seasons' shelf (that season open) and that season's next episode to play.
 #[test]
-fn a_phones_season_page_asks_for_nothing_of_its_series() {
+fn a_phones_season_page_leads_with_its_series_and_seasons() {
     let _config = ConfigDir::new("touch-season-requests");
     const SEASON: &str = "0173092548b085805d91ffea12e3fb36";
     let server = FixtureServer::start();
     let seasons: serde_json::Value = crate::ui_tests::fixture_json("seasons");
     let season = seasons["Items"][0].clone();
     server.json_value("GET", "/Items/0173092548b085805d91ffea12e3fb36", &season);
-    server.json_value(
-        "GET",
-        "/Shows/129db440ee6554a42e5d8f1350516bab/Episodes",
-        &crate::ui_tests::fixture_json::<serde_json::Value>("episodes"),
-    );
-    server.json_value(
-        "GET",
-        "/Items",
-        &crate::ui_tests::fixture_json::<serde_json::Value>("items_movies"),
-    );
+    server.json("GET", "/Items/129db440ee6554a42e5d8f1350516bab", "item_series");
+    server.json("GET", "/Shows/129db440ee6554a42e5d8f1350516bab/Seasons", "seasons");
+    server.json("GET", "/Shows/129db440ee6554a42e5d8f1350516bab/Episodes", "episodes");
     let mut ui = phone_page(
         &server,
         Route::Item {
@@ -623,19 +615,94 @@ fn a_phones_season_page_asks_for_nothing_of_its_series() {
             name: "Season 1".into(),
         },
     );
-    ui.step_until("the season's episodes", |harness| {
-        harness.query_by_label_contains("S01E01").is_some()
+    ui.step_until("the season's shelves", |harness| {
+        harness.query_by_label("Test Show").is_some()
+            && harness.query_by_role_and_label(Role::Button, "Season 2").is_some()
+            && harness.query_all_by_label_contains("S01E01").next().is_some()
     });
     assert_eq!(
         server.requests("GET", "/Items/129db440ee6554a42e5d8f1350516bab"),
-        0,
-        "the series itself isn't asked for"
+        1,
+        "the series itself is asked for, for its picture and facts"
     );
     assert_eq!(
         server.requests("GET", "/Shows/129db440ee6554a42e5d8f1350516bab/Seasons"),
-        0,
-        "nor its seasons"
+        1,
+        "and its seasons for the shelf"
     );
+    let harness = ui.harness();
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::Button, "Season 1")
+            .accesskit_node()
+            .toggled(),
+        Some(Toggled::True),
+        "the page's own season is open"
+    );
+    assert!(
+        harness.query_by_role_and_label(Role::Button, "Play S1:E2").is_some(),
+        "Play is the season's next episode"
+    );
+    assert!(
+        harness.query_by_label_contains("3 episodes").is_some(),
+        "the open season's facts"
+    );
+}
+
+/// A show's page shelves its seasons and the open season's episodes; the shelf starts at the
+/// next episode, and a tap on another season switches it in place.
+#[test]
+fn a_phones_show_shelves_its_seasons_and_the_next_episode_first() {
+    let _config = ConfigDir::new("touch-show-shelf");
+    let server = FixtureServer::start();
+    server.json("GET", "/Items/129db440ee6554a42e5d8f1350516bab", "item_series");
+    server.json("GET", "/Shows/129db440ee6554a42e5d8f1350516bab/Seasons", "seasons");
+    server.json("GET", "/Shows/129db440ee6554a42e5d8f1350516bab/Episodes", "episodes");
+    let mut ui = phone_page(
+        &server,
+        Route::Item {
+            id: "129db440ee6554a42e5d8f1350516bab".into(),
+            name: "Test Show".into(),
+        },
+    );
+    ui.step_until("the open season's episodes", |harness| {
+        harness.query_by_role_and_label(Role::Button, "Season 2").is_some()
+            && harness.query_all_by_label_contains("S01E02").next().is_some()
+    });
+    // The next episode (S01E02) is first: further left than the watched S01E01, and at the
+    // page's own edge, while its neighbours are scrolled past it.
+    let harness = ui.harness();
+    let next = harness
+        .get_by_role_and_label(Role::Button, "2. Test Show S01E02")
+        .rect();
+    let first = harness
+        .get_by_role_and_label(Role::Button, "1. Test Show S01E01")
+        .rect();
+    assert!(
+        first.left() < next.left(),
+        "the next episode is scrolled first: {next:?}, {first:?}"
+    );
+    assert!(
+        (next.left() - (8. + 16.)).abs() < 2.,
+        "the next episode at the page's left: {next:?}"
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Play 2. Test Show S01E02")
+            .is_some(),
+        "the next episode carries the play disc"
+    );
+
+    // Another season switches the shelf in place.
+    harness.get_by_role_and_label(Role::Button, "Season 2").click();
+    ui.step_until("Season 2 open", |harness| {
+        harness
+            .get_by_role_and_label(Role::Button, "Season 2")
+            .accesskit_node()
+            .toggled()
+            == Some(Toggled::True)
+    });
+    assert!(ui.state().nav.is_empty(), "the season opens in place");
 }
 
 /// A phone's Settings is a page of ordinary controls: Up and Shift+Tab stay with egui, as they
@@ -946,31 +1013,195 @@ fn movie_page(server: &FixtureServer) -> PageHarness {
     )
 }
 
-/// An item page on a phone is laid out like a card: the title centred under the poster, Play
-/// as wide as the page, and the other actions as round buttons named under them.
+/// An item page on a phone is Spotlight's: Resume (or Play) across the page less the More button
+/// and the gap before it, More as a 44 round button, and no other action on the page itself.
 #[test]
-fn a_phones_item_header_is_centred() {
+fn a_phones_item_page_has_resume_and_more() {
     let _config = ConfigDir::new("touch-item");
     let server = FixtureServer::start();
     server.json("GET", "/Items/d265861eae31cee1d44b13adac305eac", "item_movie");
     let mut ui = movie_page(&server);
     ui.step_until("the item", |harness| harness.query_by_label("More").is_some());
     let play = ui.harness().get_by_label_contains("Play").rect();
-    // The page's 16 either side, inside the harness's own 8.
+    // The page's 16 either side, inside the harness's own 8, less More and the 14 before it.
     let across = PHONE.x - 2. * 8. - 2. * 16.;
     assert!(
-        (play.width() - across).abs() < 1.,
-        "Play across the page, not {}",
+        (play.width() - (across - 58.)).abs() < 1.,
+        "Play across the page less More, not {}",
         play.width()
     );
-    let middle = PHONE.x / 2.;
-    let title = ui.harness().get_by_label("Test Movie (2024)").rect();
-    assert!((title.center().x - middle).abs() < 2., "the title centred");
-    for name in ["Watched", "Favorite", "More"] {
-        let action = ui.harness().get_by_role_and_label(Role::Button, name).rect();
-        assert!(action.top() > play.bottom(), "{name} under Play");
-        assert!(action.width() >= crate::layout::TARGET, "{name} a finger wide");
+    let more = ui.harness().get_by_role_and_label(Role::Button, "More").rect();
+    // The drawn circle is 44; its hit area is a finger's 48.
+    assert!((more.width() - 48.).abs() < 1., "More a 44 round button: {more:?}");
+    assert!(
+        (more.center().x - (PHONE.x - 8. - 16. - 22.)).abs() < 2.,
+        "More's centre 22 in from the page's right edge: {more:?}"
+    );
+    // The page's only actions: everything else is in More's sheet.
+    for name in ["Watched", "Favorite", "From start", "Download", "Shuffle"] {
+        assert!(
+            ui.harness().query_by_role_and_label(Role::Button, name).is_none(),
+            "{name} is in the sheet, not on the page"
+        );
     }
+    // The words are left-aligned at the page's 16, not centred under a poster.
+    let title = ui.harness().get_by_label("Test Movie (2024)").rect();
+    assert!(
+        (title.left() - (8. + 16.)).abs() < 2.,
+        "the title at the page's left: {title:?}"
+    );
+}
+
+/// Resume plays the item the page shows.
+#[test]
+fn a_phones_resume_plays_the_item() {
+    let _config = ConfigDir::new("touch-item-play");
+    let server = FixtureServer::start();
+    server.json("GET", "/Items/d265861eae31cee1d44b13adac305eac", "item_movie");
+    let mut ui = movie_page(&server);
+    ui.step_until("the item's Resume", |harness| {
+        harness.query_by_role_and_label(Role::Button, "Play").is_some()
+    });
+    ui.harness().get_by_role_and_label(Role::Button, "Play").click();
+    ui.step_until("the negotiation", |_| {
+        server.requests("POST", "/Items/d265861eae31cee1d44b13adac305eac/PlaybackInfo") == 1
+    });
+}
+
+/// A movie part watched, with a trailer, for its sheet: Resume on the page and everything else in
+/// More.
+fn resumable_movie_server() -> FixtureServer {
+    let server = FixtureServer::start();
+    let mut movie: serde_json::Value = crate::ui_tests::fixture_json("item_movie");
+    movie["LocalTrailerCount"] = serde_json::json!(1);
+    movie["UserData"]["PlaybackPositionTicks"] = serde_json::json!(60_000_000i64);
+    movie["UserData"]["Played"] = serde_json::json!(false);
+    movie["UserData"]["IsFavorite"] = serde_json::json!(false);
+    server.json_value("GET", "/Items/d265861eae31cee1d44b13adac305eac", &movie);
+    server
+}
+
+/// More opens the sheet with every action the page left out, in its three groups; a row that
+/// toggles says its state, and the one picked is carried out on the server.
+#[test]
+fn a_phones_more_sheet_carries_the_items_actions() {
+    let _config = ConfigDir::new("touch-item-sheet");
+    let server = resumable_movie_server();
+    server.status("POST", "/UserPlayedItems/d265861eae31cee1d44b13adac305eac", 204);
+    let mut ui = movie_page(&server);
+    ui.step_until("the page's Resume", |harness| {
+        harness.query_by_label("Resume").is_some()
+    });
+    ui.harness().get_by_role_and_label(Role::Button, "More").click();
+    ui.step_until("the sheet", |harness| harness.query_by_label("Mark watched").is_some());
+    // Let the sheet finish rising: its rows reach the bottom edge once it has.
+    for _ in 0..6 {
+        ui.step();
+    }
+    for name in [
+        "From start",
+        "Trailer",
+        "Mark watched",
+        "Add to favorites",
+        "Add to playlist",
+        "Download",
+        "Sync subtitles",
+        "Media info",
+    ] {
+        assert!(ui.harness().query_by_label(name).is_some(), "{name} is in the sheet");
+    }
+    // The sheet sits at the bottom of the screen, over the dimmed page, its last row in the
+    // lower part of the window (above the gesture room the harness keeps).
+    let media = ui.harness().get_by_label("Media info").rect();
+    assert!(
+        media.bottom() <= PHONE.y && media.bottom() > PHONE.y - 200.,
+        "the sheet at the bottom: {media:?}"
+    );
+
+    ui.harness().get_by_label("Mark watched").click();
+    ui.step_until("the mark on the server", |_| {
+        server.requests("POST", "/UserPlayedItems/d265861eae31cee1d44b13adac305eac") == 1
+    });
+    ui.step_until("the sheet closed", |harness| {
+        harness.query_by_label("Mark watched").is_none()
+    });
+
+    // And a favorite from the same sheet.
+    ui.harness().get_by_role_and_label(Role::Button, "More").click();
+    ui.step_until("the sheet again", |harness| {
+        harness.query_by_label("Add to favorites").is_some()
+    });
+    ui.harness().get_by_label("Add to favorites").click();
+    ui.step_until("the favorite on the server", |_| {
+        server.requests("POST", "/UserFavoriteItems/d265861eae31cee1d44b13adac305eac") == 1
+    });
+}
+
+/// A movie already favorite and watched: the sheet's toggles say what they would turn off.
+#[test]
+fn a_phones_sheet_names_its_toggles_state() {
+    let _config = ConfigDir::new("touch-item-sheet-state");
+    let server = FixtureServer::start();
+    let mut movie: serde_json::Value = crate::ui_tests::fixture_json("item_movie");
+    movie["UserData"]["IsFavorite"] = serde_json::json!(true);
+    movie["UserData"]["Played"] = serde_json::json!(true);
+    server.json_value("GET", "/Items/d265861eae31cee1d44b13adac305eac", &movie);
+    let mut ui = movie_page(&server);
+    ui.step_until("the page", |harness| harness.query_by_label("More").is_some());
+    ui.harness().get_by_role_and_label(Role::Button, "More").click();
+    ui.step_until("the sheet", |harness| {
+        harness.query_by_label("Mark unwatched").is_some()
+    });
+    assert!(ui.harness().query_by_label("Remove from favorites").is_some());
+    assert_eq!(
+        ui.harness()
+            .get_by_role_and_label(Role::Button, "Mark unwatched")
+            .accesskit_node()
+            .toggled(),
+        Some(Toggled::True)
+    );
+}
+
+/// The item's versions: the sheet's last group lists them, the page's version checked, and a
+/// pick changes what the page plays next time.
+#[test]
+fn a_phones_versions_are_a_group_in_the_sheet() {
+    let _config = ConfigDir::new("touch-item-versions-sheet");
+    let server = FixtureServer::start();
+    let movie: serde_json::Value = crate::ui_tests::fixture_json("item_movie");
+    server.json_value("GET", "/Items/d265861eae31cee1d44b13adac305eac", &movie);
+    let mut ui = movie_page(&server);
+    ui.step_until("the page", |harness| harness.query_by_label("More").is_some());
+    ui.harness().get_by_role_and_label(Role::Button, "More").click();
+    ui.step_until("the versions", |harness| harness.query_by_label("4K HEVC").is_some());
+    for name in ["1080p", "720p", "4K HEVC"] {
+        assert!(ui.harness().query_by_label(name).is_some(), "{name} is a version row");
+    }
+    assert_eq!(
+        ui.harness()
+            .get_by_role_and_label(Role::Button, "4K HEVC")
+            .accesskit_node()
+            .toggled(),
+        Some(Toggled::False)
+    );
+    // The sheet fits its rows; the last version's row is in reach without a scroll.
+    ui.harness().get_by_label("4K HEVC").click();
+    ui.step_until("the sheet closed", |harness| {
+        harness.query_by_label("4K HEVC").is_none()
+    });
+    // The page now plays the version picked: the picker is in the sheet, so the item's Play
+    // asks the server about that source.
+    ui.harness().get_by_role_and_label(Role::Button, "Play").click();
+    ui.step_until("the negotiation", |_| {
+        server.requests("POST", "/Items/d265861eae31cee1d44b13adac305eac/PlaybackInfo") == 1
+    });
+    let bodies = server.bodies("POST", "/Items/d265861eae31cee1d44b13adac305eac/PlaybackInfo");
+    assert!(
+        bodies
+            .iter()
+            .any(|body| body["MediaSourceId"] == serde_json::json!("206bafb9b9f224c11c729f57b93f7f08")),
+        "the version picked in the sheet is the one played: {bodies:?}"
+    );
 }
 
 /// A long synopsis shows its first lines with *More*, which opens the rest and becomes *Less*.
@@ -992,6 +1223,32 @@ fn a_phones_synopsis_opens_with_more() {
     });
     let open = ui.harness().get_by_label_contains("A long synopsis").rect().height();
     assert!(open > closed * 1.5, "the synopsis grew from {closed} to {open}");
+}
+
+/// An episode's own page names the episode in its Play (or Resume): the page is about that
+/// episode, not its season.
+#[test]
+fn a_phones_episode_page_names_the_episode() {
+    let _config = ConfigDir::new("touch-episode-label");
+    const EPISODE: &str = "e51152973c703b1f990b1a3e339280c8";
+    let server = FixtureServer::start();
+    let episodes: serde_json::Value = crate::ui_tests::fixture_json("episodes");
+    let episode = episodes["Items"]
+        .as_array()
+        .and_then(|items| items.iter().find(|item| item["Id"] == EPISODE))
+        .expect("the episode")
+        .clone();
+    server.json_value("GET", "/Items/e51152973c703b1f990b1a3e339280c8", &episode);
+    let mut ui = phone_page(
+        &server,
+        Route::Item {
+            id: EPISODE.into(),
+            name: "Test Show S01E02".into(),
+        },
+    );
+    ui.step_until("the episode's Play", |harness| {
+        harness.query_by_label("Play S1:E2").is_some()
+    });
 }
 
 /// A phone's series has its seasons on a shelf, the next episode's season open from the start
@@ -1154,7 +1411,6 @@ impl PlayerRun {
             services,
             nav: &mut nav,
             render_state: None,
-            under_bar: None,
         };
         let presses = std::mem::take(&mut self.keys);
         let player = self.player.get_or_insert_with(crate::views::player::PlayerPage::new);

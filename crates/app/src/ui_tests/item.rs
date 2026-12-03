@@ -1103,11 +1103,10 @@ fn an_empty_season_says_no_episodes_rather_than_its_stale_count() {
     assert!(!facts.contains("to watch"), "{facts}");
 }
 
-/// A season's page opened in a phone's layout loads no series (the phone leads with the season
-/// itself); turned to a desktop's, it asks for them again, so Spotlight's page leads with the
-/// series' name and its seasons.
+/// A season's page leads with its series on both layouts: its name and its seasons' shelf are
+/// the same whether the window is a phone's or a desktop's.
 #[test]
-fn a_seasons_page_turned_to_a_desktop_asks_for_its_series() {
+fn a_seasons_page_leads_with_its_series_on_both_layouts() {
     const SEASON: &str = "0173092548b085805d91ffea12e3fb36";
     let _config = ConfigDir::new("item-season-rotate");
     let server = series_server();
@@ -1123,18 +1122,17 @@ fn a_seasons_page_turned_to_a_desktop_asks_for_its_series() {
             cx,
         )
     });
-    ui.step_until("the season's episodes", |harness| {
-        harness.query_all_by_label_contains("S01E02").next().is_some()
+    ui.step_until("the season's shelf", |harness| {
+        harness.query_by_role_and_label(Role::Button, "Season 2").is_some()
     });
     assert!(
-        ui.harness().query_by_role_and_label(Role::Button, "Season 2").is_none(),
-        "a phone's season page asks for no series, so it has no season line"
+        ui.harness().query_by_label("Test Show").is_some(),
+        "a phone's season page leads with its series too"
     );
 
     crate::layout::set_touch(&ui.harness().ctx, false);
     ui.step();
-    // The series' seasons, the line under Spotlight's hero, only come with the series.
-    ui.step_until("the series' season line", |harness| {
+    ui.step_until("the season line", |harness| {
         harness.query_by_role_and_label(Role::Button, "Season 2").is_some()
     });
     assert!(

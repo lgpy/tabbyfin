@@ -60,7 +60,6 @@ impl ShellRun {
             services,
             nav: &mut nav,
             render_state: None,
-            under_bar: None,
         };
         let shell = self.shell.get_or_insert_with(|| Shell::new(&mut cx));
         let presses = std::mem::take(&mut self.keys);
@@ -1137,7 +1136,6 @@ fn a_persons_page_follows_the_layout_the_window_has() {
             services,
             nav: &mut nav,
             render_state: None,
-            under_bar: None,
         };
         run.shell.as_mut().expect("the shell").push_for_test(
             Route::Person {
@@ -1168,10 +1166,10 @@ fn a_persons_page_follows_the_layout_the_window_has() {
     });
 }
 
-/// A season picked on a season's page stays there for the desktop; a phone in portrait shows the
-/// page's own season again, as it always has.
+/// A season picked on a season's page stays open when the window turns from a desktop's to a
+/// phone's: the page is a browser of its series' seasons on both layouts.
 #[test]
-fn a_seasons_page_shows_its_own_season_in_portrait() {
+fn a_seasons_page_keeps_the_season_picked_across_layouts() {
     let _config = config_dir("shell-rotate-season");
     const SEASON_1: &str = "0173092548b085805d91ffea12e3fb36";
     const SEASON_2: &str = "4a64cab37fa47954742340981c2d7064";
@@ -1226,7 +1224,6 @@ fn a_seasons_page_shows_its_own_season_in_portrait() {
             services,
             nav: &mut nav,
             render_state: None,
-            under_bar: None,
         };
         run.shell.as_mut().expect("the shell").push_for_test(
             Route::Item {
@@ -1244,14 +1241,15 @@ fn a_seasons_page_shows_its_own_season_in_portrait() {
         harness.query_by_label_contains("S02E01").is_some()
     });
 
-    // A phone in portrait shows the page's own season, as it always has.
+    // A phone in portrait lays the same page out as its own: the season chosen stays open, since
+    // the page is a browser of its series' seasons on both layouts.
     bar.harness.set_size(egui::vec2(369., 760.));
-    bar.step_until("the page's own episodes", |harness| {
-        harness.query_by_label_contains("S01E01").is_some()
+    bar.step_until("the chosen season's episodes", |harness| {
+        harness.query_by_label_contains("S02E01").is_some()
     });
     assert!(
-        bar.harness.query_by_label_contains("S02E01").is_none(),
-        "the sibling season's episodes aren't a phone page's own"
+        bar.harness.query_by_label_contains("S01E01").is_none(),
+        "the page still shows the season picked, not its own"
     );
 }
 

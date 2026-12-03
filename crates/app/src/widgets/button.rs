@@ -1,8 +1,8 @@
 //! A button's contents with a material icon before the label: the SyncPlay panel's toggles. And
 //! the app's own buttons: [`brand`] for a screen's main action (or
 //! [`danger`] when it deletes something), [`quiet`] for the ones beside it, [`text`] for a small
-//! written-out action in a row of controls, and [`brand_icon_wide`] and [`quiet_icon`] for a page's row
-//! of actions (the item page's).
+//! written-out action in a row of controls, and [`brand_wide`] and [`quiet_icon`] for a page's row
+//! of actions (a phone item page's).
 
 use egui::accesskit::Role;
 use egui::text::LayoutJob;
@@ -157,43 +157,8 @@ fn add(ui: &mut Ui, button: Button<'_>, state: State, color: Color32) -> Respons
     .inner
 }
 
-/// The icon's size on [`brand_icon_wide`] and [`quiet_icon`].
+/// The icon's size on [`quiet_icon`].
 pub const ICON_SIZE: f32 = 22.;
-/// [`brand_icon_wide`]'s room each side of its icon and label.
-const ICON_PADDING: f32 = 18.;
-
-/// [`brand`] with `icon` before `label`, at least `width` wide with its content centred, for a
-/// main action on a page rather than a panel: a phone's item page has Play across the page.
-/// Clicks only: the page's keys are its own, so `ringed` draws the keyboard's ring while its
-/// cursor is on it.
-pub fn brand_icon_wide(ui: &mut Ui, icon: MaterialIcon, label: &str, ringed: bool, width: f32) -> Response {
-    let tokens = theme::tokens_of(ui);
-    let content = icon_text(icon, ICON_SIZE, label, text::font(ui, "base"), tokens.brand_foreground);
-    let from = motion::shapes_from(ui);
-    let response = ui
-        .scope(|ui| {
-            let widgets = &mut ui.visuals_mut().widgets;
-            for visuals in [&mut widgets.inactive, &mut widgets.hovered, &mut widgets.active] {
-                visuals.weak_bg_fill = tokens.brand;
-                visuals.bg_stroke = Stroke::NONE;
-            }
-            widgets.hovered.weak_bg_fill = tokens.brand_hover;
-            widgets.active.weak_bg_fill = tokens.brand_hover;
-            ui.spacing_mut().button_padding.x = ICON_PADDING;
-            ui.add(
-                Button::new(content)
-                    .corner_radius(tokens.radius_control)
-                    .sense(egui::Sense::CLICK)
-                    .min_size(vec2(width, COZY_HEIGHT)),
-            )
-        })
-        .inner;
-    if ringed {
-        focus::ring(ui, response.rect, tokens.radius_control as f32, Place::Outside);
-    }
-    motion::sink(ui, from, &response);
-    response
-}
 
 /// A [`quiet`] square holding an icon, [`COZY_HEIGHT`] across: outlined on the surface, the
 /// icon in `ink_muted` (`ink` under the pointer). `on` makes it a toggle, which while on is

@@ -41,7 +41,8 @@ fn shape(ui: &Ui, rect: Rect, fill: Color32, stroke: Stroke) {
 }
 
 /// How wide [`tag`] draws `name`, so a wrapping row can start a new line before a pill that
-/// wouldn't fit.
+/// wouldn't fit. The gallery draws tags; no page carries them since the item page's line went.
+#[cfg(test)]
 pub fn tag_width(ui: &Ui, name: &str) -> f32 {
     text_width(ui, name) + 2. * TAG_PAD_X
 }
@@ -61,6 +62,7 @@ fn text_width(ui: &Ui, name: &str) -> f32 {
 }
 
 /// A tag: `inset`, a 1 pt `surface_border` outline, its text `xs` in `ink_muted`.
+#[cfg(test)]
 pub fn tag(ui: &mut Ui, name: &str) -> Response {
     let tokens = theme::tokens_of(ui);
     let font = text::font(ui, "xs");

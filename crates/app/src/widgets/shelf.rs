@@ -48,6 +48,37 @@ const ARROW_ICON: f32 = 20.;
 /// How far a drag on the row moves before it's the row's or the page's.
 const DRAG_LOCK: f32 = 8.;
 
+/// A row of cards that scrolls sideways without a title, for a page whose row names itself
+/// elsewhere (a show's posters, then the open season's name). `gap` is between cards and
+/// `padding` inside the row, so a card can scroll to the window's edge. Returns the row's
+/// rectangle.
+pub fn row(ui: &mut Ui, id: impl Hash + std::fmt::Debug, gap: f32, padding: f32, cards: impl FnOnce(&mut Ui)) -> Rect {
+    let top = ui.cursor().min;
+    let id = ui.make_persistent_id(id);
+    let area = ScrollArea::horizontal()
+        .id_salt(id)
+        .auto_shrink([false, true])
+        .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
+        .scroll_source(ScrollSource {
+            drag: DragScroll::Always,
+            mouse_wheel: false,
+            scroll_bar: false,
+        })
+        .on_drag_cursor(egui::CursorIcon::Grabbing);
+    area.show(ui, |ui| {
+        egui::Frame::NONE
+            .inner_margin(egui::Margin::symmetric(padding as i8, 0))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    cards(ui);
+                });
+            });
+    });
+    ui.add_space(BOTTOM_PADDING);
+    Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), ui.min_rect().bottom()))
+}
+
 /// A titled row of cards, with the space between its cards and under its title given (Home's
 /// shelves are wider apart than the item pages'), inset `padding` from the page's edges. Returns
 /// the row's rectangle, for a page that scrolls its shelves into view as the keyboard cursor

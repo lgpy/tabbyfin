@@ -72,7 +72,7 @@ use crate::theme::{self, over_video, text};
 use crate::toasts::{Toast, ToastAction};
 use crate::update::{self, Update};
 use crate::views::casting::{self, CastEntry, GroupAction, StopCastFirst};
-use crate::views::{self, Page, PageCx, UnderBar, dialogs, player};
+use crate::views::{self, Page, PageCx, dialogs, player};
 use crate::widgets::avatar;
 use crate::widgets::avatar_row::{self, AvatarRow};
 use crate::widgets::button::{self, Focus, State};
@@ -652,18 +652,6 @@ impl Shell {
                 slide,
                 egui::emath::easing::cubic_out,
             );
-            // Between the backdrop and the bar's contents: where a page paints what runs up
-            // behind the bar (its picture, and a wash for the bar over it). The bar's rectangle
-            // is only known once it's laid out.
-            let mut under_bar = UnderBar::reserve(ui.painter());
-            under_bar.bar = Rect::from_min_size(
-                ui.max_rect().min,
-                vec2(
-                    ui.max_rect().width(),
-                    if compact { layout::PHONE_TOP_H } else { FLOATING_H },
-                ),
-            );
-            cx.under_bar = Some(under_bar);
             // While the now-casting bar floats over the page, the page keeps room under its last
             // row for it, so nothing is left covered at the end of its scroll. A phone's page
             // also keeps room for the dock at its end. The page's own bottom padding comes on
@@ -762,10 +750,8 @@ impl Shell {
                     ui.ctx().request_repaint();
                 }
             });
-            cx.under_bar = None;
             // The bar goes over the page, in a layer of its own: drawn here so it is over
-            // everything the page painted, including what it put in the under-bar slot. A
-            // phone's top row and dock float the same way.
+            // everything the page painted. A phone's top row and dock float the same way.
             if compact {
                 self.phone_frame(ui, shown, cx);
             } else {
@@ -3142,9 +3128,10 @@ mod tests {
 
     use super::{
         BarItem, HidingBar, Highlight, MenuEntry, TabFit, bar_items, bar_step, highlight_step, move_target,
-        resolve_highlight, syncplay_entries, take_horizontal_keys,
+        resolve_highlight, syncplay_entries, tab_icon, take_horizontal_keys,
     };
     use crate::layout::PageScroll;
+    use crate::nav::Route;
 
     /// A bar whose four tabs all fit: Home, two libraries, Favorites.
     const ALL: TabFit = TabFit { shown: 2, more: false };
@@ -3159,6 +3146,37 @@ mod tests {
             at_end: false,
             max: 2000.,
         })
+    }
+
+    /// The captured views are library routes, each with its kind, so the dock's tabs carry
+    /// their own icons: Movies a clapperboard, Shows a television, and so on. (A mockup that
+    /// served views without their `Type` made them item routes, and their tabs all fell back to
+    /// the same video-library glyph; a real `/UserViews` answer names every view's type.)
+    #[test]
+    fn the_library_tabs_carry_their_own_icons() {
+        let views: serde_json::Value = crate::ui_tests::fixture_json("user_views");
+        let routes: Vec<Route> = views["Items"]
+            .as_array()
+            .expect("the views")
+            .iter()
+            .map(|view| {
+                let item: jellyfin::models::BaseItemDto = serde_json::from_value(view.clone()).expect("a view");
+                Route::for_item(&item)
+            })
+            .collect();
+        assert!(
+            routes.iter().all(|route| matches!(
+                route,
+                Route::Library {
+                    collection_type: Some(_),
+                    ..
+                }
+            )),
+            "every view is a library with its kind: {routes:?}"
+        );
+        let icons: Vec<&str> = routes.iter().map(|route| tab_icon(route).codepoint).collect();
+        let distinct: std::collections::HashSet<&str> = icons.iter().copied().collect();
+        assert_eq!(distinct.len(), icons.len(), "each library has its own icon: {icons:?}");
     }
 
     #[test]

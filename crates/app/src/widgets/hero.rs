@@ -22,6 +22,7 @@ use egui::{
     Align, Align2, Color32, FontId, Layout, Pos2, Rect, Response, Sense, TextFormat, Ui, UiBuilder, pos2, vec2,
 };
 use egui_material_icons::icons::ICON_STAR;
+use jellyfin::ImageRequest;
 use jellyfin::Ticks;
 use jellyfin::models::{BaseItemDto, BaseItemKind, ImageType};
 
@@ -125,6 +126,10 @@ pub struct Hero<'a> {
     turning: Option<(&'a BaseItemDto, f64)>,
     /// A phone's hero: the side margin its words and actions keep. `None` for Spotlight's.
     phone: Option<f32>,
+    /// How far a phone hero's words start above the band's bottom.
+    phone_overlap: f32,
+    /// The picture over a hero where it isn't the item's backdrop: an episode's still.
+    art: Option<ImageRequest>,
 }
 
 /// A hero drawn on a page: its rectangle (all of it, past the flow when the next row rises into
@@ -158,6 +163,8 @@ impl<'a> Hero<'a> {
             actions_at: None,
             turning: None,
             phone: None,
+            phone_overlap: PHONE_WORDS_OVERLAP,
+            art: None,
         }
     }
 
@@ -166,6 +173,18 @@ impl<'a> Hero<'a> {
     /// the actions; [`phone_bars`] goes under them, centred.
     pub fn phone(mut self, side: f32) -> Self {
         self.phone = Some(side);
+        self
+    }
+
+    /// How far a phone hero's words start above the band's bottom: Home's 50, an item page's 70.
+    pub fn phone_overlap(mut self, overlap: f32) -> Self {
+        self.phone_overlap = overlap;
+        self
+    }
+
+    /// The picture over the hero where it isn't the item's backdrop: an episode's still.
+    pub fn art(mut self, request: ImageRequest) -> Self {
+        self.art = Some(request);
         self
     }
 
@@ -292,9 +311,10 @@ impl<'a> Hero<'a> {
         let turning = self
             .turning
             .filter(|(_, since)| theme::animations(&ctx) && now - since < motion::CROSSFADE);
-        ui.painter().extend(backdrop_of(ui, images, rect, art));
+        ui.painter()
+            .extend(backdrop_of(ui, images, rect, art, self.art.as_ref()));
         if let Some((from, since)) = turning {
-            let old = backdrop_of(ui, images, rect, from);
+            let old = backdrop_of(ui, images, rect, from, None);
             let mut painter = ui.painter().clone();
             painter.multiply_opacity(1. - motion::moved(since, now, motion::CROSSFADE));
             painter.extend(old);
@@ -449,12 +469,13 @@ impl<'a> Hero<'a> {
         let start = ui.cursor().min;
         let band = Rect::from_min_size(start, vec2(width, PHONE_BAND_H));
         let art = self.picture.unwrap_or(self.item);
-        ui.painter().extend(backdrop_of(ui, images, band, art));
+        ui.painter()
+            .extend(backdrop_of(ui, images, band, art, self.art.as_ref()));
         let turning = self
             .turning
             .filter(|(_, since)| theme::animations(&ctx) && now - since < motion::CROSSFADE);
         if let Some((from, since)) = turning {
-            let old = backdrop_of(ui, images, band, from);
+            let old = backdrop_of(ui, images, band, from, None);
             let mut painter = ui.painter().clone();
             painter.multiply_opacity(1. - motion::moved(since, now, motion::CROSSFADE));
             painter.extend(old);
@@ -476,7 +497,7 @@ impl<'a> Hero<'a> {
         let left = start.x + side;
         let words_w = (width - 2. * side).max(1.);
         let (_, bottom) = motion::faded(ui, words_alpha, |ui| {
-            let mut y = ui.cursor().min.y - PHONE_WORDS_OVERLAP + lift;
+            let mut y = ui.cursor().min.y - self.phone_overlap + lift;
             y = self.phone_name(ui, images, pos2(left, y), tokens, words_w);
             let (meta, spoken) = meta_line(
                 ui,
@@ -701,14 +722,22 @@ pub fn preload(images: &mut ImageCache, item: &BaseItemDto) {
 /// [`VEIL_CLEAR`], the wash under the floating bar and the fade into the page over the bottom
 /// `fade` points. A person's page washes a film of theirs down further on top of it.
 pub fn picture(ui: &Ui, images: &mut ImageCache, rect: Rect, item: &BaseItemDto, fade: f32) -> Vec<egui::Shape> {
-    let mut shapes = backdrop_of(ui, images, rect, item);
+    let mut shapes = backdrop_of(ui, images, rect, item, None);
     shapes.extend(veils(ui, rect, fade));
     shapes
 }
 
-/// `item`'s backdrop (or its parent's, for an episode) covering `rect`, without the veils.
-fn backdrop_of(ui: &Ui, images: &mut ImageCache, rect: Rect, item: &BaseItemDto) -> Vec<egui::Shape> {
-    let backdrop_request = item.backdrop_image();
+/// `item`'s backdrop (or its parent's, for an episode) covering `rect`, without the veils. `art`
+/// is the picture where the page has one of its own (an episode's still) rather than the item's
+/// backdrop.
+fn backdrop_of(
+    ui: &Ui,
+    images: &mut ImageCache,
+    rect: Rect,
+    item: &BaseItemDto,
+    art: Option<&ImageRequest>,
+) -> Vec<egui::Shape> {
+    let backdrop_request = art.cloned().or_else(|| item.backdrop_image());
     image::banner(ui, images, rect, backdrop_request.as_ref(), Some(item), BACKDROP_W)
 }
 

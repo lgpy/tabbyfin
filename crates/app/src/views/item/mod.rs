@@ -4,25 +4,27 @@
 //! The page follows `views/home.rs`: data loads through a [`Task`] polled in `show` and what's on
 //! screen stays until new data arrives, the page loads again when `services.user_data` moves on,
 //! the browse cursor moves over its sections, and what the drawing asked for is carried out
-//! after the frame. This file holds the page's state, keys and loading; `header.rs` draws the
-//! header and its actions, `children.rs` the seasons and rows, `shelves.rs` the shelves under
-//! them.
+//! after the frame. This file holds the page's state, keys and loading; `spotlight.rs` and
+//! `series.rs` draw Spotlight's top for a desktop, `compact.rs` a phone's page and its More
+//! sheet, `children.rs` the seasons and rows, and `shelves.rs` the shelves under them.
 //!
-//! A series shows its seasons as inset rows on a phone, and the season chosen lists its episodes
-//! under them; on a desktop a show's page is Spotlight's (the hero, the season line and the
-//! open season's grid, `series.rs`). A season's page and a playlist's list their children as rows
-//! on a phone, with the image, heading, runtime, three lines of overview and the Watched toggle.
-//! A playlist's rows also move and remove their entry: on screen at once, then on the server one
-//! edit at a time in the order they were made. The queue is the services' (`item_menu.rs`), so
-//! leaving the page doesn't lose an edit on its way.
+//! A show's page leads with its series on every layout: a desktop's is Spotlight's (the hero, the
+//! season line and the open season's grid, `series.rs`); a phone's is a 300-point band, its
+//! seasons as a shelf of posters and the open season's episodes as one sideways shelf of stills,
+//! scrolled to the next episode (`compact.rs`). A season's page is the same with that season
+//! open. A playlist's entries are rows with the image, heading, runtime, overview and the Watched
+//! toggle; they also move and remove their entry: on screen at once, then on the server one edit
+//! at a time in the order they were made. The queue is the services' (`item_menu.rs`), so leaving
+//! the page doesn't lose an edit on its way.
 //!
 //! Watched and Favorite show at once and go back if the server refuses: the services remember
 //! the refusal in a numbered log (`Services::refused_marks`) and the page takes the change back
 //! whenever it next draws, since a reload would fail too while the server is down. The icons pop
 //! as the item turns watched or favorite ([`crate::motion`]).
 //!
-//! The More and version menus are [`PopupMenu`]s, so the keyboard can walk them; Enter on More
-//! opens its menu with the first entry highlighted.
+//! The desktop's More and version menus are [`PopupMenu`]s, so the keyboard can walk them; Enter
+//! on More opens its menu with the first entry highlighted. A phone's More is a bottom sheet
+//! (`widgets::sheet`), with the item's every other action in its groups, versions included.
 
 mod children;
 mod compact;
@@ -286,24 +288,10 @@ impl ItemData {
             _ => &self.seasons,
         }
     }
-
-    /// A season's page loaded without its series and their seasons, which only Spotlight's page
-    /// leads with: it was asked for under a phone's layout (or a load started then was taken).
-    fn lacks_series(&self) -> bool {
-        self.item.kind == BaseItemKind::Season && self.item.series_id.is_some() && self.series.is_none()
-    }
 }
 
 /// How many items "More like this" shows.
 const SIMILAR_LIMIT: u32 = 12;
-/// The width the backdrop is fetched at. A fixed width keeps the image cache key (and so the
-/// download and its cache entry) the same while the window is resized, maximised or zoomed; it
-/// is scaled to the band it fills.
-const BACKDROP_FILL_W: u32 = 1280;
-const DETAIL_POSTER_W: f32 = 200.;
-const DETAIL_POSTER_H: f32 = 300.;
-/// An episode's still in the header, as tall as two thirds of the poster.
-const DETAIL_STILL_H: f32 = 200.;
 const PICKER_W: f32 = 260.;
 const PICKER_H: f32 = 28.;
 /// The version label's column.
@@ -316,25 +304,11 @@ const SHELF_TITLE_GAP: f32 = 16.;
 /// Cast & crew, "More like this" and the seasons: larger cards, further apart, like Home's.
 const BIG_CARD_SCALE: f32 = 1.2;
 const BIG_CARD_GAP: f32 = 24.;
-/// A phone's header (`layout::Size::Compact`): the backdrop dimmed in a band this tall, the
-/// poster (or an episode's still, as wide as the page) centred on it this far below its top, and
-/// the title centred under it at this size.
-const COMPACT_BAND_H: f32 = 300.;
-const COMPACT_IMAGE_TOP: f32 = 12.;
-const COMPACT_POSTER_W: f32 = 150.;
-const COMPACT_POSTER_H: f32 = 225.;
-const COMPACT_TITLE_SIZE: f32 = 26.;
-/// How many lines of the synopsis a phone shows until *More* opens the rest.
+/// How many lines of a film's synopsis a phone shows until *More* opens the rest.
 const COMPACT_OVERVIEW_ROWS: usize = 4;
 /// A phone's version row: the label's column and the select's height.
 const COMPACT_PICKER_LABEL_W: f32 = 76.;
 const COMPACT_PICKER_H: f32 = 40.;
-/// A phone's "More like this" posters: 105 wide, so three and a bit show across.
-const COMPACT_CARD_SCALE: f32 = 0.7;
-/// A phone's season posters, smaller again: they're a picker more than cards.
-const COMPACT_SEASON_SCALE: f32 = 0.6;
-/// Between a phone's shelf cards.
-const COMPACT_CARD_GAP: f32 = 12.;
 /// A phone's cast: round faces this wide.
 const COMPACT_FACE: f32 = 64.;
 /// Spotlight's page margin, the hero's words' 40 points.
@@ -504,10 +478,6 @@ pub struct ItemPage {
     /// The `services.user_data` the data was loaded at; `None` before the first load or after
     /// Retry.
     loaded_at: Option<u64>,
-    /// The load the page holds asked for a season's series, which only Spotlight's page shows
-    /// (`ItemData::lacks_series`). A page opened or loaded under a phone's layout starts without
-    /// them, and asks once when the layout turns to a desktop.
-    series_asked: bool,
     /// The Watched and Favorite icons fill in when the item turns watched or favorite.
     fills: Fills,
     /// The chosen media source, an index into the item's versions. Used only when there is
@@ -534,9 +504,13 @@ pub struct ItemPage {
     /// A phone shows the whole synopsis rather than its first lines (*More*).
     overview_open: bool,
     /// The page is Spotlight's, with the hero at its top (a film, an episode, a collection or a
-    /// playlist on a desktop): its actions are [`hero_actions`]'. Set as the page draws, for the
+    /// playlist on a desktop): its actions are [`hero_actions`]'. A phone's page is laid out by
+    /// `compact.rs`, with Resume (or Play) and More as its row. Set as the page draws, for the
     /// cursor's sections too.
     hero_page: bool,
+    /// The page is a phone's (`layout::Size::Compact`): its header, its shelves and its More
+    /// sheet are `compact.rs`'. Set as the page draws, for the actions the cursor walks.
+    compact_page: bool,
     /// The More menu was asked for this frame, by the button or by Enter on the cursor (which
     /// starts its highlight on the first entry): its popup opens before the frame draws it.
     more_requested: Option<Opened>,
@@ -567,7 +541,6 @@ impl ItemPage {
             loading: None,
             prefetched: false,
             loaded_at: None,
-            series_asked: false,
             fills: Fills::default(),
             version: 0,
             cursor: Cursor::default(),
@@ -579,6 +552,7 @@ impl ItemPage {
             episodes: None,
             overview_open: false,
             hero_page: false,
+            compact_page: false,
             more_requested: None,
             marks_seen,
             add_to_playlist: None,
@@ -601,19 +575,12 @@ impl ItemPage {
             return;
         }
         self.loaded_at = Some(cx.services.user_data);
-        // A phone's season page doesn't ask for its series: that's Spotlight's page. A load
-        // started ahead of the page under the other layout isn't taken for one that needs them.
-        let with_series = !crate::layout::compact(cx.ctx);
         // Hovering its card may have started this already.
-        let started = cx
-            .services
-            .prefetch
-            .take(&self.item_id, cx.services.user_data, with_series);
+        let started = cx.services.prefetch.take(&self.item_id, cx.services.user_data);
         self.prefetched = started.is_some();
-        self.series_asked = with_series;
         self.loading = Some(started.unwrap_or_else(|| {
             let client = cx.services.session.client.clone();
-            Task::spawn(cx.ctx, load(client, self.item_id.clone(), with_series))
+            Task::spawn(cx.ctx, load(client, self.item_id.clone()))
         }));
     }
 
@@ -795,27 +762,6 @@ impl ItemPage {
         self.reveal_band = Some(BandReveal::Opening);
     }
 
-    /// A phone's series has a season open from the start, as its shelf of seasons is a picker:
-    /// the one its next episode is in, or the first.
-    fn open_first_season(&mut self, cx: &mut PageCx) {
-        let Load::Loaded(data) = &self.data else {
-            return;
-        };
-        if data.item.kind != BaseItemKind::Series || self.open_season.is_some() || self.closing_season.is_some() {
-            return;
-        }
-        let next_season = data.up_next.as_ref().and_then(|episode| episode.season_id.as_deref());
-        let season = data
-            .children
-            .iter()
-            .find(|season| Some(season.id.as_str()) == next_season)
-            .or_else(|| data.children.first())
-            .cloned();
-        if let Some(season) = season {
-            self.toggle_season(&season, cx);
-        }
-    }
-
     /// Fetches the open season's episodes, unless another season opens meanwhile (its request
     /// replaces this one, which cancels it).
     fn load_episodes(&mut self, cx: &mut PageCx) {
@@ -874,12 +820,13 @@ impl ItemPage {
         }
     }
 
-    /// The actions the page's buttons row shows: Spotlight's hero has its own (a collection's and
-    /// a playlist's leave Watched and Favorite out), the header the rest.
+    /// The actions the page's buttons row shows: a phone's Resume (or Play) and More, or
+    /// Spotlight's hero (a collection's and a playlist's leave Watched and Favorite out).
     fn actions(&self, data: &ItemData) -> Vec<ItemAction> {
-        match self.hero_page {
-            true => hero_actions(&data.item, data.up_next.as_ref(), self.can_search_subtitles),
-            false => item_actions(&data.item, data.up_next.as_ref(), self.can_search_subtitles),
+        match (self.compact_page, self.hero_page) {
+            (true, _) => compact::row_actions(data, self.can_search_subtitles),
+            (false, true) => hero_actions(&data.item, data.up_next.as_ref(), self.can_search_subtitles),
+            (false, false) => item_actions(&data.item, data.up_next.as_ref(), self.can_search_subtitles),
         }
     }
 
@@ -889,11 +836,15 @@ impl ItemPage {
         Slots::of(self.hero_page)
     }
 
-    /// The children's layout: a show page's season line, a series' or collection's cards, a
-    /// season's episodes and a playlist's entries in the grids last shown.
+    /// The children's layout: a show page's season shelf (Spotlight's line, a phone's posters),
+    /// a collection's cards, a season's episodes and a playlist's entries in the grids last
+    /// shown.
     fn children_section(&self, data: &ItemData) -> Section {
-        if self.hero_page && series::heads(data.item.kind) {
-            return Section::row(series::line_len(data));
+        if series::heads(data.item.kind) {
+            return match self.hero_page {
+                true => Section::row(series::line_len(data)),
+                false => Section::row(data.seasons().len()),
+            };
         }
         match data.item.kind {
             BaseItemKind::Series | BaseItemKind::BoxSet => Section::grid(data.children.len(), self.columns),
@@ -985,9 +936,9 @@ impl ItemPage {
             return false;
         };
         if action == Action::ToggleWatched {
-            // A show's line marks the season it names watched; elsewhere the rows are episodes
+            // A show's shelf marks the season it names watched; elsewhere the rows are episodes
             // or entries.
-            let child = match self.hero_page && series::heads(data.item.kind) {
+            let child = match series::heads(data.item.kind) {
                 true => data.seasons().get(position.index),
                 false => data.children.get(position.index),
             };
@@ -1172,17 +1123,11 @@ impl ItemPage {
         let more_id = more_menu_id(ui);
         let versions_id = versions_menu_id(ui);
         let compact = crate::layout::compact(ui.ctx());
+        self.compact_page = compact;
         let kind = match &self.data {
             Load::Loaded(data) => data.item.kind,
             _ => return,
         };
-        // A phone's season page shows its own season, as it always has; a sibling picked on a
-        // desktop (or before the window turned) isn't a band of its own.
-        if compact && kind == BaseItemKind::Season {
-            self.open_season = None;
-            self.closing_season = None;
-            self.episodes = None;
-        }
         // Spotlight heads every item's page with the hero, at the page's 40-point margin; a
         // phone has its own layout for them. A show's page (a series' or a season's) has its own
         // layout over the same hero.
@@ -1191,7 +1136,7 @@ impl ItemPage {
         let slots = Slots::of(hero_page);
         // A show's page (a series' or a season's) opens one season from the start, and the page
         // always shows the open season's episodes.
-        let show_page = hero_page && series::heads(kind);
+        let show_page = series::heads(kind);
         if show_page {
             self.open_season_for_page(cx);
         }
@@ -1205,22 +1150,14 @@ impl ItemPage {
             false => crate::layout::side(ui.ctx()),
         };
         let width = (ui.available_width() - 2. * padding).max(1.);
-        // A phone's seasons are one shelf: a single row as long as there are seasons.
-        let season_shelf = compact && data.item.kind == BaseItemKind::Series;
-        let columns = match season_shelf {
-            true => data.children.len().max(1),
-            false => children::grid_columns(data.item.kind, width, compact),
-        };
+        let columns = children::grid_columns(data.item.kind, width, compact);
         self.columns = columns;
         let episode_columns = match show_page {
             true => episode_card::columns(width),
             false => media_row::episode_columns(width),
         };
         self.episode_columns = episode_columns;
-        let actions = match hero_page {
-            true => hero_actions(&data.item, data.up_next.as_ref(), self.can_search_subtitles),
-            false => item_actions(&data.item, data.up_next.as_ref(), self.can_search_subtitles),
-        };
+        let actions = self.actions(data);
         let version = self.version;
         let open = self.open_season.as_ref().map(|season| season.id.clone());
         let season = self.open_season.as_ref();
@@ -1233,9 +1170,11 @@ impl ItemPage {
                 _ => Episodes::Loading,
             }
         };
-        // A playlist's rows are the only children one per line.
+        // A playlist's rows are the only children one per line; a show's seasons are one row
+        // whether they're a line (a desktop) or a phone's shelf.
         let children_columns = match (show_page, data.item.kind) {
-            (true, _) => series::line_len(data).max(1),
+            (true, _) if hero_page => series::line_len(data).max(1),
+            (true, _) => data.seasons().len().max(1),
             (false, BaseItemKind::Series | BaseItemKind::BoxSet) => columns,
             (false, BaseItemKind::Season) => episode_columns,
             _ => 1,
@@ -1245,7 +1184,6 @@ impl ItemPage {
         let images = &mut cx.services.images;
         let downloads = &cx.services.downloads;
         let download = header::download_look(downloads, &data.item);
-        let under_bar = cx.under_bar.as_ref();
         let cursor = &mut self.cursor;
         let fills = &self.fills;
         let overview_open = self.overview_open;
@@ -1259,16 +1197,23 @@ impl ItemPage {
         // A fling, from a shelf or the page, goes on here (`smooth_scroll::Coast`).
         let area = crate::smooth_scroll::page(ui, egui::ScrollArea::vertical(), |ui| {
             // The hero is the page's top, edge to edge; everything under it keeps the margin.
-            let mut hero = None;
-            if show_page {
-                hero = Some(series::hero(
-                    ui, data, &actions, selected, fills, &download, images, &mut asked,
-                ));
-            } else if hero_page {
-                hero = Some(spotlight::top(
+            let hero = if compact {
+                compact::header(
+                    ui,
+                    data,
+                    selected,
+                    version,
+                    self.can_search_subtitles,
+                    images,
+                    &mut asked,
+                )
+            } else if show_page {
+                series::hero(ui, data, &actions, selected, fills, &download, images, &mut asked)
+            } else {
+                spotlight::top(
                     ui, data, &actions, selected, fills, &download, version, images, &mut asked,
-                ));
-            }
+                )
+            };
             egui::Frame::NONE
                 .inner_margin(Margin {
                     left: padding as i8,
@@ -1277,21 +1222,7 @@ impl ItemPage {
                     bottom: 0,
                 })
                 .show(ui, |ui| {
-                    let header = match hero {
-                        Some(rect) => rect,
-                        None => header::header(
-                            ui,
-                            data,
-                            &actions,
-                            selected,
-                            fills,
-                            &download,
-                            images,
-                            under_bar,
-                            overview_open,
-                            &mut asked,
-                        ),
-                    };
+                    let header = hero;
                     let mut pickers = None;
                     let mut chapters_row = None;
                     let mut show_body = None;
@@ -1302,18 +1233,25 @@ impl ItemPage {
                     let mut people_row = None;
                     let mut extras_row = None;
                     let mut similar_row = None;
-                    if show_page {
+                    if compact {
+                        compact::summary(ui, data, overview_open, &mut asked);
+                    }
+                    if show_page && !compact {
                         show_body = Some(series::body(
                             ui, data, season, episodes, moved, slots, cursor, images, downloads, &mut asked,
                         ));
-                    } else if data.item.media_sources.len() > 1 {
+                    } else if show_page {
+                        show_body = Some(compact::show_body(
+                            ui, data, season, episodes, moved, slots, cursor, images, downloads, &mut asked,
+                        ));
+                    } else if !compact && data.item.media_sources.len() > 1 {
                         ui.add_space(SECTION_GAP);
                         pickers = Some(header::pickers_row(ui, data, selected, version, hero_page, &mut asked));
                     }
                     // The shelves in the layout's order: Spotlight leads with the item's own cards
                     // where it has any (a collection's films under its hero), then the chapters,
                     // the cast and More like this, keeping the extras for last; a phone has the
-                    // chapters and the cards first, as it always has.
+                    // chapters and the cards first too, and also keeps the extras last.
                     let order: &[Shelf] = match hero_page {
                         true => &[
                             Shelf::Children,
@@ -1326,8 +1264,8 @@ impl ItemPage {
                             Shelf::Chapters,
                             Shelf::Children,
                             Shelf::People,
-                            Shelf::Extras,
                             Shelf::Similar,
+                            Shelf::Extras,
                         ],
                     };
                     for shelf in order {
@@ -1350,20 +1288,7 @@ impl ItemPage {
                                 if show_page {
                                     continue;
                                 }
-                                if season_shelf && !data.children.is_empty() {
-                                    ui.add_space(SECTION_GAP);
-                                    children_row = Some(children::season_shelf(
-                                        ui,
-                                        data,
-                                        open.as_deref(),
-                                        slots.children,
-                                        moved,
-                                        cursor,
-                                        images,
-                                        downloads,
-                                        &mut asked,
-                                    ));
-                                } else if let Some(title) = children::children_heading(data) {
+                                if let Some(title) = children::children_heading(data) {
                                     // Spotlight's hero already says what the page is (COLLECTION,
                                     // PLAYLIST): its films and entries follow it without a second heading.
                                     if !hero_page {
@@ -1595,6 +1520,30 @@ impl ItemPage {
             self.closing_season = None;
         }
 
+        // More's sheet, over the page: it is drawn before the page's marks so its row's action
+        // can run with the item's data still at hand.
+        if let Some(response) = &asked.more {
+            if let Some(opened) = self.more_requested.take() {
+                PopupMenu::open(cx.ctx, more_id, opened);
+            }
+            if compact {
+                if let Some(choice) =
+                    compact::more_sheet(cx.ctx, more_id, data, version, &download, self.can_search_subtitles)
+                {
+                    PopupMenu::close(cx.ctx, more_id);
+                    match choice {
+                        compact::SheetChoice::Action(action) => self.run_action(action, cx),
+                        compact::SheetChoice::Version(index) => self.version = index,
+                    }
+                }
+            } else if let Some(action) = self.more_menu(response, more_id, cx) {
+                self.run_action(action, cx);
+            }
+        } else {
+            PopupMenu::close(cx.ctx, more_id);
+            self.more_requested = None;
+        }
+
         if let Some(action) = asked.action {
             // A second click on More closes its menu, as its trigger does.
             if action == ItemAction::More && PopupMenu::is_open(cx.ctx, more_id) {
@@ -1624,10 +1573,9 @@ impl ItemPage {
                 self.open_season_episodes(&season, cx);
             } else {
                 // A click leaves the band where it opens: only the keyboard's Enter scrolls to
-                // it, and a click that moved the page under the pointer would surprise. A
-                // phone's shelf always has a season open, so its open one stays open.
+                // it, and a click that moved the page under the pointer would surprise.
                 let is_open = self.open_season.as_ref().is_some_and(|open| open.id == season.id);
-                if !(season_shelf && is_open) {
+                if !is_open {
                     self.toggle_season(&season, cx);
                 }
             }
@@ -1653,6 +1601,13 @@ impl ItemPage {
         if let Some(extra) = asked.extra {
             cx.services.play(&extra, PlayOptions::default());
         }
+        if let Some(episode) = asked.play_episode {
+            let options = PlayOptions {
+                start: resume_point(&episode),
+                ..Default::default()
+            };
+            cx.services.play(&episode, options);
+        }
         if let Some(response) = &asked.version_picker {
             if response.clicked() {
                 PopupMenu::toggle(cx.ctx, versions_id, Opened::Pointer);
@@ -1660,18 +1615,6 @@ impl ItemPage {
             self.versions_menu(response, versions_id, cx);
         } else {
             PopupMenu::close(cx.ctx, versions_id);
-        }
-
-        if let Some(response) = &asked.more {
-            if let Some(opened) = self.more_requested.take() {
-                PopupMenu::open(cx.ctx, more_id, opened);
-            }
-            if let Some(action) = self.more_menu(response, more_id, cx) {
-                self.run_action(action, cx);
-            }
-        } else {
-            PopupMenu::close(cx.ctx, more_id);
-            self.more_requested = None;
         }
     }
 }
@@ -1685,6 +1628,8 @@ struct Asked {
     play_from: Option<Ticks>,
     /// An extra was chosen: play it from the start.
     extra: Option<BaseItemDto>,
+    /// A phone's episode shelf play disc was pressed: play that episode.
+    play_episode: Option<BaseItemDto>,
     /// A card opens a page.
     open: Option<Route>,
     /// Where the card under the pointer leads ([`prefetch::Prefetch`]).
@@ -1813,16 +1758,6 @@ impl Page for ItemPage {
                 }
             }
         }
-        // A season's page loaded under a phone's layout (or from a load started then) lacks its
-        // series and their seasons, which Spotlight's page leads with: drawn on a desktop, it
-        // asks for them once, the page on screen meanwhile.
-        if !crate::layout::compact(cx.ctx)
-            && !self.series_asked
-            && self.loading.is_none()
-            && matches!(&self.data, Load::Loaded(data) if data.lacks_series())
-        {
-            self.reload(cx);
-        }
         // A season's episodes that arrive after another season opened (or after the page's own
         // came back) are dropped with the request that was replaced.
         let answered = self
@@ -1860,9 +1795,6 @@ impl Page for ItemPage {
                 }
             }
             Load::Loaded(_) => {}
-        }
-        if crate::layout::compact(ui.ctx()) {
-            self.open_first_season(cx);
         }
         if matches!(self.data, Load::Loaded(_)) {
             self.show_content(ui, cx);
@@ -1957,23 +1889,27 @@ impl Browse for ItemPage {
 
     /// The sections in the order they appear on the page (a phone's top to bottom, or
     /// Spotlight's, which leads with the cast and More like this): a series' or collection's
-    /// children as the grid last shown, and the open season's episodes in theirs.
+    /// children as the grid or shelf last shown, and the open season's episodes in theirs.
     fn sections(&self) -> Vec<Section> {
         let Load::Loaded(data) = &self.data else {
             return Vec::new();
         };
         let slots = self.slots();
+        let episodes = self.open_episodes().len();
         let mut sections = vec![
             (ACTIONS, Section::row(self.actions(data).len())),
             (
                 PICKERS,
-                Section::grid(usize::from(data.item.media_sources.len() > 1), 1),
+                Section::grid(usize::from(!self.compact_page && data.item.media_sources.len() > 1), 1),
             ),
             (slots.chapters, Section::row(chapters(&data.item).len())),
             (slots.children, self.children_section(data)),
             (
                 slots.episodes,
-                Section::grid(self.open_episodes().len(), self.episode_columns),
+                match self.compact_page {
+                    true => Section::row(episodes),
+                    false => Section::grid(episodes, self.episode_columns),
+                },
             ),
             (slots.people, Section::row(data.item.people.len())),
             (slots.extras, Section::row(data.extras.len())),
@@ -2033,9 +1969,9 @@ impl Browse for ItemPage {
             // A season card opens its episodes under the seasons; a collection's card, a
             // season's episode and a playlist's entry open their pages.
             section if section == slots.children => {
-                if self.hero_page && series::heads(data.item.kind) {
-                    // The season line: a poster opens its season in place (the grid switches to
-                    // it), then its Shuffle and Mark watched.
+                if series::heads(data.item.kind) {
+                    // A show's seasons: a poster opens its season in place (the episodes switch
+                    // to it). Spotlight's line also ends with Shuffle and Mark watched.
                     let seasons = data.seasons();
                     let open = self
                         .open_season
@@ -2045,18 +1981,22 @@ impl Browse for ItemPage {
                     match position.index {
                         index if index < seasons.len() => {
                             let season = seasons[index].clone();
-                            self.activate_season(&season, cx);
+                            match self.compact_page {
+                                true => self.open_season_episodes(&season, cx),
+                                false => self.activate_season(&season, cx),
+                            }
                         }
-                        index if index == seasons.len() => {
+                        index if index == seasons.len() && self.hero_page => {
                             if let Some(season) = open {
                                 cx.services.play_shuffled(&season);
                             }
                         }
-                        _ => {
+                        _ if self.hero_page => {
                             if let Some(season) = open {
                                 self.set_played(season.id, true, cx);
                             }
                         }
+                        _ => {}
                     }
                 } else if let Some(child) = data.children.get(position.index) {
                     if child.kind == BaseItemKind::Season {
@@ -2100,7 +2040,7 @@ impl Browse for ItemPage {
     }
 }
 
-async fn load(client: Client, item_id: String, with_series: bool) -> jellyfin::Result<ItemData> {
+async fn load(client: Client, item_id: String) -> jellyfin::Result<ItemData> {
     let item = client
         .item(
             &item_id,
@@ -2142,12 +2082,10 @@ async fn load(client: Client, item_id: String, with_series: bool) -> jellyfin::R
         up_next(&client, &item, &children)
     );
     // A season's page leads with its series, as a show's does: the series' picture, logo and
-    // facts, and its seasons for the line under the hero. Without them (a server that won't say)
-    // the page falls back to the season's own.
+    // facts, and its seasons for the line (or a phone's shelf) under the hero. Without them (a
+    // server that won't say) the page falls back to the season's own.
     let (series, seasons) = match item.kind {
-        // A phone's season page leads with the season itself, as it always has: its series and
-        // the series' seasons are Spotlight's, so only a desktop asks for them.
-        BaseItemKind::Season if with_series => match item.series_id.clone() {
+        BaseItemKind::Season => match item.series_id.clone() {
             Some(series_id) => {
                 let series = client
                     .item(
@@ -2539,15 +2477,24 @@ mod tests {
         assert_eq!(ids, ["e1", "e2", "unknown"]);
     }
 
+    /// A show's seasons are one section on every layout: a phone's shelf of posters (one row)
+    /// or Spotlight's line (its posters and the line's two actions); a season's page is the same
+    /// with that season open. A playlist's entries and a movie's have their own layouts.
     #[test]
-    fn a_series_lays_its_seasons_out_in_the_grid_last_shown() {
-        let mut page = page_with_children("Series", vec![entry("s1"), entry("s2"), entry("s3"), entry("s4")]);
-        page.columns = 3;
-        assert_eq!(page.children_section(data(&page)), Section::grid(4, 3));
-        // A season's episodes and a playlist's entries are one per row, so Up and Down walk
-        // them.
-        let season = page_with_children("Season", vec![entry("e1"), entry("e2")]);
-        assert_eq!(season.children_section(data(&season)), Section::grid(2, 1));
+    fn a_show_lays_its_seasons_out_as_one_shelf_or_line() {
+        let mut series = page_with_children("Series", vec![entry("s1"), entry("s2"), entry("s3"), entry("s4")]);
+        assert_eq!(series.children_section(data(&series)), Section::row(4));
+        // Spotlight's line also holds Shuffle and Mark watched after the posters.
+        series.hero_page = true;
+        assert_eq!(series.children_section(data(&series)), Section::row(6));
+
+        let mut season = page_with_children("Season", vec![entry("e1"), entry("e2")]);
+        if let Load::Loaded(data) = &mut season.data {
+            data.seasons = vec![entry("s1"), entry("s2")];
+        }
+        assert_eq!(season.children_section(data(&season)), Section::row(2));
+
+        // A playlist's entries are one per row, so Up and Down walk them.
         let playlist = page_with_children("Playlist", vec![entry("a")]);
         assert_eq!(playlist.children_section(data(&playlist)), Section::grid(1, 1));
         // Nothing under a movie.
