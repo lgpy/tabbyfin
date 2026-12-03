@@ -1209,7 +1209,6 @@ impl ShellRun {
             services,
             nav: &mut nav,
             render_state: None,
-            under_bar: None,
         };
         let shell = self
             .shell

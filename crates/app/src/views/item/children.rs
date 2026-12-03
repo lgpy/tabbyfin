@@ -9,13 +9,12 @@
 //! their handles showing on the row under the pointer or the cursor. A collection keeps its
 //! poster cards.
 
-use egui::accesskit::Role;
-use egui::{Layout, Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
+use egui::{Layout, Rect, Ui, pos2, vec2};
 use jellyfin::models::{BaseItemDto, BaseItemKind};
 
 use super::{
-    Asked, BIG_CARD_GAP, BIG_CARD_SCALE, COMPACT_CARD_GAP, COMPACT_SEASON_SCALE, EntryAction, ItemData, OpenSeason,
-    SECTION_GAP, SPOTLIGHT_POSTER_GAP, SPOTLIGHT_POSTER_SCALE,
+    Asked, BIG_CARD_GAP, BIG_CARD_SCALE, EntryAction, ItemData, OpenSeason, SECTION_GAP, SPOTLIGHT_POSTER_GAP,
+    SPOTLIGHT_POSTER_SCALE,
 };
 use crate::browse::Cursor;
 use crate::downloads::Downloads;
@@ -23,15 +22,13 @@ use crate::i18n::tr;
 use crate::images::ImageCache;
 use crate::item_menu::is_played;
 use crate::nav::Route;
-use crate::theme::text;
-use crate::widgets::focus::{self, Place};
 use crate::widgets::list_row::{Handle, Handles};
 use crate::widgets::media_row::{self, MediaRow};
 use crate::widgets::text::{
-    LANDSCAPE_H, Load, POSTER_H, POSTER_W, card_text, episode_label, is_placeholder_episode_name, landscape_image,
-    poster_image, runtime_text,
+    LANDSCAPE_H, Load, POSTER_W, card_text, episode_label, is_placeholder_episode_name, landscape_image, poster_image,
+    runtime_text,
 };
-use crate::widgets::{card, image, label, menu, shelf, state};
+use crate::widgets::{card, label, menu, state};
 use crate::{motion, theme};
 
 /// Between a list's heading and its first row.
@@ -428,118 +425,6 @@ fn entry_detail(item: &BaseItemDto) -> String {
         parts.push(genres);
     }
     parts.join(" · ")
-}
-
-/// A phone's seasons: a shelf of their posters, the open one ringed in `brand` with its name in
-/// `brand`, each with how many episodes are left under its name. A tap opens a season's
-/// episodes under the shelf; a long press gives the item menu. Returns the shelf's rectangle.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn season_shelf(
-    ui: &mut Ui,
-    data: &ItemData,
-    open: Option<&str>,
-    section: usize,
-    moved: bool,
-    cursor: &mut Cursor,
-    images: &mut ImageCache,
-    downloads: &Downloads,
-    asked: &mut Asked,
-) -> Rect {
-    let size = vec2(POSTER_W, POSTER_H) * COMPACT_SEASON_SCALE;
-    shelf::shelf_with_gaps(
-        ui,
-        "seasons",
-        &tr!("item-seasons"),
-        COMPACT_CARD_GAP,
-        HEADING_GAP,
-        0.,
-        |ui| {
-            for (index, season) in data.children.iter().enumerate() {
-                let selected = cursor.is_selected(section, index);
-                let response = season_card(ui, images, season, size, open == Some(season.id.as_str()), selected);
-                if selected && moved {
-                    response.scroll_to_me(None);
-                }
-                if response.clicked() {
-                    asked.season = Some(season.clone());
-                }
-                if let Some(action) = menu::item_menu(&response, season, downloads) {
-                    asked.menu = Some((action, season.clone()));
-                }
-            }
-        },
-    )
-}
-
-/// Room round a season's poster for its ring, which the shelf would otherwise clip.
-const SEASON_RING_ROOM: f32 = 4.;
-
-/// One of [`season_shelf`]'s cards: the poster `size`, then the name and the line under it,
-/// centred.
-fn season_card(
-    ui: &mut Ui,
-    images: &mut ImageCache,
-    season: &BaseItemDto,
-    size: egui::Vec2,
-    open: bool,
-    selected: bool,
-) -> egui::Response {
-    let tokens = theme::tokens_of(ui);
-    let room = SEASON_RING_ROOM;
-    // One short line under a narrow card: what's left, or how many there are.
-    let line = match season.user_data.as_ref().and_then(|data| data.unplayed_item_count) {
-        Some(0) => tr!("item-watched"),
-        Some(left) => tr!("item-to-watch", count = (left as usize)),
-        None => season
-            .child_count
-            .filter(|&count| count > 0)
-            .map(|count| tr!("item-episode-count", count = (count as usize)))
-            .unwrap_or_default(),
-    };
-    let cell = vec2(size.x + 2. * room, size.y + 2. * room + 44.);
-    let (rect, response) = ui.allocate_exact_size(cell, Sense::click());
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, open, &season.name));
-    let poster = Rect::from_min_size(rect.min + vec2(room, room), size);
-    image::show(
-        ui,
-        images,
-        poster,
-        poster_image(season).as_ref(),
-        Some(season),
-        image::RADIUS,
-    );
-    if response.is_pointer_button_down_on() {
-        image::dim(ui, poster, image::RADIUS);
-    }
-    if open {
-        ui.painter().rect_stroke(
-            poster.expand(2.),
-            image::RADIUS + 2,
-            Stroke::new(2., tokens.brand),
-            StrokeKind::Outside,
-        );
-    } else if selected {
-        focus::ring(ui, poster, image::RADIUS as f32, Place::Inside);
-    }
-    let center = rect.center().x;
-    let name_color = if open { tokens.brand } else { tokens.ink };
-    let name = ui
-        .painter()
-        .layout_no_wrap(season.name.clone(), text::font(ui, "sm"), name_color);
-    let y = poster.bottom() + room + 6.;
-    let name_h = name.size().y;
-    ui.painter()
-        .galley(pos2(center - name.size().x / 2., y), name, name_color);
-    if !line.is_empty() {
-        ui.painter().text(
-            pos2(center, y + name_h + 2.),
-            egui::Align2::CENTER_TOP,
-            line,
-            text::font(ui, "xs"),
-            tokens.ink_muted,
-        );
-    }
-    response
 }
 
 /// Where the open season's episodes went: their top (the heading and the first row, which

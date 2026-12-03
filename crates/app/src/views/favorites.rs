@@ -3,7 +3,9 @@
 //! The title at 34 and "6 films · 4 shows" under it, then a shelf per kind (*Films* as posters,
 //! *Shows* as backdrop cards, *Episodes* as stills), each with *See all*, which opens that kind's
 //! favorites as a grid (`Route::FavoritesOf`, the library page with a favorites source). A kind
-//! with nothing marked has no shelf; with nothing at all the page says so.
+//! with nothing marked has no shelf; with nothing at all the page says so. On a phone the shelves
+//! are the same, one column of sideways rows at the page's 16-point sides: posters 112 wide,
+//! shows and episodes 220 × 124, 12 apart.
 //!
 //! It's built like Home (`views/home.rs`): a [`Task`] polled in `show`, the loader's palette for
 //! what it waits for and what it shows when there's nothing, and the browse cursor over its
@@ -39,6 +41,11 @@ const POSTER_SHELF_W: f32 = 112.;
 const POSTER_GAP: f32 = 21.;
 const LANDSCAPE_SHELF_W: f32 = 214.;
 const LANDSCAPE_GAP: f32 = 18.;
+/// A phone's shelves: posters 112 wide, shows and episodes 220 × 124, 12 apart, 12 under a title.
+const PHONE_POSTER_GAP: f32 = 12.;
+const PHONE_LANDSCAPE_W: f32 = 220.;
+const PHONE_LANDSCAPE_GAP: f32 = 12.;
+const PHONE_TITLE_GAP: f32 = 12.;
 
 /// The kinds the page has a shelf for, in order.
 const KINDS: [BaseItemKind; 3] = [BaseItemKind::Movie, BaseItemKind::Series, BaseItemKind::Episode];
@@ -214,20 +221,22 @@ fn show_shelves(
     let mut target = None;
     let mut asked = Asked::default();
     let scale = layout::wide_scale(ui.available_width());
+    let compact = layout::compact(ui.ctx());
+    let side = if compact { layout::side(ui.ctx()) } else { PADDING };
     let area = crate::smooth_scroll::page(ui, egui::ScrollArea::vertical(), |ui| {
         // Spotlight's bar floats over the page: its room is the top of the content, so it goes
-        // with the page's scroll (0 on a phone, whose top bar is a panel).
+        // with the page's scroll. A phone's top row floats over it too, 8 above its title.
         ui.add_space(layout::bar_room(ui.ctx()));
         egui::Frame::NONE
             .inner_margin(egui::Margin {
                 left: 0,
                 right: 0,
-                top: 16,
-                bottom: crate::theme::SPACE.xl as i8,
+                top: if compact { 8 } else { 16 },
+                bottom: (crate::theme::SPACE.xl + layout::page_end(ui.ctx())) as i8,
             })
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.add_space(PADDING);
+                    ui.add_space(side);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 3.;
                         ui.label(label::page_title(ui, tr!("home-favorites")));
@@ -241,10 +250,11 @@ fn show_shelves(
                         ui.add_space(SHELF_GAP);
                     }
                     let poster = kind == BaseItemKind::Movie;
-                    let (card_w, gap) = if poster {
-                        (POSTER_SHELF_W, POSTER_GAP)
-                    } else {
-                        (LANDSCAPE_SHELF_W, LANDSCAPE_GAP)
+                    let (card_w, gap, title_gap) = match (compact, poster) {
+                        (true, true) => (POSTER_SHELF_W, PHONE_POSTER_GAP, PHONE_TITLE_GAP),
+                        (true, false) => (PHONE_LANDSCAPE_W, PHONE_LANDSCAPE_GAP, PHONE_TITLE_GAP),
+                        (false, true) => (POSTER_SHELF_W, POSTER_GAP, TITLE_GAP),
+                        (false, false) => (LANDSCAPE_SHELF_W, LANDSCAPE_GAP, TITLE_GAP),
                     };
                     let card_scale = scale * card_w / if poster { POSTER_W } else { LANDSCAPE_W };
                     let mut see_all = false;
@@ -261,8 +271,8 @@ fn show_shelves(
                             selected: selected_here == Some(Position { section, index: 0 }),
                         },
                         gap * scale,
-                        TITLE_GAP,
-                        PADDING,
+                        title_gap,
+                        side,
                         |ui| {
                             for (index, item) in of_kind.items.iter().enumerate() {
                                 let on = cursor.is_selected(section, index + 1);

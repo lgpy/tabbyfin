@@ -152,7 +152,7 @@ pub(super) fn selected_source(item: &BaseItemDto, version: usize) -> Option<&Med
 /// The item whose picture heads a collection's or a playlist's hero: its own backdrop where it has
 /// one, else the first of its entries with a backdrop, else none at all (the window's gradient
 /// shows).
-fn first_art(data: &ItemData) -> &BaseItemDto {
+pub(super) fn first_art(data: &ItemData) -> &BaseItemDto {
     if data.item.backdrop_image().is_some() {
         return &data.item;
     }
@@ -270,7 +270,7 @@ pub(super) fn toggled_off(ui: &mut Ui, icon: MaterialIcon, label: &str, ringed: 
 }
 
 /// A collection's line: `7 films · 1993–2023 · 15h 40m`.
-fn collection_meta(children: &[BaseItemDto]) -> String {
+pub(super) fn collection_meta(children: &[BaseItemDto]) -> String {
     let mut parts = vec![count_line(children)];
     let years: Vec<i32> = children.iter().filter_map(|child| child.production_year).collect();
     match (years.iter().min(), years.iter().max()) {
@@ -285,7 +285,7 @@ fn collection_meta(children: &[BaseItemDto]) -> String {
 }
 
 /// A playlist's line: `5 films · 10h 25m`.
-fn playlist_meta(children: &[BaseItemDto]) -> String {
+pub(super) fn playlist_meta(children: &[BaseItemDto]) -> String {
     let mut parts = vec![count_line(children)];
     if let Some(total) = total_runtime(children) {
         parts.push(total);

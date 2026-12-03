@@ -1,26 +1,28 @@
-//! Search results for the term typed in the app's one search field.
+//! Search results for the term typed in the page's field.
 //!
-//! **On a desktop (Spotlight)** the page has the field itself: 640 × 52, centred under the bar,
-//! the search icon in its left end and *Clear* in its right while it has text, focused as the page
-//! opens (and whenever Ctrl/Cmd+F or the bar's Search button asks, `Page::focus_search_field`).
-//! Empty, it lists the recent searches as pills (a click runs one again) and *Recently added*; with
-//! a term, a pill per kind with its count (All, Films & shows, Episodes, People; the chosen one in
-//! `brand`) narrows the results, which are *Films & shows* as posters, *Episodes* as stills and
-//! *People* as round faces. Enter in the field keeps the term among the recent ones (as does
-//! opening a result) and, with Down, moves into the results; Up from the first row comes back.
-//! Esc leaves the page.
-//!
-//! **On a phone** the box is the shell's (in the top bar): typing there opens this page, which holds
-//! a grid per kind (Movies, Shows and Episodes) as wide as the window, and clearing the box closes it.
+//! **On a desktop (Spotlight)** the page has a 640 × 52 field centred under the bar; **on a
+//! phone** the field is in the floating top row, after Back, 48 tall. Both have the search icon
+//! in their left end and *Clear* in their right while they have text, and take the keyboard as
+//! the page opens (and whenever Ctrl/Cmd+F or the bar's Search button asks,
+//! `Page::focus_search_field`). Empty, the page lists the recent searches as pills (a click runs
+//! one again) and *Recently added*; with a term, a pill per kind with its count (All, Films &
+//! shows, Episodes, People; the chosen one in `brand`) over the results: films and shows as
+//! posters (three across on a phone), episodes as stills and people as round faces in a sideways
+//! row on a phone, as grids on the desktop. Enter in the field keeps the term among the recent
+//! ones (as does opening a result) and, with Down, moves into the results; Up from the first row
+//! comes back. Esc leaves the page.
 //!
 //! The page searches the term it was given 300 ms after the last change, so a word typed at speed
 //! costs one request; a spinner stands in while the search is out. Results aren't reloaded when watch
 //! data changes elsewhere: they're what the user asked for at the time, and a new search is a
 //! keystroke away.
+//!
+//! A phone's field is drawn in the shell's top row (`Page::phone_top_row`), so the page's own
+//! content begins under it.
 
 use std::time::Duration;
 
-use egui::{Align, Id, Key, Layout, Modifiers, Rect, Sense, Ui, UiBuilder, pos2, vec2};
+use egui::{Align, Id, Key, Layout, Margin, Modifiers, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use jellyfin::ItemsQuery;
 use jellyfin::models::{BaseItemDto, BaseItemKind, BaseItemPerson, ImageType, ItemField, ItemSortBy};
 
@@ -36,7 +38,7 @@ use crate::views::dialogs::AddToPlaylist;
 use crate::views::{Page, PageCx};
 use crate::widgets::menu::{self, MenuAction};
 use crate::widgets::text::{CARD_GAP, LANDSCAPE_W, Load, POSTER_W};
-use crate::widgets::{backdrop, card, field, label, pill, state};
+use crate::widgets::{backdrop, card, field, label, pill, shelf, state};
 
 /// How long the box has to be still before the search goes out.
 const DEBOUNCE: Duration = Duration::from_millis(300);
@@ -45,9 +47,6 @@ const LIMIT: u32 = 60;
 const PEOPLE_LIMIT: u32 = 24;
 /// How many items *Recently added* shows.
 const LATEST_LIMIT: u32 = 24;
-/// The page's side padding, at the left of every row and the right of the width the grids are
-/// laid out in.
-const PADDING: f32 = 24.;
 /// Between a group's title and its first row, and above every group but the first.
 const TITLE_GAP: f32 = 12.;
 const GROUP_GAP: f32 = 24.;
@@ -56,6 +55,8 @@ const GROUP_GAP: f32 = 24.;
 const FIELD_W: f32 = 640.;
 const FIELD_H: f32 = 52.;
 const FIELD_TOP: f32 = 18.;
+/// A phone's field: 48 tall, in the floating top row between Back and the row's right end.
+const PHONE_FIELD_H: f32 = 48.;
 /// Spotlight's words and cards start at x 40.
 const SPOT_PADDING: f32 = 40.;
 /// Spotlight's cards at a 1000-point window (they grow with the window, `layout::wide_scale`):
@@ -64,6 +65,11 @@ const SPOT_POSTER_W: f32 = 112.;
 const SPOT_STILL_W: f32 = 214.;
 const SPOT_GAP: f32 = 20.;
 const FACE: f32 = 64.;
+/// A phone's results: posters that fill three across, stills 220 × 124 (as Home's landscape
+/// cards), the gap between posters, and the room a people row's cells keep for their names.
+const PHONE_POSTER_MIN_W: f32 = 100.;
+const PHONE_GAP: f32 = 14.;
+const PHONE_STILL_W: f32 = 220.;
 
 /// What a search found: films, shows and episodes, and people.
 #[derive(Default)]
@@ -144,7 +150,7 @@ pub struct SearchPage {
     add_to_playlist: Option<AddToPlaylist>,
     /// Laid out as Spotlight's page last frame (everything but a phone).
     spotlight: bool,
-    /// Spotlight's field, as typed.
+    /// The page's field, as typed.
     text: String,
     /// The field takes the keyboard on the next frame: as the page opens, and when asked.
     want_focus: bool,
@@ -184,24 +190,11 @@ pub(crate) fn field_id() -> Id {
 }
 
 impl SearchPage {
-    /// The items loaded so far; nothing while searching or after a failure.
-    fn items(&self) -> &[BaseItemDto] {
-        match &self.results {
-            Load::Loaded(found) => &found.items,
-            _ => &[],
-        }
-    }
-
     fn found(&self) -> Option<&Found> {
         match &self.results {
             Load::Loaded(found) => Some(found),
             _ => None,
         }
-    }
-
-    /// The groups as they are laid out at the page's width from the last frame (a phone's).
-    fn groups(&self) -> Vec<Group<'_>> {
-        groups(self.items(), self.width)
     }
 
     /// A chosen kind that a new answer has nothing of goes back to *All*, so the pills never
@@ -234,20 +227,16 @@ impl SearchPage {
             limit: Some(LIMIT),
             ..Default::default()
         };
-        // Only Spotlight lists people.
-        let people = self.spotlight.then(|| self.term.clone());
+        let people = self.term.clone();
         self.search = Some(Task::spawn(cx.ctx, async move {
             let items = client.items(&query).await?.items;
             // People are a nicety: a server that can't list them still has its films and shows.
-            let people = match people {
-                Some(term) => client
-                    .persons(&term, PEOPLE_LIMIT)
-                    .await
-                    .map(|result| result.items)
-                    .inspect_err(|err| tracing::warn!("couldn't search for people: {err}"))
-                    .unwrap_or_default(),
-                None => Vec::new(),
-            };
+            let people = client
+                .persons(&people, PEOPLE_LIMIT)
+                .await
+                .map(|result| result.items)
+                .inspect_err(|err| tracing::warn!("couldn't search for people: {err}"))
+                .unwrap_or_default();
             Ok(Found { items, people })
         }));
     }
@@ -322,6 +311,13 @@ impl SearchPage {
 
     /// How many cards of a kind fit a row at the page's width from the last frame.
     fn columns_of(&self, kind: Kind) -> usize {
+        if !self.spotlight {
+            // A phone: posters three across; stills and faces are sideways rows.
+            return match kind {
+                Kind::Titles => phone_columns(self.width, PHONE_POSTER_MIN_W, PHONE_GAP).0,
+                _ => self.cards_of(kind).len().max(1),
+            };
+        }
         let scale = layout::wide_scale(self.width);
         let available = (self.width - 2. * SPOT_PADDING).max(0.);
         let (card, gap) = match kind {
@@ -341,8 +337,18 @@ impl SearchPage {
                 Load::Loaded(items) => Section::grid(items.len(), self.columns_of(Kind::Titles)),
                 _ => Section::row(0),
             },
-            Block::Results(kind) => Section::grid(self.cards_of(kind).len(), self.columns_of(kind)),
+            Block::Results(kind) => self.section_of_kind(kind),
         }
+    }
+
+    /// A kind's results as a cursor section: a grid of posters on a phone, a sideways row for
+    /// its stills and faces.
+    fn section_of_kind(&self, kind: Kind) -> Section {
+        let len = self.cards_of(kind).len();
+        if !self.spotlight && kind != Kind::Titles {
+            return Section::row(len);
+        }
+        Section::grid(len, self.columns_of(kind))
     }
 
     /// What Enter or Down in the field does: the cursor goes to the first result (or recent
@@ -381,7 +387,7 @@ impl Page for SearchPage {
             return;
         }
         self.term = term.to_owned();
-        // Spotlight's field shows what was typed; a phone's box is the shell's.
+        // The field shows what was typed (the shell's own request could have another term).
         if self.text.trim() != term {
             self.text = term.to_owned();
         }
@@ -396,44 +402,33 @@ impl Page for SearchPage {
     }
 
     fn enter_results(&mut self, _cx: &mut PageCx) -> bool {
-        if self.spotlight {
-            return self.enter_spotlight_results();
-        }
-        if self.groups().is_empty() {
-            return false;
-        }
-        self.cursor.show_at(Position::default());
-        true
+        self.enter_spotlight_results()
     }
 
+    /// Puts the keyboard in the page's field: Ctrl/Cmd+F and the bar's Search on either layout.
     fn focus_search_field(&mut self, ctx: &egui::Context) -> bool {
-        if !self.spotlight {
-            return false;
-        }
         self.want_focus = true;
         ctx.request_repaint();
         true
-    }
-
-    /// The query, as both layouts' fields show it: Spotlight's field and a phone's bar's box.
-    fn search_query(&self) -> Option<&str> {
-        Some(&self.text)
     }
 
     fn hide_cursor(&mut self) {
         self.cursor.hide();
     }
 
+    /// A phone's field sits in the shell's floating top row, after Back.
+    fn phone_top_row(&mut self, ui: &mut egui::Ui, cx: &mut PageCx) -> bool {
+        if !layout::compact(ui.ctx()) {
+            return false;
+        }
+        self.phone_field(ui, cx);
+        true
+    }
+
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut PageCx) {
         let spotlight = !layout::compact(ui.ctx());
-        if spotlight != self.spotlight {
-            self.spotlight = spotlight;
-            // A phone's search leaves people out of its answer. A window turned wide enough for
-            // them searches the term again, so what was typed in portrait gains its people.
-            if spotlight && !self.term.is_empty() {
-                self.search_now(cx);
-            }
-        }
+        self.spotlight = spotlight;
+        self.load_latest(cx);
         if self.debounce.fire(cx.ctx) {
             self.search_now(cx);
         }
@@ -451,29 +446,7 @@ impl Page for SearchPage {
         if self.spotlight {
             self.show_spotlight(ui, cx);
         } else {
-            // Only reachable if the page were opened without the box saying anything.
-            if self.term.is_empty() {
-                state::message(ui, tr!("search-type-to-search"));
-            } else {
-                match &self.results {
-                    Load::Loading => state::spinner(ui),
-                    Load::Failed(message) => {
-                        if state::error(ui, message.clone()) {
-                            self.results = Load::Loading;
-                            self.search_now(cx);
-                        }
-                    }
-                    Load::Loaded(found) if found.items.is_empty() => state::empty(ui, tr!("search-no-results")),
-                    Load::Loaded(found) => show_results(
-                        ui,
-                        &found.items,
-                        self.width,
-                        &mut self.cursor,
-                        &mut self.add_to_playlist,
-                        cx,
-                    ),
-                }
-            }
+            self.show_phone(ui, cx);
         }
 
         if let Some(dialog) = &mut self.add_to_playlist
@@ -485,9 +458,52 @@ impl Page for SearchPage {
 }
 
 impl SearchPage {
-    /// Spotlight's page: the field, then what the term has found (or the recent searches and
-    /// *Recently added* while it's empty).
-    fn show_spotlight(&mut self, ui: &mut Ui, cx: &mut PageCx) {
+    /// A phone's field, in the floating top row after Back: 48 tall across the row's rest, the
+    /// search icon inside it and *Clear* while it has text. Its keys are read before it draws,
+    /// as Spotlight's are: Esc leaves the page, Enter and Down move into the results, and Tab
+    /// stays in the field.
+    fn phone_field(&mut self, ui: &mut Ui, cx: &mut PageCx) {
+        let ctx = ui.ctx().clone();
+        let id = field_id();
+        let focused = ctx.memory(|memory| memory.has_focus(id));
+        if focused {
+            if keys::take_exact(&ctx, Modifiers::NONE, Key::Escape) {
+                cx.nav.push(NavRequest::Back);
+            }
+            keys::take_exact(&ctx, Modifiers::NONE, Key::Tab);
+            keys::take_exact(&ctx, Modifiers::SHIFT, Key::Tab);
+            let enter = keys::take_exact(&ctx, Modifiers::NONE, Key::Enter);
+            let down = keys::take_exact(&ctx, Modifiers::NONE, Key::ArrowDown);
+            if enter && !self.term.is_empty() {
+                let term = self.term.clone();
+                self.remember(&term);
+            }
+            if (enter || down) && self.enter_results(cx) {
+                ctx.memory_mut(|memory| memory.surrender_focus(id));
+            }
+        }
+        let top = ui.cursor().top() + (layout::PHONE_TOP_H - PHONE_FIELD_H) / 2.;
+        let rect = Rect::from_min_size(pos2(ui.cursor().left(), top), vec2(ui.available_width(), PHONE_FIELD_H));
+        ui.allocate_rect(rect, Sense::hover());
+        let hint = tr!("search-field-hint");
+        let field::Searched { response, cleared } =
+            field::search(ui, id, rect, &mut self.text, &hint, &field::SEARCH_PHONE);
+        if cleared {
+            self.text.clear();
+            self.want_focus = true;
+        }
+        if std::mem::take(&mut self.want_focus) {
+            response.request_focus();
+            self.cursor.hide();
+        }
+        if response.changed() || cleared {
+            let term = self.text.trim().to_owned();
+            self.set_search_term(&term, cx);
+        }
+    }
+
+    /// Loads *Recently added*, once, for the page while the field is empty (either layout).
+    fn load_latest(&mut self, cx: &mut PageCx) {
         if self.latest_task.is_none() && matches!(self.latest, Load::Loading) {
             let client = cx.services.session.client.clone();
             let query = ItemsQuery {
@@ -508,9 +524,13 @@ impl SearchPage {
             // Without them the page is the field and the recent searches.
             self.latest = Load::Loaded(result.unwrap_or_default());
         }
+    }
 
+    /// Spotlight's page: the field, then what the term has found (or the recent searches and
+    /// *Recently added* while it's empty).
+    fn show_spotlight(&mut self, ui: &mut Ui, cx: &mut PageCx) {
         // Spotlight's bar floats over the page, and the field stays under it: the room is the
-        // page's, above the field (0 on a phone, whose top bar is a panel).
+        // page's, above the field.
         ui.add_space(layout::bar_room(ui.ctx()) + FIELD_TOP);
         let field = self.field(ui, cx);
         ui.add_space(26.);
@@ -537,10 +557,50 @@ impl SearchPage {
                     Load::Loaded(_) => self.results_blocks(ui, &blocks, scale, moved, selected, &mut asked, cx),
                 }
             }
-            ui.add_space(theme::SPACE.xl);
+            ui.add_space(theme::SPACE.xl + layout::page_end(ui.ctx()));
         });
         backdrop::scroll_edge(ui, &area);
+        self.carry_asked(asked, cx);
+    }
 
+    /// A phone's page under the field: the recent searches as pills and *Recently added* while
+    /// the field is empty, otherwise the kind pills and their results, laid out for one column.
+    fn show_phone(&mut self, ui: &mut Ui, cx: &mut PageCx) {
+        // The top row floats over the page, and the field is in it: the page starts under it,
+        // with the room the picked design keeps above the pills.
+        ui.add_space(layout::PHONE_TOP_H + 12.);
+        let blocks = self.blocks();
+        let moved = self.cursor.take_reveal();
+        let selected = self.cursor.selected();
+        let mut asked = Asked::default();
+        let area = crate::smooth_scroll::page(ui, egui::ScrollArea::vertical(), |ui| {
+            if self.term.is_empty() {
+                self.phone_recent(ui, &blocks, selected, &mut asked);
+                self.phone_latest(ui, &blocks, moved, selected, &mut asked, cx);
+                if blocks.is_empty() {
+                    state::message(ui, tr!("search-type-to-search"));
+                }
+            } else {
+                match &self.results {
+                    Load::Loading => state::spinner(ui),
+                    Load::Failed(message) => {
+                        if state::error(ui, message.clone()) {
+                            self.results = Load::Loading;
+                            self.search_now(cx);
+                        }
+                    }
+                    Load::Loaded(found) if Kind::All.count(found) == 0 => state::empty(ui, tr!("search-no-results")),
+                    Load::Loaded(_) => self.phone_results(ui, &blocks, moved, selected, &mut asked, cx),
+                }
+            }
+            ui.add_space(theme::SPACE.xl + layout::page_end(ui.ctx()));
+        });
+        backdrop::scroll_edge(ui, &area);
+        self.carry_asked(asked, cx);
+    }
+
+    /// Carries out what a phone's or Spotlight's page asked for this frame.
+    fn carry_asked(&mut self, asked: Asked, cx: &mut PageCx) {
         if let Some(term) = asked.run {
             self.run(&term, cx);
         }
@@ -815,6 +875,243 @@ impl SearchPage {
             self.card_rows(ui, *kind, &cards, section, scale, moved, selected, asked, cx);
         }
     }
+    /// Empty field: the recent searches as pills, *Clear* at the right of their heading, wrapped
+    /// across the page's 16-point sides.
+    fn phone_recent(&self, ui: &mut Ui, blocks: &[Block], selected: Option<Position>, asked: &mut Asked) {
+        let Some(section) = blocks.iter().position(|block| *block == Block::Recent) else {
+            return;
+        };
+        let side = layout::side(ui.ctx());
+        egui::Frame::NONE
+            .inner_margin(Margin::symmetric(side as i8, 0))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(label::overline(ui, &tr!("search-recent")));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let tokens = theme::tokens_of(ui);
+                        let clear = ui
+                            .add(
+                                egui::Label::new(
+                                    egui::RichText::new(tr!("library-clear"))
+                                        .font(text::font(ui, "sm"))
+                                        .color(tokens.brand),
+                                )
+                                .sense(Sense::click()),
+                            )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        clear.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::accesskit::Role::Button, true, tr!("search-clear-recent"))
+                        });
+                        // The cursor's first stop in this block: *Clear*.
+                        if selected == Some(Position { section, index: 0 }) {
+                            crate::widgets::focus::ring(
+                                ui,
+                                clear.rect.expand(4.),
+                                6.,
+                                crate::widgets::focus::Place::Outside,
+                            );
+                        }
+                        asked.clear_recent |= clear.clicked();
+                    });
+                });
+                ui.add_space(8.);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(8., 8.);
+                    for (index, term) in self.recent.iter().enumerate() {
+                        let on = selected
+                            == Some(Position {
+                                section,
+                                index: index + 1,
+                            });
+                        if pill::control(ui, term, false, false, on).clicked() {
+                            asked.run = Some(term.clone());
+                        }
+                    }
+                });
+            });
+        ui.add_space(24.);
+    }
+
+    /// Empty field: *Recently added* as posters three across, a phone's version of Spotlight's
+    /// grid.
+    #[allow(clippy::too_many_arguments)]
+    fn phone_latest(
+        &self,
+        ui: &mut Ui,
+        blocks: &[Block],
+        moved: bool,
+        selected: Option<Position>,
+        asked: &mut Asked,
+        cx: &mut PageCx,
+    ) {
+        let Some(section) = blocks.iter().position(|block| *block == Block::Latest) else {
+            return;
+        };
+        let Load::Loaded(items) = &self.latest else {
+            return;
+        };
+        let cards: Vec<&BaseItemDto> = items.iter().collect();
+        phone_heading(ui, tr!("search-recently-added"));
+        let top = ui.cursor().min;
+        self.phone_poster_grid(ui, &cards, section, moved, selected, asked, cx);
+        if moved && selected.is_some_and(|position| position.section == section) {
+            layout::reveal(ui, Rect::from_min_max(top, ui.cursor().min), None);
+        }
+    }
+
+    /// With a term: a phone's kind pills (a sideways row, the chosen one `brand`) then a heading
+    /// and a block per kind of result.
+    #[allow(clippy::too_many_arguments)]
+    fn phone_results(
+        &self,
+        ui: &mut Ui,
+        blocks: &[Block],
+        moved: bool,
+        selected: Option<Position>,
+        asked: &mut Asked,
+        cx: &mut PageCx,
+    ) {
+        let Some(found) = self.found() else {
+            return;
+        };
+        let side = layout::side(ui.ctx());
+        shelf::row(ui, "search_phone_kinds", 8., side, |ui| {
+            for (index, kind) in Kind::ALL.into_iter().enumerate() {
+                let on = selected == Some(Position { section: 0, index });
+                let count = kind.count(found);
+                let label = format!("{} {}", kind.name(), count);
+                // A kind with nothing in it is muted and takes no click: choosing it would
+                // leave a blank pane under the pills.
+                let options = pill::Options {
+                    disabled: count == 0,
+                    ..Default::default()
+                };
+                let response = pill::control_with(ui, &label, &label, None, self.kind == kind, false, on, options);
+                if response.clicked() && count > 0 {
+                    asked.kind = Some(kind);
+                }
+            }
+        });
+        ui.add_space(12.);
+        for (section, block) in blocks.iter().enumerate() {
+            let Block::Results(kind) = block else {
+                continue;
+            };
+            let cards = self.cards_of(*kind);
+            if section > 1 {
+                ui.add_space(GROUP_GAP);
+            }
+            phone_heading(
+                ui,
+                match kind {
+                    Kind::People => tr!("search-kind-people"),
+                    Kind::Episodes => tr!("search-kind-episodes"),
+                    _ => tr!("search-kind-titles"),
+                },
+            );
+            let top = ui.cursor().min;
+            match kind {
+                Kind::People => phone_people(ui, &cards, section, moved, selected, asked, cx),
+                Kind::Episodes => phone_episodes(ui, &cards, section, moved, selected, asked, cx),
+                _ => self.phone_poster_grid(ui, &cards, section, moved, selected, asked, cx),
+            }
+            if moved && selected.is_some_and(|position| position.section == section) {
+                layout::reveal(ui, Rect::from_min_max(top, ui.cursor().min), None);
+            }
+        }
+    }
+
+    /// `cards` as posters filling three across the phone, `section`'s rows of the cursor.
+    #[allow(clippy::too_many_arguments)]
+    fn phone_poster_grid(
+        &self,
+        ui: &mut Ui,
+        cards: &[&BaseItemDto],
+        section: usize,
+        moved: bool,
+        selected: Option<Position>,
+        asked: &mut Asked,
+        cx: &mut PageCx,
+    ) {
+        let side = layout::side(ui.ctx());
+        let (columns, card) = phone_columns(self.width, PHONE_POSTER_MIN_W, PHONE_GAP);
+        let scale = card / POSTER_W;
+        for (row, chunk) in cards.chunks(columns).enumerate() {
+            ui.horizontal(|ui| {
+                ui.add_space(side);
+                ui.spacing_mut().item_spacing.x = PHONE_GAP;
+                for (column, item) in chunk.iter().enumerate() {
+                    let on = selected
+                        == Some(Position {
+                            section,
+                            index: row * columns + column,
+                        });
+                    let response = card::poster_scaled(ui, &mut cx.services.images, item, scale, on);
+                    if on && moved {
+                        response.scroll_to_me(None);
+                    }
+                    asked.card(&response, item, &cx.services.downloads, &mut cx.services.prefetch);
+                }
+            });
+            ui.add_space(PHONE_GAP);
+        }
+    }
+}
+
+/// A phone's group heading, at the page's 16.
+fn phone_heading(ui: &mut Ui, title: String) {
+    ui.horizontal(|ui| {
+        ui.add_space(layout::side(ui.ctx()));
+        ui.label(label::heading(ui, title));
+    });
+    ui.add_space(TITLE_GAP);
+}
+
+/// A phone's people: round faces 64 across, a sideways row, their names under them.
+#[allow(clippy::too_many_arguments)]
+fn phone_people(
+    ui: &mut Ui,
+    cards: &[&BaseItemDto],
+    section: usize,
+    moved: bool,
+    selected: Option<Position>,
+    asked: &mut Asked,
+    cx: &mut PageCx,
+) {
+    shelf::row(ui, "search_phone_people", 0., layout::side(ui.ctx()), |ui| {
+        for (index, item) in cards.iter().enumerate() {
+            let on = selected == Some(Position { section, index });
+            let response = card::person_round_flush(ui, &mut cx.services.images, &person_of(item), FACE, on);
+            if on && moved {
+                response.scroll_to_me(None);
+            }
+            asked.card(&response, item, &cx.services.downloads, &mut cx.services.prefetch);
+        }
+    });
+}
+
+/// A phone's episodes: stills 220 × 124 (Home's landscape cards), a sideways row.
+#[allow(clippy::too_many_arguments)]
+fn phone_episodes(
+    ui: &mut Ui,
+    cards: &[&BaseItemDto],
+    section: usize,
+    moved: bool,
+    selected: Option<Position>,
+    asked: &mut Asked,
+    cx: &mut PageCx,
+) {
+    let scale = PHONE_STILL_W / LANDSCAPE_W;
+    shelf::row(ui, "search_phone_episodes", PHONE_GAP, layout::side(ui.ctx()), |ui| {
+        for (index, item) in cards.iter().enumerate() {
+            let on = selected == Some(Position { section, index });
+            let response = card::landscape_scaled(ui, &mut cx.services.images, item, scale, on);
+            if on && moved {
+                response.scroll_to_me(None);
+            }
+            asked.card(&response, item, &cx.services.downloads, &mut cx.services.prefetch);
+        }
+    });
 }
 
 /// A person as the people cards draw them.
@@ -833,77 +1130,59 @@ impl Browse for SearchPage {
         &mut self.cursor
     }
 
-    /// One group per kind of result, in the order they're drawn; Spotlight's blocks.
+    /// One group per kind of result, in the order they're drawn; the blocks of either layout
+    /// (a phone's sideways rows are one row each).
     fn sections(&self) -> Vec<Section> {
-        if self.spotlight {
-            return self.blocks().into_iter().map(|block| self.section_of(block)).collect();
-        }
-        self.groups()
-            .iter()
-            .map(|group| Section::grid(group.items.len(), group.columns))
-            .collect()
+        self.blocks().into_iter().map(|block| self.section_of(block)).collect()
     }
 
     fn activate(&mut self, position: Position, cx: &mut PageCx) {
-        if self.spotlight {
-            let Some(block) = self.blocks().get(position.section).copied() else {
-                return;
-            };
-            match block {
-                Block::Kinds => {
-                    if let Some(kind) = Kind::ALL.get(position.index)
-                        && self.found().is_some_and(|found| kind.count(found) > 0)
-                    {
-                        self.kind = *kind;
-                        self.cursor.hide();
-                    }
-                }
-                Block::Recent => {
-                    // The block's first stop is *Clear*, then a recent term each.
-                    match position
-                        .index
-                        .checked_sub(1)
-                        .and_then(|index| self.recent.get(index))
-                        .cloned()
-                    {
-                        Some(term) => self.run(&term, cx),
-                        None if position.index == 0 => self.clear_recent(cx),
-                        None => {}
-                    }
-                }
-                Block::Latest => {
-                    if let Load::Loaded(items) = &self.latest
-                        && let Some(item) = items.get(position.index)
-                    {
-                        cx.nav.push(NavRequest::Push(Route::for_item(item)));
-                    }
-                }
-                Block::Results(kind) => {
-                    let route = self.cards_of(kind).get(position.index).map(|item| {
-                        if item.kind == BaseItemKind::Person {
-                            Route::Person {
-                                id: item.id.clone(),
-                                name: item.name.clone(),
-                            }
-                        } else {
-                            Route::for_item(item)
-                        }
-                    });
-                    if let Some(route) = route {
-                        let term = self.term.clone();
-                        self.remember(&term);
-                        cx.nav.push(NavRequest::Push(route));
-                    }
+        let Some(block) = self.blocks().get(position.section).copied() else {
+            return;
+        };
+        match block {
+            Block::Kinds => {
+                if let Some(kind) = Kind::ALL.get(position.index)
+                    && self.found().is_some_and(|found| kind.count(found) > 0)
+                {
+                    self.kind = *kind;
+                    self.cursor.hide();
                 }
             }
-            return;
-        }
-        if let Some(item) = self
-            .groups()
-            .get(position.section)
-            .and_then(|group| group.items.get(position.index))
-        {
-            cx.nav.push(NavRequest::Push(Route::for_item(item)));
+            Block::Recent => {
+                // The block's first stop is *Clear*, then a recent term each.
+                match position
+                    .index
+                    .checked_sub(1)
+                    .and_then(|index| self.recent.get(index))
+                    .cloned()
+                {
+                    Some(term) => self.run(&term, cx),
+                    None if position.index == 0 => self.clear_recent(cx),
+                    None => {}
+                }
+            }
+            Block::Latest => {
+                if let Load::Loaded(items) = &self.latest
+                    && let Some(item) = items.get(position.index)
+                {
+                    cx.nav.push(NavRequest::Push(Route::for_item(item)));
+                }
+            }
+            Block::Results(kind) => {
+                let route = self.cards_of(kind).get(position.index).map(|item| {
+                    if item.kind == BaseItemKind::Person {
+                        Route::person(&item.id, &item.name, None)
+                    } else {
+                        Route::for_item(item)
+                    }
+                });
+                if let Some(route) = route {
+                    let term = self.term.clone();
+                    self.remember(&term);
+                    cx.nav.push(NavRequest::Push(route));
+                }
+            }
         }
     }
 
@@ -939,10 +1218,7 @@ impl Asked {
         prefetch: &mut crate::views::item::prefetch::Prefetch,
     ) {
         let route = if item.kind == BaseItemKind::Person {
-            Route::Person {
-                id: item.id.clone(),
-                name: item.name.clone(),
-            }
+            Route::person(&item.id, &item.name, None)
         } else {
             Route::for_item(item)
         };
@@ -960,103 +1236,18 @@ impl Asked {
     }
 }
 
-/// One kind of result on a phone: its title, its items and how they're laid out.
-struct Group<'a> {
-    title: String,
-    items: Vec<&'a BaseItemDto>,
-    /// Episodes are wide stills; movies and shows are posters.
-    landscape: bool,
-    columns: usize,
-}
-
-/// The groups for `available` px of page width, empty ones left out so the cursor never stops
-/// on a heading with nothing under it.
-fn groups(items: &[BaseItemDto], available: f32) -> Vec<Group<'_>> {
-    let available = (available - 2. * PADDING).max(0.);
-    [
-        (tr!("search-movies"), BaseItemKind::Movie, false),
-        (tr!("search-shows"), BaseItemKind::Series, false),
-        (tr!("search-kind-episodes"), BaseItemKind::Episode, true),
-    ]
-    .into_iter()
-    .map(|(title, kind, landscape)| {
-        let card = if landscape { LANDSCAPE_W } else { POSTER_W };
-        Group {
-            title,
-            items: items.iter().filter(|item| item.kind == kind).collect(),
-            landscape,
-            columns: columns(available, card, CARD_GAP),
-        }
-    })
-    .filter(|group| !group.items.is_empty())
-    .collect()
-}
-
 /// Cards of `card` width that fit `available` px in a row, with `gap` between them.
 fn columns(available: f32, card: f32, gap: f32) -> usize {
     (((available + gap) / (card + gap)).floor() as usize).max(1)
 }
 
-/// The groups in a scrolling page: each heading over its rows of cards, a click (or Enter) on a
-/// card opening the item and a right-click its menu.
-fn show_results(
-    ui: &mut egui::Ui,
-    items: &[BaseItemDto],
-    width: f32,
-    cursor: &mut Cursor,
-    dialog: &mut Option<AddToPlaylist>,
-    cx: &mut PageCx,
-) {
-    let rows = groups(items, width);
-    // A key moved the cursor this frame: its card scrolls itself into view. The page is the
-    // only scroll area here (a row is a plain line of cards), so the card's target is the one it
-    // takes.
-    let moved = cursor.take_reveal();
-    let mut asked = Asked::default();
-    // The page takes the whole width, so the scroll bar sits at its right edge rather than at
-    // the end of the widest row of cards.
-    let area = egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
-        ui.add_space(PADDING);
-        for (section, group) in rows.iter().enumerate() {
-            if section > 0 {
-                ui.add_space(GROUP_GAP);
-            }
-            ui.horizontal(|ui| {
-                ui.add_space(PADDING);
-                ui.label(label::heading(ui, &group.title));
-            });
-            ui.add_space(TITLE_GAP);
-            for (row, cards) in group.items.chunks(group.columns).enumerate() {
-                ui.horizontal(|ui| {
-                    ui.add_space(PADDING);
-                    ui.spacing_mut().item_spacing.x = CARD_GAP;
-                    for (column, item) in cards.iter().enumerate() {
-                        let selected = cursor.is_selected(section, row * group.columns + column);
-                        let response = if group.landscape {
-                            card::landscape(ui, &mut cx.services.images, item, selected)
-                        } else {
-                            card::poster(ui, &mut cx.services.images, item, selected)
-                        };
-                        if selected && moved {
-                            response.scroll_to_me(None);
-                        }
-                        asked.card(&response, item, &cx.services.downloads, &mut cx.services.prefetch);
-                    }
-                });
-                ui.add_space(CARD_GAP);
-            }
-        }
-        ui.add_space(PADDING);
-    });
-    backdrop::scroll_edge(ui, &area);
-    if let Some(route) = asked.open {
-        cx.nav.push(NavRequest::Push(route));
-    }
-    if let Some((action, item)) = asked.menu
-        && let Some(MenuAction::AddToPlaylist) = cx.services.carry_out(action, &item)
-    {
-        *dialog = Some(AddToPlaylist::new(cx, &item));
-    }
+/// A phone's posters across the page's sides, and how wide each is: three across a 390-point
+/// phone, filling what's left between the 16-point margins.
+fn phone_columns(width: f32, narrowest: f32, gap: f32) -> (usize, f32) {
+    let inner = (width - 2. * 16.).max(0.);
+    let columns = (((inner + gap) / (narrowest + gap)).floor() as usize).max(1);
+    let card = (inner - gap * (columns - 1) as f32) / columns as f32;
+    (columns, card)
 }
 
 #[cfg(test)]
@@ -1068,6 +1259,14 @@ mod tests {
         assert_eq!(columns(0., 150., 16.), 1);
         assert_eq!(columns(2. * 150. + 16., 150., 16.), 2);
         assert_eq!(columns(2. * 150. + 15., 150., 16.), 1);
+    }
+
+    #[test]
+    fn a_phone_fills_its_row_with_three_posters() {
+        // 390 points less the 16 either side: three 110-point posters with 14 between.
+        let (columns, card) = phone_columns(390., PHONE_POSTER_MIN_W, PHONE_GAP);
+        assert_eq!(columns, 3);
+        assert!((card - 110.).abs() < 0.5, "{card}");
     }
 
     #[test]

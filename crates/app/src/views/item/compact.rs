@@ -1,372 +1,256 @@
-//! The item page's header on a phone in portrait (`layout::Size::Compact`), laid out like a
-//! card: the backdrop dimmed in a band, the poster (or an episode's still, as wide as the page)
-//! centred on it, and under it, centred, the series line, the title, the meta line and the
-//! genres. Then playing it across the page, with how much is left under Resume; the other
-//! actions as round buttons with their names under them; the synopsis's first lines with *More*
-//! for the rest; and the tags.
+//! The item page on a phone in portrait (`layout::Size::Compact`): Spotlight's top, in the
+//! phone's own frame.
+//!
+//! A film's or an episode's page leads with the item's backdrop in a 300-point band, its logo or
+//! name and meta line under it and two actions only: Resume (or Play) across the page, its left
+//! part darker as far as it has been watched and with what's left and when it ends at its right,
+//! and More as a frosted round button beside it. Under that, on the page, the tagline, the
+//! synopsis (four lines, then More), the chapters, the cast, More like this and the extras.
+//!
+//! A show's page is the same top for its series, then its seasons as a shelf of posters, the open
+//! season's name and facts and its episodes as one sideways shelf of stills, scrolled so the next
+//! episode is first; then the cast and More like this.
+//!
+//! More opens [`sheet::show`]'s bottom sheet: every action the page doesn't show as a button, in
+//! three groups (playing it, keeping track of it, the file) with a hairline between them, and a
+//! group of versions when the item has more than one. A row 54 tall: its icon at 22 in
+//! `ink_muted` (`brand` while a toggle is on, which names its state too), its label at `base` in
+//! `ink`, and a note at its right (a download's size, an episode's length).
 
 use egui::accesskit::Role;
-use egui::text::{LayoutJob, TextWrapping};
-use egui::{Align, FontId, Label, Rect, Response, RichText, Sense, Stroke, TextFormat, Ui, WidgetInfo, pos2, vec2};
-use egui_material_icons::MaterialIcon;
-use egui_material_icons::icons::{ICON_CHECK, ICON_CHECK_CIRCLE, ICON_FAVORITE};
-use jellyfin::Ticks;
-use jellyfin::models::{BaseItemDto, BaseItemKind};
+use egui::containers::scroll_area::{DragScroll, ScrollBarVisibility, ScrollSource};
+use egui::text::{LayoutJob, TextFormat, TextWrapping};
+use egui::{
+    Align2, CornerRadius, Id, Rect, Response, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
+};
+use egui_material_icons::icons::{
+    ICON_CHECK, ICON_CHECK_CIRCLE, ICON_DELETE, ICON_EDIT, ICON_FAVORITE, ICON_INFO, ICON_LAYERS, ICON_MORE_HORIZ,
+    ICON_MOVIE, ICON_OPEN_IN_NEW, ICON_PLAY_ARROW, ICON_PLAYLIST_ADD, ICON_REPLAY, ICON_SHUFFLE, ICON_SUBTITLES,
+    ICON_SYNC,
+};
+use jellyfin::models::{BaseItemDto, BaseItemKind, ImageType};
 
-use super::header::{DownloadLook, action_look, bar_wash, header_image, meta_job};
+use super::children;
+use super::header::{DownloadLook, version_label};
 use super::{
-    ACTIONS, Asked, BACKDROP_FILL_W, COMPACT_BAND_H, COMPACT_IMAGE_TOP, COMPACT_OVERVIEW_ROWS, COMPACT_POSTER_H,
-    COMPACT_POSTER_W, COMPACT_TITLE_SIZE, Fills, ItemAction, ItemData, meta_line,
+    ACTIONS, Asked, COMPACT_OVERVIEW_ROWS, Episodes, ItemAction, ItemData, OpenSeason, Slots, item_actions,
+    more_actions, series, spotlight,
 };
 use crate::browse::Position;
+use crate::downloads::{self, Downloads};
 use crate::i18n::tr;
 use crate::images::ImageCache;
 use crate::item_menu::{is_favorite, is_played};
 use crate::nav::Route;
 use crate::theme::{self, text};
-use crate::views::UnderBar;
-use crate::widgets::focus::{self, Place};
-use crate::widgets::text::{episode_label, runtime_text};
-use crate::widgets::{backdrop, button, image, pill, round_button};
+use crate::widgets::hero::{self, Hero, PHONE_BAND_H, PHONE_NAME};
+use crate::widgets::text::{episode_label, is_placeholder_episode_name, landscape_image, poster_image, runtime_text};
+use crate::widgets::{button, card, focus, image, label, menu, round_button, sheet, shelf};
 
-/// How much of the page's colour lies over the backdrop, so the poster stands off it.
-const DIM: f32 = 0.55;
-/// A round action's cell (the button and its name under it), the button's radius and its icon.
-const ACTION_CELL: f32 = 72.;
-const ACTION_RADIUS: f32 = 24.;
-const ACTION_ICON: f32 = 22.;
-/// What lifts the poster off the band.
-const SHADOW: egui::epaint::Shadow = egui::epaint::Shadow {
-    offset: [0, 6],
-    blur: 24,
-    spread: 0,
-    color: egui::Color32::from_black_alpha(110),
-};
+/// A phone item page's words start this far above the band's bottom.
+const WORDS_OVERLAP: f32 = 70.;
+/// Resume across the page less this much: the More button's 44 and the gap before it.
+const ACTION_LESS: f32 = 58.;
+const ACTION_GAP: f32 = 14.;
+const MORE_SIZE: f32 = 44.;
+/// The More sheet's padding, and its rows' height and icon.
+const SHEET_PAD: f32 = 24.;
+const SHEET_ROW_H: f32 = 54.;
+const SHEET_ROW_ICON: f32 = 22.;
+/// A show page's season posters: 64 × 96, 12 apart, under a 35 % veil except the open one.
+const SEASON_W: f32 = 64.;
+const SEASON_H: f32 = 96.;
+const SEASON_GAP: f32 = 12.;
+const SEASON_NAME_GAP: f32 = 8.;
+const SEASON_RING: f32 = 2.5;
+const SEASON_VEIL: f32 = 0.35;
+/// Its episodes: stills 280 × 157.5, 14 apart, with the name, length and three lines under each.
+const EPISODE_W: f32 = 280.;
+const EPISODE_GAP: f32 = 14.;
+const EPISODE_TEXT_GAP: f32 = 10.;
+const EPISODE_LINE_GAP: f32 = 2.;
+const EPISODE_OVERVIEW_ROWS: usize = 3;
+const EPISODE_RING: f32 = 2.;
+/// The next episode's play disc, its radius and icon.
+const DISC_RADIUS: f32 = 24.;
+const DISC_ICON: f32 = 28.;
+/// How many lines of a show's synopsis the page shows until More.
+const SHOW_OVERVIEW_ROWS: usize = 3;
 
-/// The header; returns its rectangle, for the cursor scrolling back to the actions.
+/// The page's top: the band, the logo or name, the meta line and Resume (or Play) with More.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn header(
     ui: &mut Ui,
     data: &ItemData,
-    actions: &[ItemAction],
     selected: Option<Position>,
-    fills: &Fills,
-    download: &DownloadLook,
+    version: usize,
+    can_search_subtitles: bool,
     images: &mut ImageCache,
-    under_bar: Option<&UnderBar>,
-    overview_open: bool,
     asked: &mut Asked,
 ) -> Rect {
     let item = &data.item;
-    let tokens = theme::tokens_of(ui);
-    let top = ui.cursor().min;
-    let backdrop = item.backdrop_image();
-    if let Some(backdrop) = &backdrop {
-        // Edge to edge, and up behind the top bar as the desktop's banner is.
-        let lift = under_bar.map_or(0., |under| under.bar.height());
-        let band = Rect::from_min_max(
-            pos2(ui.clip_rect().left(), top.y - lift),
-            pos2(ui.clip_rect().right(), top.y + COMPACT_BAND_H),
-        );
-        let window = ui.ctx().content_rect();
-        let mut shapes = image::banner(ui, images, band, Some(backdrop), Some(item), BACKDROP_FILL_W);
-        shapes.push(backdrop::wash(band, window, DIM, DIM, tokens));
-        // A point past the band, over the picture's anti-aliased bottom edge, which a phone's
-        // fractional pixel scale leaves as a faint line below an opaque fade the band's size.
-        shapes.push(backdrop::fade_into(
-            band.with_max_y(band.bottom() + 1.),
-            window,
-            0.,
-            tokens,
-        ));
-        match under_bar {
-            Some(under) => {
-                shapes.extend(bar_wash(ui, under.bar));
-                under.paint(ui, shapes);
-            }
-            None => ui.painter().extend(shapes),
+    let show = series::heads(item.kind);
+    let shown = data.series_item();
+    let primary = primary_action(data);
+    let target = data.up_next.as_ref().unwrap_or(item);
+    let runtime = spotlight::selected_source(item, version)
+        .and_then(|source| source.run_time_ticks)
+        .or(target.run_time_ticks);
+    let episode = match item.kind {
+        BaseItemKind::Episode => {
+            let label = episode_label(item);
+            (!label.is_empty()).then_some(label)
         }
-    }
-    ui.add_space(if backdrop.is_some() { COMPACT_IMAGE_TOP } else { 16. });
-
-    // The poster, or an episode's still as wide as the page.
-    let (request, size) = header_image(item);
-    let width = ui.available_width();
-    let size = if size.x > size.y {
-        vec2(width, width * size.y / size.x)
-    } else {
-        vec2(COMPACT_POSTER_W, COMPACT_POSTER_H)
-    };
-    let (row, _) = ui.allocate_exact_size(vec2(width, size.y), Sense::hover());
-    let picture = Rect::from_center_size(row.center(), size);
-    ui.painter().add(SHADOW.as_shape(picture, image::RADIUS));
-    image::show(ui, images, picture, request.as_ref(), Some(item), image::RADIUS);
-    ui.add_space(14.);
-
-    ui.scope(|ui| {
-        ui.spacing_mut().item_spacing.y = 6.;
-        titles(ui, item, asked);
-        ui.add_space(8.);
-        let episode = data
+        _ => data
             .up_next
             .as_ref()
             .map(episode_label)
-            .filter(|label| !label.is_empty());
-        let primary = actions.iter().position(|&action| {
-            let look = action_look(action, item, episode.as_deref());
-            look.primary && look.label.is_some()
-        });
-        if let Some(index) = primary {
-            let action = actions[index];
-            let look = action_look(action, item, episode.as_deref());
-            let label = look.label.unwrap_or_default();
-            let width = ui.available_width();
-            // A centred layout centres the button's icon and label in its width too.
-            let response = ui
-                .vertical_centered(|ui| button::brand_icon_wide(ui, look.icon, &label, ringed(selected, index), width))
-                .inner;
+            .filter(|label| !label.is_empty()),
+    };
+    let label = primary
+        .and_then(|action| super::header::action_look(action, item, episode.as_deref()).label)
+        .unwrap_or_default();
+    let note = match primary {
+        Some(ItemAction::Resume(_)) if show => hero::time_left(target, runtime),
+        Some(ItemAction::Resume(_)) => spotlight::notes(target, runtime).1,
+        Some(ItemAction::Play) if show => hero::ends_note(target, runtime),
+        Some(ItemAction::Play) => spotlight::notes(target, runtime).0,
+        _ => None,
+    };
+    let progress = card::progress(target);
+
+    let mut build = Hero::new(shown, PHONE_BAND_H)
+        .phone(crate::layout::side(ui.ctx()))
+        .phone_overlap(WORDS_OVERLAP)
+        .name_size(PHONE_NAME)
+        .overview_lines(0)
+        .runtime(runtime);
+    build = match item.kind {
+        BaseItemKind::BoxSet => build
+            .overline(tr!("item-collection"))
+            .picture_item(spotlight::first_art(data))
+            .tail(spotlight::collection_meta(&data.children)),
+        BaseItemKind::Playlist => build
+            .overline(tr!("item-playlist-overline"))
+            .picture_item(spotlight::first_art(data))
+            .tail(spotlight::playlist_meta(&data.children)),
+        BaseItemKind::Episode => {
+            let label = episode_label(item);
+            let name = match label.is_empty() {
+                true => item.name.clone(),
+                false => format!("{label} · {}", item.name),
+            };
+            let build = build.name_text(name).tail(hero::genres(item, 2));
+            match item.image(ImageType::Primary) {
+                Some(still) => build.art(still),
+                None => build,
+            }
+        }
+        _ if show => build.plain_meta().tail(series::meta_tail(shown, data)),
+        _ => build.tail(hero::genres(item, 2)),
+    };
+
+    let shown_hero = build.show(ui, images, |ui| {
+        let width = ui.available_width();
+        ui.spacing_mut().item_spacing.x = ACTION_GAP;
+        if let Some(action) = primary {
+            let ringed = selected
+                == Some(Position {
+                    section: ACTIONS,
+                    index: 0,
+                });
+            let response = button::brand_wide(
+                ui,
+                ICON_PLAY_ARROW,
+                &label,
+                note.as_deref(),
+                progress,
+                (width - ACTION_LESS).max(0.),
+                ringed,
+            );
             if response.clicked() {
                 asked.action = Some(action);
             }
-            if let ItemAction::Resume(position) = action {
-                let runtime = data.up_next.as_ref().unwrap_or(item).run_time_ticks;
-                if let Some(runtime) = runtime.filter(|runtime| runtime.0 > 0) {
-                    progress_line(ui, position, runtime);
-                }
-            }
-            ui.add_space(4.);
         }
-        round_actions(ui, data, actions, primary, selected, fills, download, asked);
-        overview(ui, item, overview_open, asked);
-        tags(ui, item);
-    });
-    Rect::from_min_max(top, pos2(ui.max_rect().right(), ui.cursor().min.y))
-}
-
-fn ringed(selected: Option<Position>, index: usize) -> bool {
-    selected
-        == Some(Position {
-            section: ACTIONS,
-            index,
-        })
-}
-
-/// The series line (opening the series), the title, the meta line and the genres, centred.
-fn titles(ui: &mut Ui, item: &BaseItemDto, asked: &mut Asked) {
-    let tokens = theme::tokens_of(ui);
-    ui.vertical_centered(|ui| {
-        if matches!(item.kind, BaseItemKind::Episode | BaseItemKind::Season)
-            && let Some(series) = &item.series_name
-        {
-            match &item.series_id {
-                Some(id) => {
-                    if button::link(ui, series, "base").clicked() {
-                        asked.open = Some(Route::Item {
-                            id: id.clone(),
-                            name: series.clone(),
-                        });
-                    }
-                }
-                None => {
-                    ui.label(
-                        RichText::new(series)
-                            .font(text::font(ui, "base"))
-                            .color(tokens.ink_muted),
-                    );
-                }
-            }
-        }
-        // A fixed size, as the desktop's 40, so the text size setting doesn't move the header.
-        let title_font = FontId::new(COMPACT_TITLE_SIZE, text::font(ui, "base").family);
-        ui.add(Label::new(RichText::new(&item.name).font(title_font).color(tokens.ink)).wrap());
-        let meta = meta_line(item);
-        if !meta.is_empty() {
-            let mut job = meta_job(ui, &meta, tokens.ink_muted);
-            job.halign = Align::Center;
-            ui.label(job);
-        }
-        if !item.genres.is_empty() {
-            let genres = RichText::new(item.genres.join(" · "))
-                .font(text::font(ui, "sm"))
-                .color(tokens.ink_muted);
-            ui.add(Label::new(genres).wrap());
-        }
-    });
-}
-
-/// A thin bar of how far the resume point is through the runtime, and what's left after it.
-fn progress_line(ui: &mut Ui, position: Ticks, runtime: Ticks) {
-    let tokens = theme::tokens_of(ui);
-    let fraction = (position.0 as f64 / runtime.0 as f64).clamp(0., 1.) as f32;
-    let left = tr!("item-left", time = runtime_text(Ticks((runtime.0 - position.0).max(0))));
-    let galley = ui
-        .painter()
-        .layout_no_wrap(left, text::font(ui, "xs"), tokens.ink_muted);
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), galley.size().y), Sense::hover());
-    let track_w = (rect.width() - galley.size().x - 12.).max(0.);
-    let track = Rect::from_center_size(pos2(rect.left() + track_w / 2., rect.center().y), vec2(track_w, 4.));
-    ui.painter().rect_filled(track, 2, tokens.inset_hover);
-    let filled = Rect::from_min_max(track.min, pos2(track.left() + track.width() * fraction, track.bottom()));
-    ui.painter().rect_filled(filled, 2, tokens.brand);
-    ui.painter().galley(
-        pos2(rect.right() - galley.size().x, rect.top()),
-        galley,
-        tokens.ink_muted,
-    );
-}
-
-/// The actions other than the main one, as round buttons with their names under them, centred
-/// in a row: Watched and Favorite toggles among them, More opening its menu.
-#[allow(clippy::too_many_arguments)]
-fn round_actions(
-    ui: &mut Ui,
-    data: &ItemData,
-    actions: &[ItemAction],
-    primary: Option<usize>,
-    selected: Option<Position>,
-    fills: &Fills,
-    download: &DownloadLook,
-    asked: &mut Asked,
-) {
-    let item = &data.item;
-    let shown: Vec<usize> = (0..actions.len()).filter(|&index| Some(index) != primary).collect();
-    if shown.is_empty() {
-        return;
-    }
-    let now = ui.input(|input| input.time);
-    let animations = theme::animations(ui.ctx());
-    let width = ui.available_width();
-    let cell_w = ACTION_CELL.min(width / shown.len() as f32);
-    let (row, _) = ui.allocate_exact_size(vec2(width, ACTION_CELL), Sense::hover());
-    let start = row.center().x - cell_w * shown.len() as f32 / 2.;
-    for (slot, &index) in shown.iter().enumerate() {
-        let action = actions[index];
-        let cell = Rect::from_min_size(pos2(start + cell_w * slot as f32, row.top()), vec2(cell_w, ACTION_CELL));
-        let (icon, name, on, scale) = match action {
-            ItemAction::TogglePlayed => {
-                let played = is_played(item);
-                let icon = if played {
-                    ICON_CHECK_CIRCLE
-                } else {
-                    ICON_CHECK.outlined()
-                };
-                let scale = if animations { fills.played.scale(now) } else { 1. };
-                (icon, tr!("item-watched"), Some(played), scale)
-            }
-            ItemAction::ToggleFavorite => {
-                let favorite = is_favorite(item);
-                let icon = if favorite {
-                    ICON_FAVORITE
-                } else {
-                    ICON_FAVORITE.outlined()
-                };
-                let scale = if animations { fills.favorite.scale(now) } else { 1. };
-                (icon, tr!("item-favorite"), Some(favorite), scale)
-            }
-            ItemAction::Download => (download.icon, download.short.clone(), download.on, 1.),
-            _ => (action_look(action, item, None).icon, short_name(action), None, 1.),
-        };
-        let response = round_action(ui, cell, icon, &name, index, on, scale, ringed(selected, index));
-        if action == ItemAction::Download
-            && let Some(done) = download.progress
-        {
-            progress_arc(ui, pos2(cell.center().x, cell.top() + ACTION_RADIUS), done);
-        }
-        if action == ItemAction::More {
+        let index = usize::from(primary.is_some());
+        let ringed = selected
+            == Some(Position {
+                section: ACTIONS,
+                index,
+            });
+        if row_actions(data, can_search_subtitles).contains(&ItemAction::More) {
+            let response = button::frosted_round(ui, ICON_MORE_HORIZ, &tr!("item-more"), MORE_SIZE, 22., None, ringed);
             asked.more = Some(response.clone());
+            if response.clicked() {
+                asked.action = Some(ItemAction::More);
+            }
         }
-        if response.clicked() {
-            asked.action = Some(action);
-        }
-    }
-    if animations && (fills.played.popping(now) || fills.favorite.popping(now)) {
-        ui.ctx().request_repaint();
-    }
+    });
+    shown_hero.rect
 }
 
-/// An action's name under its round button.
-fn short_name(action: ItemAction) -> String {
-    match action {
-        ItemAction::PlayFromStart => tr!("item-from-start"),
-        ItemAction::Shuffle => tr!("item-shuffle"),
-        ItemAction::Trailer => tr!("item-trailer"),
-        ItemAction::More => tr!("item-more"),
-        ItemAction::Resume(_) => tr!("item-resume"),
-        ItemAction::PlayAll => tr!("item-play-all"),
-        _ => tr!("item-play"),
+/// What a film's, an episode's or a show's page shows in its action row: Play, Resume or Play
+/// all, then More while the sheet has anything in it.
+pub(super) fn row_actions(data: &ItemData, can_search_subtitles: bool) -> Vec<ItemAction> {
+    let mut actions = Vec::new();
+    if let Some(primary) = primary_action(data) {
+        actions.push(primary);
     }
+    if !sheet_groups(data, can_search_subtitles).is_empty() {
+        actions.push(ItemAction::More);
+    }
+    actions
 }
 
-/// One round action in `cell`: a circle outlined on the surface (`inset_hover` with a `brand`
-/// outline and icon while a toggle is on, or while pressed), its name in `xs` under it. The
-/// whole cell takes the touch. `key` is the action's place in the row, which its id goes by
-/// rather than its name, since the name follows the interface's language.
-#[allow(clippy::too_many_arguments)]
-fn round_action(
-    ui: &mut Ui,
-    cell: Rect,
-    icon: MaterialIcon,
-    name: &str,
-    key: usize,
-    on: Option<bool>,
-    scale: f32,
-    ringed: bool,
-) -> Response {
-    let tokens = theme::tokens_of(ui);
-    let response = ui.interact(cell, ui.scope_id().with(("round_action", key)), Sense::CLICK);
-    match on {
-        Some(on) => response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, name)),
-        None => response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name)),
-    }
-    let lit = on == Some(true);
-    let pressed = response.is_pointer_button_down_on() || response.hovered();
-    let center = pos2(cell.center().x, cell.top() + ACTION_RADIUS);
-    let fill = if lit || pressed {
-        tokens.inset_hover
-    } else {
-        tokens.surface
-    };
-    let outline = if lit { tokens.brand } else { tokens.surface_border };
-    ui.painter()
-        .circle(center, ACTION_RADIUS, fill, Stroke::new(1., outline));
-    let ink = if lit { tokens.brand } else { tokens.ink };
-    round_button::glyph(ui, center, icon, ACTION_ICON * scale, ink);
-    ui.painter().text(
-        pos2(cell.center().x, center.y + ACTION_RADIUS + 14.),
-        egui::Align2::CENTER_CENTER,
-        name,
-        text::font(ui, "xs"),
-        if lit { tokens.brand } else { tokens.ink_muted },
-    );
-    if ringed {
-        let circle = Rect::from_center_size(center, egui::Vec2::splat(2. * ACTION_RADIUS));
-        focus::ring(ui, circle, ACTION_RADIUS, Place::Outside);
-    }
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
-/// A download's progress as a `brand` arc round its round button, clockwise from the top,
-/// `done` of the way round.
-fn progress_arc(ui: &Ui, center: egui::Pos2, done: f32) {
-    let tokens = theme::tokens_of(ui);
-    let radius = ACTION_RADIUS - 2.;
-    let done = done.clamp(0., 1.);
-    let steps = ((48. * done).ceil() as usize).max(2);
-    let points: Vec<egui::Pos2> = (0..=steps)
-        .map(|step| {
-            let angle = -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * done * step as f32 / steps as f32;
-            center + radius * egui::vec2(angle.cos(), angle.sin())
+/// The item's first action that plays it: Resume, Play, or Play all for a collection or a
+/// playlist. A show's is its next episode's.
+fn primary_action(data: &ItemData) -> Option<ItemAction> {
+    let episode = data
+        .up_next
+        .as_ref()
+        .map(episode_label)
+        .filter(|label| !label.is_empty());
+    item_actions(&data.item, data.up_next.as_ref(), false)
+        .into_iter()
+        .find(|&action| {
+            let look = super::header::action_look(action, &data.item, episode.as_deref());
+            look.primary && look.label.is_some()
         })
-        .collect();
-    if done > 0. {
-        ui.painter()
-            .add(egui::Shape::line(points, Stroke::new(2.5, tokens.brand)));
-    }
 }
 
-/// The synopsis: its first [`COMPACT_OVERVIEW_ROWS`] lines, and *More* (or *Less*) when there's
-/// more than that.
-fn overview(ui: &mut Ui, item: &BaseItemDto, open: bool, asked: &mut Asked) {
+/// The tagline and synopsis under the actions: four lines for a film, three for a show, then
+/// More (or Less) in `brand`.
+pub(super) fn summary(ui: &mut Ui, data: &ItemData, overview_open: bool, asked: &mut Asked) {
+    let item = &data.item;
+    let tokens = theme::tokens_of(ui);
+    if let Some(tagline) = item.taglines.first().filter(|tagline| !tagline.is_empty()) {
+        ui.add_space(6.);
+        let mut job = LayoutJob::single_section(
+            tagline.to_owned(),
+            TextFormat {
+                font_id: text::font(ui, "base"),
+                color: tokens.ink_muted,
+                ..Default::default()
+            },
+        );
+        job.wrap = TextWrapping {
+            max_width: ui.available_width(),
+            max_rows: 1,
+            break_anywhere: false,
+            overflow_character: Some('…'),
+        };
+        ui.add(egui::Label::new(ui.fonts_mut(|fonts| fonts.layout_job(job))).selectable(false));
+        ui.add_space(4.);
+    }
+    let rows = match series::heads(item.kind) {
+        true => SHOW_OVERVIEW_ROWS,
+        false => COMPACT_OVERVIEW_ROWS,
+    };
+    overview(ui, item, rows, overview_open, asked);
+}
+
+/// The synopsis: its first `rows` lines, and More (or Less) when there's more than that.
+fn overview(ui: &mut Ui, item: &BaseItemDto, rows: usize, open: bool, asked: &mut Asked) {
     let Some(overview) = item.overview.as_deref().filter(|text| !text.is_empty()) else {
         return;
     };
@@ -382,21 +266,21 @@ fn overview(ui: &mut Ui, item: &BaseItemDto, open: bool, asked: &mut Asked) {
     );
     job.wrap = TextWrapping {
         max_width: ui.available_width(),
-        max_rows: if open { usize::MAX } else { COMPACT_OVERVIEW_ROWS },
+        max_rows: if open { usize::MAX } else { rows },
         break_anywhere: false,
         overflow_character: Some('…'),
     };
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
     let cut = galley.elided;
-    ui.add(Label::new(galley).selectable(false));
+    ui.add(egui::Label::new(galley).selectable(false));
     if cut || open {
         let word = if open { tr!("item-less") } else { tr!("item-more") };
-        let label = RichText::new(word)
+        let label = egui::RichText::new(word)
             .font(text::font(ui, "sm"))
             .strong()
             .color(tokens.brand);
-        let response = ui.add(Label::new(label).sense(Sense::CLICK).selectable(false));
-        // Named apart from the More button's menu.
+        let response = ui.add(egui::Label::new(label).sense(Sense::CLICK).selectable(false));
+        // Named apart from the More button's sheet.
         let name = if open {
             tr!("item-show-less")
         } else {
@@ -410,20 +294,695 @@ fn overview(ui: &mut Ui, item: &BaseItemDto, open: bool, asked: &mut Asked) {
     }
 }
 
-/// The tags as pills, wrapping onto rows.
-fn tags(ui: &mut Ui, item: &BaseItemDto) {
-    if item.tags.is_empty() {
-        return;
+/// A show's seasons and the open season's episodes. A season's own page is the same with that
+/// season open.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn show_body(
+    ui: &mut Ui,
+    data: &ItemData,
+    open: Option<&OpenSeason>,
+    episodes: Episodes<'_>,
+    moved: bool,
+    slots: Slots,
+    cursor: &mut crate::browse::Cursor,
+    images: &mut ImageCache,
+    downloads: &Downloads,
+    asked: &mut Asked,
+) -> series::Body {
+    let mut body = series::Body::default();
+    let seasons = data.seasons();
+    let open_id = open.map(|open| open.id.as_str());
+    let season = seasons
+        .iter()
+        .find(|season| Some(season.id.as_str()) == open_id)
+        .unwrap_or(&data.item);
+    if !seasons.is_empty() {
+        body.seasons = season_shelf(
+            ui,
+            seasons,
+            open_id,
+            slots.children,
+            moved,
+            cursor,
+            images,
+            downloads,
+            asked,
+        );
+        ui.add_space(16.);
+    }
+    let facts = series::facts(data, season, &episodes, false);
+    ui.label(
+        egui::RichText::new(facts.name)
+            .font(text::font(ui, "xl"))
+            .color(theme::tokens_of(ui).ink),
+    );
+    if !facts.line.is_empty() {
+        ui.add_space(2.);
+        ui.label(label::muted(ui, facts.line));
+    }
+    ui.add_space(16.);
+    body.episodes = episode_shelf(
+        ui,
+        data,
+        season,
+        &episodes,
+        slots.episodes,
+        moved,
+        cursor,
+        images,
+        downloads,
+        asked,
+        &mut body.selected,
+    );
+    body
+}
+
+/// A show's seasons as a shelf of posters: 64 × 96, 12 apart, the open one ringed `brand` with
+/// its name in `brand`, the others under a 35 % veil. Returns the shelf's rectangle.
+#[allow(clippy::too_many_arguments)]
+fn season_shelf(
+    ui: &mut Ui,
+    seasons: &[BaseItemDto],
+    open: Option<&str>,
+    section: usize,
+    moved: bool,
+    cursor: &mut crate::browse::Cursor,
+    images: &mut ImageCache,
+    downloads: &Downloads,
+    asked: &mut Asked,
+) -> Rect {
+    let tokens = theme::tokens_of(ui);
+    let name_h = ui.fonts_mut(|fonts| fonts.row_height(&text::font(ui, "xs")));
+    let cell_h = SEASON_H + SEASON_NAME_GAP + name_h;
+    shelf::row(ui, "phone-seasons", SEASON_GAP, 0., |ui| {
+        for (index, season) in seasons.iter().enumerate() {
+            let is_open = open == Some(season.id.as_str());
+            let selected = cursor.is_selected(section, index);
+            let (cell, response) = ui.allocate_exact_size(vec2(SEASON_W, cell_h), Sense::click());
+            response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_open, &season.name));
+            let poster = Rect::from_min_size(cell.min, vec2(SEASON_W, SEASON_H));
+            image::show(
+                ui,
+                images,
+                poster,
+                poster_image(season).as_ref(),
+                Some(season),
+                image::RADIUS,
+            );
+            if !is_open {
+                ui.painter().rect_filled(
+                    poster,
+                    CornerRadius::same(image::RADIUS),
+                    tokens.backdrop_top.gamma_multiply(SEASON_VEIL),
+                );
+            }
+            if response.is_pointer_button_down_on() {
+                image::dim(ui, poster, image::RADIUS);
+            }
+            if is_open {
+                ui.painter().rect_stroke(
+                    poster,
+                    CornerRadius::same(image::RADIUS),
+                    Stroke::new(SEASON_RING, tokens.brand),
+                    StrokeKind::Inside,
+                );
+            } else if selected {
+                focus::ring(ui, poster, image::RADIUS as f32, focus::Place::Inside);
+            }
+            let color = match is_open {
+                true => tokens.brand,
+                false => tokens.ink_muted,
+            };
+            let mut job = LayoutJob::single_section(
+                season.name.clone(),
+                TextFormat {
+                    font_id: text::font(ui, "xs"),
+                    color,
+                    ..Default::default()
+                },
+            );
+            job.wrap = TextWrapping {
+                max_width: SEASON_W,
+                max_rows: 1,
+                break_anywhere: false,
+                overflow_character: Some('…'),
+            };
+            let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+            ui.painter().galley(
+                pos2(
+                    cell.center().x - galley.size().x / 2.,
+                    poster.bottom() + SEASON_NAME_GAP,
+                ),
+                galley,
+                color,
+            );
+            if selected && moved {
+                response.scroll_to_me(None);
+            }
+            if response.clicked() {
+                asked.season = Some(season.clone());
+            }
+            if let Some(action) = menu::item_menu(&response, season, downloads) {
+                asked.menu = Some((action, season.clone()));
+            }
+        }
+    })
+}
+
+/// The open season's episodes as one sideways shelf, scrolled so the next one is first. The next
+/// episode is ringed `brand` with a play disc and its progress. Returns the shelf's rectangle.
+#[allow(clippy::too_many_arguments)]
+fn episode_shelf(
+    ui: &mut Ui,
+    data: &ItemData,
+    season: &BaseItemDto,
+    episodes: &Episodes<'_>,
+    section: usize,
+    moved: bool,
+    cursor: &mut crate::browse::Cursor,
+    images: &mut ImageCache,
+    downloads: &Downloads,
+    asked: &mut Asked,
+    selected: &mut Option<Rect>,
+) -> Rect {
+    let top = ui.cursor().min;
+    let list = match episodes {
+        Episodes::Loaded(list) => *list,
+        Episodes::Loading => {
+            children::band_note(ui, "", true);
+            return Rect::from_min_max(top, pos2(ui.max_rect().right(), ui.cursor().min.y));
+        }
+        Episodes::Failed(message) => {
+            children::band_note(ui, message, false);
+            return Rect::from_min_max(top, pos2(ui.max_rect().right(), ui.cursor().min.y));
+        }
+    };
+    if list.is_empty() {
+        children::band_note(ui, &tr!("item-no-episodes"), false);
+        return Rect::from_min_max(top, pos2(ui.max_rect().right(), ui.cursor().min.y));
+    }
+    let still_h = EPISODE_W * 9. / 16.;
+    let name_h = ui.fonts_mut(|fonts| fonts.row_height(&text::font(ui, "base")));
+    let line_h = ui.fonts_mut(|fonts| fonts.row_height(&text::font(ui, "xs")));
+    let overview_h = ui.fonts_mut(|fonts| fonts.row_height(&text::font(ui, "sm")));
+    let height = still_h + EPISODE_TEXT_GAP + name_h + EPISODE_LINE_GAP + EPISODE_OVERVIEW_ROWS as f32 * overview_h;
+    let next = data
+        .up_next
+        .as_ref()
+        .and_then(|next| list.iter().position(|episode| episode.id == next.id))
+        .unwrap_or(0);
+    // The shelf starts at the next episode once, when its season first shows; a scroll after
+    // that is the reader's.
+    let scrolled = ui.make_persistent_id(("phone-episodes", season.id.as_str()));
+    let first = ui.data(|data| data.get_temp::<bool>(scrolled).is_none());
+    let id = ui.make_persistent_id(("phone-episodes-row", season.id.as_str()));
+    let kinetic = ui.style().spacing.scroll.kinetic;
+    ui.style_mut().spacing.scroll.kinetic = egui::style::KineticScrollStyle {
+        decay_time: 0.,
+        rubber_band: false,
+        ..kinetic
+    };
+    let mut area = ScrollArea::horizontal()
+        .id_salt(id)
+        .auto_shrink([false, true])
+        .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
+        .scroll_source(ScrollSource {
+            drag: DragScroll::Always,
+            mouse_wheel: false,
+            scroll_bar: false,
+        });
+    if first {
+        area = area.horizontal_scroll_offset(next as f32 * (EPISODE_W + EPISODE_GAP));
+    }
+    area.show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = EPISODE_GAP;
+            for (index, episode) in list.iter().enumerate() {
+                let is_next = data.up_next.as_ref().is_some_and(|next| next.id == episode.id);
+                let chosen = cursor.is_selected(section, index);
+                let card = episode_card(
+                    ui, images, episode, is_next, chosen, still_h, name_h, line_h, overview_h,
+                );
+                if chosen {
+                    *selected = Some(card.card.rect);
+                    if moved {
+                        card.card.scroll_to_me(None);
+                    }
+                }
+                if card.card.hovered() {
+                    asked.hovered = Some(Route::for_item(episode));
+                }
+                let played = card.play.as_ref().is_some_and(Response::clicked);
+                if played {
+                    asked.play_episode = Some(episode.clone());
+                } else if card.card.clicked() {
+                    asked.open = Some(Route::for_item(episode));
+                }
+                if let Some(action) = menu::item_menu(&card.card, episode, downloads) {
+                    asked.menu = Some((action, episode.clone()));
+                }
+            }
+        });
+    });
+    ui.style_mut().spacing.scroll.kinetic = kinetic;
+    if first {
+        ui.data_mut(|data| data.insert_temp(scrolled, true));
     }
     ui.add_space(8.);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(6., 6.);
-        ui.set_row_height(pill::tag_height(ui));
-        for name in &item.tags {
-            if ui.available_size_before_wrap().x < pill::tag_width(ui, name) {
-                ui.end_row();
-            }
-            pill::tag(ui, name);
+    Rect::from_min_max(
+        top,
+        pos2(ui.max_rect().right(), (top.y + height + 8.).max(ui.cursor().min.y)),
+    )
+}
+
+/// One of [`episode_shelf`]'s cards.
+#[allow(clippy::too_many_arguments)]
+fn episode_card(
+    ui: &mut Ui,
+    images: &mut ImageCache,
+    episode: &BaseItemDto,
+    next: bool,
+    selected: bool,
+    still_h: f32,
+    name_h: f32,
+    line_h: f32,
+    overview_h: f32,
+) -> EpisodeCardDrawn {
+    let tokens = theme::tokens_of(ui);
+    let height = still_h + EPISODE_TEXT_GAP + name_h + EPISODE_LINE_GAP + EPISODE_OVERVIEW_ROWS as f32 * overview_h;
+    let (rect, response) = ui.allocate_exact_size(vec2(EPISODE_W, height), Sense::click());
+    let title = episode_title(episode);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &title));
+    let still = Rect::from_min_size(rect.min, vec2(EPISODE_W, still_h));
+    image::show_item(
+        ui,
+        images,
+        still,
+        landscape_image(episode).as_ref(),
+        episode,
+        image::RADIUS,
+    );
+    if response.hovered() && ui.rect_contains_pointer(still) {
+        image::dim(ui, still, image::RADIUS);
+    }
+    let mut play = None;
+    if next {
+        ui.painter().rect_stroke(
+            still,
+            CornerRadius::same(image::RADIUS),
+            Stroke::new(EPISODE_RING, tokens.brand),
+            StrokeKind::Inside,
+        );
+        if let Some(fraction) = card::progress(episode) {
+            card::progress_bar(ui, still, fraction);
         }
-    });
+        let centre = still.center();
+        ui.painter().circle_filled(centre, DISC_RADIUS, tokens.brand);
+        round_button::glyph(ui, centre, ICON_PLAY_ARROW, DISC_ICON, tokens.brand_foreground);
+        let disc = ui.interact(
+            Rect::from_center_size(centre, vec2(2. * DISC_RADIUS, 2. * DISC_RADIUS)),
+            response.id.with("play"),
+            Sense::click(),
+        );
+        disc.widget_info(|| {
+            WidgetInfo::labeled(Role::Button, true, tr!("item-play-episode", episode = title.as_str()))
+        });
+        if disc.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        play = Some(disc);
+    }
+    if selected {
+        focus::ring(ui, still, image::RADIUS as f32, focus::Place::Inside);
+    }
+    // "2. The Long Tide", its length (or what's left) at the card's right end.
+    let length = next
+        .then(|| hero::time_left(episode, episode.run_time_ticks))
+        .flatten()
+        .or_else(|| episode.run_time_ticks.map(runtime_text))
+        .unwrap_or_default();
+    let length_font = text::font(ui, "xs");
+    let length_w = ui
+        .painter()
+        .layout_no_wrap(length.clone(), length_font.clone(), tokens.ink_muted)
+        .size()
+        .x;
+    let title_rect = Rect::from_min_size(
+        pos2(rect.left(), still.bottom() + EPISODE_TEXT_GAP),
+        vec2(EPISODE_W - length_w - EPISODE_GAP, name_h),
+    );
+    truncated(ui, title_rect, &title, text::font(ui, "base"), tokens.ink);
+    if !length.is_empty() {
+        ui.painter().text(
+            pos2(rect.right(), title_rect.top() + (name_h - line_h) / 2.),
+            Align2::RIGHT_TOP,
+            length,
+            length_font,
+            tokens.ink_muted,
+        );
+    }
+    let overview = match crate::spoilers::hides(ui.ctx(), episode) {
+        true => String::new(),
+        false => episode.overview.clone().unwrap_or_default(),
+    };
+    if !overview.is_empty() {
+        let rect = Rect::from_min_size(
+            pos2(rect.left(), title_rect.bottom() + EPISODE_LINE_GAP),
+            vec2(EPISODE_W, EPISODE_OVERVIEW_ROWS as f32 * overview_h),
+        );
+        paragraph(ui, rect, &overview, text::font(ui, "sm"), tokens.ink_muted);
+    }
+    EpisodeCardDrawn { card: response, play }
+}
+
+/// What [`episode_card`] drew: the card (a click opens the episode) and its play disc.
+struct EpisodeCardDrawn {
+    card: Response,
+    play: Option<Response>,
+}
+
+/// The card's title: its number and name, or its name where Jellyfin only numbered it
+/// "Episode 3".
+fn episode_title(episode: &BaseItemDto) -> String {
+    match episode.index_number {
+        Some(number) if !is_placeholder_episode_name(&episode.name) => format!("{number}. {}", episode.name),
+        _ => episode.name.clone(),
+    }
+}
+
+/// `text` on one line at `rect`'s top left, cut with … past the rectangle.
+fn truncated(ui: &Ui, rect: Rect, text: &str, font: egui::FontId, color: egui::Color32) {
+    let mut job = LayoutJob::single_section(text.to_owned(), TextFormat::simple(font, color));
+    job.wrap = TextWrapping::truncate_at_width(rect.width());
+    job.wrap.max_rows = 1;
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    ui.painter().galley(rect.min, galley, color);
+}
+
+/// `text` at `rect`'s top left in at most as many lines as fit, ending in … where it's cut.
+fn paragraph(ui: &Ui, rect: Rect, text: &str, font: egui::FontId, color: egui::Color32) {
+    let mut job = LayoutJob::single_section(text.to_owned(), TextFormat::simple(font, color));
+    job.wrap.max_width = rect.width();
+    job.wrap.max_rows = EPISODE_OVERVIEW_ROWS;
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    ui.painter().galley(rect.min, galley, color);
+}
+
+/// What the More sheet can be asked for.
+pub(super) enum SheetChoice {
+    Action(ItemAction),
+    Version(usize),
+}
+
+/// One row of the More sheet.
+#[derive(Clone, Copy)]
+enum SheetEntry {
+    Action(ItemAction),
+    Version(usize),
+}
+
+/// More's bottom sheet: the item's actions in three groups (playing it, keeping track of it, the
+/// file), and a group of versions when it has more than one. Returns what was picked, or `None`
+/// while it's closed.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn more_sheet(
+    ctx: &egui::Context,
+    id: Id,
+    data: &ItemData,
+    version: usize,
+    download: &DownloadLook,
+    can_search_subtitles: bool,
+) -> Option<SheetChoice> {
+    let groups = sheet_groups(data, can_search_subtitles);
+    if groups.is_empty() {
+        return None;
+    }
+    let tokens = theme::tokens(&ctx.global_style().visuals);
+    let item = &data.item;
+    let detail = sheet_detail(data, version);
+    let sources = &item.media_sources;
+    let current = version.min(sources.len().saturating_sub(1));
+    // The first arrow or Tab pressed with nothing focused puts the keyboard on the first row, so
+    // arrows and Enter pick a row as the menu it replaced did. Not on opening: a tap would show
+    // the keyboard's ring on a phone that has no keyboard.
+    let mut focus_first = ctx.memory(|memory| memory.focused()).is_none()
+        && ctx.input(|input| {
+            [egui::Key::ArrowDown, egui::Key::ArrowUp, egui::Key::Tab]
+                .into_iter()
+                .any(|key| input.key_pressed(key))
+        });
+    if focus_first {
+        // That press lands on the first row rather than also moving past it.
+        ctx.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+    }
+    let chosen = sheet::show_detailed(
+        ctx,
+        id,
+        Some(item.name.as_str()),
+        Some(detail.as_str()),
+        SHEET_PAD,
+        SHEET_PAD,
+        |ui| {
+            let mut chosen = None;
+            for (group, entries) in groups.iter().enumerate() {
+                if group > 0 {
+                    sheet::separator(ui, SHEET_PAD, tokens.surface_border);
+                }
+                for entry in entries {
+                    if row(
+                        ui,
+                        data,
+                        *entry,
+                        current,
+                        version,
+                        download,
+                        &mut chosen,
+                        &mut focus_first,
+                    ) {
+                        ui.ctx().request_repaint();
+                    }
+                }
+            }
+            ui.add_space(6.);
+            chosen
+        },
+    );
+    chosen.flatten()
+}
+
+/// One of [`more_sheet`]'s rows; returns whether it was picked, and sets `chosen`. `focus_first`
+/// puts egui's focus on the first row drawn (the sheet's keyboard starts there), once.
+#[allow(clippy::too_many_arguments)]
+fn row(
+    ui: &mut Ui,
+    data: &ItemData,
+    entry: SheetEntry,
+    current: usize,
+    version: usize,
+    download: &DownloadLook,
+    chosen: &mut Option<SheetChoice>,
+    focus_first: &mut bool,
+) -> bool {
+    let tokens = theme::tokens_of(ui);
+    let item = &data.item;
+    let (icon, name, on, note, danger) = match entry {
+        SheetEntry::Action(ItemAction::PlayFromStart) => (ICON_REPLAY, tr!("item-from-start"), None, None, false),
+        SheetEntry::Action(ItemAction::Shuffle) => (ICON_SHUFFLE, tr!("item-shuffle"), None, None, false),
+        SheetEntry::Action(ItemAction::Trailer) => {
+            let icon = match item.local_trailer_count.unwrap_or(0) > 0 {
+                true => ICON_MOVIE,
+                false => ICON_OPEN_IN_NEW,
+            };
+            (icon, tr!("item-trailer"), None, None, false)
+        }
+        SheetEntry::Action(ItemAction::TogglePlayed) => {
+            let played = is_played(item);
+            let icon = match played {
+                true => ICON_CHECK_CIRCLE,
+                false => ICON_CHECK.outlined(),
+            };
+            let name = match played {
+                true => tr!("item-sheet-mark-unwatched"),
+                false => tr!("item-sheet-mark-watched"),
+            };
+            (icon, name, Some(played), None, false)
+        }
+        SheetEntry::Action(ItemAction::ToggleFavorite) => {
+            let favorite = is_favorite(item);
+            let name = match favorite {
+                true => tr!("item-sheet-remove-favorite"),
+                false => tr!("item-sheet-add-favorite"),
+            };
+            (ICON_FAVORITE, name, Some(favorite), None, false)
+        }
+        SheetEntry::Action(ItemAction::AddToPlaylist) => {
+            (ICON_PLAYLIST_ADD, tr!("item-sheet-add-to-playlist"), None, None, false)
+        }
+        SheetEntry::Action(ItemAction::Download) => {
+            let note = download_size(data, version);
+            (download.icon, download.short.clone(), download.on, note, false)
+        }
+        SheetEntry::Action(ItemAction::SearchSubtitles) => {
+            (ICON_SUBTITLES, tr!("item-sheet-search-subtitles"), None, None, false)
+        }
+        SheetEntry::Action(ItemAction::SyncSubtitles) => {
+            (ICON_SYNC, tr!("item-sheet-sync-subtitles"), None, None, false)
+        }
+        SheetEntry::Action(ItemAction::MediaInfo) => (ICON_INFO, tr!("item-media-info"), None, None, false),
+        SheetEntry::Action(ItemAction::EditPlaylist) => (ICON_EDIT, tr!("item-sheet-edit-playlist"), None, None, false),
+        SheetEntry::Action(ItemAction::DeletePlaylist) => {
+            (ICON_DELETE, tr!("item-sheet-delete-playlist"), None, None, true)
+        }
+        // Only the versions are offered as themselves; a row is never another action.
+        SheetEntry::Action(_) => (ICON_MORE_HORIZ, tr!("item-more"), None, None, false),
+        SheetEntry::Version(index) => {
+            let source = &item.media_sources[index];
+            let note = source.run_time_ticks.map(runtime_text);
+            (
+                ICON_LAYERS,
+                version_label(source, index),
+                Some(index == current),
+                note,
+                false,
+            )
+        }
+    };
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(vec2(width, SHEET_ROW_H), Sense::click());
+    match on {
+        Some(on) => response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, name.as_str())),
+        None => response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.as_str())),
+    }
+    if std::mem::take(focus_first) {
+        response.request_focus();
+    }
+    let focused = ui.memory(|memory| memory.focused()) == Some(response.id);
+    if response.is_pointer_button_down_on() || response.hovered() || focused {
+        ui.painter()
+            .rect_filled(rect, tokens.radius_control, tokens.inset_hover);
+    }
+    if focused {
+        focus::ring(ui, rect, tokens.radius_control as f32, focus::Place::Inside);
+    }
+    let lit = on == Some(true);
+    let icon_color = match (lit, danger) {
+        (true, _) => tokens.brand,
+        (_, true) => tokens.danger,
+        _ => tokens.ink_muted,
+    };
+    round_button::glyph(
+        ui,
+        pos2(rect.left() + 12., rect.center().y),
+        icon,
+        SHEET_ROW_ICON,
+        icon_color,
+    );
+    let color = match danger {
+        true => tokens.danger,
+        false => tokens.ink,
+    };
+    ui.painter().text(
+        pos2(rect.left() + 44., rect.center().y),
+        Align2::LEFT_CENTER,
+        name,
+        text::font(ui, "base"),
+        color,
+    );
+    if let Some(note) = note.filter(|note| !note.is_empty()) {
+        ui.painter().text(
+            pos2(rect.right(), rect.center().y),
+            Align2::RIGHT_CENTER,
+            note,
+            text::font(ui, "sm"),
+            tokens.ink_muted,
+        );
+    }
+    if response.clicked() {
+        *chosen = Some(match entry {
+            SheetEntry::Action(action) => SheetChoice::Action(action),
+            SheetEntry::Version(index) => SheetChoice::Version(index),
+        });
+        true
+    } else {
+        false
+    }
+}
+
+/// The item's actions in the sheet's groups, in order: playing it (From start, Shuffle, Trailer),
+/// keeping track of it (Watched, Favorite, a playlist, and a playlist's editing), the file
+/// (Download, subtitles, Media info), then its versions where it has more than one.
+fn sheet_groups(data: &ItemData, can_search_subtitles: bool) -> Vec<Vec<SheetEntry>> {
+    let item = &data.item;
+    let offered = item_actions(item, data.up_next.as_ref(), can_search_subtitles);
+    let more = more_actions(item, can_search_subtitles, true);
+    let has = |action: ItemAction| offered.contains(&action) || more.contains(&action);
+    let mut groups: Vec<Vec<SheetEntry>> = Vec::new();
+    let play = [ItemAction::PlayFromStart, ItemAction::Shuffle, ItemAction::Trailer]
+        .into_iter()
+        .filter(|&action| has(action))
+        .map(SheetEntry::Action)
+        .collect::<Vec<_>>();
+    groups.push(play);
+    let mut track = Vec::new();
+    for action in [
+        ItemAction::TogglePlayed,
+        ItemAction::ToggleFavorite,
+        ItemAction::AddToPlaylist,
+        ItemAction::EditPlaylist,
+        ItemAction::DeletePlaylist,
+    ] {
+        if has(action) {
+            track.push(SheetEntry::Action(action));
+        }
+    }
+    groups.push(track);
+    let mut file = Vec::new();
+    for action in [
+        ItemAction::Download,
+        ItemAction::SearchSubtitles,
+        ItemAction::SyncSubtitles,
+        ItemAction::MediaInfo,
+    ] {
+        if has(action) {
+            file.push(SheetEntry::Action(action));
+        }
+    }
+    groups.push(file);
+    if item.media_sources.len() > 1 {
+        groups.push((0..item.media_sources.len()).map(SheetEntry::Version).collect());
+    }
+    groups.retain(|group| !group.is_empty());
+    groups
+}
+
+/// What the sheet's header says at its right: `1995 · 2h 50m`, a show's year and seasons.
+fn sheet_detail(data: &ItemData, version: usize) -> String {
+    let mut parts = Vec::new();
+    if let Some(year) = data.item.production_year {
+        parts.push(year.to_string());
+    }
+    match series::heads(data.item.kind) {
+        true => {
+            let seasons = data.seasons().len();
+            if seasons > 1 {
+                parts.push(tr!("item-season-count", count = seasons));
+            }
+        }
+        false => {
+            let runtime = spotlight::selected_source(&data.item, version)
+                .and_then(|source| source.run_time_ticks)
+                .or(data.item.run_time_ticks);
+            if let Some(ticks) = runtime.filter(|ticks| ticks.0 > 0) {
+                parts.push(runtime_text(ticks));
+            }
+        }
+    }
+    parts.join(" · ")
+}
+
+/// The size of the version the page shows, for Download's note.
+fn download_size(data: &ItemData, version: usize) -> Option<String> {
+    let sources = &data.item.media_sources;
+    let seen = sources.get(version.min(sources.len().saturating_sub(1)))?.size?;
+    Some(downloads::bytes(seen.max(0) as u64))
 }

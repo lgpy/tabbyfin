@@ -67,7 +67,6 @@ impl Run {
             services,
             nav: &mut nav,
             render_state: None,
-            under_bar: None,
         };
         let shell = self.shell.get_or_insert_with(|| Shell::new(&mut cx));
         for event in std::mem::take(&mut cx.services.events) {

@@ -3,8 +3,8 @@
 //! section to the top, and the menu marks the section at the top as the column scrolls. A
 //! section is its title, a tag naming where its settings are kept, and its rows: each row's
 //! label (over a few words on what it does, where that's needed), its control at the right, and
-//! the longer explanation and the key it saves in the label's tooltip (a phone's rows share one
-//! card split by hairlines; the desktop's sit on the backdrop, each over a rule).
+//! the longer explanation and the key it saves in the label's tooltip. The rows sit straight on the
+//! backdrop, each over a rule.
 //!
 //! - **This device** (appearance, playback, playback languages, audio, subtitles, downloads,
 //!   storage, about) is the config file: one per computer, shared by every account signed in on it.
@@ -30,8 +30,8 @@
 //! The page's search field filters it while it's on top: every row of every store by its
 //! section, label, description and key, leaving out the sections with nothing left; a menu entry
 //! leaves the search. On the desktop the field is the page's own, at the right of its title
-//! (Ctrl/Cmd+F focuses it, `Page::focus_search_field`); on a phone it's the top bar's search box
-//! (`Page::own_search`).
+//! (Ctrl/Cmd+F focuses it, `Page::focus_search_field`); on a phone it's at the top of the list and
+//! of what a search finds there, and Ctrl/Cmd+F or the top row's Search puts the keyboard in it.
 //!
 //! On the desktop (not `layout::Size::Compact`) the page is Spotlight's (`docs/DESIGN.md`): a
 //! brand wash behind the top, the title and the search field, the menu at the left with each
@@ -39,8 +39,12 @@
 //! block centred once the column is as wide as it gets.
 //!
 //! On a phone in portrait (`layout::Size::Compact`) the page is a list of the sections by
-//! store instead, each opening on a page of its own ([`Route::SettingsSection`]); the top bar's
-//! Search button still filters every row, the results replacing the list while there's a term.
+//! store instead: the title at 34, the search field, then each store's overline and its sections
+//! as rows (icon, name, chevron) split by hairlines, each opening on a page of its own
+//! ([`Route::SettingsSection`]). A section's page has the desktop's heading (the icon disc, the
+//! name at 2xl and the store's pill) and its rows on the backdrop, each control at the right of
+//! its name and the description wrapped under it. The field still filters every row, the results
+//! replacing the list while there's a term.
 //!
 //! The page isn't on the browse cursor: [`Page::scope`] is `None`, so egui's own focus handles
 //! Tab (the menu, then the sections' controls, scrolling each into view, then the search field),
@@ -142,12 +146,8 @@ const PAGE_PADDING: f32 = 24.;
 const CONTENT_W: f32 = 760.;
 /// The pickers' width beside their label (220 px).
 const PICKER_W: f32 = 220.;
-/// The gap under a menu heading, and between one section's card and the next one's title.
+/// The gap under a menu heading.
 const HEADING_GAP: f32 = 4.;
-const SECTION_GAP: f32 = 32.;
-/// The room inside a section's card, across and down: the rows bring their own above and below
-/// them ([`ROW_PAD`]), so the card's own is small.
-const CARD_PADDING: [i8; 2] = [20, 6];
 /// The room above and below a row's text, inside the hairlines.
 const ROW_PAD: f32 = 12.;
 /// The undo button left of a changed setting's control, and its icon.
@@ -198,12 +198,30 @@ const SWITCH: egui::Vec2 = vec2(44., 24.);
 /// The gap between sections' rows and the next one's heading, and under a heading.
 const SPOT_SECTION_GAP: f32 = 36.;
 const SPOT_HEADING_GAP: f32 = 14.;
-/// The room above the first section in the scrolled column, and what an information row keeps
-/// for its value.
+/// The room above the first section in the scrolled column (a phone's under its top row), and
+/// what an information row keeps for its value.
 const SPOT_TOP_PAD: f32 = 8.;
+const PHONE_TOP_PAD: f32 = 8.;
 const INFO_W: f32 = 220.;
 /// The icon disc before a section's name.
 const DISC: f32 = 40.;
+
+/// A phone's list (`layout::Size::Compact`): the room under the title and under the search
+/// field, a section's row and its icon, where its name starts, and the gap between stores.
+const PHONE_TITLE_GAP: f32 = 16.;
+const PHONE_FIELD_H: f32 = 44.;
+const PHONE_FIELD_GAP: f32 = 20.;
+const PHONE_ENTRY_H: f32 = 48.;
+const PHONE_ENTRY_ICON: f32 = 20.;
+const PHONE_ENTRY_TEXT: f32 = 42.;
+const PHONE_STORE_GAP: f32 = 18.;
+/// A phone's section: the room under its heading, above and below a row's words, the widest a
+/// control sits beside the name (a picker's pill is held to it; wider ones go under the words),
+/// and the room the description always leaves the control.
+const PHONE_HEADING_GAP: f32 = 20.;
+const PHONE_ROW_PAD: f32 = 14.;
+const PHONE_BESIDE: f32 = 180.;
+const PHONE_CONTROL_ROOM: f32 = 150.;
 
 /// The width of the column of rows, from the room right of the menu: all of it, up to the width
 /// a row still reads across, so a label stays near its control.
@@ -1629,19 +1647,16 @@ impl Page for SettingsPage {
         Self::title_for(self.only)
     }
 
-    /// A section's own page has nothing to search but what it shows.
-    fn own_search(&self) -> Option<&str> {
-        self.only.is_none().then_some(self.search.text.as_str())
-    }
-
-    fn set_own_search(&mut self, text: &str) {
+    /// The tests' way to type into the field without a keyboard.
+    #[cfg(test)]
+    fn set_test_search(&mut self, text: &str) {
         self.search.text = text.to_owned();
     }
 
-    /// The desktop's page has its own search field, which Ctrl/Cmd+F puts the keyboard in; a
-    /// phone's has the top bar's box.
+    /// The page's own search field takes the keyboard (Ctrl/Cmd+F, the bar's Search): the list of
+    /// sections on a phone or the desktop's, and none on a section's own page.
     fn focus_search_field(&mut self, ctx: &egui::Context) -> bool {
-        if self.only.is_some() || self.compact {
+        if self.only.is_some() {
             return false;
         }
         self.want_field_focus = true;
@@ -1733,6 +1748,29 @@ impl SettingsPage {
     /// The search field: a pill 42 tall at the right of the title, with the search icon in it and
     /// a clear button while it has text. Esc clears it and gives the keyboard back.
     fn search_field(&mut self, ui: &mut Ui, rect: Rect, right: f32) {
+        let width = SEARCH_W.min((rect.width() - 2. * SPOT_SIDE - 220.).max(160.));
+        let pill = Rect::from_min_size(pos2(right - width, rect.top() + TITLE_Y + 4.), vec2(width, SEARCH_H));
+        let hint = tr!("shell-search-page", page = self.title().to_lowercase());
+        self.search_in(ui, pill, &hint);
+    }
+
+    /// A phone's top of the list (and of what a search finds there): the title at 34, then the
+    /// search field across the page, 44 tall, a pill, the search icon in it and a clear button
+    /// while it has text.
+    fn phone_search_field(&mut self, ui: &mut Ui) {
+        ui.label(label::page_title(ui, self.title()));
+        ui.add_space(PHONE_TITLE_GAP);
+        let pill = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), PHONE_FIELD_H));
+        ui.allocate_rect(pill, Sense::hover());
+        let hint = tr!("shell-search-page", page = self.title().to_lowercase());
+        self.search_in(ui, pill, &hint);
+        ui.add_space(PHONE_FIELD_GAP);
+    }
+
+    /// The field drawn in `pill`, its keys read before it draws: Esc clears it and gives the
+    /// keyboard back. It takes the keyboard when `want_field_focus` asks (Ctrl/Cmd+F and the
+    /// bar's Search).
+    fn search_in(&mut self, ui: &mut Ui, pill: Rect, hint: &str) {
         let ctx = ui.ctx().clone();
         let id = field_id();
         if ctx.memory(|memory| memory.has_focus(id))
@@ -1741,11 +1779,8 @@ impl SettingsPage {
             self.search.text.clear();
             ctx.memory_mut(|memory| memory.surrender_focus(id));
         }
-        let width = SEARCH_W.min((rect.width() - 2. * SPOT_SIDE - 220.).max(160.));
-        let pill = Rect::from_min_size(pos2(right - width, rect.top() + TITLE_Y + 4.), vec2(width, SEARCH_H));
-        let hint = tr!("shell-search-page", page = self.title().to_lowercase());
         let field::Searched { response, cleared } =
-            field::search(ui, id, pill, &mut self.search.text, &hint, &field::SEARCH_INLINE);
+            field::search(ui, id, pill, &mut self.search.text, hint, &field::SEARCH_INLINE);
         if cleared {
             self.search.text.clear();
             self.want_field_focus = true;
@@ -1784,33 +1819,38 @@ impl SettingsPage {
             });
     }
 
-    /// A phone's list of sections, by store: each a row of its icon, its title over what it
-    /// has, and a chevron, opening its own page.
+    /// A phone's list of sections, by store: an overline, then each section as a row of its icon,
+    /// its name and a chevron, opening its own page.
     fn list(&mut self, ui: &mut Ui, cx: &mut PageCx) {
         let area = egui::ScrollArea::vertical()
             .id_salt("settings_list")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                let side = crate::layout::side(ui.ctx()).min(PAGE_PADDING);
+                let side = crate::layout::side(ui.ctx());
                 egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(side as i8, PAGE_PADDING as i8))
+                    .inner_margin(egui::Margin {
+                        left: side as i8,
+                        right: side as i8,
+                        top: (PHONE_TOP_PAD + crate::layout::bar_room(ui.ctx())) as i8,
+                        bottom: (PAGE_PADDING + crate::layout::page_end(ui.ctx())) as i8,
+                    })
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
+                        ui.spacing_mut().item_spacing.y = 0.;
+                        self.phone_search_field(ui);
                         for (index, store) in Store::ALL.into_iter().enumerate() {
                             if index > 0 {
-                                ui.add_space(SECTION_GAP);
+                                ui.add_space(PHONE_STORE_GAP);
                             }
-                            menu_heading(ui, store, 8.);
-                            ui.add_space(SPACE.xs);
-                            surface::frame(ui).inner_margin(egui::Margin::ZERO).show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.spacing_mut().item_spacing.y = 0.;
-                                for section in Section::shown().filter(|section| section.store() == store) {
-                                    if section_entry(ui, section).clicked() {
-                                        cx.nav.push(NavRequest::Push(Route::SettingsSection(section)));
-                                    }
+                            ui.label(label::overline(ui, &store.title()));
+                            let sections: Vec<Section> =
+                                Section::shown().filter(|section| section.store() == store).collect();
+                            for (index, &section) in sections.iter().enumerate() {
+                                let last = index + 1 == sections.len();
+                                if section_entry(ui, section, last).clicked() {
+                                    cx.nav.push(NavRequest::Push(Route::SettingsSection(section)));
                                 }
-                            });
+                            }
                         }
                     });
             });
@@ -1834,17 +1874,17 @@ impl SettingsPage {
                     // Against the area's left, past the room a highlighted row overhangs by.
                     Some(column) => (column.min((full - BLEED).max(0.)), BLEED),
                     None => {
-                        let column = (full - 2. * crate::layout::side(ui.ctx()).min(PAGE_PADDING)).clamp(0., CONTENT_W);
+                        let column = (full - 2. * crate::layout::side(ui.ctx())).clamp(0., CONTENT_W);
                         (column, ((full - column) * 0.5).max(0.))
                     }
                 };
                 let pad = if spotlight.is_some() {
                     SPOT_TOP_PAD
                 } else {
-                    // Spotlight's bar floats over the page: a section's own page (or what a search
-                    // finds in it) gives the bar its room at the top, where the page's own scroll
-                    // takes it away. A phone's bar is a panel, and its room is 0.
-                    PAGE_PADDING + crate::layout::bar_room(ui.ctx())
+                    // A phone's top row floats over the page: a section's own page (or what a
+                    // search finds) gives it its room at the top, where the page's own scroll
+                    // takes it away.
+                    PHONE_TOP_PAD + crate::layout::bar_room(ui.ctx())
                 };
                 // A nested `vertical` Ui, not `with_layout` around the whole column: a frame's
                 // contents lay out the way its parent does, and they have to stack downwards.
@@ -1853,8 +1893,11 @@ impl SettingsPage {
                     ui.vertical(|ui| {
                         ui.set_width(column);
                         ui.add_space(pad);
+                        if spotlight.is_none() && self.only.is_none() {
+                            self.phone_search_field(ui);
+                        }
                         let starts = self.sections(ui, cx, pad, spotlight.is_some());
-                        ui.add_space(PAGE_PADDING);
+                        ui.add_space(PAGE_PADDING + crate::layout::page_end(ui.ctx()));
                         if searching {
                             return;
                         }
@@ -1878,7 +1921,7 @@ impl SettingsPage {
             });
         // Spotlight's title, search field and menu stay put above and beside the column, so the
         // room the floating bar would give back as it slides away is never used: the column's
-        // scroll doesn't hide it. A phone's still does, its rows running up to the top bar.
+        // scroll doesn't hide it. A phone's still does, its rows running up to the top row.
         if spotlight.is_none() {
             backdrop::scroll_edge(ui, &area);
         }
@@ -1909,21 +1952,14 @@ impl SettingsPage {
             let start = if index == 0 {
                 ui.cursor().top() - pad
             } else {
-                // Spotlight's heading is what a scroll brings to the top, with no gap above it;
-                // a phone's keeps the gap, which sets it off from the card above.
-                let before = ui.cursor().top();
-                ui.add_space(if spotlight { SPOT_SECTION_GAP } else { SECTION_GAP });
-                if spotlight { ui.cursor().top() } else { before }
+                // The heading is what a scroll brings to the top, with no gap above it.
+                ui.add_space(SPOT_SECTION_GAP);
+                ui.cursor().top()
             };
             let first_of_store = store != Some(section.store());
             store = Some(section.store());
-            if spotlight {
-                self.spotlight_heading(ui, cx, section, first_of_store);
-                ui.add_space(SPOT_HEADING_GAP);
-            } else {
-                self.heading(ui, cx, section, first_of_store);
-                ui.add_space(SPACE.lg);
-            }
+            self.spotlight_heading(ui, cx, section, first_of_store);
+            ui.add_space(if spotlight { SPOT_HEADING_GAP } else { PHONE_HEADING_GAP });
             self.section(ui, cx, section);
             starts.push((section, start));
             if self.scroll_to == Some(section) {
@@ -1942,34 +1978,10 @@ impl SettingsPage {
         starts
     }
 
-    /// A section's title with a tag naming its group, so device settings, integrations and the
-    /// server account can't be mistaken for each other, and, on the first section of each group,
-    /// the one thing the tag can't say ([`kept_line`], with how saving to the server is going).
-    /// The device's tag says it all, so it gets no line.
-    fn heading(&self, ui: &mut Ui, cx: &PageCx, section: Section, explain: bool) {
-        let store = section.store();
-        let store_title = store.title();
-        ui.horizontal(|ui| {
-            ui.label(label::heading(ui, section.title()));
-            ui.add_space(SPACE.xs);
-            pill::icon_tag(ui, store.icon(), &store_title);
-        });
-        let line = kept_line(store).filter(|_| explain);
-        let Some(line) = line else {
-            return;
-        };
-        ui.add_space(SPACE.xs);
-        ui.label(label::muted(ui, line));
-        if store == Store::Server
-            && let Some(status) = self.server.status(cx.services.config_saves.busy())
-        {
-            ui.label(label::muted(ui, status));
-        }
-    }
-
-    /// Spotlight's section heading: its icon on a disc, its name at 2xl and the store as a pill,
-    /// and, on the first section of each group, the store's line under them (with how saving to
-    /// the server is going, for the server's).
+    /// A section's heading, the desktop's and a phone's: its icon on a disc, its name at 2xl and
+    /// the store as a pill, so device settings, integrations and the server account can't be
+    /// mistaken for each other, and, on the first section of each group, the one thing the pill
+    /// can't say ([`kept_line`], with how saving to the server is going, for the server's).
     fn spotlight_heading(&self, ui: &mut Ui, cx: &PageCx, section: Section, explain: bool) {
         let tokens = theme::tokens_of(ui);
         let store = section.store();
@@ -2007,9 +2019,9 @@ impl SettingsPage {
         });
     }
 
-    /// A section's card and its rows.
+    /// A section's rows.
     fn section(&mut self, ui: &mut Ui, cx: &mut PageCx, section: Section) {
-        card(ui, |ui| match section {
+        rows(ui, |ui| match section {
             Section::Appearance => self.appearance(ui, cx),
             Section::Playback => self.playback(ui, cx),
             Section::TrackLanguages => self.track_languages(ui),
@@ -2634,9 +2646,7 @@ impl SettingsPage {
             ui.add_space(ROW_PAD);
             AvatarRow::new(&names, &session.user.name, &subtitle, &label).show(ui, false);
             ui.add_space(ROW_PAD);
-            if !crate::layout::compact(ui.ctx()) {
-                rule(ui);
-            }
+            rule(ui);
         }
         let version = session.server.version.clone().unwrap_or_else(|| "?".into());
         info(ui, &self.search, server_version_row(), &version);
@@ -2813,7 +2823,7 @@ impl SettingsPage {
         let mut pressed = None;
         let reset_clicked = row_wide(ui, row, reset, track_picker::WIDTH, |ui| {
             // The room the row left for it: the control's column beside the text, or the whole
-            // card when the row stacked. Below the full width the opener takes its compact form.
+            // column when the row stacked. Below the full width the opener takes its compact form.
             let reserved = if reset.is_some() { RESET_W + SPACE.sm } else { 0. };
             let width = (ui.available_width() - reserved).clamp(TEXT_MIN_W, track_picker::WIDTH);
             pressed = track_picker::show(ui, ui.make_persistent_id(key), width, &labels, &rows);
@@ -3268,83 +3278,67 @@ fn menu_entry(ui: &mut Ui, section: Section, selected: bool, matches: Option<usi
     response
 }
 
-/// A section in a phone's list: its icon in `brand`, its title over what it has, and a chevron at
-/// the right, at least 64 points tall, with a hairline above all but the first. `inset_hover`
-/// while pressed.
-fn section_entry(ui: &mut Ui, section: Section) -> egui::Response {
+/// A section in a phone's list, 48 tall: its icon (20) in `brand`, its name (`base`, `ink`) and a
+/// chevron at the right, with a hairline under all but a store's `last` from the name's edge.
+/// `inset_hover` while pressed.
+fn section_entry(ui: &mut Ui, section: Section, last: bool) -> egui::Response {
     let tokens = theme::tokens_of(ui);
-    let title_font = text::font(ui, "base");
-    let title_h = ui.fonts_mut(|fonts| fonts.row_height(&title_font));
-    let height = (title_h + 2. * ROW_PAD).max(56.);
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), PHONE_ENTRY_H), Sense::click());
     let title = section.title();
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &title));
-    let first = rect.top() <= ui.min_rect().top() + 0.5;
     let focused = ui.memory(|memory| memory.has_focus(response.id));
     if response.is_pointer_button_down_on() || response.hovered() || focused {
-        ui.painter().rect_filled(rect, 0., tokens.inset_hover);
-    }
-    if !first {
-        let stroke = egui::Stroke::new(1., tokens.surface_border);
-        ui.painter().hline(rect.x_range().shrink(16.), rect.top(), stroke);
+        ui.painter().rect_filled(
+            rect,
+            egui::CornerRadius::same(tokens.radius_control),
+            tokens.inset_hover,
+        );
     }
     if focused {
         focus::ring(ui, rect, tokens.radius_control as f32, Place::Inside);
     }
-    let icon = text::icon(ui, section.icon().font_family());
-    let icon_x = rect.left() + 16. + icon.size / 2.;
-    let chevron_x = rect.right() - 12. - icon.size / 2.;
-    let left = icon_x + icon.size / 2. + 16.;
-    let width = (chevron_x - icon.size / 2. - 8. - left).max(0.);
-    let line = |text: &str, font: egui::FontId, colour| {
-        let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, colour);
-        job.wrap = egui::text::TextWrapping::truncate_at_width(width);
-        ui.fonts_mut(|fonts| fonts.layout_job(job))
-    };
-    let title_galley = line(&title, title_font, tokens.ink);
-    let painter = ui.painter();
-    painter.text(
-        pos2(icon_x, rect.center().y),
-        Align2::CENTER_CENTER,
-        section.icon().codepoint,
-        icon.clone(),
+    let left = rect.left() + PHONE_ENTRY_TEXT;
+    if !last {
+        let stroke = egui::Stroke::new(1., tokens.surface_border);
+        ui.painter().hline(left..=rect.right(), rect.bottom() - 0.5, stroke);
+    }
+    let middle = rect.center().y;
+    round_button::glyph(
+        ui,
+        pos2(rect.left() + 12., middle),
+        section.icon(),
+        PHONE_ENTRY_ICON,
         tokens.brand,
     );
-    painter.text(
-        pos2(chevron_x, rect.center().y),
-        Align2::CENTER_CENTER,
-        ICON_CHEVRON_RIGHT.codepoint,
-        icon,
+    let chevron_x = rect.right() - 10.;
+    round_button::glyph(
+        ui,
+        pos2(chevron_x, middle),
+        ICON_CHEVRON_RIGHT,
+        PHONE_ENTRY_ICON,
         tokens.ink_muted,
     );
-    let top = rect.center().y - title_h / 2.;
-    painter.galley(pos2(left, top), title_galley, tokens.ink);
+    let width = (chevron_x - PHONE_ENTRY_ICON / 2. - 8. - left).max(0.);
+    let mut job = egui::text::LayoutJob::simple_singleline(title, text::font(ui, "base"), tokens.ink);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    ui.painter()
+        .galley(pos2(left, middle - galley.size().y / 2.), galley, tokens.ink);
     response
 }
 
-/// A section's rows on one surface spanning the column. The rows space themselves and draw the
-/// hairlines between them ([`hairline`]), so the card adds no gap of its own between them.
-fn card(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
-    // The desktop's rows sit on the backdrop, each over a rule of its own.
-    if !crate::layout::compact(ui.ctx()) {
-        ui.scope(|ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 0.;
-            contents(ui);
-        });
-        return;
-    }
-    surface::frame(ui)
-        .inner_margin(egui::Margin::symmetric(CARD_PADDING[0], CARD_PADDING[1]))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 0.;
-            contents(ui);
-        });
+/// A section's rows, straight on the backdrop. The rows space themselves and draw the rules under
+/// them, so this adds no gap of its own between them.
+fn rows(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
+    ui.scope(|ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 0.;
+        contents(ui);
+    });
 }
 
-/// The line between two rows of a card, across its width: drawn above every row but the
-/// first, which is at the card's top with nothing yet above it.
+/// The line between two stacked rows (a narrow tablet's), across the column: drawn above every
+/// row but the first, which is at the column's top with nothing yet above it.
 fn hairline(ui: &mut Ui) {
     let y = ui.cursor().top();
     if y <= ui.min_rect().top() + 0.5 {
@@ -3371,6 +3365,9 @@ fn row_with_folder(
     spec: Control,
     control: impl FnOnce(&mut Ui),
 ) -> bool {
+    if crate::layout::compact(ui.ctx()) {
+        return phone_row(ui, row, folder, reset, spec, control);
+    }
     if spotlight_fits(ui, spec.width) {
         return spot_row(ui, row, folder, reset, spec, control);
     }
@@ -3380,8 +3377,11 @@ fn row_with_folder(
 /// [`row`] whose control is `control_width` wide rather than a picker's: the combined track
 /// picker is one wide control.
 fn row_wide(ui: &mut Ui, row: Row, reset: Option<&str>, control_width: f32, control: impl FnOnce(&mut Ui)) -> bool {
+    let spec = Control { width: control_width };
+    if crate::layout::compact(ui.ctx()) {
+        return phone_row(ui, row, None, reset, spec, control);
+    }
     if spotlight_fits(ui, control_width) {
-        let spec = Control { width: control_width };
         return spot_row(ui, row, None, reset, spec, control);
     }
     row_with_width(ui, row, None, reset, control_width, control)
@@ -3405,11 +3405,10 @@ fn row_with_width(
     hairline(ui);
     let full = ui.available_rect_before_wrap();
     let top = full.top() + ROW_PAD;
-    // The text keeps clear of the widest control and its undo button, so every row of a card
-    // wraps at the same width. A row too narrow for both puts the control under the text: a
-    // phone's column, a tablet's, or a window the control wouldn't fit in beside the text.
-    let stacked =
-        crate::layout::compact(ui.ctx()) || full.width() < control_width + RESET_W + TEXT_MIN_W + 2. * SPACE.sm;
+    // The text keeps clear of the widest control and its undo button, so every row wraps at the
+    // same width. A row too narrow for both puts the control under the text: a tablet's column,
+    // or a window the control wouldn't fit in beside the text.
+    let stacked = full.width() < control_width + RESET_W + TEXT_MIN_W + 2. * SPACE.sm;
 
     let text_w = if stacked {
         full.width()
@@ -3604,6 +3603,105 @@ fn spot_row(
     reset_clicked
 }
 
+/// A phone's row, straight on the backdrop as the desktop's: its name (`base`) with its control at
+/// the right, level with the name, the description (`sm` muted) wrapped under the name clear of
+/// the control, the folder under that, and a rule under it all. A control wider than
+/// [`PHONE_BESIDE`] (a status with its buttons, the track picker) goes on a line of its own under
+/// the words instead, at the right.
+fn phone_row(
+    ui: &mut Ui,
+    row: Row,
+    folder: Option<&str>,
+    reset: Option<&str>,
+    spec: Control,
+    control: impl FnOnce(&mut Ui),
+) -> bool {
+    let tokens = theme::tokens_of(ui);
+    let full = ui.available_rect_before_wrap();
+    let left = full.left();
+    let top = full.top() + PHONE_ROW_PAD;
+    let name_font = text::font(ui, "base");
+    let name_h = ui.fonts_mut(|fonts| fonts.row_height(&name_font));
+    let control_h = ui.spacing().interact_size.y;
+    let mut control = Some(control);
+    let mut reset_clicked = false;
+    let mut draw_control = |ui: &mut Ui, rect: Rect| {
+        ui.scope_builder(
+            UiBuilder::new()
+                .max_rect(rect)
+                .layout(egui::Layout::right_to_left(Align::Center)),
+            |ui| {
+                if let Some(control) = control.take() {
+                    control(ui);
+                }
+                if let Some(default) = reset {
+                    reset_clicked = reset_button(ui, default).clicked();
+                }
+            },
+        )
+        .response
+        .rect
+    };
+
+    // A narrow control first, level with the name, so the words can keep clear of it.
+    let beside = spec.width <= PHONE_BESIDE;
+    let drawn = beside.then(|| {
+        let middle = top + name_h / 2.;
+        let width = spec.width + if reset.is_some() { RESET_W + SPACE.sm } else { 0. };
+        let rect = Rect::from_min_max(
+            pos2(full.right() - width, middle - control_h / 2.),
+            pos2(full.right(), middle + control_h / 2.),
+        );
+        draw_control(ui, rect)
+    });
+    let name_w = drawn
+        .map_or(full.width(), |drawn| drawn.left() - SPACE.sm - left)
+        .max(0.);
+    let name = put_left(
+        ui,
+        Rect::from_min_size(pos2(left, top), vec2(name_w, name_h)),
+        egui::Label::new(RichText::new(row.label.as_str()).font(name_font).color(tokens.ink)).truncate(),
+    );
+    if let Some(tip) = key_tooltip(&row) {
+        name.on_hover_text(tip);
+    }
+    // The description wraps clear of the control's column, however narrow the control.
+    let room = drawn.map_or(0., |drawn| {
+        (full.right() - drawn.left() + SPACE.sm).max(PHONE_CONTROL_ROOM)
+    });
+    let text_w = (full.width() - room).max(TEXT_MIN_W);
+    let mut bottom = top + name_h;
+    if !row.description.is_empty() {
+        let description = RichText::new(row.description.as_str())
+            .font(text::font(ui, "sm"))
+            .color(tokens.ink_muted);
+        let rect = Rect::from_min_size(pos2(left, bottom + SPACE.xxs), vec2(text_w, f32::INFINITY));
+        bottom = put_left(ui, rect, egui::Label::new(description).wrap()).rect.bottom();
+    }
+    if let Some(folder) = folder {
+        let mut font = text::font(ui, "xs");
+        font.family = egui::FontFamily::Monospace;
+        let rect = Rect::from_min_size(pos2(left, bottom + SPACE.xxs), vec2(text_w, f32::INFINITY));
+        let label = egui::Label::new(RichText::new(folder).font(font).color(tokens.ink_muted)).truncate();
+        bottom = put_left(ui, rect, label).rect.bottom();
+    }
+    if let Some(drawn) = drawn {
+        bottom = bottom.max(drawn.bottom());
+    } else {
+        let below = bottom + SPACE.sm;
+        let rect = Rect::from_min_max(pos2(left, below), pos2(full.right(), below + control_h));
+        bottom = draw_control(ui, rect).bottom().max(below + control_h);
+    }
+    let rect = Rect::from_min_max(full.min, pos2(full.right(), bottom + PHONE_ROW_PAD));
+    ui.painter().hline(
+        rect.x_range(),
+        rect.bottom() - 0.5,
+        egui::Stroke::new(1., tokens.surface_border),
+    );
+    ui.advance_cursor_after_rect(rect);
+    reset_clicked
+}
+
 /// What a row's label says under the pointer: the longer story its description only hints at
 /// ([`Row::detail`]), then the key it saves and where, with, for the device's and the
 /// integrations', the value that applies while the file leaves it out. `None` for a row with
@@ -3671,15 +3769,9 @@ fn toggle(ui: &mut Ui, search: &Search, row: Row, value: bool, default: Option<b
     let label = row.label.clone();
     let mut flipped = None;
     let spec = Control { width: SWITCH.x };
-    let spotlight = !crate::layout::compact(ui.ctx());
     let reset_clicked = self::row(ui, row, reset.as_deref(), spec, |ui| {
         let mut on = value;
-        let changed = if spotlight {
-            toggle::switch_sized(ui, &mut on, &label, SWITCH).changed()
-        } else {
-            toggle::switch(ui, &mut on, &label).changed()
-        };
-        if changed {
+        if toggle::switch_sized(ui, &mut on, &label, SWITCH).changed() {
             flipped = Some(Edit::Set(on));
         }
     });
@@ -3759,22 +3851,22 @@ impl Pickers {
             .map(|(_, label)| label.as_ref());
         let mut focused = None;
         let name = row.label.clone();
-        let spotlight = !crate::layout::compact(ui.ctx());
-        let spec = Control { width: PICK_MAX_W };
+        // A phone's pill is held to what fits beside the setting's name.
+        let widest = match crate::layout::compact(ui.ctx()) {
+            true => PHONE_BESIDE,
+            false => PICK_MAX_W,
+        };
+        let spec = Control { width: widest };
         let reset_clicked = self::row(ui, row, reset, spec, |ui| {
             // A value not among the choices (a bitrate set by hand) shows the first one.
             let shown = index.unwrap_or(0);
-            let (response, chosen) = if spotlight {
-                let options = pill::Options {
-                    focusable: true,
-                    max_width: Some(PICK_MAX_W),
-                    ..Default::default()
-                };
-                let value = labels.get(shown).copied().unwrap_or_default();
-                select::pill_with(ui, menu, &name, value, &labels, shown, false, false, options)
-            } else {
-                select::select(ui, menu, PICKER_W, &name, &labels, shown, true)
+            let look = pill::Options {
+                focusable: true,
+                max_width: Some(widest),
+                ..Default::default()
             };
+            let value = labels.get(shown).copied().unwrap_or_default();
+            let (response, chosen) = select::pill_with(ui, menu, &name, value, &labels, shown, false, false, look);
             if let Some(chosen) = chosen {
                 picked = Some(options[chosen].0);
             }
@@ -3824,9 +3916,13 @@ fn info(ui: &mut Ui, search: &Search, row: Row, value: &str) {
     if !search.shows(&row) {
         return;
     }
-    let spec = Control { width: INFO_W };
-    self::row(ui, row, None, spec, |ui| {
-        ui.label(RichText::new(value).color(theme::tokens_of(ui).ink_muted));
+    // A phone keeps the value beside the name too, cut short where it's long.
+    let width = match crate::layout::compact(ui.ctx()) {
+        true => PHONE_BESIDE,
+        false => INFO_W,
+    };
+    self::row(ui, row, None, Control { width }, |ui| {
+        ui.add(egui::Label::new(RichText::new(value).color(theme::tokens_of(ui).ink_muted)).truncate());
     });
 }
 
@@ -3836,11 +3932,7 @@ fn note(ui: &mut Ui, search: &Search, row: Row, link: Option<Section>) -> bool {
     if !search.shows(&row) {
         return false;
     }
-    let spotlight = !crate::layout::compact(ui.ctx());
-    if !spotlight {
-        hairline(ui);
-    }
-    ui.add_space(if spotlight { SPOT_ROW_PAD + 2. } else { ROW_PAD });
+    ui.add_space(SPOT_ROW_PAD + 2.);
     let description = label::muted(ui, row.description.as_str());
     let mut clicked = false;
     match link {
@@ -3857,10 +3949,8 @@ fn note(ui: &mut Ui, search: &Search, row: Row, link: Option<Section>) -> bool {
             ui.label(description);
         }
     }
-    ui.add_space(if spotlight { SPOT_ROW_PAD + 2. } else { ROW_PAD });
-    if spotlight {
-        rule(ui);
-    }
+    ui.add_space(SPOT_ROW_PAD + 2.);
+    rule(ui);
     clicked
 }
 

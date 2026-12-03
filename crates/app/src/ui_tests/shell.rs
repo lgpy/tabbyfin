@@ -60,7 +60,6 @@ impl ShellRun {
             services,
             nav: &mut nav,
             render_state: None,
-            under_bar: None,
         };
         let shell = self.shell.get_or_insert_with(|| Shell::new(&mut cx));
         let presses = std::mem::take(&mut self.keys);
@@ -1100,9 +1099,10 @@ fn up_from_settings_reaches_the_bar() {
     );
 }
 
-/// A person opened in a phone's landscape is Spotlight's page (with the film of theirs, the
-/// portrait and the biography); turned to portrait it is the phone's library grid, as it always
-/// was, and back again when the window is a desktop's.
+/// A person opened in a phone's landscape is Spotlight's page (the portrait at 40, the words right
+/// of it); turned to portrait the same page draws the phone's layout (the portrait at the page's
+/// 16, the words beside it), without loading again, and the desktop's once the window is a
+/// desktop's.
 #[test]
 fn a_persons_page_follows_the_layout_the_window_has() {
     let _config = config_dir("shell-rotate-person");
@@ -1137,12 +1137,12 @@ fn a_persons_page_follows_the_layout_the_window_has() {
             services,
             nav: &mut nav,
             render_state: None,
-            under_bar: None,
         };
         run.shell.as_mut().expect("the shell").push_for_test(
             Route::Person {
                 id: person.into(),
                 name: name.into(),
+                from: None,
             },
             &mut cx,
         );
@@ -1151,27 +1151,34 @@ fn a_persons_page_follows_the_layout_the_window_has() {
         harness.query_by_label_contains("Actor ·").is_some()
     });
 
-    // A phone in portrait shows what they're in as the library grid it always did.
-    bar.harness.set_size(egui::vec2(369., 760.));
-    bar.step_until("the phone's grid", |harness| {
-        harness.query_by_label("2 items").is_some()
-    });
+    let words_left = |harness: &egui_kittest::Harness<'_, _>| harness.get_by_label_contains("Actor ·").rect().left();
     assert!(
-        bar.harness.query_by_label_contains("Actor ·").is_none(),
-        "no portrait and biography on a phone"
+        words_left(&bar.harness) > 200.,
+        "the desktop's words, right of a 170 portrait"
+    );
+
+    // A phone in portrait: the same page, at the phone's size.
+    bar.harness.set_size(egui::vec2(369., 760.));
+    bar.step_until("the phone's layout", |harness| {
+        harness.query_by_label_contains("Actor ·").is_some() && words_left(harness) < 160.
+    });
+    assert_eq!(
+        server.requests("GET", "/Items/95a1149311cb37cc7d064729e0f0af1c"),
+        1,
+        "the page wasn't loaded again"
     );
 
     // Turned back to a desktop, it's Spotlight's page again.
     bar.harness.set_size(egui::vec2(1000., 700.));
     bar.step_until("the person's page again", |harness| {
-        harness.query_by_label_contains("Actor ·").is_some()
+        harness.query_by_label_contains("Actor ·").is_some() && words_left(harness) > 200.
     });
 }
 
-/// A season picked on a season's page stays there for the desktop; a phone in portrait shows the
-/// page's own season again, as it always has.
+/// A season picked on a season's page stays open when the window turns from a desktop's to a
+/// phone's: the page is a browser of its series' seasons on both layouts.
 #[test]
-fn a_seasons_page_shows_its_own_season_in_portrait() {
+fn a_seasons_page_keeps_the_season_picked_across_layouts() {
     let _config = config_dir("shell-rotate-season");
     const SEASON_1: &str = "0173092548b085805d91ffea12e3fb36";
     const SEASON_2: &str = "4a64cab37fa47954742340981c2d7064";
@@ -1226,7 +1233,6 @@ fn a_seasons_page_shows_its_own_season_in_portrait() {
             services,
             nav: &mut nav,
             render_state: None,
-            under_bar: None,
         };
         run.shell.as_mut().expect("the shell").push_for_test(
             Route::Item {
@@ -1244,14 +1250,15 @@ fn a_seasons_page_shows_its_own_season_in_portrait() {
         harness.query_by_label_contains("S02E01").is_some()
     });
 
-    // A phone in portrait shows the page's own season, as it always has.
+    // A phone in portrait lays the same page out as its own: the season chosen stays open, since
+    // the page is a browser of its series' seasons on both layouts.
     bar.harness.set_size(egui::vec2(369., 760.));
-    bar.step_until("the page's own episodes", |harness| {
-        harness.query_by_label_contains("S01E01").is_some()
+    bar.step_until("the chosen season's episodes", |harness| {
+        harness.query_by_label_contains("S02E01").is_some()
     });
     assert!(
-        bar.harness.query_by_label_contains("S02E01").is_none(),
-        "the sibling season's episodes aren't a phone page's own"
+        bar.harness.query_by_label_contains("S01E01").is_none(),
+        "the page still shows the season picked, not its own"
     );
 }
 
@@ -1296,10 +1303,10 @@ fn an_item_from_the_results_marks_no_tab() {
     assert!(open.is_empty(), "no tab is open on a page from the results: {open:?}");
 }
 
-/// A term typed in a phone's portrait gains the People results a desktop lists once the window is
-/// a desktop's: the phone's search leaves them out, so the desktop searches it again.
+/// A phone's search lists people too, at either width: the kind pills count them and the faces
+/// are a sideways row under the results.
 #[test]
-fn a_term_typed_in_portrait_gains_people_on_a_desktop() {
+fn a_phones_search_lists_people_at_either_width() {
     let _config = config_dir("shell-search-people");
     let server = FixtureServer::start();
     server.json("GET", "/UserViews", "user_views");
@@ -1333,17 +1340,25 @@ fn a_term_typed_in_portrait_gains_people_on_a_desktop() {
     for _ in 0..4 {
         bar.step();
     }
-    bar.step_until("the search box", |harness| {
-        harness.query_by_label("Type in the search box to search.").is_some()
+    bar.step_until("the recently added", |harness| {
+        harness.query_by_label("Recently added").is_some()
     });
+    for _ in 0..3 {
+        bar.step();
+    }
     bar.type_text("movie");
     bar.step_until("the results", |harness| {
         harness.query_all_by_label_contains("Second Movie").next().is_some()
+            && harness.query_by_label("People 1").is_some()
     });
     assert!(
-        bar.harness.query_by_label("People 1").is_none(),
-        "a phone's search leaves people out"
+        bar.harness.query_by_label("People 1").is_some(),
+        "a phone's search lists people"
     );
+    bar.harness.get_by_label("People 1").click();
+    bar.step_until("the person's face", |harness| {
+        harness.query_by_label("Pat Person").is_some()
+    });
 
     bar.harness.set_size(egui::vec2(1000., 700.));
     bar.step_until("the people in the results", |harness| {

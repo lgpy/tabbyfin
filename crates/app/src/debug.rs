@@ -255,6 +255,7 @@ impl Start {
             ("person", Some(id)) => Some(Start::Open(Route::Person {
                 id: id.into(),
                 name: "Person".into(),
+                from: None,
             })),
             _ => None,
         }
@@ -384,6 +385,7 @@ mod tests {
             Some(Start::Open(Route::Person {
                 id: "abc".into(),
                 name: "Person".into(),
+                from: None,
             }))
         );
         assert_eq!(Start::parse("item"), None);

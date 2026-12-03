@@ -22,7 +22,7 @@ How Tabbyfin looks: its principles, palette, type and shapes, the shared compone
 
 The CentralPanel holding the sign-in screen is frameless (`Frame::NONE`) so the backdrop covers the window.
 
-**Under the shell.** The signed-in window is on the same backdrop: the shell paints `backdrop::fill` over the whole window, and the top bar and the page are frameless panels on it, with no fill and no separator of their own. Browsing pages have no glow, since the glow goes with the mascot. On a phone, where a page scrolls under its top bar, it marks its top edge with `backdrop::scroll_edge`: a 1 pt `surface_border` hairline across the scroll area's top, drawn only once the page has scrolled (it comes in over the first 12 points), so a page at its top runs into the bar with nothing between them. The hairline was picked over a 16 pt fade of the backdrop over the content, which read as a smudge over bright posters. Every page's main scroll area calls it (Home, item, library, search, both of Settings' columns); Spotlight's bar floats over the page, so a desktop page draws no line, and a page that isn't headed by a picture keeps clear of the bar with the first 76 points of its own scroll content, which go away with the page. Something that fades a picture into the page (an item's banner) fades into the gradient at its own height with `backdrop::fade_into`, not into a flat colour, which would leave a step.
+**Under the shell.** The signed-in window is on the same backdrop: the shell paints `backdrop::fill` over the whole window, and the bar and the page are frameless panels on it, with no fill and no separator of their own. Browsing pages have no glow, since the glow goes with the mascot. On a phone, where a page scrolls under its floating top row, it marks its top edge with `backdrop::scroll_edge`: a 1 pt `surface_border` hairline across the scroll area's top, drawn only once the page has scrolled (it comes in over the first 12 points), so a page at its top runs into the row with nothing between them. The hairline was picked over a 16 pt fade of the backdrop over the content, which read as a smudge over bright posters. Every page's main scroll area calls it (Home, item, library, search, both of Settings' columns); Spotlight's bar floats over the page, so a desktop page draws no line, and a page that isn't headed by a picture keeps clear of the bar with the first 76 points of its own scroll content, which go away with the page. Something that fades a picture into the page (an item's banner) fades into the gradient at its own height with `backdrop::fade_into`, not into a flat colour, which would leave a step.
 
 ## Colour tokens
 
@@ -65,7 +65,7 @@ The app's text table (`theme::text`, scaled by the text-size setting):
 | Style | Size | Use |
 |---|---|---|
 | `2xl` | 24 | surface title |
-| `xl` | 20 | page and section titles: the top bar's, Settings' sections, shelves |
+| `xl` | 20 | page and section titles: pages, Settings' sections, shelves |
 | `lg` | 18 | icons inside fields |
 | `base` | 16 | body, field text, button labels, row titles, surface subtitle |
 | `sm` | 14 | field labels, waiting line, asides and subtle links |
@@ -95,15 +95,13 @@ Titles are `ink`; everything secondary is `ink_muted`. Get fonts with `text::fon
 All in `crates/app/src/widgets/`. The component gallery, `crates/app/src/ui_tests/gallery.rs`, draws every widget below in each of its states in both themes, one mockup per family: it's the catalogue to look at when changing one, and a new widget or a new state of one is added there. Render it with `python -I .agents/skills/ui-mockup/render.py crates/app/src/ui_tests/gallery.rs --no-open`, which builds it with the `mockup` feature, so a widget change that breaks it fails that build.
 
 - **`surface::frame(ui)`** — the panel (`frame_of(tokens)` where there's no `Ui` yet). **`surface::heading(ui, title, subtitle)`** — centred `2xl` title over a `base` muted line; every panel starts with one. The title names the step ("Sign in to *server*", "Approve this sign-in", "Welcome back"); the subtitle says what to do or where you are. **`surface::heading_left(ui, title, Option<subtitle>)`** — the same against the left edge, for a surface that isn't a centred form (a dialog), the subtitle only when there's something to explain.
-- **`surface::strip(ui)`** — a surface one row of controls tall for a page's toolbar: the surface's fill and outline at radius 16 (`STRIP_RADIUS`), 8 × 6 inside (`STRIP_PAD`), and the popup's closer shadow, since a panel's would be as tall as the strip.
 - **`surface::waiting(ui, line)`** — small spinner and a muted `sm` line, centred together. For a wait the user can't act on ("Waiting for approval…", "server is starting").
 - **`field::label` + `field::single_line`** — muted `sm` label above a full-width `base` field. Hint text only while empty *and* unfocused (egui's hint next to the caret reads as typed text). **`field::with_trailing` + `field::trailing`** — an icon button inside the field's right end (show/hide password), named and tooltipped by its label: a `RoundButton` 28 across with the icon at `lg`. `field::trailing_button` and `trailing_center` give the same button for a caller that sets its focus (the search box's clear button skips it). **`field::with_leading` + `field::leading`** — an icon painted inside the field's left end (a search box's magnifier), in `ink_muted` at `lg`, with `leading_room` as the margin that keeps the text clear of it. Drawn after the field, which would cover it. **`field::search(ui, id, rect, text, hint, look)`** — the pill both search fields are: `inset` with a `surface_border` outline (2-point `brand` while it has the keyboard), the magnifier in its left end and a clear button in its right while there's text; `SEARCH_PAGE` is the search page's (640 × 52, 22-point magnifier, `lg`), `SEARCH_INLINE` Settings' (360 × 42, 18, `base`). Escape, Tab and the query are the page's.
 - **`button::brand`** — the main action, full width, `brand` fill. **`button::quiet`** — same size, outlined on the surface; **`button::quiet_danger`** is the same with its label in `danger`, for leaving or losing something that isn't the view's main action (*Leave group*). **`button::subtle`** — muted, underlined `sm` link with no frame, for asides under the panel ("Use another server", "Cancel"). Buttons take a `State`: `Ready`, `Disabled`, or `Loading` (disabled, spinner at the right end, label doesn't move). A view with several actions runs them through one helper so the running one loads and the others disable. `brand` and `quiet` also take a `Focus`: `Tab` (a Tab stop, pressed by Space or Enter, as on sign-in) or `Skip` (clicks only, `Sense::CLICK`), which dialogs use because their keys are their own (`widgets/dialog.rs`). **`button::danger`** — `brand`'s shape in `danger_action`, for a main action that deletes something. **`button::text(ui, label, enabled)`** — a small action written out in `brand` at `sm` with no frame, for a row of controls where a button would be one box too many (*Clear filters*); clicks only, dimmed while disabled. **`button::link(ui, label, size)`** — a link inside the text around it (an episode's series line, a Settings note): `label` then a › in `ink_muted` at the caller's size, underlined while the pointer is on it, and a `Link` named by `label` to AccessKit.
-- **`dialog::show`** — a dialog: an `egui::Modal` in a surface frame over the page dimmed with `scrim`, `heading_left`, `GAP_GROUP` under it. **`dialog::buttons`** puts its buttons at the bottom right, `GAP_ITEM` apart: `dialog::main` (`brand`) or `dialog::danger`, then `dialog::cancel` (`quiet`), all `Focus::Skip` and as wide as their label plus room for the loading spinner (96 at least). **`dialog::show_page`** is a page a dialog turned to from its first one: a Back button (36, `Focus::Skip`) before the heading; Back, Esc and the phone's back return to the first page, a tap outside closes the dialog. **`frosted::Frosted`** puts a dialog over the page blurred, under its scrim: the window captured as it opens, shrunk to a pixel every 4 points and three box passes of 4 run over it (about a 16-point Gaussian), drawn on `Order::Middle`. The picture is taken once, so it doesn't follow the page; the dialog waits for it (up to 400 ms, then opens on the scrim alone). The phone's library filters use it. A list in a dialog (*Add to playlist*) is inset rows: `inset` at rest, `inset_hover` on the row Enter would pick, with the focus ring inside it while the keyboard put it there.
+- **`dialog::show`** — a dialog: an `egui::Modal` in a surface frame over the page dimmed with `scrim`, `heading_left`, `GAP_GROUP` under it. **`dialog::buttons`** puts its buttons at the bottom right, `GAP_ITEM` apart: `dialog::main` (`brand`) or `dialog::danger`, then `dialog::cancel` (`quiet`), all `Focus::Skip` and as wide as their label plus room for the loading spinner (96 at least). A list in a dialog (*Add to playlist*) is inset rows: `inset` at rest, `inset_hover` on the row Enter would pick, with the focus ring inside it while the keyboard put it there.
 - **`avatar::paint`** — a pastel circle with the name's initial; the colour is stable per name across launches.
 - **`AvatarRow::new(names, title, subtitle, label)`** — avatar, title, muted subtitle, as one button named by `label`. Inset fill, `inset_hover` on hover/focus, the focus ring (inside) on focus or `.highlighted(true)` (a list that keeps its own keyboard). Several names overlap as 14-point avatars (up to three, each parted from the one under it by a ring of the row's fill) for a group. `.status(colour)` puts a dot before the subtitle. At the right end, `.remove(tooltip)` adds a ✕ (a second focus stop), or `.action(label)` a compact `brand` button (30 tall, radius 10, `brand_hover` with the row) that is part of the row: a click anywhere on it presses it. `.focus(Focus::Skip)` for clicks only. **`avatar_row::person(ui, name, aside)`** — a person in a list that isn't a list of buttons: a 14-point avatar, the name in `ink` at `base` and an optional `xs` muted aside ("you"), 36 tall, a `ListItem` to AccessKit.
 - **`RoundButton`** (`round_button.rs`) — a round button holding an icon (`RoundButton::icon`) or a person's avatar (`RoundButton::avatar`, 4 points inside the circle): no frame at rest and the icon in `ink_muted`; under the pointer an `inset_hover` circle and `ink`. `.on(bool)` makes it a toggle (selected to AccessKit): on keeps the circle with the icon in `brand`. Disabled is dimmed `ink_muted` at 45 %. `.ringed(true)` (or egui's focus) puts `focus::ring` round it, a circle round the circle (round the avatar for an avatar). Named and tooltipped by its label; `.tooltip(text)` gives it a tooltip of its own (the player's, with the key), and `.colours(Colours)` paints it in the caller's colours instead of the theme's (the player's, over the video). Sizes: 40 with a 24-point icon (the top bar), 30/18 (the SyncPlay panel's toggles), 30/18 (a list's ↑ ↓ ✕ handles as well), 28/`lg` (a field's trailing button), 40/22 and 48/26 (the player's control bars). `round_button::glyph` centres an icon on its own bounds, which the icon font needs.
-- **`button::brand_icon_wide(ui, icon, label, ringed, width)`** — `brand` 42 tall, at least `width` wide with its icon (22) and label centred, for a page's main action (a phone's item page has Play/Resume across the page). **`button::quiet_icon(ui, icon, label, on, icon_scale, ringed)`** — the actions beside it: a 42-point square with `radius_control`, `surface` fill and a `surface_border` outline, the icon in `ink_muted` (`ink` and `inset_hover` under the pointer); with `on` it's a toggle (selected to AccessKit) that while on is `inset_hover` with a `brand` outline and icon. Both are `Sense::CLICK` only; `ringed` draws `focus::ring` outside for a page's cursor. Squares rather than round buttons, since on the item page the actions sit on the backdrop's picture.
 - **Over a picture** - the floating bar's and a hero's controls, `button::frost`: `surface` at 82 % with a `surface_border` outline, so bright art doesn't swallow them. **`button::frosted(ui, icon, label, ringed)`** — `OVER_PICTURE` (44) tall, 62 wide plus its label (`button::frosted_width` measures it for a row that lays itself out first), `radius_control`, 20-point icon, `base` label; `surface` under the pointer. **`button::frosted_round(ui, icon, label, size, icon_size, on, ringed)`** — a circle (40/24 in the bar, 44/20 as a hero's toggles), `surface` under the pointer, and with `Some(on)` a toggle that says so to AccessKit and while on is `inset_hover` with a `brand` outline and icon (`None` is a plain button). **`button::brand_note(ui, icon, label, note, ringed)`** — `brand` 44 tall, 64 wide plus its label, and `note` (a resume point's "1h 2m left", `xs` at 75 % of the label's colour) at its right end. All clicks only, named and tooltipped by their label; `ringed` draws a page cursor's ring.
 - **`MediaRow`** (`media_row.rs`) — an item in a list (a season's episodes, a playlist's entries, the open season's episodes on a series): `inset` at rest, `inset_hover` under the pointer or `.highlighted(true)` with the ring inside, `radius_control`, `media_row::GAP` (8) apart, 10 inside. The wide image (radius 6), the heading in `ink` at `base`, a muted `sm` line, up to three lines of `sm` overview in `ink_muted`, and a round Watched toggle (36/20) level with the heading. `.compact(true)` is a season's episode: a 160×90 image, two lines of overview and a 32/18 toggle, in `media_row::episode_columns` of at least 420, so a 12-episode season fits in about a window. `.handles(…)` adds a playlist's ↑ ↓ ✕ (`list_row::handles`, round, 30/18) before the toggle, shown only while the row is active; the text keeps their room either way, so it doesn't reflow on hover. **`media_row::season`** — a series' season as a row 84 tall (poster, name, a muted line, a chevron), in `season_columns` of at least 300; the open one keeps `inset_hover` with the shared `brand` bar (`list_row::open_bar`) and the chevron turned up in `brand`. A `Button` to AccessKit, selected while open. **`media_row::entry`** — a playlist's entry on Spotlight's page, 62 tall and `inset_hover` only while active: its place's number in a 44-wide column, its poster 36 × 50 (radius 6), the name at `base` over the year and genres in `xs`, the runtime at the right and the Watched toggle beside it, and the ↑ ↓ ✕ (`list_row::handles`, 30/18) on the row that's active, whose room is kept either way so the text never moves. **`media_row::chapter(ui, images, image, name, start, current, ChapterColours)`** is a row of the player's chapters menu: 8 round a 128 × 72 thumbnail (radius 6), radius 10, 2 apart; the name at `base` over its start at `sm`, centred on the thumbnail. The current one is tinted `ChapterColours::current` with its name in `ink_current`, a hovered row in `hover`; the colours are the caller's since it sits over the video.
 - **`ListRow`** (`list_row.rs`) — a one-line row of a list, painted and click-only because its list keeps the keyboard: a leading slot (`Leading::Icon(icon, colour)` at `lg`, `Number(n)` in `xs` `ink_muted` or the `brand` `Playing` mark, the last two in a 36-wide slot), a truncated title in `ink`, an optional `sm` muted `.detail` at the right, and `.handles(…)`, the ↑ ↓ ✕ shown only while it's active. Regular is `base` and 24 taller than the line; `.compact()` is `sm`, 36 tall at the default size. `.sunk()` gives a row its own `inset` at `radius_control`, as the Add to playlist dialog's, 6 apart; a plain row sits in **`list_row::block`**, one `inset` with a `surface_border` outline and 4 points inside, as the SyncPlay queue's, with corners concentric with it. Either way it's `inset_hover` under the pointer or while `.highlighted`, and `.ringed` draws `focus::ring` inside; `.no_hover()` is for a list whose highlight already follows the pointer. **`list_row::handles`** draws the three buttons at 30/18, 2 apart, for `MediaRow` too. Role and AccessKit label are `.role` and `.label`. **`list_row::open_bar(ui, rect)`** is the `brand` bar marking a row as open or selected: 3 wide and round at that width, 60 % of the row's height, down its left edge. The open Settings section's entry and a series' open season both use it.
@@ -112,12 +110,11 @@ All in `crates/app/src/widgets/`. The component gallery, `crates/app/src/ui_test
 - **`countdown_pill::show(ui, label, icon, fraction, Colours)`** — a button that counts down, 44 tall and fully round: the label in `base`, then a 28-wide ring round a 16-point icon, closing clockwise from the top as `fraction` goes to 1 (`countdown_pill::progress`), or no ring for `None`. The colours are the caller's. The player's skip button is one in `over_video::BRAND`, with `BRAND_FOREGROUND` on it, and so is the up-next card's *Play now*, its ring the time left before autoplay (no ring without autoplay). Takes no keyboard focus; a button to AccessKit, named by its label.
 - **`prompt`** (`prompt.rs`) — the rest of the player's prompts, 44 tall and fully round like the countdown pill so the prompts in the player's corner read as one family. **`prompt::quiet(ui, label, Quiet)`** is an outlined pill (the up-next card's *Cancel*). **`prompt::note(ui, text, icon, label, Note)`** is a pill on the caller's frame holding `base` text and, inside its right end, a compact action 36 tall (the resume prompt, "Resumed from 12:04" with *Start over*). Colours are the caller's; nothing takes keyboard focus. **`popup::over_video_frame(margin)`** is the surface they and the player's menus sit on: `over_video::MENU` with a `MENU_BORDER` outline, `popup::RADIUS` and a dark shadow.
 - **`badge`** (`badge.rs`) — **`badge::check(ui, rect)`** is a 16-wide `brand` circle with a tick centred by its glyph, 4 in from `rect`'s top right corner (a watched card). **`badge::dot(ui, colour)`** is an 8-wide status dot beside a heading's note, and **`badge::dot_at`** places one, 6 wide (`DOT_SMALL`) in a row's subtitle. **`badge::label(ui, name, fill, colour)`** is `xs` text on a pill, 2 above and below and 8 either side, fully round at any text size; its colours are the caller's since the player's labels sit on the video (`over_video::SURFACE_SUBTLE`). `badge::label_width` measures one for a bar.
-- **Cards** (`card.rs`) — image-first, with no surface round them: the picture at radius 12 (`image::RADIUS`; a panel's 22 is too round for posters), the title in `ink` at `sm` and a muted `xs` line under it. The played badge (`badge::check`) and the cursor's ring (`focus::ring`, inside) are `brand`. The progress bar (`progress::paint`, which a hero's, a season's facts' and the Downloads rows' bars share: a round track with the fill over its first part, the colours the caller's) is a round bar 5 tall, 10 in from the image's sides and bottom: a frosted track (white at 27 %) filled with `over_video::BRAND` in both themes, since it sits on the picture, over a black wash up the image's bottom 48 (eased in, 43 % at the edge) so its length shows on bright pictures too. Home's play button (`card::play_button`, under the pointer) is a `brand` circle in the image's middle with a soft shadow (0 × 4, blur 16) and the arrow centred by its glyph; with the pointer on it, it grows 10 % and turns `brand_hover`. A person card without a picture is their `avatar::colour` pastel with the initials at `2xl` in `avatar_foreground`, so a cast member has the colour their avatar has anywhere else. **`card::person_round(ui, cache, person, diameter, selected)`** is a person as a circle: their photo in it (or their initials on that pastel), with the name at `sm` in `ink` and their role at `xs` in `ink_muted` centred under it, cut short to the cell's width. The item page's cast is round faces 88 across; the phone's are 64.
-- **`hero`** (`hero.rs`) — the top of a Spotlight page: the item's backdrop edge to edge under three veils (the window's colour at the hero's height at 90 % solid over the left 360 and clear by 780, `backdrop::wash` over the top 110 for the bar, `backdrop::fade_into` over the bottom 120-220 by page), the words at x 40 - an optional brand overline, the item's Logo art at most 2.2 × 44 tall and 360 wide (white logos drawn in `ink` in the light theme, measured as they load; coloured ones as they are) or the name at 44, the meta line (`sm` `ink_muted` with the ★ in `warning`), an optional tagline, the synopsis 520 wide, the caller's actions in a `HERO_ACTION` (44) row and a 300 × 4 progress bar under them. `Hero::new(item, height)` and the item pages' knobs — `.flow()`, `.words_top()`, `.name_size()`, `.words()`, `.name_text()` (the name as given words, an episode's "S4:E1 · Name", whose meta then leaves the label out), `.overline()`, `.overline_link()` (with a ›, its click in `Shown::overline`), `.tagline()`, `.overview_lines()` (0 for none), `.actions_at()` (the actions at a fixed height with the words stacked up from them, Home's), `.tail()`, `.plain_meta()` (the meta line without the runtime and ratings, a show's), `.fade()`, `.progress()`, `.turning(from, since)` (the item the page turned from: its picture crossfades out over this one and the words rise and fade in, the new item's buttons clickable from the first frame) — with `.show(ui, images, actions)` handing the actions' `Ui` to the page and returning the hero's rectangle and the overline's response. `hero::picture` is the picture and veils alone, for a page laying out its own words (a person's). The name and its overline are AccessKit labels even when painted (the logo included). `hero::time_left` is a resume point's "1h 2m left", `hero::ends_note` when it will be over in the reader's own time ("ends 23:41", `localtime`), for a Play or Resume note, `hero::genres` a meta line's tail and `hero::language_name` a track's language in words.
+- **Cards** (`card.rs`) — image-first, with no surface round them: the picture at radius 12 (`image::RADIUS`; a panel's 22 is too round for posters), the title in `ink` at `sm` and a muted `xs` line under it. The played badge (`badge::check`) and the cursor's ring (`focus::ring`, inside) are `brand`. The progress bar (`progress::paint`, which a hero's, a season's facts' and the Downloads rows' bars share: a round track with the fill over its first part, the colours the caller's) is a round bar 5 tall, 10 in from the image's sides and bottom: a frosted track (white at 27 %) filled with `over_video::BRAND` in both themes, since it sits on the picture, over a black wash up the image's bottom 48 (eased in, 43 % at the edge) so its length shows on bright pictures too. Home's play button (`card::play_button`, under the pointer) is a `brand` circle in the image's middle with a soft shadow (0 × 4, blur 16) and the arrow centred by its glyph; with the pointer on it, it grows 10 % and turns `brand_hover`. A person card without a picture is their `avatar::colour` pastel with the initials at `2xl` in `avatar_foreground`, so a cast member has the colour their avatar has anywhere else. **`card::person_round(ui, cache, person, diameter, selected)`** is a person as a circle: their photo in it (or their initials on that pastel), with the name at `sm` in `ink` and their role at `xs` in `ink_muted` centred under it, cut short to the cell's width; `card::person_round_flush` puts the face at the cell's left instead, so a phone's first face is flush with the page's margin and a name as wide as the cell stays on the page. The item page's cast is round faces 88 across; the phone's are 64.
+- **`hero`** (`hero.rs`) — the top of a Spotlight page: the item's backdrop edge to edge under three veils (the window's colour at the hero's height at 90 % solid over the left 360 and clear by 780, `backdrop::wash` over the top 110 for the bar, `backdrop::fade_into` over the bottom 120-220 by page), the words at x 40 - an optional brand overline, the item's Logo art at most 2.2 × 44 tall and 360 wide (white logos drawn in `ink` in the light theme, measured as they load; coloured ones as they are) or the name at 44, the meta line (`sm` `ink_muted` with the ★ in `warning`), an optional tagline, the synopsis 520 wide, the caller's actions in a `HERO_ACTION` (44) row and a 300 × 4 progress bar under them. `Hero::new(item, height)` and the item pages' knobs — `.flow()`, `.words_top()`, `.name_size()`, `.words()`, `.name_text()` (the name as given words, an episode's "S4:E1 · Name", whose meta then leaves the label out), `.overline()`, `.overline_link()` (with a ›, its click in `Shown::overline`), `.tagline()`, `.overview_lines()` (0 for none), `.actions_at()` (the actions at a fixed height with the words stacked up from them, Home's), `.tail()`, `.plain_meta()` (the meta line without the runtime and ratings, a show's), `.fade()`, `.progress()`, `.turning(from, since)` (the item the page turned from: its picture crossfades out over this one and the words rise and fade in, the new item's buttons clickable from the first frame), `.phone(side)` (a phone's 300-point band, words under it, actions 48 tall), `.phone_overlap(points)` (how far a phone's words start above the band's bottom: Home's 50, an item page's 70) and `.art(request)` (a picture of the page's own, an episode's still, in place of the item's backdrop) — with `.show(ui, images, actions)` handing the actions' `Ui` to the page and returning the hero's rectangle and the overline's response. `hero::picture` is the picture and veils alone, for a page laying out its own words (a person's). The name and its overline are AccessKit labels even when painted (the logo included). `hero::time_left` is a resume point's "1h 2m left", `hero::ends_note` when it will be over in the reader's own time ("ends 23:41", `localtime`), for a Play or Resume note, `hero::genres` a meta line's tail and `hero::language_name` a track's language in words.
 - **`season_line::SeasonLine`** (`season_line.rs`) — a show's seasons as one line: a poster 64 × 96 each, 20 apart (a sideways row, as a shelf, when more seasons than the window holds), its name `xs` centred under it, the open one ringed `brand` and the others under a 35 % veil of `backdrop_top`; then the rule and the open season's `Facts` (its name at `2xl`, one `sm` muted line, its progress 4 tall and 420 wide) and the frosted Shuffle and *Mark watched* at the right. A poster is a button (selected while open); the page's cursor rings the poster or one of the two buttons. Its `Shown` hands back each poster's response, the clicked season, and which button was pressed. A window too narrow for the facts beside the rail puts them under it, and a line too narrow beside the buttons puts the buttons under it.
 - **`episode_card::EpisodeCard`** (`episode_card.rs`) — an episode in a show's grid: its still 16:9 at `image::RADIUS`, "3. Name" at `base` with its length at the right in `xs`, and two lines of its synopsis in `sm` `ink_muted`; the episode to play next carries a `brand` ring and play disc and its progress, and a watched one the played badge. The card is a button (a click opens the episode) with the disc a button of its own ("Play 3. Name", a click plays it); spoiler protection keeps its still and synopsis. `episode_card::columns(width)` is how many fit (about 348 wide each, 24 apart), and `card_width` their size.
-- **`shelf`** (`shelf.rs`) — a titled row of cards: the title `xl` in `ink` (a chevron after it in `ink_muted` when it leads to a page), and at the row's right end two `RoundButton` arrows, 32 across with 20-point icons, shown once the row overflows and dimmed at its end. The title row is the arrows' 32 tall.
-- **`library_banner::show`** — a library on the Libraries page (the phone's bottom bar leads there; chosen over the tiles stretched to the column, a two-column grid of 16:9 cards and Settings' grouped list): its picture across the column at 2.4 : 1, radius 16, with a black shade up its bottom 70 % (eased, 78 % at the edge); over it, 16 in from the left and 14 up, its name in white at `xl` over a count line in white at 82 % at `sm` ("1,284 movies"), the kind's icon at 16 before it. The count is what the library's page lists (the movies or shows in a library of either, its own entries in the rest), asked for with `limit=0`, and is left out until it arrives or if it fails; the name doesn't move when it comes. A library without a picture is a `surface` with its `surface_border` outline and its kind's icon at 56 in `brand` at the right, the text in `ink` and `ink_muted`. Dims as a card does under the pointer and while pressed. The page lays them in as many columns at least 300 wide as fit, 12 apart.
+- **`shelf`** (`shelf.rs`) — a titled row of cards: the title `xl` in `ink` (a chevron after it in `ink_muted` when it leads to a page), and at the row's right end two `RoundButton` arrows, 32 across with 20-point icons, shown once the row overflows and dimmed at its end. The title row is the arrows' 32 tall. **`shelf::row(ui, id, gap, padding, cards)`** is the sideways row alone, without a title, for a phone's seasons and episodes (their names sit elsewhere).
 - **`code::show`** — a code to read off: inset, 36 pt monospace split in two halves, copy button at the right end that turns into a check mark for 1.5 s.
 - **`surface::notice(ui, Kind, text)`** — a message under the heading: a box tinted with the kind's colour at 10 %, a 1 pt outline in it, `radius_control`, 12 × 9 margin, then the kind's icon (the toasts' icons, `lg`) and the message in `ink` at `base`, wrapping under itself rather than under the icon. Kinds: `Danger` (something failed), `Info` (something to know), `Success` (something worked), `Warning` (something to weigh before going on). The icon names the kind to AccessKit ("Error", "Information", "Success", "Warning"), so the kind isn't told by colour alone.
 - **`focus::ring(ui, rect, radius, Place)`** — the keyboard's ring, wherever the keyboard (egui focus or a page's cursor) sits on something: 2 pt `brand`, the same on every widget and page. `Place::Outside` for free-standing controls (bar buttons, selects, pills, the item page's actions): 2 pt clear of the control, with the control's radius plus the gap, so a circle gets a circle and a pill a pill. `Place::Inside` for rows and cards, on their own edge, since the lists and scroll areas they sit in would clip a ring outside them. **`focus::ring_widget(ui, &response)`** rings an egui `Button` or `TextEdit` on the theme's widget radius.
@@ -150,24 +147,7 @@ backdrop (gradient over the window)
 
 The restoring screen is the same backdrop and glow with only the mascot, so a launch that does need the form doesn't flash.
 
-On a phone, Settings is the full-page template (the desktop's is under *Spotlight*): the panels are the page's sections rather than one form, so the column is left-aligned and the surfaces stack.
-
-```
-backdrop (no glow)
-  menu column (no line beside it)
-    search field (icon inside, clear button at the right while it has text)
-    overline per store, then its sections: inset_hover pill on hover, focus and the open one,
-      which also gets list_row::open_bar and a brand icon
-    stores in order: This device, Integrations, Jellyfin server
-  section column (760 wide at most, centred in what's left)
-    store banner on the backdrop: icon, lg title, muted line (and the server's saving status)
-    surface per section, 24 apart, 24 padding (a lone panel's 28 is too roomy stacked)
-      xl title in ink + pill::icon_tag (the store's icon and name), left-aligned,
-        centred on each other
-      rows: base label in ink with its control at the right (select, switch, quiet button),
-        sm muted description, xs monospace key; a row too narrow for both (a phone's column, a
-        small tablet's) puts the control under the text, at the right
-```
+Settings is Spotlight's on the desktop and a tablet (below), and a list of its sections on a phone (under the phone's frame). A row too narrow for its control beside the words (a small tablet's column) puts the control under the text, at the right.
 
 Integrations holds optional server plugins: their availability, access, setup and the preferences that change what each one does (LAPSE's auto-select and delay-reset switches in Subtitle sync; Intro Skipper's skip actions in Intro Skipper, which save to the device config like any This device row). A plugin's row is its state and, at the right, compact round buttons: the refresh that asks the server again and, for Intro Skipper, *Open Jellyfin*; the row saves nothing, so its tooltips name the actions rather than a config key.
 
@@ -175,15 +155,15 @@ The account section shows the user, server and address as one `AvatarRow` that i
 
 Playback languages' three rows are one `track_picker` each: *Movie tracks*, *Series tracks* and *Anime tracks*. The opener shows both current choices at once, and the panel sets the two independently from one language list, so the section is three rows rather than six. The Jellyfin default row's second line is the server's own `UserConfiguration` preferences, already loaded for the Languages section, not a promise of the track a title will play.
 
-The top bar of a phone in portrait (a desktop and a tablet lay out as *Spotlight*, below) and the SyncPlay panel:
+The frame of a phone in portrait — a floating top row and dock (a desktop and a tablet lay out as *Spotlight*, below) — and the SyncPlay panel:
 
 ```
-top bar (56 tall, on the backdrop)
-  Back · title (lg)        — or the app's icon at 32 on Home; over Search, and over Settings
-                             while its search is open, the search box in the title's place,
-                             the buttons gone
-  Search · SyncPlay · account
-                           — RoundButton 40/24, 8 apart; Settings is in the account menu
+top row (floating over the page, 56 from the window's top)
+  mascot (32)              — on a tab; on a pushed page a frosted Back disc 40 takes its place
+  Search · SyncPlay · [Cast] · account
+                           — frosted round buttons 40/22, 8 apart; Settings is in the
+                             account menu; Search opens the Search page, whose field takes the
+                             keyboard
 SyncPlay panel (popup::panel, 340 wide)
   heading: title (label::title at lg) [· status dot + note] / muted line
   not in a group:
@@ -198,31 +178,31 @@ SyncPlay panel (popup::panel, 340 wide)
     Leave group            — button::quiet_danger
 ```
 
-On a phone in portrait (`layout::Size::Compact`, touch under 600 points wide) the bar gives its places to a bottom bar, chosen over a floating bar the page runs under:
+On a phone in portrait (`layout::Size::Compact`, touch under 600 points wide) the page runs edge to edge under the frame, and the tabs live in a floating dock:
 
 ```
-top bar (56 tall, on the backdrop)
-  Back · title (lg)        — or the app's icon at 32 on Home; over Search, and over
-                             Settings while its search is open, the search box in the
-                             title's place, the buttons gone
-  Search · SyncPlay · account
-                           — RoundButton 40/24, sensing 48 (layout::grow), 8 apart;
-                             Settings is in the account menu
-bottom bar (64 tall, on the floor of the window)
-  fill                     — backdrop_bottom, down under the gesture bar; a 1 pt
-                             surface_border hairline over it
-  Home · Libraries         — half the width each: icon 24 over an xs label; the open
-                             one's icon brand on an inset_hover pill 56 × 30 and its
-                             label ink, the others ink_muted; it slides down out of
-                             the window while the page scrolls down (0.2 s, cubic out),
-                             back up as it scrolls up or reaches its top
+dock (8 above the gesture bar, 24 in from each side, 60 tall, radius 30)
+  fill                     — frosted surface @ 82 %, surface_border outline, a soft shadow
+                             (0 × 6, blur 24, black 27 %)
+  tabs                     — the desktop bar's: Home, each library of the user's views,
+                             Favorites; the open one a brand pill 48 tall with its icon and
+                             name, the others an icon only in ink_muted, sharing the width.
+                             Libraries that don't fit fold into a More tab before
+                             Favorites, which opens a menu of them. A pushed page keeps its
+                             tab open (an item from Movies → Movies, and a person from its
+                             cast); Search, Settings and Downloads open none
+  both the dock and the top row slide away while the page scrolls down (0.2 s, cubic out;
+  the row up, the dock down) and come back as it scrolls up or reaches its top; the soft
+  keyboard hides the dock
 ```
 
-Home leaves out *My Media* there, as Libraries is a tap away. Settings is a list of its sections instead of the menu and column: a heading per store (`overline`), then one surface of rows, each its icon in `brand`, its title in `ink` at `base` over a `sm` muted line of what it has, and a chevron in `ink_muted`, at least 64 tall with an inset hairline between them and `inset_hover` while pressed. A row opens its section on a page of its own, titled with its name.
+Pages keep 16 from the sides there (`layout::side`), and room at their end so the last row clears the dock; a page that isn't headed by a picture keeps the top row's 56 at the top of its own scroll content (`layout::bar_room`), so it goes away with the page. The dock's libraries are asked for again, backing off, when the server can't give them, so the tabs fill in once it answers. On Home and an item's page the picture runs up behind the top row, which darkens the top 110 (`backdrop::wash`).
+
+Home leaves out *My Media* there, as the libraries are the dock's tabs.
 
 The pages keep 16 from the sides there (`layout::side`); the item page and the player have their own layouts there (below). Touch targets are 48 at least: lists draw their rows that tall, and smaller controls keep their size and sense 48 round their centre.
 
-Menus and popovers open as a bottom sheet with touch (`widgets/sheet.rs`), except the top bar's (the account menu, SyncPlay), which drop down from their buttons as on the desktop, with the sheet's rows and at least 280 wide: a sheet from the bottom would seem to come from nowhere. The sheet: `surface` with its outline and the popup's shadow, `radius_surface` on its top corners only, at most 560 wide and centred, running under the gesture bar with its contents kept above it (or sitting on the soft keyboard). A 32 × 4 handle in `ink_muted` at half strength, then the title at `lg` in `ink`, then the rows: 56 tall, `base` text, 24-point icons, 16 inside an 8 margin, `inset_hover` while pressed, a chosen row's tick in `brand`, separators edge to edge. The page dims to `scrim` as it rises (240 ms, eased out). It scrolls past 85 % of the screen's height; a tap on the page, Back, or a pull down on the handle or title past 30 % of its height (or a flick) closes it.
+Menus and popovers open as a bottom sheet with touch (`widgets/sheet.rs`), except the frame's (the account menu, SyncPlay, the dock's More), which drop down from their buttons as on the desktop, with the sheet's rows and at least 280 wide: a sheet from the bottom would seem to come from nowhere. The sheet: `surface` with its outline and the popup's shadow, `radius_surface` on its top corners only, at most 560 wide and centred, running under the gesture bar with its contents kept above it (or sitting on the soft keyboard). A 32 × 4 handle in `ink_muted` at half strength, then the title at `lg` in `ink`, then the rows: 56 tall, `base` text, 24-point icons, 16 inside an 8 margin, `inset_hover` while pressed, a chosen row's tick in `brand`, separators edge to edge. The page dims to black (59 % in the dark theme, 43 % in the light) as it rises (240 ms, eased out). It scrolls past 85 % of the screen's height; a tap on the page, Back, or a pull down on the handle or title past 30 % of its height (or a flick) closes it.
 
 One main action per view holds here as elsewhere: with groups to join, each row's *Join* is the `brand` one and *New group* is `quiet`; with none, *New group* is `brand`.
 
@@ -277,30 +257,47 @@ chapters menu (over_video_frame, 6 inside)
                              with its name in BRAND
 ```
 
-The item page on a phone (`layout::Size::Compact`, `views/item/compact.rs`; a desktop's is Spotlight's, below), laid out like a card (chosen over a poster beside the title and a tall picture with the title over it):
+The item page on a phone (`layout::Size::Compact`, `views/item/compact.rs`; a desktop's is Spotlight's, below) is Spotlight's page in the phone's frame: the item's picture in a band at the top, the words under it, one main action and More.
 
 ```
-backdrop image in a 300 band, the page's colour at 55 % over it, fading into the gradient
-poster 150 × 225 (an episode's still as wide as the page), centred, 12 below the band's top,
-  with a soft shadow
-centred: series line (link) · title (26, ink) · meta (sm, ink_muted) · genres joined by · (sm)
-Play/Resume            — brand_icon_wide across the page; under Resume a 4-point brand bar of
-                         how far it is and "1h 14m left" (xs, ink_muted)
-round actions          — From start, Shuffle, Trailer, Watched, Favorite, More: a 48 circle
-                         (surface, surface_border; inset_hover with brand outline and icon
-                         while on) with its name in xs under it, 72 cells centred in a row
-synopsis               — base, 4 lines, then More / Less in brand (sm, strong)
-version                — the label in that column, the select across the rest, 40 tall
-Seasons (a series)     — a shelf of season posters (0.6 of a poster), the open one ringed in
-                         brand with its name in brand, "n to watch" (xs) under each; the next
-                         episode's season is open from the start and a tap on it keeps it open
-  Season n             — heading, then a row per episode: still 136 × 76.5 (radius 6, progress
-                         bar), "2. Name" (base, 2 lines) over the runtime (sm) beside it, the
-                         Watched toggle 36/20 at the right, two lines of overview (sm, ink_muted)
-                         under the row; no fill at rest, inset_hover while pressed; 18 apart
-Cast & crew            — round faces 64 across, the name (sm) and role (xs) centred under them
-More like this         — posters at 0.7, 12 apart
+backdrop in a 300 band at its own shape, washed under the top row (0.8 over 110) and faded
+  into the page over its bottom 140; an episode's still, or its series' backdrop, where its own
+  backdrop is missing
+words at the page's 16, overlapping the band's fade from 70 above its bottom:
+  logo (260 × 84 at most; the name at 34 without one, two lines) · meta line (sm, ink_muted:
+  year · runtime · rating · ★ score · two genres; a show's year · seasons · genres)
+  Resume (or Play)      — brand_wide across the width less 58, 48 tall, radius_control; its left
+                          part darker as far as it's watched (black 18 % dark, 24 % light); the
+                          note at its right (xs, brand_foreground 80 %) says "2h 15m left · ends
+                          22:24" (Resume) or "ends 23:41" (Play); a show's says "Resume S4:E1"
+                          and the time left
+  More                  — frosted round 44 (a finger's 48) beside it, 14 after Resume
+tagline                — base, ink_muted, 1 line
+synopsis               — base, ink, 4 lines (a show's 3), then More / Less in brand (sm, strong)
+chapters               — the shelf of today
+Cast & crew            — round faces 64 in 84-wide cells (0 apart), the name sm and role xs
+                         centred under each
+More like this         — posters 112, 10 apart, three across
+extras                 — trailers and featurettes as landscape cards, last
 ```
+
+A show's page is the same top for its series, then:
+
+```
+seasons               — posters 64 × 96, 12 apart, in a sideways row; the open one ringed brand
+                        (2.5) with its name in brand, the others under a 35 % veil of
+                        backdrop_top, names xs centred under them
+Season n              — the open season's name (xl, ink) and its facts (sm, ink_muted):
+                        "2026 · 19 episodes · 1 under way, 18 to watch"
+episodes              — one sideways shelf of stills 280 × 157.5 (radius 8), 14 apart, scrolled
+                        so the next episode is first whatever the season; the next one ringed
+                        brand (2) with a play disc 48 and its progress; under each "2. Name"
+                        (base, one line) with its length (or time left, xs) at the right and
+                        three lines of overview (sm, ink_muted); a tap opens it, the disc plays
+then Cast & crew and More like this, as a film's.
+```
+
+More opens `widgets/sheet.rs`'s bottom sheet over the dimmed page: a handle, the item's name (lg, ink) with "year · runtime" (sm, ink_muted) at the right, then the actions in groups split by a 1 pt `surface_border` hairline across the sheet (8 above and below): playing it (From start, Shuffle, Trailer) | keeping track of it (Mark watched, Add to favorites, Add to playlist, a playlist's Edit and Delete) | the file (Download with its size at the right, of the version picked below, Search subtitles, Sync subtitles, Media info) | the versions, where there's more than one. Rows are 54 tall: the icon 22 in `ink_muted` (brand while a toggle is on), the label base in `ink`, a note at the right (xs/sm, ink_muted). A toggle names its state (Mark unwatched, Remove from favorites). The sheet takes the keyboard as the menu it replaced did: its first row has the focus, arrows walk the rows, Enter picks, Esc closes. Swipe down, a tap above or Back closes it, and picking a row closes it and runs the action.
 
 The player on a phone (touch, `views/player/phone.rs`), over the video edge to edge, the controls inside the safe area (the larger side inset on both sides, then 12), chosen over a centre cluster with the menus at the top and a labelled row under the seek bar:
 
@@ -326,16 +323,17 @@ side sheet             — an egui::Modal at the right, 360 wide and the full he
                          versions) or the chapters' rows
 ```
 
-The library page (its toolbar is a phone's; on desktop see *Spotlight*):
+The library page (a phone's toolbar is the same pills in one sideways row at the top of its scroll, below):
 
 ```
-toolbar (surface::strip, 24 from the window's sides, 16 above it and above the grid)
+toolbar (the top of the grid's scroll, 40 from the window's sides)
+  Movies 48 items          — label::page_title at 34, the count (sm, ink_muted) on its baseline
   Progress · Rating · Genres and tags · Year · Resolution
-                           — select boxes, 32 tall; Genres and tags is a select's box too
-                             (its summary, a caret), opening the popover
-  Clear filters            — button::text: brand, dimmed while there's nothing to clear
-  n items                  — label::muted
-  Sort [Name ▾] (↑)        — label::muted, a select, the order as RoundButton 32/20
+                           — control pills 36 tall, inset, radius 18, a caret on those that
+                             open a menu (a sheet with touch), brand while the filter is on;
+                             from the left, wrapping in a narrow window
+  Clear filters            — button::text: brand, only while something is filtered
+  Sort [Name ▾] (↑)        — the sort pill and its order (RoundButton 36/20) at the right end
 jump bar (right edge, while sorted by name)
   # A B …                  — ink_muted at 11; the first row's letter (by its first card's name,
                              past a leading article) brand at 13; an inset_hover pill in ink
@@ -343,21 +341,26 @@ jump bar (right edge, while sorted by name)
                              a drag along it shows the letter it's on in a brand circle 56
                              across, 24 left of the bar at the finger's height, the letter in
                              brand_foreground at 2xl
-phone toolbar (layout::Size::Compact)
-  Filters                  — button::quiet_icon with the tune icon, on (brand) while
-                             anything is filtered; opens a dialog of the filters over the
-                             page frosted, one 48-tall row each (the name, its select at
-                             the right), with Done (brand) and Clear filters (quiet) under
-                             them and the count under its title. Genres and tags is a row
-                             of its own: what's chosen in ink_muted at sm and a chevron
-                             at the right, the whole row a button (inset_hover under the
-                             finger) turning the dialog to their page: Back and the title,
-                             "n chosen · n items" under it, the popover's contents with
-                             the list as tall as the window leaves (window less 420, at
-                             least 160), the search box not taking the keyboard until
-                             tapped, then Done and Clear (genres and tags only)
-  n items · [Name ▾] (↑)  — the count, then the sort without its label
-genres and tags popover (popup::panel, 380 wide)
+phone toolbar (layout::Size::Compact; the top of the grid's scroll)
+  title                    — label::page_title at 34, the count (n items, sm, ink_muted) on
+                             its baseline after it
+  pills                    — one row scrolling sideways, 8 apart: the sort (a select pill)
+                             and its order (RoundButton 36/20) first, then Progress, Rating,
+                             Genres and tags, Year and Resolution, and Clear filters while
+                             anything is filtered; inset, 36 tall, radius 18, a caret on those
+                             that open a menu, brand while the filter's on, a steady width so
+                             the row hardly moves as a choice changes
+phone grid                — posters three across between the 16-point sides, 12 apart, the
+                             page's right 16 kept for the letter bar
+phone jump bar (the grid's right margin, while sorted by name)
+  # A B …                  — ink_muted at 10, the first row's letter (by its first card's
+                             name, past a leading article) brand at 11; the bar 16 wide in
+                             the page's right margin, from the rows' top to the dock's room;
+                             each a Button "Jump to X", the current selected; a drag along it
+                             shows the letter it's on in a brand circle 56 across, 24 left of
+                             the bar at the finger's height, the letter in brand_foreground
+                             at 2xl
+genres and tags popover (popup::panel, 380 wide; a sheet with touch)
   search                   — field::with_leading + field::leading, search icon in its left end
   chosen pills             — the ones picked so far
   GENRES / TAGS            — overlines over the pills
@@ -366,11 +369,101 @@ genres and tags popover (popup::panel, 380 wide)
                              danger text and minus excluded; focus::ring outside the highlighted
 ```
 
-On a phone the strip is the one surface on a browsing page: it sets the controls apart from the posters, whose own pictures are busy enough that selects standing on the backdrop among them read as part of the grid. The selects are insets sunk into it, as fields are in a panel.
+The Search page on a phone (`views/search.rs`) puts its field in the top row after Back, and the kind pills and results under it:
+
+```
+top row                    — Back, then the field across the rest: 48 tall, radius 24,
+                             inset, a 2 pt brand outline while it has the keyboard, the
+                             search icon in its left end and a clear button while it has text
+kind pills                 — one row scrolling sideways: All, Films & shows, Episodes and
+                             People, each with its count; inset 36 tall, brand while chosen,
+                             the ones with nothing muted and taking no tap
+Films & shows / Episodes / People
+                           — a heading at xl, then:
+                             films and shows as posters three across (110 wide, 14 apart),
+                             episodes as stills 220 × 124 in a sideways row, people as round
+                             faces 64 in 84-wide cells (0 apart) in a sideways row, their
+                             names sm centred under them
+empty                      — the recent searches as pills with Clear at their heading's
+                             right, then Recently added as posters three across
+```
+
+Favorites on a phone (`views/favorites.rs`) keeps the desktop's page at the phone's metrics:
+
+```
+title                      — Favorites at 34, then "6 films · 4 shows" (sm, ink_muted) under it
+a shelf per kind           — its title (xl, ink) with See all (sm, brand) at the right, then a
+                             sideways row 12 below it: posters 112 wide or shows and episodes
+                             as landscape cards 220 × 124, 12 apart; a tap opens the item, See
+                             all opens that kind's favorites grid
+```
+
+On desktop and tablet the library's pills are the top of its scroll too, wrapping rather than scrolling.
+
+A person on a phone (`views/person.rs`) is the desktop's page at the phone's size, headed by the film it was opened from:
+
+```
+band 220 tall              — the film or show whose cast the person was opened from (its series
+                             for an episode; from Search, the first of their works with a
+                             picture), cropped to cover, the page colour @ 55 % over it,
+                             backdrop::wash over the top 110 and fading into the page over its
+                             bottom 110 (hero::phone_picture)
+portrait 110 × 165         — radius lg, a soft shadow (0 × 6, blur 20), overlapping the band's
+                             bottom by 110 at the page's 16; their initials on their pastel
+                             without one
+beside it, 64 down         — the name at 26 (two lines, then …), 6 under it "Actor · Born 17
+                             August 1943 in New York, USA" (sm muted, three lines)
+biography                  — base, 20 under the portrait, five lines, then More (sm brand)
+In your library · n        — a sideways shelf of posters 112 wide, 10 apart, three across
+```
+
+Downloads on a phone (`views/downloads.rs`) is the desktop's at the phone's size, each row's state on a line of its own:
+
+```
+title                      — Downloads at 34, "4 items · 9.6 GB on this device · 212 GB free"
+                             (sm muted) and the 6-tall bar of the space they take
+a row each, 12 apart       — surface, surface_border outline, radius lg, 100 tall: poster 51 × 76
+                             (radius 6) at 12 in; the name (base) 14 down, the quality and
+                             size (sm muted) at 38, and at 62 where it stands: On this device
+                             in success with a tick (16), the transfer's bar (4 tall) with
+                             "45% · 2 min" (xs muted) at its right, Paused or Waiting (sm
+                             muted), or Couldn't finish in danger with a mark (16), the reason
+                             in the row's tooltip
+buttons                    — two round buttons 40/20 at the right, framed (inset with a
+                             surface_border line, the icon in ink), a finger's 48 apart: Play
+                             and Delete, Pause (Resume once paused) and Cancel, or Retry and
+                             Remove
+```
+
+Settings on a phone (`views/settings.rs`) is a list of its sections, each opening on a page of its own with Back in the top row:
+
+```
+the list
+  title                    — Settings at 34, 16 above the field
+  search field             — 44 tall, radius 22, the search icon in it and a clear button
+                             while it has text; typing replaces the list with what it finds,
+                             as section pages one after another
+  per store                — its overline (xs muted), then its sections as rows 48 tall: icon
+                             20 in brand at 12 in, the name (base, ink) from 42, a chevron in
+                             ink_muted at the right, a hairline from the name's edge between
+                             rows; inset_hover while pressed. Stores in order: This device,
+                             Integrations, Jellyfin server
+a section's page
+  heading                  — the desktop's: an inset_hover disc 40 with the icon in brand, the
+                             name at 2xl and the store as a pill, the store's line under it on a
+                             store's first section; 20 under it the rows
+  rows                     — straight on the backdrop, a hairline under each, 14 above and below
+                             the words: the name (base) with its control at the right, level
+                             with the name (a pill select 36 tall, at most 180 wide, or a switch
+                             44 × 24, with the undo button left of it), the description (sm
+                             muted) wrapped under the name clear of a 150 column for the
+                             control. A wider control (a plugin's status and buttons, the track
+                             picker) goes on a line of its own under the words, at the right
+```
 
 ## Spotlight: the desktop layout
 
-On desktop and tablet (anything not `layout::Size::Compact`) the app is laid out as *Spotlight*: pages lead with the item's own picture, edge to edge, and navigation floats over it. It replaces the top bar, *My Media* and the panelled pages above; a phone in portrait keeps the layout described above until it gets its own pass. Colours, type, radii and the widgets stay the cozy ones.
+On desktop and tablet (anything not `layout::Size::Compact`) the app is laid out as *Spotlight*: pages lead with the item's own picture, edge to edge, and navigation floats over it. Colours, type, radii and the widgets stay the cozy ones. A phone in portrait has Spotlight's look in its own frame: the floating top row and dock above, and the pages below (`Home` in the phone's section).
 
 The bar floats; it takes no room:
 
@@ -397,7 +490,7 @@ bar (over the page, 76 tall, its contents centred at y 38, 32 from the window's 
                              Switch user, Sign out as rows 40 tall with their icons
 ```
 
-The bar is drawn over the page, so a page's picture runs up behind it; `backdrop::wash` darkens the picture's top 110 (0.8 → 0) so the bar reads. Scrolling down slides the bar up out of the window (the phone bottom bar's timing, 0.2 s cubic out) once the page has scrolled 24 points down; a scroll up of more than 4 points brings it back, and so does the page's top. A page that fits the window has nowhere to scroll and never hides it. Nothing replaces the bar while it's away: no band, no frosted strip. A page that isn't headed by a picture takes its room for the bar (76 points) as the first points of its own scroll content, so the room goes away with the page rather than standing empty under a bar that has slid off. Search and Settings have no box in the bar any more; Search is a page, Settings and Downloads are in the account menu.
+The bar is drawn over the page, so a page's picture runs up behind it; `backdrop::wash` darkens the picture's top 110 (0.8 → 0) so the bar reads. Scrolling down slides the bar up out of the window (the phone frame's timing, 0.2 s cubic out) once the page has scrolled 24 points down; a scroll up of more than 4 points brings it back, and so does the page's top. A page that fits the window has nowhere to scroll and never hides it. Nothing replaces the bar while it's away: no band, no frosted strip. A page that isn't headed by a picture takes its room for the bar (76 points) as the first points of its own scroll content, so the room goes away with the page rather than standing empty under a bar that has slid off. Search and Settings have no box in the bar any more; Search is a page, Settings and Downloads are in the account menu.
 
 **The hero** (`widgets/hero.rs`) is the top of Home and of every item's page:
 
@@ -433,6 +526,8 @@ words at x 40:
 ```
 
 **Home** fits the window without scrolling where it can: the hero, *Continue Watching*, then Latest Movies and Latest TV Shows side by side. The hero's flow is the window's height less 570 (what goes under it), between 280 and 394 (330 at 900 tall), and it's 126 taller than its flow, its fade running under the row. It takes turns with up to five items, 10 s each: one just added (a film, then a show), one film or show not watched yet (a random pick of 15, `ItemFilter::IsUnplayed`), and round again; only items with a backdrop (their own or their show's), no specials (season 0) and never two of one show. Continue Watching and Next Up keep their row. No overline: it would move with the name's height (a logo's, or a name on two lines). The items waiting their turn have their backdrop and logo asked for while the first shows (`hero::preload`), so a turn never waits on a blurhash. Play (Resume with the time left when it's under way) and Details (a frosted round button 44/20, its name in the tooltip) 80 above the flow for every item, the words stacked up from them (`Hero::actions_at`), so the buttons stay put as the items change. A turn, the timer's or a bar's, crossfades the picture from the item it left and brings the new item's words in (`hero::turning`). At its bottom right, a bar per item (when there's more than one), level with the buttons' middle and their right edge 40 in from the window's: 10 × 5 each, 8 apart, the shown one 44 wide and filling with `over_video::BRAND` on the picture track as its turn runs, a frame each time the fill reaches the next physical pixel and no more (full while the turns wait, or with animations off), the others white at 59 % (92 % under the pointer). A bar is a button: a click, or Enter with the cursor on it (the bars follow Details in the cursor's first row), shows its item. The turns wait while the pointer is on the hero above its flow, the cursor is on its row, or the window is in the background. *Continue Watching* (what's under way, then the Next Up episodes) rises into its bottom edge at the flow as landscape cards 214 × 120, 18 apart (time left under each, "S4:E1 · 12m left" for an episode). 32 under it, the Latest band: Latest Movies in the left half and Latest TV Shows in the right, each a linked title over a row of posters at 0.9 (135 × 203), 18 apart, 40 in from the window's edge, a 48 gutter between the halves and no rule; each row fades into the page over its last 72 while it has more past it (`shelf::fade_end`), so the poster cut at the gutter reads as more to come rather than a crop; the cursor walks the band as one row. A shelf with nothing takes the whole band. A window too short scrolls. On a phone the rows stack. No *My Media* (the tabs are the libraries) and no Favorites (its own tab).
+
+On a phone Home leads with the hero as a 300-point backdrop band across the top, at its own shape (cropped to cover) and faded into the page over its bottom 140 (`hero::phone`). The words sit under it, left-aligned at the page's 16 and overlapping the fade's last 50: the item's logo at most 260 × 84 (or its name at 34), the meta line (sm muted, the genres two at most) and the overview (base, 3 lines). Resume (Play when not started) lies across the width less 60, 48 tall, `radius_control`, `brand`, with the time left at its right (xs, `brand_foreground` at 80 %). How far it's been watched is the button's own fill: its left part darker (black at 18 % in the dark theme, 24 % in the light), with no separate progress bar. Details is a frosted round button 48 across beside it. The hero's turn bars are centred 2 under the buttons: 10 × 5 each, 8 apart, the shown one 44 and filling with `over_video::BRAND` (the others white at 59 %, 92 % under the pointer, in the dark theme and `ink_muted` at 50 % in the light); one item has no bars. Then Continue Watching as landscape cards 220 × 124, 12 apart, and Latest Movies and Latest TV Shows stacked, each a sideways shelf of posters 112 wide, 12 apart.
 
 **An item's page** (a film, an episode, a collection, a playlist) scrolls its sections one after another, nothing behind tabs:
 
@@ -511,7 +606,7 @@ Positions are from the left of the page's block: the whole window until the colu
 - **Busy.** Nothing awaits; while a request runs its button loads, the others and the fields are disabled, and the error clears.
 - **Errors.** One message at a time, in a danger notice under the heading; the mascot looks confused while it shows.
 - **Animations off.** The mascot holds its rest pose and jumps to its targets; nothing asks for repaints.
-- **Motion** (`motion.rs`). What appears rises and fades in over `ENTER` (260 ms), an image fades in over `FADE`, a band unfolds over `UNFOLD`, and the player's controls fade in over `FADE` and out over `FADE_OUT` (200 ms) when their timer runs out, a turn mid-fade carrying on from the opacity drawn rather than jumping. A toast slides in from the right 16 pt over `TOAST_IN` (400 ms: the one animation past the 300 ms budget, a notice arriving while the eyes are elsewhere) and out over `TOAST_OUT`, its room closing like a band's; a hero's picture crossfades over `CROSSFADE` (400 ms) while its words enter; switching tabs fades the tab being left out over `TAB_OUT` (120 ms), drifting `TAB_SLIDE` (24 pt) away from the tab picked, before the new tab's page drifts in from that tab's side over `ENTER` (the tabs sit side by side, so the pages move across rather than rise), one after the other so two pages never overlap; the player's settings menu's rows drift in `MENU_TAB_SLIDE` (12 pt, the popover's margin) from the side of the tab picked as they fade in over `MENU_TAB` (200 ms), with nothing fading out first, since the popover's tabs are a control rather than pages; a segmented control's pill, the top bar's open-tab pill and the settings menu's open tab glide over `PILL` (200 ms), a label's ink turning as the pill covers it (`glide_pill`, `pill_cover`). Things entering, leaving and moving on their own (the pill) use `ease_out_quint` (`progress`), a crossfade and a height that moves the page under it use `ease_in_out_cubic` (`moved`, `Room`), and nothing eases in. Each animation asks for frames only while it runs, so an idle page costs nothing, and with animations off each draws its end state at once and asks for nothing. A button (the bar's round ones and Back, a hero's, the brand and quiet ones, a round button) and a card's play disc sink to `PRESS_SCALE` (0.96) about their centre over `PRESS` (120 ms) while the pointer holds them, never for a key: `motion::sink` scales the shapes the button painted, so egui's own `Button` sinks the same way; a toggle's icon pops from 0.7 of its size over `POP` (260 ms). A page coming back on top (Back, the results closed) is drawn as it was on its first frame back (`motion::returning`): its entry, its shelves' stagger and its images' fades don't play again.
+- **Motion** (`motion.rs`). What appears rises and fades in over `ENTER` (260 ms), an image fades in over `FADE`, a band unfolds over `UNFOLD`, and the player's controls fade in over `FADE` and out over `FADE_OUT` (200 ms) when their timer runs out, a turn mid-fade carrying on from the opacity drawn rather than jumping. A toast slides in from the right 16 pt over `TOAST_IN` (400 ms: the one animation past the 300 ms budget, a notice arriving while the eyes are elsewhere) and out over `TOAST_OUT`, its room closing like a band's; a hero's picture crossfades over `CROSSFADE` (400 ms) while its words enter; switching tabs fades the tab being left out over `TAB_OUT` (120 ms), drifting `TAB_SLIDE` (24 pt) away from the tab picked, before the new tab's page drifts in from that tab's side over `ENTER` (the tabs sit side by side, so the pages move across rather than rise), one after the other so two pages never overlap; the player's settings menu's rows drift in `MENU_TAB_SLIDE` (12 pt, the popover's margin) from the side of the tab picked as they fade in over `MENU_TAB` (200 ms), with nothing fading out first, since the popover's tabs are a control rather than pages; a segmented control's pill, the bar's open-tab pill and the settings menu's open tab glide over `PILL` (200 ms), a label's ink turning as the pill covers it (`glide_pill`, `pill_cover`). Things entering, leaving and moving on their own (the pill) use `ease_out_quint` (`progress`), a crossfade and a height that moves the page under it use `ease_in_out_cubic` (`moved`, `Room`), and nothing eases in. Each animation asks for frames only while it runs, so an idle page costs nothing, and with animations off each draws its end state at once and asks for nothing. A button (the bar's round ones and Back, a hero's, the brand and quiet ones, a round button) and a card's play disc sink to `PRESS_SCALE` (0.96) about their centre over `PRESS` (120 ms) while the pointer holds them, never for a key: `motion::sink` scales the shapes the button painted, so egui's own `Button` sinks the same way; a toggle's icon pops from 0.7 of its size over `POP` (260 ms). A page coming back on top (Back, the results closed) is drawn as it was on its first frame back (`motion::returning`): its entry, its shelves' stagger and its images' fades don't play again.
 - **Accessibility.** Painted widgets give AccessKit a role and label (`widget_info`): rows are buttons named by the account, the code is a label with the code itself, the copy button says "Copy code"/"Copied".
 
 ## Testing

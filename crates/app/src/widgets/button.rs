@@ -1,8 +1,7 @@
 //! A button's contents with a material icon before the label: the SyncPlay panel's toggles. And
 //! the app's own buttons: [`brand`] for a screen's main action (or
 //! [`danger`] when it deletes something), [`quiet`] for the ones beside it, [`text`] for a small
-//! written-out action in a row of controls, and [`brand_icon_wide`] and [`quiet_icon`] for a page's row
-//! of actions (the item page's).
+//! written-out action in a row of controls, and [`brand_wide`] for a phone page's row of actions.
 
 use egui::accesskit::Role;
 use egui::text::LayoutJob;
@@ -157,95 +156,8 @@ fn add(ui: &mut Ui, button: Button<'_>, state: State, color: Color32) -> Respons
     .inner
 }
 
-/// The icon's size on [`brand_icon_wide`] and [`quiet_icon`].
+/// The icon's size on the icon buttons over a picture.
 pub const ICON_SIZE: f32 = 22.;
-/// [`brand_icon_wide`]'s room each side of its icon and label.
-const ICON_PADDING: f32 = 18.;
-
-/// [`brand`] with `icon` before `label`, at least `width` wide with its content centred, for a
-/// main action on a page rather than a panel: a phone's item page has Play across the page.
-/// Clicks only: the page's keys are its own, so `ringed` draws the keyboard's ring while its
-/// cursor is on it.
-pub fn brand_icon_wide(ui: &mut Ui, icon: MaterialIcon, label: &str, ringed: bool, width: f32) -> Response {
-    let tokens = theme::tokens_of(ui);
-    let content = icon_text(icon, ICON_SIZE, label, text::font(ui, "base"), tokens.brand_foreground);
-    let from = motion::shapes_from(ui);
-    let response = ui
-        .scope(|ui| {
-            let widgets = &mut ui.visuals_mut().widgets;
-            for visuals in [&mut widgets.inactive, &mut widgets.hovered, &mut widgets.active] {
-                visuals.weak_bg_fill = tokens.brand;
-                visuals.bg_stroke = Stroke::NONE;
-            }
-            widgets.hovered.weak_bg_fill = tokens.brand_hover;
-            widgets.active.weak_bg_fill = tokens.brand_hover;
-            ui.spacing_mut().button_padding.x = ICON_PADDING;
-            ui.add(
-                Button::new(content)
-                    .corner_radius(tokens.radius_control)
-                    .sense(egui::Sense::CLICK)
-                    .min_size(vec2(width, COZY_HEIGHT)),
-            )
-        })
-        .inner;
-    if ringed {
-        focus::ring(ui, response.rect, tokens.radius_control as f32, Place::Outside);
-    }
-    motion::sink(ui, from, &response);
-    response
-}
-
-/// A [`quiet`] square holding an icon, [`COZY_HEIGHT`] across: outlined on the surface, the
-/// icon in `ink_muted` (`ink` under the pointer). `on` makes it a toggle, which while on is
-/// `inset_hover` with its outline and icon in `brand`. `icon_scale` grows the icon (a pop as a
-/// toggle turns on). Clicks only, named and tooltipped by `label`; `ringed` draws the
-/// keyboard's ring for a page that keeps its own cursor.
-pub fn quiet_icon(
-    ui: &mut Ui,
-    icon: MaterialIcon,
-    label: &str,
-    on: Option<bool>,
-    icon_scale: f32,
-    ringed: bool,
-) -> Response {
-    let tokens = theme::tokens_of(ui);
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(COZY_HEIGHT), egui::Sense::CLICK);
-    let from = motion::shapes_from(ui);
-    match on {
-        Some(on) => response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, label)),
-        None => response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label)),
-    }
-    let on = on == Some(true);
-    let hovered = response.hovered();
-    let fill = if on || hovered {
-        tokens.inset_hover
-    } else {
-        tokens.surface
-    };
-    let outline = if on { tokens.brand } else { tokens.surface_border };
-    ui.painter().rect(
-        rect,
-        tokens.radius_control,
-        fill,
-        Stroke::new(1., outline),
-        egui::StrokeKind::Inside,
-    );
-    let color = if on {
-        tokens.brand
-    } else if hovered {
-        tokens.ink
-    } else {
-        tokens.ink_muted
-    };
-    round_button::glyph(ui, rect.center(), icon, ICON_SIZE * icon_scale, color);
-    if ringed {
-        focus::ring(ui, rect, tokens.radius_control as f32, Place::Outside);
-    }
-    motion::sink(ui, from, &response);
-    response
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(label)
-}
 
 /// The frosted fill of the floating bar and a hero's actions over a picture: the surface colour
 /// at 82 %, so the picture shows through as a tint and bright art doesn't swallow the controls.
@@ -314,8 +226,8 @@ pub fn frosted(ui: &mut Ui, icon: MaterialIcon, label: &str, ringed: bool) -> Re
 /// hero's round toggles. `size` across with an `icon_size` icon; frosted with a `surface_border`
 /// outline at rest, `surface` under the pointer. `on` makes it a toggle: `inset_hover` with a
 /// `brand` outline and icon while on, and off it says so to AccessKit, where `None` is a plain
-/// button. Clicks only, named and tooltipped by `label`; `ringed` draws a page cursor's ring
-/// outside it.
+/// button. Tab reaches it and Space or Enter presses it, as on any button (a phone's top row is
+/// walked with egui's focus); `ringed` draws a page cursor's ring outside it.
 #[allow(clippy::too_many_arguments)]
 pub fn frosted_round(
     ui: &mut Ui,
@@ -367,15 +279,18 @@ fn frosted_round_in(
     enabled: bool,
 ) -> Response {
     let tokens = theme::tokens_of(ui);
-    let sense = if enabled { Sense::CLICK } else { Sense::hover() };
+    // Tab reaches an enabled button; the grown touch target isn't a second stop.
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let grown = if enabled { Sense::CLICK } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), sense);
-    let response = crate::layout::grow(ui, response, sense);
+    let response = crate::layout::grow(ui, response, grown);
     let from = motion::shapes_from(ui);
     match on {
         Some(on) => response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, on, label)),
         None => response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label)),
     }
     let hovered = enabled && response.hovered();
+    let focused = ui.memory(|memory| memory.focused()) == Some(response.id);
     let lit = on == Some(true);
     if lit {
         ui.painter().circle(
@@ -385,7 +300,7 @@ fn frosted_round_in(
             Stroke::new(1., tokens.brand),
         );
         round_button::glyph(ui, rect.center(), icon, icon_size, tokens.brand);
-        if ringed {
+        if ringed || focused {
             focus::ring(ui, rect, size / 2., Place::Outside);
         }
     } else if !enabled {
@@ -396,14 +311,97 @@ fn frosted_round_in(
             Stroke::new(1., tokens.surface_border),
         );
         round_button::glyph(ui, rect.center(), icon, icon_size, tokens.ink.gamma_multiply(0.45));
-        if ringed {
+        if ringed || focused {
             focus::ring(ui, rect, size / 2., Place::Outside);
         }
     } else {
-        frosted_disc(ui, rect, icon, icon_size, hovered, ringed);
+        frosted_disc(ui, rect, icon, icon_size, hovered, ringed || focused);
     }
     if !enabled {
         return response.on_hover_text(label);
+    }
+    motion::sink(ui, from, &response);
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(label)
+}
+
+/// A phone hero's main action: `width` × 48, `brand`, its icon and label centred together, a
+/// note at its right end (the time left) and, while `progress` is given, the watched share of
+/// it darkened from the left (black at 18 % in the dark theme, 24 % in the light): the progress
+/// is the button's own fill, with no separate bar. Clicks only; `ringed` draws a page cursor's
+/// ring.
+pub fn brand_wide(
+    ui: &mut Ui,
+    icon: MaterialIcon,
+    label: &str,
+    note: Option<&str>,
+    progress: Option<f32>,
+    width: f32,
+    ringed: bool,
+) -> Response {
+    let tokens = theme::tokens_of(ui);
+    let height = 48.;
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::CLICK);
+    let response = crate::layout::grow(ui, response, Sense::CLICK);
+    let from = motion::shapes_from(ui);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+    let fill = if response.hovered() {
+        tokens.brand_hover
+    } else {
+        tokens.brand
+    };
+    ui.painter().rect_filled(rect, tokens.radius_control, fill);
+    if let Some(fraction) = progress {
+        let mut done = rect;
+        done.set_width(rect.width() * fraction.clamp(0., 1.));
+        let radius = tokens.radius_control;
+        let corners = egui::CornerRadius {
+            nw: radius,
+            sw: radius,
+            ne: 0,
+            se: 0,
+        };
+        let shade = if tokens.dark {
+            Color32::from_black_alpha(46)
+        } else {
+            Color32::from_black_alpha(60)
+        };
+        ui.painter().rect_filled(done, corners, shade);
+    }
+    let label_w = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), text::font(ui, "base"), tokens.brand_foreground)
+        .size()
+        .x;
+    let note_w = note.map_or(0., |note| {
+        ui.painter()
+            .layout_no_wrap(note.to_owned(), text::font(ui, "xs"), tokens.brand_foreground)
+            .size()
+            .x
+            + 14.
+    });
+    let content = 30. + label_w;
+    let x = rect.center().x - (content + note_w) / 2. + 2.;
+    round_button::glyph(ui, pos2(x + 12., rect.center().y), icon, 24., tokens.brand_foreground);
+    ui.painter().text(
+        pos2(x + 30., rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        text::font(ui, "base"),
+        tokens.brand_foreground,
+    );
+    if let Some(note) = note {
+        ui.painter().text(
+            pos2(rect.right() - 16., rect.center().y),
+            egui::Align2::RIGHT_CENTER,
+            note,
+            text::font(ui, "xs"),
+            tokens.brand_foreground.gamma_multiply(0.8),
+        );
+    }
+    if ringed {
+        focus::ring(ui, rect, tokens.radius_control as f32, Place::Outside);
     }
     motion::sink(ui, from, &response);
     response
