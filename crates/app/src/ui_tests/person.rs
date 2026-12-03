@@ -1,6 +1,8 @@
 //! A person's page: a film of theirs washed down at the top with their portrait, their name and
 //! when and where they were born, their biography, and what of theirs is in the library.
 
+use std::time::{Duration, Instant};
+
 use egui::accesskit::Role;
 use egui_kittest::kittest::{NodeT as _, Queryable};
 
@@ -9,6 +11,9 @@ use crate::ui_tests::{ConfigDir, FixtureServer, PageHarness, fixture_json, sessi
 
 /// The person the fixtures give, and the films of theirs.
 const PERSON: &str = "390da78b6dc3e04b14278f448a6be5ac";
+/// A film the page was opened from that isn't among the person's works.
+const FROM: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const FROM_ROUTE: &str = "/Items/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
 fn server() -> FixtureServer {
     let server = FixtureServer::start();
@@ -187,4 +192,80 @@ fn a_cut_biographys_more_is_a_cursor_stop() {
         ui.state().nav.first(),
         Some(NavRequest::Push(Route::Item { .. }))
     ));
+}
+
+/// A phone's band doesn't hold the page up: the film the page was opened from is asked for on
+/// its own, so the biography and works draw while that request is still out. The band itself
+/// falls back to one of their works until it arrives.
+#[test]
+fn a_phones_band_does_not_hold_up_the_page() {
+    let _config = ConfigDir::new("person-from-async");
+    let server = FixtureServer::start();
+    server.json_value(
+        "GET",
+        "/Items/390da78b6dc3e04b14278f448a6be5ac",
+        &serde_json::json!({
+            "Id": PERSON,
+            "Name": "Robert De Niro",
+            "Type": "Person",
+            "Overview": "One of the greatest actors of all time.",
+        }),
+    );
+    server.json_value("GET", "/Items", &fixture_json::<serde_json::Value>("items_movies"));
+    // The film it was opened from isn't among the works: its own request takes seconds.
+    server.json_value_after(
+        "GET",
+        FROM_ROUTE,
+        &serde_json::json!({ "Id": FROM, "Name": "Opened From", "Type": "Movie" }),
+        Duration::from_secs(3),
+    );
+    let mut ui = PageHarness::compact(egui::vec2(369., 760.), session(&server), move |cx| {
+        crate::views::open(
+            Route::Person {
+                id: PERSON.to_owned(),
+                name: "Robert De Niro".to_owned(),
+                from: Some(FROM.to_owned()),
+            },
+            cx,
+        )
+    });
+    let start = Instant::now();
+    ui.step_until("the biography and works", |harness| {
+        harness.query_by_label_contains("One of the greatest actors").is_some()
+            && harness.query_by_label_contains("In your library").is_some()
+    });
+    assert!(
+        start.elapsed() < Duration::from_secs(2),
+        "the page waited for the band's film: {:?}",
+        start.elapsed()
+    );
+    assert_eq!(server.requests("GET", FROM_ROUTE), 1, "the band's film is asked for");
+}
+
+/// The desktop's layouts have no band, so they never ask for the film a person was opened from.
+#[test]
+fn a_desktop_person_does_not_ask_for_the_film_it_was_opened_from() {
+    let _config = ConfigDir::new("person-from-desktop");
+    let server = server();
+    let mut ui = PageHarness::new(session(&server), move |cx| {
+        crate::views::open(
+            Route::Person {
+                id: PERSON.to_owned(),
+                name: "Robert De Niro".to_owned(),
+                from: Some(FROM.to_owned()),
+            },
+            cx,
+        )
+    });
+    ui.step_until("the person's page", |harness| {
+        harness.query_by_label("Robert De Niro").is_some()
+    });
+    for _ in 0..3 {
+        ui.step();
+    }
+    assert_eq!(
+        server.requests("GET", FROM_ROUTE),
+        0,
+        "no band on the desktop, so no request for its film"
+    );
 }

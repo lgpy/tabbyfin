@@ -196,7 +196,7 @@ dock (8 above the gesture bar, 24 in from each side, 60 tall, radius 30)
   keyboard hides the dock
 ```
 
-Pages keep 16 from the sides there (`layout::side`), and room at their end so the last row clears the dock; a page that isn't headed by a picture keeps the top row's 56 at the top of its own scroll content (`layout::bar_room`), so it goes away with the page. On Home and an item's page the picture runs up behind the top row, which darkens the top 110 (`backdrop::wash`).
+Pages keep 16 from the sides there (`layout::side`), and room at their end so the last row clears the dock; a page that isn't headed by a picture keeps the top row's 56 at the top of its own scroll content (`layout::bar_room`), so it goes away with the page. The dock's libraries are asked for again, backing off, when the server can't give them, so the tabs fill in once it answers. On Home and an item's page the picture runs up behind the top row, which darkens the top 110 (`backdrop::wash`).
 
 Home leaves out *My Media* there, as the libraries are the dock's tabs.
 
@@ -297,7 +297,7 @@ episodes              — one sideways shelf of stills 280 × 157.5 (radius 8), 
 then Cast & crew and More like this, as a film's.
 ```
 
-More opens `widgets/sheet.rs`'s bottom sheet over the dimmed page: a handle, the item's name (lg, ink) with "year · runtime" (sm, ink_muted) at the right, then the actions in groups split by a 1 pt `surface_border` hairline across the sheet (8 above and below): playing it (From start, Shuffle, Trailer) | keeping track of it (Mark watched, Add to favorites, Add to playlist, a playlist's Edit and Delete) | the file (Download with its size at the right, Search subtitles, Sync subtitles, Media info) | the versions, where there's more than one. Rows are 54 tall: the icon 22 in `ink_muted` (brand while a toggle is on), the label base in `ink`, a note at the right (xs/sm, ink_muted). A toggle names its state (Mark unwatched, Remove from favorites). Swipe down, a tap above or Back closes it, and picking a row closes it and runs the action.
+More opens `widgets/sheet.rs`'s bottom sheet over the dimmed page: a handle, the item's name (lg, ink) with "year · runtime" (sm, ink_muted) at the right, then the actions in groups split by a 1 pt `surface_border` hairline across the sheet (8 above and below): playing it (From start, Shuffle, Trailer) | keeping track of it (Mark watched, Add to favorites, Add to playlist, a playlist's Edit and Delete) | the file (Download with its size at the right, of the version picked below, Search subtitles, Sync subtitles, Media info) | the versions, where there's more than one. Rows are 54 tall: the icon 22 in `ink_muted` (brand while a toggle is on), the label base in `ink`, a note at the right (xs/sm, ink_muted). A toggle names its state (Mark unwatched, Remove from favorites). The sheet takes the keyboard as the menu it replaced did: its first row has the focus, arrows walk the rows, Enter picks, Esc closes. Swipe down, a tap above or Back closes it, and picking a row closes it and runs the action.
 
 The player on a phone (touch, `views/player/phone.rs`), over the video edge to edge, the controls inside the safe area (the larger side inset on both sides, then 12), chosen over a centre cluster with the menus at the top and a labelled row under the seek bar:
 

@@ -67,7 +67,7 @@ use crate::playback;
 use crate::services::AppEvent;
 use crate::session::Session;
 use crate::syncplay::SyncPlay;
-use crate::task::Task;
+use crate::task::{Deadline, Task};
 use crate::theme::{self, over_video, text};
 use crate::toasts::{Toast, ToastAction};
 use crate::update::{self, Update};
@@ -291,6 +291,13 @@ fn same_tab(one: &Route, other: &Route) -> bool {
     }
 }
 
+/// How long to wait before asking again for the bar's views after `failures` failures in a row:
+/// half a second, doubling, at most half a minute.
+fn views_retry_delay(failures: u32) -> std::time::Duration {
+    let millis = 500u64.saturating_mul(1u64 << failures.saturating_sub(1).min(6));
+    std::time::Duration::from_millis(millis.min(30_000))
+}
+
 /// What an account-menu entry does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AccountAction {
@@ -337,10 +344,14 @@ pub struct Shell {
         Task<jellyfin::Result<jellyfin::models::BaseItemDto>>,
         playback::PlayOptions,
     )>,
-    /// The user's library views, the bar's tabs after Home. Loaded once when the shell opens;
-    /// the tabs are just Home and Favorites until they arrive (or if they fail).
+    /// The user's library views, the bar's tabs after Home. Loaded when the shell opens; the tabs
+    /// are just Home and Favorites until they arrive, or until a retry after a failure does.
     views: Vec<BaseItemDto>,
     views_load: Option<Task<jellyfin::Result<Vec<BaseItemDto>>>>,
+    /// The views requests that failed in a row, for the retry's backoff.
+    views_failures: u32,
+    /// When to ask for the views again after a failure.
+    views_retry: Deadline,
     /// The bar item the keyboard is on; `None` while the page has the keyboard.
     bar_key: Option<BarItem>,
     /// The account menu's keyboard highlight, a row of [`AccountAction`]'s list; `None` when a
@@ -371,6 +382,10 @@ pub struct Shell {
     /// The bar that slides away while the page scrolls down: the phone's bottom bar, and
     /// Spotlight's floating bar on the desktop.
     hiding: HidingBar,
+    /// The rect the page's content was given this frame, for the tests: a phone's page runs to
+    /// the window's edge under the dock rather than above a strip it leaves.
+    #[cfg(test)]
+    page_rect: Option<Rect>,
     /// How the bar's tabs fitted its last drawing: which libraries showed, and whether the rest
     /// collapsed into *More*. The keyboard's walk of the bar follows what was drawn.
     tab_fit: Option<TabFit>,
@@ -468,6 +483,8 @@ impl Shell {
                     async move { client.user_views().await.map(|views| views.items) },
                 )
             }),
+            views_failures: 0,
+            views_retry: Deadline::default(),
             bar_key: None,
             account_highlight: None,
             accounts: Vec::new(),
@@ -486,6 +503,8 @@ impl Shell {
             authorise: None,
             logo: load_logo(cx.ctx),
             hiding: HidingBar::default(),
+            #[cfg(test)]
+            page_rect: None,
             tab_fit: None,
             tab_turn: None,
             tab_entry: None,
@@ -508,6 +527,12 @@ impl Shell {
     #[cfg(test)]
     pub(crate) fn bar_hidden(&self) -> bool {
         self.hiding.hidden
+    }
+
+    /// The rect the page's content was given this frame (tests).
+    #[cfg(test)]
+    pub(crate) fn page_rect(&self) -> Option<Rect> {
+        self.page_rect
     }
 
     /// The bar item the keyboard is on, as its debug name (tests): `"Back"`, `"Tab(0)"`,
@@ -648,16 +673,13 @@ impl Shell {
             );
             // While the now-casting bar floats over the page, the page keeps room under its last
             // row for it, so nothing is left covered at the end of its scroll. A phone's page
-            // also keeps room for the dock at its end. The page's own bottom padding comes on
-            // top of that.
-            let mut room = if casting::has_bar(cx.services) {
+            // runs edge to edge under the dock (and under the top row), keeping its own room at
+            // its end instead, so no strip is left when the dock slides away.
+            let room = if casting::has_bar(cx.services) {
                 casting::room(compact)
             } else {
                 0.
             };
-            if compact && self.online {
-                room += layout::PHONE_DOCK_ROOM;
-            }
             // A page whose own picture heads it starts at the window's top (Home's hero, an
             // item's banner, Settings' brand wash); the rest keep clear of the floating bar by
             // the bar's height, which they add inside their own content (and scroll away with
@@ -670,6 +692,12 @@ impl Shell {
                 bottom: room.round() as i8,
             });
             egui::CentralPanel::default().frame(frame).show(ui, |ui| {
+                #[cfg(test)]
+                {
+                    // What the page was given, for the tests: a phone's page runs to the
+                    // window's edge under the dock.
+                    self.page_rect = Some(ui.max_rect());
+                }
                 // Each page's widgets and scroll areas live under its own id scope, so stacked
                 // pages can use the same names for theirs (two `"cast"` shelves, two
                 // `ScrollArea`s).
@@ -763,15 +791,29 @@ impl Shell {
     }
 
     /// Takes the bar's library views when they arrive: the tabs after Home, in the server's
-    /// order. Without them (or if the request fails) the bar has Home and Favorites only.
-    fn poll_views(&mut self, _cx: &mut PageCx) {
-        let Some(result) = self.views_load.as_mut().and_then(Task::poll) else {
-            return;
-        };
-        self.views_load = None;
-        match result {
-            Ok(views) => self.views = views,
-            Err(err) => tracing::warn!("couldn't read the library views for the bar's tabs: {err}"),
+    /// order. A failure leaves the bar with Home and Favorites only and asks again, backing off,
+    /// so the tabs come back on their own once the server answers.
+    fn poll_views(&mut self, cx: &mut PageCx) {
+        if let Some(result) = self.views_load.as_mut().and_then(Task::poll) {
+            self.views_load = None;
+            match result {
+                Ok(views) => {
+                    self.views = views;
+                    self.views_failures = 0;
+                    self.views_retry.cancel();
+                }
+                Err(err) => {
+                    tracing::warn!("couldn't read the library views for the bar's tabs: {err}");
+                    self.views_failures = self.views_failures.saturating_add(1);
+                    self.views_retry.set(views_retry_delay(self.views_failures));
+                }
+            }
+        }
+        if self.views_load.is_none() && self.views_retry.fire(cx.ctx) && self.online {
+            let client = cx.services.session.client.clone();
+            self.views_load = Some(Task::spawn(cx.ctx, async move {
+                client.user_views().await.map(|views| views.items)
+            }));
         }
     }
 
@@ -1849,11 +1891,13 @@ impl Shell {
                         .layout(Layout::left_to_right(Align::Center)),
                     |ui| {
                         ui.spacing_mut().item_spacing.x = 8.;
-                        // A tab's page shows the mascot; Back is for a page pushed over one (an
-                        // item, Search, a person), as the picked design has it.
-                        let on_tab = self.stack.last().is_some_and(|entry| {
-                            matches!(entry.route, Route::Home | Route::Library { .. } | Route::Favorites)
-                        });
+                        // A dock tab's own root shows the mascot; Back is for anything pushed
+                        // over one (an item, a folder, Search, a person), as the picked design
+                        // has it.
+                        let on_tab = self
+                            .stack
+                            .last()
+                            .is_some_and(|entry| self.tabs().iter().any(|(_, tab)| same_tab(&entry.route, tab)));
                         if self.can_go_back() && !on_tab {
                             let back = tr!("shell-back");
                             let disc = button::frosted_round(

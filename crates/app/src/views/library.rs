@@ -1522,7 +1522,7 @@ impl LibraryPage {
             let rows_top = ui.cursor().min.y - start;
             self.header_h = rows_top;
             ui.spacing_mut().item_spacing.y = gap;
-            ui.set_min_height(rows_top + rows as f32 * pitch);
+            ui.set_min_height(rows_top + rows as f32 * pitch + if compact { layout::PHONE_DOCK_ROOM } else { 0. });
             let first = ((viewport.min.y - rows_top) / pitch).floor().max(0.) as usize;
             let last = ((((viewport.max.y - rows_top) / pitch).ceil()).max(0.) as usize + 1).min(rows);
             if first > 0 {

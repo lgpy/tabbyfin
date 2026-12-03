@@ -86,6 +86,12 @@ pub const PHONE_DOCK_LIFT: f32 = 8.;
 /// What a page keeps at its end so its last row clears the dock.
 pub const PHONE_DOCK_ROOM: f32 = PHONE_DOCK_H + PHONE_DOCK_LIFT;
 
+/// The room a page keeps at its end so its last row clears a phone's floating dock: the dock's
+/// height and lift on a phone, none on the desktop's layouts (whose bar floats at the top).
+pub fn page_end(ctx: &Context) -> f32 {
+    if compact(ctx) { PHONE_DOCK_ROOM } else { 0. }
+}
+
 /// [`SPOTLIGHT_BAR_H`] or [`PHONE_TOP_H`], where the page's own top is free (no picture behind
 /// the bar). A page that scrolls as a whole adds it inside its scroll content, so it goes with
 /// the page's scroll instead of standing empty under a bar that has slid away.

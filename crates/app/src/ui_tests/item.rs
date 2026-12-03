@@ -1141,3 +1141,41 @@ fn a_seasons_page_leads_with_its_series_on_both_layouts() {
         "the hero is the series'"
     );
 }
+
+/// The desktop's Download uses the version the page shows: the request names that media source
+/// rather than leaving the server to negotiate.
+#[test]
+fn the_desktop_download_takes_the_version_the_page_shows() {
+    let _config = ConfigDir::new("item-download-version");
+    let server = FixtureServer::start();
+    let movie: serde_json::Value = fixture_json("item_movie");
+    let shown = movie["MediaSources"][0]["Id"].clone();
+    server.json_value("GET", "/Items/d265861eae31cee1d44b13adac305eac", &movie);
+    server.json_value(
+        "POST",
+        "/Items/d265861eae31cee1d44b13adac305eac/PlaybackInfo",
+        &serde_json::json!({ "MediaSources": [movie["MediaSources"][0].clone()] }),
+    );
+    let name = movie["Name"].as_str().unwrap_or_default().to_owned();
+    let mut ui = PageHarness::new(session(&server), move |cx| {
+        crate::views::open(
+            Route::Item {
+                id: MOVIE.to_owned(),
+                name,
+            },
+            cx,
+        )
+    });
+    ui.step_until("the Download action", |harness| {
+        harness.query_by_role_and_label(Role::Button, "Download").is_some()
+    });
+    ui.harness().get_by_role_and_label(Role::Button, "Download").click();
+    ui.step_until("the download's negotiation", |_| {
+        server.requests("POST", "/Items/d265861eae31cee1d44b13adac305eac/PlaybackInfo") == 1
+    });
+    let bodies = server.bodies("POST", "/Items/d265861eae31cee1d44b13adac305eac/PlaybackInfo");
+    assert!(
+        bodies.iter().any(|body| body["MediaSourceId"] == shown),
+        "the version the page shows is the one downloaded: {bodies:?}"
+    );
+}

@@ -226,8 +226,8 @@ pub fn frosted(ui: &mut Ui, icon: MaterialIcon, label: &str, ringed: bool) -> Re
 /// hero's round toggles. `size` across with an `icon_size` icon; frosted with a `surface_border`
 /// outline at rest, `surface` under the pointer. `on` makes it a toggle: `inset_hover` with a
 /// `brand` outline and icon while on, and off it says so to AccessKit, where `None` is a plain
-/// button. Clicks only, named and tooltipped by `label`; `ringed` draws a page cursor's ring
-/// outside it.
+/// button. Tab reaches it and Space or Enter presses it, as on any button (a phone's top row is
+/// walked with egui's focus); `ringed` draws a page cursor's ring outside it.
 #[allow(clippy::too_many_arguments)]
 pub fn frosted_round(
     ui: &mut Ui,
@@ -279,15 +279,18 @@ fn frosted_round_in(
     enabled: bool,
 ) -> Response {
     let tokens = theme::tokens_of(ui);
-    let sense = if enabled { Sense::CLICK } else { Sense::hover() };
+    // Tab reaches an enabled button; the grown touch target isn't a second stop.
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let grown = if enabled { Sense::CLICK } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), sense);
-    let response = crate::layout::grow(ui, response, sense);
+    let response = crate::layout::grow(ui, response, grown);
     let from = motion::shapes_from(ui);
     match on {
         Some(on) => response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, on, label)),
         None => response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label)),
     }
     let hovered = enabled && response.hovered();
+    let focused = ui.memory(|memory| memory.focused()) == Some(response.id);
     let lit = on == Some(true);
     if lit {
         ui.painter().circle(
@@ -297,7 +300,7 @@ fn frosted_round_in(
             Stroke::new(1., tokens.brand),
         );
         round_button::glyph(ui, rect.center(), icon, icon_size, tokens.brand);
-        if ringed {
+        if ringed || focused {
             focus::ring(ui, rect, size / 2., Place::Outside);
         }
     } else if !enabled {
@@ -308,11 +311,11 @@ fn frosted_round_in(
             Stroke::new(1., tokens.surface_border),
         );
         round_button::glyph(ui, rect.center(), icon, icon_size, tokens.ink.gamma_multiply(0.45));
-        if ringed {
+        if ringed || focused {
             focus::ring(ui, rect, size / 2., Place::Outside);
         }
     } else {
-        frosted_disc(ui, rect, icon, icon_size, hovered, ringed);
+        frosted_disc(ui, rect, icon, icon_size, hovered, ringed || focused);
     }
     if !enabled {
         return response.on_hover_text(label);

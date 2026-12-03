@@ -256,6 +256,9 @@ struct Entry {
     state: DownloadState,
     /// The poster saved with the download, for a page drawing it without the server.
     poster: Option<PathBuf>,
+    /// The version it was queued to download (`PlaybackInfo`'s media source id), kept across a
+    /// pause or a restart.
+    media_source_id: Option<String>,
 }
 
 /// Whether an unmetered network (Wi-Fi, Ethernet) is there, as the platform last said:
@@ -271,13 +274,21 @@ pub fn set_unmetered(unmetered: bool) -> bool {
     UNMETERED.send_if_modified(|now| std::mem::replace(now, unmetered) != unmetered)
 }
 
+/// An item waiting for a worker, with the version chosen when it was queued (a `PlaybackInfo`
+/// media source id), if one was: a phone's item page downloads the version it shows, not the
+/// server's default.
+struct Waiting {
+    item: BaseItemDto,
+    media_source_id: Option<String>,
+}
+
 /// What the workers share with [`Downloads`]. Each worker takes its next item from `waiting`
 /// itself, so the queue moves on while the UI draws nothing; the UI adds and removes items, and
 /// spawns workers while there's work and room for one ([`Downloads::start_transfers`]).
 #[derive(Default)]
 struct Queue {
     /// Queued items no worker has taken, in the order they were asked for.
-    waiting: VecDeque<BaseItemDto>,
+    waiting: VecDeque<Waiting>,
     /// At most [`MAX_TRANSFERS`].
     workers: Vec<Worker>,
     next_worker: usize,
@@ -405,11 +416,11 @@ impl Queue {
     /// again. Only a worker still on the list has an item to hand back: a Pause or a Cancel took
     /// the others off it, and settled the item themselves — its Resume starts afresh, so putting
     /// it back here would leave two copies waiting for one download.
-    fn return_to_waiting(&mut self, id: usize, item: BaseItemDto) -> bool {
+    fn return_to_waiting(&mut self, id: usize, waiting: Waiting) -> bool {
         if self.worker(id).is_none() {
             return false;
         }
-        self.waiting.push_front(item);
+        self.waiting.push_front(waiting);
         self.tell(true);
         true
     }
@@ -437,25 +448,26 @@ impl Queue {
     /// [`Downloads::start_transfers`] counting it while it winds down would leave an item queued
     /// after it with no worker. A worker taken off the list (a Pause removed it) claims nothing:
     /// the item it would have taken stays waiting for the worker that replaces it.
-    fn take(&mut self, id: usize) -> Option<(BaseItemDto, u64)> {
+    fn take(&mut self, id: usize) -> Option<(Waiting, u64)> {
         // A worker taken off the list claims nothing.
         self.worker(id)?;
-        let Some(item) = self.waiting.pop_front() else {
+        let Some(waiting) = self.waiting.pop_front() else {
             self.workers.retain(|worker| worker.id != id);
             self.tell(true);
             return None;
         };
+        let item = &waiting.item;
         let generation = self.next_generation(&item.id);
         if let Some(worker) = self.worker(id) {
             worker.current = Some(Current {
                 item_id: item.id.clone(),
-                title: playback::title(&item),
+                title: playback::title(item),
                 done: 0,
-                total: source_size(&item),
+                total: source_size(item),
             });
         }
         self.tell(true);
-        Some((item, generation))
+        Some((waiting, generation))
     }
 }
 
@@ -576,6 +588,9 @@ struct IndexEntry {
     item: BaseItemDto,
     #[serde(default)]
     state: SavedState,
+    /// The version it downloads, when a page picked one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    media_source_id: Option<String>,
 }
 
 #[derive(Default, serde::Serialize, serde::Deserialize)]
@@ -667,7 +682,12 @@ impl Downloads {
                     None,
                 ),
             };
-            self.entries.push(Entry { item, state, poster });
+            self.entries.push(Entry {
+                item,
+                state,
+                poster,
+                media_source_id: entry.media_source_id,
+            });
         }
         // Finished downloads the index doesn't know (one it forgot, or one copied in).
         for (item, finished) in scan_finished(&dir) {
@@ -676,6 +696,7 @@ impl Downloads {
                     item,
                     state: DownloadState::Done { size: finished.size },
                     poster: finished.poster,
+                    media_source_id: None,
                 });
             }
         }
@@ -688,6 +709,7 @@ impl Downloads {
                     item,
                     state: DownloadState::Queued,
                     poster: None,
+                    media_source_id: None,
                 });
             }
         }
@@ -695,7 +717,10 @@ impl Downloads {
             .entries
             .iter()
             .filter(|entry| entry.state == DownloadState::Queued)
-            .map(|entry| entry.item.clone())
+            .map(|entry| Waiting {
+                item: entry.item.clone(),
+                media_source_id: entry.media_source_id.clone(),
+            })
             .collect();
     }
 
@@ -703,7 +728,14 @@ impl Downloads {
     /// as the episodes it expands to, fetched on tokio. Items already queued or done are left
     /// alone. Returns the reason when the server doesn't allow the download, for the caller to
     /// show.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn request(&mut self, item: &BaseItemDto) -> Result<(), String> {
+        self.request_source(item, None)
+    }
+
+    /// [`Downloads::request`] for a page that shows one of the item's versions: `media_source_id`
+    /// is the version to download rather than the server's default.
+    pub fn request_source(&mut self, item: &BaseItemDto, media_source_id: Option<String>) -> Result<(), String> {
         match item.kind {
             // A folder's own `CanDownload` is `false` even when its episodes can be downloaded,
             // so each episode is checked as it's queued.
@@ -715,7 +747,7 @@ impl Downloads {
                 if !item.can_download {
                     return Err(tr!("downloads-error-not-downloadable"));
                 }
-                self.queue(vec![item.clone()]);
+                self.queue_source(vec![item.clone()], media_source_id);
                 Ok(())
             }
             _ => Err(tr!("downloads-error-not-media")),
@@ -740,6 +772,12 @@ impl Downloads {
     /// Adds `items` to the queue, skipping the ones already queued or done and the ones the
     /// server doesn't let this account download.
     fn queue(&mut self, items: Vec<BaseItemDto>) {
+        self.queue_source(items, None);
+    }
+
+    /// [`Downloads::queue`] with the version to download for each item (a folder's episodes take
+    /// the server's default).
+    fn queue_source(&mut self, items: Vec<BaseItemDto>, media_source_id: Option<String>) {
         let mut added = false;
         for item in items {
             if !item.can_download {
@@ -749,11 +787,15 @@ impl Downloads {
             if self.entries.iter().any(|entry| entry.item.id == item.id) {
                 continue;
             }
-            lock(&self.queue).waiting.push_back(item.clone());
+            lock(&self.queue).waiting.push_back(Waiting {
+                item: item.clone(),
+                media_source_id: media_source_id.clone(),
+            });
             self.entries.push(Entry {
                 item,
                 state: DownloadState::Queued,
                 poster: None,
+                media_source_id: media_source_id.clone(),
             });
             added = true;
         }
@@ -770,7 +812,7 @@ impl Downloads {
     fn stop_transfer(&mut self, item_id: &str) {
         let abort = {
             let mut queue = lock(&self.queue);
-            queue.waiting.retain(|item| item.id != item_id);
+            queue.waiting.retain(|waiting| waiting.item.id != item_id);
             queue.next_generation(item_id);
             let running = queue.workers.iter().position(|worker| {
                 worker
@@ -837,12 +879,15 @@ impl Downloads {
             return;
         }
         entry.state = DownloadState::Queued;
-        let item = entry.item.clone();
+        let waiting = Waiting {
+            item: entry.item.clone(),
+            media_source_id: entry.media_source_id.clone(),
+        };
         {
             // Its old transfer may have put it back in the queue as it wound down: it waits once.
             let mut queue = lock(&self.queue);
-            if !queue.waiting.iter().any(|waiting| waiting.id == item_id) {
-                queue.waiting.push_back(item);
+            if !queue.waiting.iter().any(|waiting| waiting.item.id == item_id) {
+                queue.waiting.push_back(waiting);
             }
         }
         self.save();
@@ -860,7 +905,10 @@ impl Downloads {
         };
         if matches!(entry.state, DownloadState::Failed(_)) {
             entry.state = DownloadState::Queued;
-            lock(&self.queue).waiting.push_back(entry.item.clone());
+            lock(&self.queue).waiting.push_back(Waiting {
+                item: entry.item.clone(),
+                media_source_id: entry.media_source_id.clone(),
+            });
             self.save();
         }
     }
@@ -885,6 +933,7 @@ impl Downloads {
             item,
             state,
             poster: None,
+            media_source_id: None,
         });
     }
 
@@ -1158,6 +1207,7 @@ impl Downloads {
                         },
                         DownloadState::Done { .. } => SavedState::Queued,
                     },
+                    media_source_id: entry.media_source_id.clone(),
                 })
                 .collect(),
         };
@@ -1471,9 +1521,10 @@ async fn work(
             }
             set_held(&queue, false);
         }
-        let Some((item, generation)) = lock(&queue).take(id) else {
+        let Some((waiting, generation)) = lock(&queue).take(id) else {
             return;
         };
+        let item = &waiting.item;
         let reporter = Reporter {
             updates: updates.clone(),
             queue: queue.clone(),
@@ -1486,7 +1537,13 @@ async fn work(
         });
         let dir = item_dir(&account, &item.id);
         let failed = tokio::select! {
-            failed = transfer(client.clone(), item.clone(), dir, &reporter) => failed,
+            failed = transfer(
+                client.clone(),
+                item.clone(),
+                waiting.media_source_id.clone(),
+                dir,
+                &reporter,
+            ) => failed,
             Ok(()) = until_held(true, &mut wifi_only, &mut unmetered) => Some(Failure::OffWifi),
         };
         let off_wifi = match failed {
@@ -1511,8 +1568,8 @@ async fn work(
             }
         };
         if off_wifi {
-            let item_id = item.id.clone();
-            let requeued = lock(&queue).return_to_waiting(id, item);
+            let item_id = waiting.item.id.clone();
+            let requeued = lock(&queue).return_to_waiting(id, waiting);
             if requeued {
                 tracing::info!(item = %item_id, "off Wi-Fi: the download waits");
                 reporter.send(Update::Waiting { item_id });
@@ -1568,10 +1625,16 @@ enum Failure {
 
 /// Downloads one item; `None` once it's done. A failure is one message: the transfer's own
 /// errors are user-facing.
-async fn transfer(client: Client, item: BaseItemDto, dir: PathBuf, updates: &Reporter) -> Option<Failure> {
+async fn transfer(
+    client: Client,
+    item: BaseItemDto,
+    media_source_id: Option<String>,
+    dir: PathBuf,
+    updates: &Reporter,
+) -> Option<Failure> {
     // A panic in the transfer would otherwise leave the item downloading forever; the UI hears
     // about it like any other failure.
-    let result = AssertUnwindSafe(download(&client, &item, &dir, updates))
+    let result = AssertUnwindSafe(download(&client, &item, media_source_id.as_deref(), &dir, updates))
         .catch_unwind()
         .await;
     match result {
@@ -1582,14 +1645,29 @@ async fn transfer(client: Client, item: BaseItemDto, dir: PathBuf, updates: &Rep
 }
 
 /// `item.json`, its subtitles and images, then the media file, resuming where a `.part` stopped.
-async fn download(client: &Client, item: &BaseItemDto, dir: &Path, updates: &Reporter) -> Result<(), String> {
+/// `media_source_id` is the version to fetch, when a page picked one; otherwise the server
+/// negotiates as it would for playback.
+async fn download(
+    client: &Client,
+    item: &BaseItemDto,
+    media_source_id: Option<&str>,
+    dir: &Path,
+    updates: &Reporter,
+) -> Result<(), String> {
     tokio::fs::create_dir_all(dir)
         .await
         .map_err(|err| tr!("downloads-error-folder", error = err.to_string()))?;
-    // `PlaybackInfo` gives the version as playback would negotiate it, with its defaults; the
-    // item's own fetch supplies chapters and the sources a page shows.
+    // `PlaybackInfo` gives the version as playback would negotiate it, with its defaults; a
+    // page's pick names its own media source. The item's own fetch supplies chapters and the
+    // sources a page shows.
     let info = client
-        .playback_info(&item.id, &PlaybackInfoRequest::default())
+        .playback_info(
+            &item.id,
+            &PlaybackInfoRequest {
+                media_source_id: media_source_id.map(str::to_owned),
+                ..Default::default()
+            },
+        )
         .await
         .map_err(|err| describe_error(&err))?;
     let source = info
@@ -2213,6 +2291,13 @@ mod tests {
     const ACCOUNT: &str = "server/user";
     const ITEM: &str = "0123456789abcdef0123456789abcdef";
 
+    fn waiting(item: BaseItemDto) -> Waiting {
+        Waiting {
+            item,
+            media_source_id: None,
+        }
+    }
+
     fn client(server: &MockServer) -> Client {
         client_at(&server.uri())
     }
@@ -2825,7 +2910,7 @@ mod tests {
         let queue = std::sync::Arc::new(Mutex::new(Queue::default()));
         {
             let mut queue = lock(&queue);
-            queue.waiting.push_back(item(ITEM));
+            queue.waiting.push_back(waiting(item(ITEM)));
             queue.workers.push(Worker {
                 id: 1,
                 abort: None,
@@ -2850,11 +2935,11 @@ mod tests {
             abort: None,
             current: None,
         });
-        assert!(queue.return_to_waiting(1, item(ITEM)));
+        assert!(queue.return_to_waiting(1, waiting(item(ITEM))));
         assert_eq!(queue.waiting.len(), 1, "the worker waiting for Wi-Fi keeps its item");
         // The Pause took the worker off the list while its transfer was ending.
         queue.workers.clear();
-        assert!(!queue.return_to_waiting(1, item(ITEM)));
+        assert!(!queue.return_to_waiting(1, waiting(item(ITEM))));
         assert_eq!(queue.waiting.len(), 1, "no second copy of the item");
     }
 
@@ -2914,7 +2999,7 @@ mod tests {
         // and its handle reaching the queue's list), reporting the way a transfer's does.
         let reporter = {
             let mut queue = lock(&downloads.queue);
-            queue.waiting.push_back(item(ITEM));
+            queue.waiting.push_back(waiting(item(ITEM)));
             queue.workers.push(Worker {
                 id: 9,
                 abort: None,
@@ -3105,7 +3190,7 @@ mod tests {
             abort: None,
             current: None,
         });
-        queue.waiting.push_back(item(ITEM));
+        queue.waiting.push_back(waiting(item(ITEM)));
         let (_, generation) = queue.take(0).expect("the worker takes the item");
         let reporter = Reporter {
             updates,
@@ -3238,6 +3323,7 @@ mod tests {
                 .map(|id| IndexEntry {
                     item: item(id),
                     state: SavedState::Queued,
+                    media_source_id: None,
                 })
                 .collect(),
         };
@@ -3378,6 +3464,7 @@ mod tests {
             entries: vec![IndexEntry {
                 item: item(ITEM),
                 state: SavedState::Queued,
+                media_source_id: None,
             }],
         };
         write_json(&account_dir(ACCOUNT).join(INDEX_FILE), &index).expect("index.json");
@@ -3798,7 +3885,7 @@ mod tests {
             lock(&downloads.queue)
                 .waiting
                 .front()
-                .map(|item| item.id.clone())
+                .map(|waiting| waiting.item.id.clone())
                 .as_deref(),
             Some(ITEM)
         );
@@ -3857,7 +3944,7 @@ mod tests {
             abort: None,
             current: Some(current(500_000_000, Some(2_000_000_000))),
         });
-        queue.waiting.push_back(item(OTHERS[0]));
+        queue.waiting.push_back(waiting(item(OTHERS[0])));
         assert_eq!(
             queue.activity(),
             Some(Activity {

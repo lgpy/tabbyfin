@@ -31,9 +31,10 @@ use crate::layout;
 use crate::nav::{NavRequest, Route};
 use crate::task::Task;
 use crate::theme::{self, text};
+use crate::views::dialogs::AddToPlaylist;
 use crate::views::{Page, PageCx};
 use crate::widgets::text::{Load, POSTER_W};
-use crate::widgets::{avatar, backdrop, card, hero, image, shelf, state};
+use crate::widgets::{avatar, backdrop, card, hero, image, menu, shelf, state};
 
 /// The top's height; the portrait's size and place, and the words beside it.
 const HERO_H: f32 = 400.;
@@ -76,8 +77,10 @@ struct PersonData {
     from: Option<BaseItemDto>,
 }
 
-/// The person, what they're in, newest first, and the item the page was opened from: one of the
-/// works, or asked for when it isn't among them.
+/// The person and what they're in, newest first, and the item it was opened from where that's one
+/// of the works (no request of its own). An item that isn't among them arrives separately
+/// (`PersonPage::request_from`), so neither the biography nor the works wait for it, and no layout
+/// but the phone asks for it.
 async fn load(client: Client, id: String, from: Option<String>) -> jellyfin::Result<PersonData> {
     let person = client
         .item(
@@ -95,14 +98,7 @@ async fn load(client: Client, id: String, from: Option<String>) -> jellyfin::Res
         ..Default::default()
     };
     let works = client.items(&query).await?.items;
-    let from = match from {
-        Some(from) => match works.iter().find(|work| work.id == from) {
-            Some(work) => Some(work.clone()),
-            // Failing that, the page heads with a work of theirs instead.
-            None => client.item(&from, &[]).await.ok(),
-        },
-        None => None,
-    };
+    let from = from.and_then(|from| works.iter().find(|work| work.id == from).cloned());
     Ok(PersonData { person, works, from })
 }
 
@@ -114,6 +110,11 @@ pub struct PersonPage {
     name: String,
     data: Load<PersonData>,
     loading: Option<Task<jellyfin::Result<PersonData>>>,
+    /// The item a phone's band heads with, when it isn't among the works: asked for after the
+    /// page shows, so the biography and works don't wait for it.
+    from_load: Option<Task<jellyfin::Result<BaseItemDto>>>,
+    /// The band's item was asked for (it may have been refused).
+    from_requested: bool,
     /// The `services.user_data` the data was loaded at; `None` before the first load or after
     /// Retry.
     loaded_at: Option<u64>,
@@ -123,6 +124,8 @@ pub struct PersonPage {
     /// The biography was cut this frame, so its *More* (or *Less*) is drawn and the cursor can
     /// stop on it.
     show_more: bool,
+    /// The *Add to playlist* dialog a card's menu opened.
+    add_to_playlist: Option<AddToPlaylist>,
 }
 
 impl PersonPage {
@@ -133,17 +136,56 @@ impl PersonPage {
             name,
             data: Load::Loading,
             loading: None,
+            from_load: None,
+            from_requested: false,
             loaded_at: None,
             cursor: Cursor::default(),
             bio_open: false,
             show_more: false,
+            add_to_playlist: None,
         }
     }
 
     fn reload(&mut self, cx: &mut PageCx) {
         self.loaded_at = Some(cx.services.user_data);
+        self.from_load = None;
+        self.from_requested = false;
         let client = cx.services.session.client.clone();
         self.loading = Some(Task::spawn(cx.ctx, load(client, self.id.clone(), self.from.clone())));
+    }
+
+    /// Asks for the item the band heads with, when it isn't among the works: only on a phone
+    /// (other layouts don't draw it), and once per load, so the page shows without waiting.
+    fn request_from(&mut self, cx: &mut PageCx) {
+        let Load::Loaded(data) = &self.data else {
+            return;
+        };
+        if !layout::compact(cx.ctx) || data.from.is_some() || self.from_requested {
+            return;
+        }
+        let Some(from) = self.from.clone() else {
+            return;
+        };
+        self.from_requested = true;
+        let client = cx.services.session.client.clone();
+        self.from_load = Some(Task::spawn(cx.ctx, async move { client.item(&from, &[]).await }));
+    }
+
+    /// The band's item, once it arrives (or why it didn't, which leaves the band on a work of
+    /// theirs).
+    fn poll_from(&mut self) {
+        let Some(result) = self.from_load.as_mut().and_then(Task::poll) else {
+            return;
+        };
+        self.from_load = None;
+        match result {
+            Ok(item) => {
+                if let Load::Loaded(data) = &mut self.data {
+                    data.from = Some(item);
+                }
+            }
+            Err(err) => tracing::debug!("the film a person was opened from didn't load: {err}"),
+        }
     }
 
     /// The person's top and the works under it, then what they asked for. Returns the page's
@@ -157,8 +199,10 @@ impl PersonPage {
         let bio_open = &mut self.bio_open;
         let show_more = &mut self.show_more;
         let mut open = None;
+        let mut chosen = None;
         let services = &mut *cx.services;
         let images = &mut services.images;
+        let downloads = &services.downloads;
         let compact = layout::compact(ui.ctx());
         let (margin, poster_gap) = match compact {
             true => (layout::side(ui.ctx()), PHONE_POSTER_GAP),
@@ -207,11 +251,16 @@ impl PersonPage {
                                     if response.clicked() {
                                         open = Some(Route::for_item(work));
                                     }
+                                    if let Some(action) = menu::item_menu(&response, work, downloads) {
+                                        chosen = Some((action, work.clone()));
+                                    }
                                 }
                             },
                         ));
                     }
-                    ui.add_space(32.);
+                    // The dock floats over a phone's page; the shelf keeps room at the end so
+                    // its last row scrolls clear of it.
+                    ui.add_space(32. + if compact { layout::PHONE_DOCK_ROOM } else { 0. });
                     if moved && let Some(row) = row {
                         crate::layout::reveal(ui, row, None);
                     }
@@ -220,6 +269,11 @@ impl PersonPage {
         backdrop::note_scroll(ui, &area);
         if let Some(route) = open {
             cx.nav.push(NavRequest::Push(route));
+        }
+        if let Some((action, item)) = chosen
+            && let Some(menu::MenuAction::AddToPlaylist) = cx.services.carry_out(action, &item)
+        {
+            self.add_to_playlist = Some(AddToPlaylist::new(cx, &item));
         }
     }
 }
@@ -270,7 +324,14 @@ impl Page for PersonPage {
             Load::Loaded(_) => {}
         }
         if matches!(self.data, Load::Loaded(_)) {
+            self.request_from(cx);
+            self.poll_from();
             self.show_page(ui, cx);
+        }
+        if let Some(dialog) = &mut self.add_to_playlist
+            && !dialog.show(cx)
+        {
+            self.add_to_playlist = None;
         }
     }
 }

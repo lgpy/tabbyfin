@@ -2048,3 +2048,262 @@ fn a_phones_settings_section_saves_a_change() {
     ui.step();
     assert_eq!(Config::load().animations, Some(false), "the switch saved its change");
 }
+
+/// A folder pushed inside a library is not the dock's tab: the top row shows Back, and it
+/// returns to the library's grid.
+#[test]
+fn a_pushed_folder_shows_back() {
+    let _config = config_dir("touch-folder-back");
+    let server = home_server();
+    let mut harness = phone_shell(&server);
+    step_until(&mut harness, "Home", |harness| {
+        harness.query_by_label("Continue Watching").is_some()
+    });
+    tap(&mut harness, "Collections");
+    step_until(&mut harness, "the Collections grid", |harness| {
+        harness.query_by_label("2 items").is_some()
+    });
+    assert!(
+        harness.query_by_label("Back").is_none(),
+        "a tab's own grid shows the mascot"
+    );
+    {
+        let ctx = harness.ctx.clone();
+        let run = harness.state_mut();
+        let services = run.services.as_mut().expect("the services");
+        let mut nav = Vec::new();
+        let mut cx = PageCx {
+            ctx: &ctx,
+            services,
+            nav: &mut nav,
+            render_state: None,
+        };
+        run.shell.as_mut().expect("the shell").push_for_test(
+            Route::Library {
+                id: "inside-collections".into(),
+                name: "Inside".into(),
+                collection_type: Some(CollectionType::Movies),
+                newest_first: false,
+            },
+            &mut cx,
+        );
+    }
+    for _ in 0..3 {
+        harness.step();
+    }
+    assert!(
+        harness.query_by_label("Back").is_some(),
+        "a folder over the tab has Back, not the mascot"
+    );
+}
+
+/// A phone's page runs edge to edge under the dock (no strip left when it slides away), and its
+/// content keeps room at the end so the last row clears the dock.
+#[test]
+fn a_phones_page_runs_edge_to_edge_under_the_dock() {
+    let _config = config_dir("touch-page-under-dock");
+    let server = home_server();
+    let mut harness = phone_shell(&server);
+    step_until(&mut harness, "Home", |harness| {
+        harness.query_by_label("Continue Watching").is_some()
+    });
+    let window = harness.ctx.content_rect();
+    let page = harness
+        .state()
+        .shell
+        .as_ref()
+        .and_then(Shell::page_rect)
+        .expect("the page's rect");
+    // The harness's own 8-point margin is the only room between the page and the window.
+    let expected_bottom = window.bottom() - 8.;
+    assert!(
+        (page.bottom() - expected_bottom).abs() < 1.,
+        "the page stops at {} above the window's {expected_bottom}: {page:?}",
+        expected_bottom - page.bottom(),
+    );
+    // To the end of Home, then the last row is well clear of where the dock sits, because the
+    // page keeps the dock's room at its end.
+    harness.hover_at(window.center());
+    for _ in 0..90 {
+        harness.input_mut().events.push(Event::MouseWheel {
+            unit: MouseWheelUnit::Point,
+            delta: vec2(0., -300.),
+            phase: TouchPhase::Move,
+            source: MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+    }
+    let last_row = harness
+        .query_all_by_role(Role::Button)
+        .filter(|node| node.rect().center().y > 56.)
+        .map(|node| node.rect().bottom())
+        .fold(f32::NEG_INFINITY, f32::max);
+    let dock_top = window.bottom() - 8. - crate::layout::PHONE_DOCK_ROOM;
+    assert!(
+        last_row <= dock_top,
+        "the page's last row ends at {last_row}, under the dock at {dock_top}"
+    );
+}
+
+/// The bar's library tabs are asked for again (backing off) when the request fails, so the dock
+/// fills in once the server answers.
+#[test]
+fn the_dock_retries_the_views_it_could_not_read() {
+    let _config = config_dir("touch-dock-retry");
+    // Home's other requests answer; the views fail until the test lets them through.
+    let server = FixtureServer::start();
+    server.status("GET", "/UserViews", 503);
+    server.json("GET", "/UserItems/Resume", "resume");
+    server.json("GET", "/Shows/NextUp", "next_up");
+    server.json("GET", "/Items/Latest", "latest");
+    server.json("GET", "/Items", "items_movies");
+    server.json("GET", "/Items/Filters", "item_filters");
+    let mut harness = phone_shell(&server);
+    step_until(&mut harness, "the dock", |harness| {
+        harness.query_by_role_and_label(Role::Tab, "Home").is_some()
+    });
+    assert!(
+        harness.query_by_role_and_label(Role::Tab, "Collections").is_none(),
+        "the failed views leave Home and Favorites only"
+    );
+    server.json_value_now(
+        "GET",
+        "/UserViews",
+        &crate::ui_tests::fixture_json::<serde_json::Value>("user_views"),
+    );
+    step_until(&mut harness, "the dock's library", |harness| {
+        harness.query_by_role_and_label(Role::Tab, "Collections").is_some()
+    });
+    assert!(
+        server.requests("GET", "/UserViews") >= 2,
+        "the views were asked for again"
+    );
+}
+
+/// More's sheet takes the keyboard: its first row has the focus, arrows walk the rows and Enter
+/// picks one, as the menu it replaced did. Escape closes it.
+#[test]
+fn a_phones_more_sheet_takes_the_keyboard() {
+    let _config = ConfigDir::new("touch-item-sheet-keys");
+    let server = resumable_movie_server();
+    server.status("POST", "/UserPlayedItems/d265861eae31cee1d44b13adac305eac", 204);
+    let mut ui = movie_page(&server);
+    ui.step_until("the page's Resume", |harness| {
+        harness.query_by_label("Resume").is_some()
+    });
+    ui.harness().get_by_role_and_label(Role::Button, "More").click();
+    ui.step_until("the sheet", |harness| harness.query_by_label("Mark watched").is_some());
+    // The sheet starts on *From start*; Down twice reaches *Mark watched*.
+    for _ in 0..6 {
+        ui.step();
+    }
+    ui.press(egui::Key::ArrowDown);
+    ui.press(egui::Key::ArrowDown);
+    ui.press(egui::Key::Enter);
+    ui.step_until("the mark on the server", |_| {
+        server.requests("POST", "/UserPlayedItems/d265861eae31cee1d44b13adac305eac") == 1
+    });
+    ui.step_until("the sheet closed", |harness| {
+        harness.query_by_label("Mark watched").is_none()
+    });
+
+    ui.harness().get_by_role_and_label(Role::Button, "More").click();
+    ui.step_until("the sheet again", |harness| {
+        harness.query_by_label("From start").is_some()
+    });
+    for _ in 0..3 {
+        ui.step();
+    }
+    ui.press(egui::Key::Escape);
+    ui.step_until("the sheet closed by Escape", |harness| {
+        harness.query_by_label("From start").is_none()
+    });
+}
+
+/// The Download row fetches the version the page shows: its request names that media source.
+#[test]
+fn a_phones_download_takes_the_version_it_shows() {
+    let _config = ConfigDir::new("touch-item-download-version");
+    let server = FixtureServer::start();
+    let movie: serde_json::Value = crate::ui_tests::fixture_json("item_movie");
+    server.json_value("GET", "/Items/d265861eae31cee1d44b13adac305eac", &movie);
+    server.json_value(
+        "POST",
+        "/Items/d265861eae31cee1d44b13adac305eac/PlaybackInfo",
+        &serde_json::json!({ "MediaSources": [movie["MediaSources"][0].clone()] }),
+    );
+    let mut ui = movie_page(&server);
+    ui.step_until("the page", |harness| harness.query_by_label("More").is_some());
+    ui.harness().get_by_role_and_label(Role::Button, "More").click();
+    ui.step_until("the versions", |harness| harness.query_by_label("4K HEVC").is_some());
+    ui.harness().get_by_label("4K HEVC").click();
+    ui.step_until("the sheet closed", |harness| {
+        harness.query_by_label("4K HEVC").is_none()
+    });
+    ui.harness().get_by_role_and_label(Role::Button, "More").click();
+    ui.step_until("the sheet again", |harness| {
+        harness.query_by_label("Download").is_some()
+    });
+    ui.harness().get_by_label("Download").click();
+    ui.step_until("the download's negotiation", |_| {
+        server.requests("POST", "/Items/d265861eae31cee1d44b13adac305eac/PlaybackInfo") == 1
+    });
+    let bodies = server.bodies("POST", "/Items/d265861eae31cee1d44b13adac305eac/PlaybackInfo");
+    assert!(
+        bodies
+            .iter()
+            .any(|body| body["MediaSourceId"] == serde_json::json!("206bafb9b9f224c11c729f57b93f7f08")),
+        "the version the page shows is the one downloaded: {bodies:?}"
+    );
+}
+
+/// A person's works open the same card menu the other shelves do: a long press offers the item's
+/// actions instead of opening it.
+#[test]
+fn a_phones_persons_works_open_their_menu() {
+    let _config = ConfigDir::new("touch-person-works-menu");
+    let server = FixtureServer::start();
+    server.json_value(
+        "GET",
+        "/Items/390da78b6dc3e04b14278f448a6be5ac",
+        &serde_json::json!({
+            "Id": "390da78b6dc3e04b14278f448a6be5ac",
+            "Name": "Robert De Niro",
+            "Type": "Person",
+            "Overview": "One of the greatest actors of all time.",
+        }),
+    );
+    server.json_value(
+        "GET",
+        "/Items",
+        &crate::ui_tests::fixture_json::<serde_json::Value>("items_movies"),
+    );
+    let mut ui = phone_page(
+        &server,
+        Route::Person {
+            id: "390da78b6dc3e04b14278f448a6be5ac".into(),
+            name: "Robert De Niro".into(),
+            from: None,
+        },
+    );
+    ui.step_until("the works", |harness| {
+        harness
+            .query_by_role_and_label(Role::Button, "Test Movie (2024)")
+            .is_some()
+    });
+    let at = ui
+        .harness()
+        .get_by_role_and_label(Role::Button, "Test Movie (2024)")
+        .rect()
+        .center();
+    press(ui.harness_mut(), at, true);
+    ui.step_until("the card's menu", |harness| harness.query_by_label("Watched").is_some());
+    assert!(
+        ui.harness().query_by_label_contains("Add to playlist").is_some(),
+        "the works carry the shelves' actions, not just their cards"
+    );
+    press(ui.harness_mut(), at, false);
+    ui.step();
+    assert!(ui.state().nav.is_empty(), "the long press didn't open the card");
+}

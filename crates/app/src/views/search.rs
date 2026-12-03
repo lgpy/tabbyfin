@@ -557,7 +557,7 @@ impl SearchPage {
                     Load::Loaded(_) => self.results_blocks(ui, &blocks, scale, moved, selected, &mut asked, cx),
                 }
             }
-            ui.add_space(theme::SPACE.xl);
+            ui.add_space(theme::SPACE.xl + layout::page_end(ui.ctx()));
         });
         backdrop::scroll_edge(ui, &area);
         self.carry_asked(asked, cx);
@@ -593,7 +593,7 @@ impl SearchPage {
                     Load::Loaded(_) => self.phone_results(ui, &blocks, moved, selected, &mut asked, cx),
                 }
             }
-            ui.add_space(theme::SPACE.xl);
+            ui.add_space(theme::SPACE.xl + layout::page_end(ui.ctx()));
         });
         backdrop::scroll_edge(ui, &area);
         self.carry_asked(asked, cx);

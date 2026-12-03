@@ -232,7 +232,7 @@ fn show_shelves(
                 left: 0,
                 right: 0,
                 top: if compact { 8 } else { 16 },
-                bottom: crate::theme::SPACE.xl as i8,
+                bottom: (crate::theme::SPACE.xl + layout::page_end(ui.ctx())) as i8,
             })
             .show(ui, |ui| {
                 ui.horizontal(|ui| {

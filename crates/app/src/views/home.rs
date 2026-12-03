@@ -672,7 +672,7 @@ fn show_page(
                     // of the content here so it scrolls away with the page (0 on a phone).
                     (PAGE_PADDING + layout::bar_room(ui.ctx())) as i8
                 },
-                bottom: PAGE_PADDING as i8,
+                bottom: (PAGE_PADDING + layout::page_end(ui.ctx())) as i8,
             })
             .show(ui, |ui| {
                 if hero_section {

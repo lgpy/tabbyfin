@@ -311,9 +311,15 @@ impl Services {
 
     /// Carries out a download choice, from the item menu or the item page's button.
     pub fn download(&mut self, offer: Offer, item: &BaseItemDto) {
+        self.download_source(offer, item, None);
+    }
+
+    /// [`Services::download`] for a page that shows one of the item's versions: the download is
+    /// that version (`media_source_id`), not the server's default.
+    pub fn download_source(&mut self, offer: Offer, item: &BaseItemDto, media_source_id: Option<String>) {
         match offer {
             Offer::Download => {
-                if let Err(message) = self.downloads.request(item) {
+                if let Err(message) = self.downloads.request_source(item, media_source_id) {
                     self.toast(Toast::error(message));
                 }
             }

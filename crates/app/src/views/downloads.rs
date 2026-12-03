@@ -186,7 +186,7 @@ impl DownloadsPage {
                     left: 0,
                     right: 0,
                     top: 16,
-                    bottom: 24,
+                    bottom: (24. + layout::page_end(ui.ctx())) as i8,
                 })
                 .show(ui, |ui| {
                     // A wide window keeps the page in a column, so a row's name and its state
@@ -269,7 +269,7 @@ impl DownloadsPage {
                     left: side as i8,
                     right: side as i8,
                     top: 8,
-                    bottom: 16,
+                    bottom: (16. + layout::page_end(ui.ctx())) as i8,
                 })
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());

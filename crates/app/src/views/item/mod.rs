@@ -1007,7 +1007,10 @@ impl ItemPage {
             ItemAction::Download => {
                 if let Some(offer) = cx.services.downloads.offer(&data.item) {
                     let item = data.item.clone();
-                    cx.services.download(offer, &item);
+                    // The version the page shows, so the file that arrives is the one whose size
+                    // the row gave, rather than whatever the server negotiates by default.
+                    let source = spotlight::selected_source(&data.item, self.version).map(|source| source.id.clone());
+                    cx.services.download_source(offer, &item, source);
                 }
             }
             // A show plays all its episodes, shuffled, which takes a request; the services run
@@ -1426,7 +1429,7 @@ impl ItemPage {
                             }
                         }
                     }
-                    ui.add_space(BOTTOM_PADDING);
+                    ui.add_space(BOTTOM_PADDING + crate::layout::page_end(ui.ctx()));
 
                     if moved {
                         // A key moved the cursor: its card comes into view, and a band that

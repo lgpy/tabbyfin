@@ -1832,7 +1832,7 @@ impl SettingsPage {
                         left: side as i8,
                         right: side as i8,
                         top: (PHONE_TOP_PAD + crate::layout::bar_room(ui.ctx())) as i8,
-                        bottom: PAGE_PADDING as i8,
+                        bottom: (PAGE_PADDING + crate::layout::page_end(ui.ctx())) as i8,
                     })
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
@@ -1897,7 +1897,7 @@ impl SettingsPage {
                             self.phone_search_field(ui);
                         }
                         let starts = self.sections(ui, cx, pad, spotlight.is_some());
-                        ui.add_space(PAGE_PADDING);
+                        ui.add_space(PAGE_PADDING + crate::layout::page_end(ui.ctx()));
                         if searching {
                             return;
                         }

@@ -599,3 +599,26 @@ fn a_held_button_sinks_and_comes_back() {
         assert!((back.width() - rest.width()).abs() < 0.01, "{name}: back to its size");
     }
 }
+
+/// A frosted round button is a button to the keyboard too: Tab reaches it and Enter presses it,
+/// as on a phone's floating top row.
+#[test]
+fn the_frosted_round_button_takes_the_keyboard() {
+    let pressed = std::rc::Rc::new(std::cell::Cell::new(false));
+    let flag = pressed.clone();
+    let mut harness = build_harness(egui::vec2(300., 120.), (), move |ui, ()| {
+        if button::frosted_round(ui, ICON_SEARCH, "Search", 44., 22., None, false).clicked() {
+            flag.set(true);
+        }
+    });
+    harness.step();
+    harness.key_press(egui::Key::Tab);
+    harness.step();
+    assert!(
+        harness.get_by_role_and_label(Role::Button, "Search").is_focused(),
+        "Tab reaches the frosted button"
+    );
+    harness.key_press(egui::Key::Enter);
+    harness.step();
+    assert!(pressed.get(), "Enter pressed the focused button");
+}

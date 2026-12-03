@@ -722,6 +722,9 @@ pub(super) fn more_sheet(
     let detail = sheet_detail(data, version);
     let sources = &item.media_sources;
     let current = version.min(sources.len().saturating_sub(1));
+    // Opened over a page whose keyboard lives in egui's focus (or with none), the sheet puts the
+    // keyboard on its first row, so arrows and Enter pick a row as the menu it replaced did.
+    let mut focus_first = ctx.memory(|memory| memory.focused()).is_none();
     let chosen = sheet::show_detailed(
         ctx,
         id,
@@ -736,7 +739,16 @@ pub(super) fn more_sheet(
                     sheet::separator(ui, SHEET_PAD, tokens.surface_border);
                 }
                 for entry in entries {
-                    if row(ui, data, *entry, current, version, download, &mut chosen) {
+                    if row(
+                        ui,
+                        data,
+                        *entry,
+                        current,
+                        version,
+                        download,
+                        &mut chosen,
+                        &mut focus_first,
+                    ) {
                         ui.ctx().request_repaint();
                     }
                 }
@@ -748,7 +760,9 @@ pub(super) fn more_sheet(
     chosen.flatten()
 }
 
-/// One of [`more_sheet`]'s rows; returns whether it was picked, and sets `chosen`.
+/// One of [`more_sheet`]'s rows; returns whether it was picked, and sets `chosen`. `focus_first`
+/// puts egui's focus on the first row drawn (the sheet's keyboard starts there), once.
+#[allow(clippy::too_many_arguments)]
 fn row(
     ui: &mut Ui,
     data: &ItemData,
@@ -757,6 +771,7 @@ fn row(
     version: usize,
     download: &DownloadLook,
     chosen: &mut Option<SheetChoice>,
+    focus_first: &mut bool,
 ) -> bool {
     let tokens = theme::tokens_of(ui);
     let item = &data.item;
@@ -823,14 +838,21 @@ fn row(
         }
     };
     let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(vec2(width, SHEET_ROW_H), Sense::CLICK);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, SHEET_ROW_H), Sense::click());
     match on {
         Some(on) => response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, name.as_str())),
         None => response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.as_str())),
     }
-    if response.is_pointer_button_down_on() || response.hovered() {
+    if std::mem::take(focus_first) {
+        response.request_focus();
+    }
+    let focused = ui.memory(|memory| memory.focused()) == Some(response.id);
+    if response.is_pointer_button_down_on() || response.hovered() || focused {
         ui.painter()
             .rect_filled(rect, tokens.radius_control, tokens.inset_hover);
+    }
+    if focused {
+        focus::ring(ui, rect, tokens.radius_control as f32, focus::Place::Inside);
     }
     let lit = on == Some(true);
     let icon_color = match (lit, danger) {
