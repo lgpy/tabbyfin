@@ -2194,10 +2194,13 @@ fn a_phones_more_sheet_takes_the_keyboard() {
     });
     ui.harness().get_by_role_and_label(Role::Button, "More").click();
     ui.step_until("the sheet", |harness| harness.query_by_label("Mark watched").is_some());
-    // The sheet starts on *From start*; Down twice reaches *Mark watched*.
+    // A tap opens it with nothing focused, so no ring shows; the first Down lands on *From
+    // start*, two more reach *Mark watched*.
     for _ in 0..6 {
         ui.step();
     }
+    assert!(ui.harness().ctx.memory(|memory| memory.focused()).is_none());
+    ui.press(egui::Key::ArrowDown);
     ui.press(egui::Key::ArrowDown);
     ui.press(egui::Key::ArrowDown);
     ui.press(egui::Key::Enter);

@@ -722,9 +722,19 @@ pub(super) fn more_sheet(
     let detail = sheet_detail(data, version);
     let sources = &item.media_sources;
     let current = version.min(sources.len().saturating_sub(1));
-    // Opened over a page whose keyboard lives in egui's focus (or with none), the sheet puts the
-    // keyboard on its first row, so arrows and Enter pick a row as the menu it replaced did.
-    let mut focus_first = ctx.memory(|memory| memory.focused()).is_none();
+    // The first arrow or Tab pressed with nothing focused puts the keyboard on the first row, so
+    // arrows and Enter pick a row as the menu it replaced did. Not on opening: a tap would show
+    // the keyboard's ring on a phone that has no keyboard.
+    let mut focus_first = ctx.memory(|memory| memory.focused()).is_none()
+        && ctx.input(|input| {
+            [egui::Key::ArrowDown, egui::Key::ArrowUp, egui::Key::Tab]
+                .into_iter()
+                .any(|key| input.key_pressed(key))
+        });
+    if focus_first {
+        // That press lands on the first row rather than also moving past it.
+        ctx.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+    }
     let chosen = sheet::show_detailed(
         ctx,
         id,
