@@ -48,7 +48,6 @@ library-filter-progress = Estado
 library-filter-rating = Classificação
 library-filter-year = Ano
 library-filter-resolution = Resolução
-library-filter-filters = Filtros
 library-filter-clear = Limpar filtros
 library-filter-values = Géneros e etiquetas
 library-filter-order = Ordem
@@ -64,8 +63,6 @@ library-item-count = { $count ->
     [one] { $count } item
    *[other] { $count } itens
     }
-library-values-chosen-items = Escolhidos: { $chosen } · { $items }
-library-values-chosen = Escolhidos: { $chosen }
 library-values-none-match = Nenhum género ou etiqueta corresponde a “{ $search }”.
 library-values-genres = Géneros
 library-values-tags = Etiquetas
@@ -78,7 +75,6 @@ library-values-count = { $count ->
    *[other] { $count } filtros
     }
 library-values-two = { $first }, { $second }
-library-done = Concluído
 library-clear = Limpar
 search-title = Pesquisar
 search-type-to-search = Escreva na caixa de pesquisa para pesquisar.
@@ -144,6 +140,15 @@ item-from-start = Desde o início
 item-add-to-playlist = Adicionar à lista de reprodução…
 item-edit = Editar…
 item-delete-playlist = Eliminar lista de reprodução…
+item-sheet-mark-watched = Marcar como visto
+item-sheet-mark-unwatched = Marcar como não visto
+item-sheet-add-favorite = Adicionar aos favoritos
+item-sheet-remove-favorite = Remover dos favoritos
+item-sheet-add-to-playlist = Adicionar à lista de reprodução
+item-sheet-search-subtitles = Procurar legendas
+item-sheet-sync-subtitles = Sincronizar legendas
+item-sheet-edit-playlist = Editar lista de reprodução
+item-sheet-delete-playlist = Eliminar lista de reprodução
 item-version = Versão
 item-version-number = Versão { $number }
 item-nothing-to-play = Não há nada para reproduzir.
@@ -818,6 +823,7 @@ dialog-playlist-forbidden = Esta lista de reprodução pertence a outra pessoa; 
 # As transferências, e o aviso que a plataforma mostra delas (a notificação do Android).
 downloads-title = Transferências
 downloads-on-device = Neste dispositivo
+downloads-failed-short = Não foi possível terminar
 downloads-delete = Eliminar
 downloads-pause = Pausar
 downloads-resume = Retomar
@@ -834,15 +840,6 @@ downloads-percent-left = { $percent }% · { $time }
 downloads-time-minutes = { $count } min
 downloads-time-seconds = { $count } s
 downloads-empty = Ainda não há nada transferido. Transfira um filme ou um episódio a partir da respetiva página ou do menu.
-downloads-summary-done = { $count ->
-    [one] { $count } transferido, { $size }
-   *[other] { $count } transferidos, { $size }
-  }
-downloads-summary-coming = { $count } por transferir
-downloads-summary-failed = { $count ->
-    [one] { $count } falhou
-   *[other] { $count } falharam
-  }
 downloads-status-waiting-wifi = À espera de Wi-Fi
 downloads-status-waiting = Em fila
 downloads-status-paused = Em pausa
@@ -850,7 +847,6 @@ downloads-status-progress = { $done } de { $total } · { $percent }%
 downloads-status-so-far = { $done } até agora
 downloads-status-failed = Falhou: { $message }
 downloads-action-play = Reproduzir
-downloads-action-remove = Remover transferência
 downloads-action-retry = Tentar transferir novamente
 downloads-action-remove-queued = Remover das transferências
 downloads-action-cancel = Cancelar transferência

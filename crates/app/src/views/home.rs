@@ -21,12 +21,14 @@
 //! and Details) as tall as the window leaves room for ([`HeroSize`]), *Continue Watching* rising
 //! into its bottom edge, then Latest Movies and Latest TV Shows side by side, a gutter between them
 //! (a [`Band`] of two shelves, which the cursor walks as one row). A window too short for that
-//! scrolls. On a phone the shelves stack. The hero takes turns with up to five
-//! items ([`hero_items`]: what was just added, and films and shows not watched yet), each for
-//! [`HERO_TURN`] seconds, with a bar per item at its right that shows it when clicked.
-//! The turns wait while the pointer or the cursor is on the hero, or the window is in the
-//! background. There's no *My Media* on either layout: the bar's tabs (and the phone's bottom
-//! bar) are the libraries.
+//! scrolls. On a phone the hero is a 300-point backdrop band with the words under it and Resume
+//! across the page (`Hero::phone`), and the shelves stack: Continue Watching as landscape cards,
+//! then Latest Movies and Latest TV Shows as sideways shelves of posters. The hero takes turns
+//! with up to five items ([`hero_items`]: what was just added, and films and shows not watched
+//! yet), each for [`HERO_TURN`] seconds, with a bar per item at its right (centred under the
+//! buttons on a phone) that shows it when clicked. The turns wait while the pointer or the cursor
+//! is on the hero, or the window is in the background. There's no *My Media* on either layout: the
+//! bar's tabs (and the phone's dock) are the libraries.
 //!
 //! The shelves come in one after another as the page appears ([`crate::motion`]).
 
@@ -93,13 +95,16 @@ const BAR_HIT_H: f32 = 24.;
 /// beside the hero; the rest of the page keeps Home's bigger cards.
 const CONTINUE_SCALE: f32 = 214. / crate::widgets::text::LANDSCAPE_W;
 const CONTINUE_GAP: f32 = 18.;
+/// A phone's Home: landscape cards 220 × 124 and posters 112 wide, 12 apart.
+const PHONE_CONTINUE_SCALE: f32 = 220. / crate::widgets::text::LANDSCAPE_W;
+const PHONE_POSTER_SCALE: f32 = 112. / crate::widgets::text::POSTER_W;
+const PHONE_GAP: f32 = 12.;
 /// Home's cards on a phone are larger than the other pages', with more room between them;
 /// Spotlight's Latest posters are a little smaller, so a band of them fits under the hero.
 const CARD_SCALE: f32 = 1.2;
 const LATEST_SCALE: f32 = 0.9;
 const LATEST_GAP: f32 = 18.;
 const CARD_GAP: f32 = 24.;
-const COMPACT_CARD_GAP: f32 = 12.;
 /// Spotlight's words start at x 40, as the hero's do; the shelves keep their title row close to
 /// their cards.
 const SPOTLIGHT_PADDING: f32 = 40.;
@@ -274,11 +279,8 @@ enum HeroFrom {
 /// show, and so on), one not watched yet, and round again. What's under way and what's next have
 /// their own row; the hero is for something to start. It takes only what it can show well: an
 /// item with a backdrop (its own, or its show's), not a special (season 0), and not another of a
-/// show it already has. Nothing on a phone, which has no hero.
-fn hero_items(data: &HomeData, spotlight: bool) -> Vec<(&BaseItemDto, HeroFrom)> {
-    if !spotlight {
-        return Vec::new();
-    }
+/// show it already has.
+fn hero_items(data: &HomeData) -> Vec<(&BaseItemDto, HeroFrom)> {
     let deepest = data.movies.len().max(data.shows.len());
     let latest = (0..deepest).flat_map(|depth| {
         let movie = data.movies.get(depth).map(|item| (item, HeroFrom::Movie));
@@ -408,8 +410,7 @@ struct Shelf<'a> {
 /// How a shelf draws its items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Cards {
-    Landscape,
-    /// Spotlight's Continue Watching: landscape cards with the time left under each.
+    /// Continue Watching: landscape cards with the time left under each.
     Continue,
     Poster,
 }
@@ -459,19 +460,27 @@ fn bands(data: &HomeData, spotlight: bool) -> Vec<Band<'_>> {
         ShelfId::Watching,
         tr!("home-continue-watching"),
         &data.watching,
-        if spotlight { Cards::Continue } else { Cards::Landscape },
+        Cards::Continue,
     );
-    if spotlight {
-        watching.scale = CONTINUE_SCALE;
-        watching.gap = CONTINUE_GAP;
-    }
+    // Spotlight's row is smaller and closer together, so four fit beside the hero's words; a
+    // phone's is 220 × 124 with the time left, and its posters 112 wide.
+    let (continue_scale, continue_gap) = if spotlight {
+        (CONTINUE_SCALE, CONTINUE_GAP)
+    } else {
+        (PHONE_CONTINUE_SCALE, PHONE_GAP)
+    };
+    watching.scale = continue_scale;
+    watching.gap = continue_gap;
     let latest = |id, title: String, items, link: &Option<Route>| {
         let mut shelf = row(id, title, items, Cards::Poster);
         shelf.link = link.clone();
-        if spotlight {
-            shelf.scale = LATEST_SCALE;
-            shelf.gap = LATEST_GAP;
-        }
+        let (scale, gap) = if spotlight {
+            (LATEST_SCALE, LATEST_GAP)
+        } else {
+            (PHONE_POSTER_SCALE, PHONE_GAP)
+        };
+        shelf.scale = scale;
+        shelf.gap = gap;
         shelf
     };
     let movies = latest(
@@ -593,7 +602,7 @@ impl Page for HomePage {
             }
             // The same line shows whenever there's nothing to draw: the server has no libraries,
             // or nothing in them yet.
-            Load::Loaded(data) if hero_items(data, spotlight).is_empty() && bands(data, spotlight).is_empty() => {
+            Load::Loaded(data) if hero_items(data).is_empty() && bands(data, spotlight).is_empty() => {
                 state::empty(ui, tr!("library-empty"));
             }
             Load::Loaded(data) => show_page(
@@ -635,7 +644,7 @@ fn show_page(
     cx: &mut PageCx,
 ) {
     let rows = bands(data, spotlight);
-    let hero = hero_items(data, spotlight);
+    let hero = hero_items(data);
     // The hero's two actions and its bars are the cursor's first row, so the keyboard reaches
     // Play and Details as it does the cards, and picks an item by its bar.
     let hero_section = !hero.is_empty();
@@ -663,11 +672,11 @@ fn show_page(
                     // of the content here so it scrolls away with the page (0 on a phone).
                     (PAGE_PADDING + layout::bar_room(ui.ctx())) as i8
                 },
-                bottom: PAGE_PADDING as i8,
+                bottom: (PAGE_PADDING + layout::page_end(ui.ctx())) as i8,
             })
             .show(ui, |ui| {
                 if hero_section {
-                    show_hero(ui, &hero, size, turn, moved, cursor, cx);
+                    show_hero(ui, &hero, size, spotlight, turn, moved, cursor, cx);
                 }
                 let downloads = &cx.services.downloads;
                 // A phone's shelves sit closer to its edges, their cards closer together.
@@ -689,7 +698,7 @@ fn show_page(
                     let mut opened = None;
                     let mut draw = |ui: &mut egui::Ui, row: &Shelf, offset: usize| {
                         let mut title_clicked = false;
-                        let gap = if compact { COMPACT_CARD_GAP } else { row.gap };
+                        let gap = row.gap;
                         let body = |ui: &mut egui::Ui| {
                             cards(
                                 ui,
@@ -772,7 +781,7 @@ fn show_page(
                 }
             });
     });
-    if spotlight {
+    if spotlight || hero_section {
         // The hero runs to the window's top: nothing above the content to separate from.
         backdrop::note_scroll(ui, &area);
     } else {
@@ -789,24 +798,28 @@ fn show_page(
     }
 }
 
-/// Spotlight's hero for the item whose turn it is: its backdrop, its logo or name, the meta line
-/// and synopsis, then Play or Resume (with the time left) and Details, and how far through it
-/// is. There's no overline: it would move with the name's height and says little the picture
-/// doesn't. With more than one item, a bar per item at
-/// the bottom right ([`bars`]); the others' pictures load meanwhile, so a turn never waits for
-/// one.
+/// The hero for the item whose turn it is: on Spotlight its backdrop edge to edge, its logo or
+/// name, the meta line and synopsis, then Play or Resume (with the time left) and Details, and a
+/// bar per item at its bottom right; on a phone its backdrop in a 300-point band, the words
+/// under it left-aligned, Resume across the width with its progress in the button, Details as a
+/// round button and the bars centred under them. The others' pictures load meanwhile, so a turn
+/// never waits for one.
+#[allow(clippy::too_many_arguments)]
 fn show_hero(
     ui: &mut egui::Ui,
     items: &[(&BaseItemDto, HeroFrom)],
     size: HeroSize,
+    spotlight: bool,
     turn: &mut HeroTurn,
     moved: bool,
     cursor: &mut Cursor,
     cx: &mut PageCx,
 ) {
+    let compact = !spotlight;
     // The turns wait while the pointer is on the hero above the row rising into it, the cursor
     // is on its row, or the window is in the background.
-    let top = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(ui.available_width(), size.flow));
+    let height = if compact { hero::PHONE_BAND_H } else { size.flow };
+    let top = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(ui.available_width(), height));
     let ctx = ui.ctx().clone();
     let waiting = ui.rect_contains_pointer(top)
         || cursor.selected().is_some_and(|position| position.section == 0)
@@ -823,40 +836,94 @@ fn show_hero(
     let progress = card::progress(item);
     let resume = resume_point(item).is_some();
     let action = play_action(item);
-    let mut build = Hero::new(item, size.height)
-        .flow(size.flow)
-        .actions_at(size.actions)
-        .tail(hero::genres(item, 2));
-    if let Some((from, since)) = turning {
-        build = build.turning(from, since);
-    }
-    if let Some(fraction) = progress {
-        build = build.progress(fraction);
-    }
     let play = cursor.is_selected(0, 0);
     let details = cursor.is_selected(0, 1);
     let mut asked = Asked::default();
-    let out = build.show(ui, &mut cx.services.images, |ui| {
-        if let Some(action) = action {
-            let label = if resume { tr!("item-resume") } else { tr!("item-play") };
-            let note = resume.then(|| hero::time_left(item, item.run_time_ticks)).flatten();
-            if button::brand_note(ui, ICON_PLAY_ARROW, &label, note.as_deref(), play).clicked() {
-                asked.menu = Some((action, item.clone()));
+    let out = if compact {
+        let mut build = Hero::new(item, hero::PHONE_BAND_H)
+            .phone(layout::side(&ctx))
+            .name_size(hero::PHONE_NAME)
+            .overview_lines(3)
+            .tail(hero::genres(item, 2));
+        if let Some((from, since)) = turning {
+            build = build.turning(from, since);
+        }
+        build.show(ui, &mut cx.services.images, |ui| {
+            let width = ui.available_width();
+            if let Some(action) = action {
+                let label = if resume { tr!("item-resume") } else { tr!("item-play") };
+                let note = resume.then(|| hero::time_left(item, item.run_time_ticks)).flatten();
+                if button::brand_wide(
+                    ui,
+                    ICON_PLAY_ARROW,
+                    &label,
+                    note.as_deref(),
+                    progress,
+                    (width - 60.).max(0.),
+                    play,
+                )
+                .clicked()
+                {
+                    asked.menu = Some((action, item.clone()));
+                }
             }
+            let label = tr!("home-details");
+            if button::frosted_round(ui, ICON_INFO, &label, 48., HERO_GLYPH, None, details).clicked() {
+                asked.open = Some(Route::for_item(item));
+            }
+        })
+    } else {
+        let mut build = Hero::new(item, size.height)
+            .flow(size.flow)
+            .actions_at(size.actions)
+            .tail(hero::genres(item, 2));
+        if let Some((from, since)) = turning {
+            build = build.turning(from, since);
         }
-        // Details is the round button an item's page has for its toggles: named and tooltipped,
-        // so Play is the one word in the row.
-        let label = tr!("home-details");
-        if button::frosted_round(ui, ICON_INFO, &label, hero::HERO_ACTION, HERO_GLYPH, None, details).clicked() {
-            asked.open = Some(Route::for_item(item));
+        if let Some(fraction) = progress {
+            build = build.progress(fraction);
         }
-    });
+        build.show(ui, &mut cx.services.images, |ui| {
+            if let Some(action) = action {
+                let label = if resume { tr!("item-resume") } else { tr!("item-play") };
+                let note = resume.then(|| hero::time_left(item, item.run_time_ticks)).flatten();
+                if button::brand_note(ui, ICON_PLAY_ARROW, &label, note.as_deref(), play).clicked() {
+                    asked.menu = Some((action, item.clone()));
+                }
+            }
+            // Details is the round button an item's page has for its toggles: named and
+            // tooltipped, so Play is the one word in the row.
+            let label = tr!("home-details");
+            if button::frosted_round(ui, ICON_INFO, &label, hero::HERO_ACTION, HERO_GLYPH, None, details).clicked() {
+                asked.open = Some(Route::for_item(item));
+            }
+        })
+    };
     if items.len() > 1 {
         let ringed = cursor
             .selected()
             .filter(|position| position.section == 0 && position.index >= 2)
             .map(|position| position.index - 2);
-        if let Some(index) = bars(ui, out.rect, size, items, turn.index, through, ringed) {
+        let clicked = if compact {
+            let titles: Vec<String> = items
+                .iter()
+                .map(|(item, _)| item.series_name.clone().unwrap_or_else(|| item.name.clone()))
+                .collect();
+            let clicked = hero::phone_bars(
+                ui,
+                ui.max_rect().center().x,
+                out.rect.bottom() + 2.,
+                &titles,
+                turn.index,
+                through,
+                ringed,
+            );
+            ui.add_space(2. + hero::PHONE_BAR_H + 14.);
+            clicked
+        } else {
+            bars(ui, out.rect, size, items, turn.index, through, ringed)
+        };
+        if let Some(index) = clicked {
             turn.show(index);
         }
     }
@@ -950,7 +1017,6 @@ fn cards(
     for (index, item) in items.iter().enumerate() {
         let selected = cursor.is_selected(section, offset + index);
         let response = match kind {
-            Cards::Landscape => card::landscape_scaled(ui, images, item, scale, selected),
             Cards::Continue => card::landscape_left(ui, images, item, scale, selected),
             Cards::Poster => card::poster_scaled(ui, images, item, scale, selected),
         };
@@ -996,7 +1062,7 @@ impl Browse for HomePage {
     fn sections(&self) -> Vec<Section> {
         match &self.data {
             Load::Loaded(data) => {
-                let hero = hero_items(data, self.spotlight).len();
+                let hero = hero_items(data).len();
                 let bars = if hero > 1 { hero } else { 0 };
                 let mut sections: Vec<Section> = if hero > 0 {
                     vec![Section::row(2 + bars)]
@@ -1014,7 +1080,7 @@ impl Browse for HomePage {
         let Load::Loaded(data) = &self.data else {
             return;
         };
-        let hero = hero_items(data, self.spotlight);
+        let hero = hero_items(data);
         let offset = usize::from(!hero.is_empty());
         if !hero.is_empty() && position.section == 0 {
             let (item, _) = hero[self.hero.index % hero.len()];
@@ -1130,7 +1196,7 @@ mod tests {
         data.movies = vec![with_backdrop("film-1"), item("no-backdrop"), with_backdrop("film-2")];
         data.shows = vec![special, with_backdrop("show")];
         data.unwatched = vec![same_show, with_backdrop("film-1"), with_backdrop("old-film")];
-        let chosen: Vec<(&str, HeroFrom)> = hero_items(&data, true)
+        let chosen: Vec<(&str, HeroFrom)> = hero_items(&data)
             .into_iter()
             .map(|(item, from)| (item.id.as_str(), from))
             .collect();
@@ -1149,13 +1215,11 @@ mod tests {
     fn nothing_to_show_no_hero() {
         let mut data = data();
         data.unwatched = vec![item("no-backdrop-either")];
-        assert!(hero_items(&data, true).is_empty(), "nothing it can show");
+        assert!(hero_items(&data).is_empty(), "nothing it can show");
         data.movies.clear();
         data.shows.clear();
         data.unwatched = vec![with_backdrop("film")];
-        assert_eq!(hero_items(&data, true).len(), 1, "the unwatched alone");
-        // A phone has no hero.
-        assert!(hero_items(&data, false).is_empty());
+        assert_eq!(hero_items(&data).len(), 1, "the unwatched alone");
     }
 
     /// The hero gives the window's height over what goes under it, between its limits, and its

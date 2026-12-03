@@ -58,11 +58,6 @@ const SCRIM_H: f32 = 48.;
 const SCRIM_ALPHA: u8 = 110;
 
 /// A poster-shaped card.
-pub fn poster(ui: &mut Ui, cache: &mut ImageCache, item: &BaseItemDto, selected: bool) -> Response {
-    poster_scaled(ui, cache, item, 1., selected)
-}
-
-/// [`poster`], `scale` times the size.
 pub fn poster_scaled(ui: &mut Ui, cache: &mut ImageCache, item: &BaseItemDto, scale: f32, selected: bool) -> Response {
     let size = vec2(POSTER_W * scale, POSTER_H * scale);
     item_card(ui, cache, item, size, poster_image(item).as_ref(), selected)
@@ -249,12 +244,42 @@ pub fn person_round(
     diameter: f32,
     selected: bool,
 ) -> Response {
+    person_round_in(ui, cache, person, diameter, false, selected)
+}
+
+/// [`person_round`] with its face at the cell's left edge rather than in its middle. A phone's
+/// cast and people rows start their first cell at the page's margin, so the first face is flush
+/// there; the name still centres in the whole cell, which keeps a name as wide as the cell
+/// inside the page instead of hanging its first letters past the margin.
+pub fn person_round_flush(
+    ui: &mut Ui,
+    cache: &mut ImageCache,
+    person: &BaseItemPerson,
+    diameter: f32,
+    selected: bool,
+) -> Response {
+    person_round_in(ui, cache, person, diameter, true, selected)
+}
+
+fn person_round_in(
+    ui: &mut Ui,
+    cache: &mut ImageCache,
+    person: &BaseItemPerson,
+    diameter: f32,
+    flush: bool,
+    selected: bool,
+) -> Response {
     let tokens = theme::tokens_of(ui);
     let width = diameter + 20.;
     let heights = line_heights(ui, "sm", "xs");
     let (rect, response) = ui.allocate_exact_size(vec2(width, diameter + lines_height(&heights)), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Button, true, &person.name));
-    let face = Rect::from_center_size(pos2(rect.center().x, rect.top() + diameter / 2.), Vec2::splat(diameter));
+    let centre_x = if flush {
+        rect.left() + diameter / 2.
+    } else {
+        rect.center().x
+    };
+    let face = Rect::from_center_size(pos2(centre_x, rect.top() + diameter / 2.), Vec2::splat(diameter));
     let radius = (diameter / 2.) as u8;
     let request = person
         .primary_image_tag

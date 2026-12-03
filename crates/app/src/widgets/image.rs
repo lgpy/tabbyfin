@@ -74,8 +74,8 @@ pub fn show_item(
 /// keeping the very top shows sky above them.
 const BANNER_ANCHOR: f32 = 0.15;
 
-/// A banner's shapes, for the caller to paint where it wants them (the item page's backdrop,
-/// under the top bar: `views::UnderBar`). Square, and asking the server for a fixed `width`
+/// A banner's shapes, for the caller to paint where it wants them (the page's hero, behind its
+/// top bar). Square, and asking the server for a fixed `width`
 /// rather than twice the drawn width: a banner that fills the window would otherwise be fetched
 /// (and kept in the cache) again at every window size, maximised state or zoom level. It is
 /// still scaled to `rect`, and a picture taller than the band is cut a little below its top

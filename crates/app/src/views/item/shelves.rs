@@ -4,8 +4,8 @@
 use egui::{Rect, Ui};
 
 use super::{
-    Asked, COMPACT_CARD_GAP, COMPACT_CARD_SCALE, COMPACT_FACE, ItemData, SHELF_TITLE_GAP, SPOTLIGHT_FACE,
-    SPOTLIGHT_FACE_GAP, SPOTLIGHT_POSTER_SCALE, SPOTLIGHT_SIMILAR_GAP, chapters,
+    Asked, COMPACT_FACE, ItemData, SHELF_TITLE_GAP, SPOTLIGHT_FACE, SPOTLIGHT_FACE_GAP, SPOTLIGHT_POSTER_SCALE,
+    SPOTLIGHT_SIMILAR_GAP, chapters,
 };
 use crate::browse::Cursor;
 use crate::downloads::Downloads;
@@ -65,10 +65,12 @@ pub(super) fn people_shelf(
     asked: &mut Asked,
 ) -> Rect {
     let people = &data.item.people;
-    // Spotlight shows round faces 88 across, 116 apart; a phone's are smaller, closer together.
+    // Spotlight shows round faces 88 across, 116 apart; a phone's are 64 across in 84-wide cells,
+    // as the picked mockup has them, the first face flush with the page's margin because its cell
+    // starts there.
     let compact = crate::layout::compact(ui.ctx());
     let (face, gap) = match compact {
-        true => (COMPACT_FACE, COMPACT_CARD_GAP / 2.),
+        true => (COMPACT_FACE, 0.),
         false => (SPOTLIGHT_FACE, SPOTLIGHT_FACE_GAP),
     };
     shelf::shelf_with_gaps(
@@ -81,15 +83,15 @@ pub(super) fn people_shelf(
         |ui| {
             for (index, person) in people.iter().enumerate() {
                 let is_selected = cursor.is_selected(section, index);
-                let response = card::person_round(ui, images, person, face, is_selected);
+                let response = match compact {
+                    true => card::person_round_flush(ui, images, person, face, is_selected),
+                    false => card::person_round(ui, images, person, face, is_selected),
+                };
                 if is_selected && moved {
                     response.scroll_to_me(None);
                 }
                 if response.clicked() {
-                    asked.open = Some(Route::Person {
-                        id: person.id.clone(),
-                        name: person.name.clone(),
-                    });
+                    asked.open = Some(Route::person(&person.id, &person.name, Some(&data.item)));
                 }
             }
         },
@@ -143,10 +145,10 @@ pub(super) fn similar_shelf(
     asked: &mut Asked,
 ) -> Rect {
     let similar = &data.similar;
-    // Spotlight's posters are 112 wide, 18 apart; a phone's are smaller, so three and a bit show
-    // across.
+    // Spotlight's posters are 112 wide, 18 apart; a phone's are 112 too, 10 apart, so three
+    // fill the page's width.
     let (scale, gap) = match crate::layout::compact(ui.ctx()) {
-        true => (COMPACT_CARD_SCALE, COMPACT_CARD_GAP),
+        true => (SPOTLIGHT_POSTER_SCALE, 10.),
         false => (SPOTLIGHT_POSTER_SCALE, SPOTLIGHT_SIMILAR_GAP),
     };
     shelf::shelf_with_gaps(

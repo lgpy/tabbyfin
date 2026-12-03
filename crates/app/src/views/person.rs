@@ -6,13 +6,20 @@
 //! of their films leads into *In your library* better than a blank panel. Without a film of
 //! theirs with a picture the page keeps the plain backdrop under its words.
 //!
+//! On a phone in portrait (`layout::Size::Compact`) the film is the one the person was opened
+//! from (the route's `from`, an item page's cast), else one of theirs, as a 220-point band under
+//! the floating top row; the portrait overlaps the band's bottom at the left with the name and the
+//! born line beside it, and the biography and the works' shelf run under them at the page's 16.
+//!
 //! The person's item comes from `/Items/{id}` (the biography in `Overview`, the birth date in
 //! `PremiereDate`, the birth place in `ProductionLocations`); what they're in is a query over
 //! the library by person, newest first.
 
 use egui::epaint::Shadow;
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
-use egui::{Align2, CornerRadius, Label, Rect, RichText, Sense, Ui, pos2, vec2};
+use std::sync::Arc;
+
+use egui::{Align2, CornerRadius, Galley, Label, Rect, RichText, Sense, Ui, pos2, vec2};
 use jellyfin::models::{BaseItemDto, BaseItemKind, ImageType, ItemField, ItemSortBy};
 use jellyfin::{Client, ItemsQuery, SortOrder};
 
@@ -20,12 +27,14 @@ use crate::browse::{self, Browse, Cursor, Position, Section};
 use crate::i18n::tr;
 use crate::images::ImageCache;
 use crate::keys::{Action, Scope};
+use crate::layout;
 use crate::nav::{NavRequest, Route};
 use crate::task::Task;
 use crate::theme::{self, text};
+use crate::views::dialogs::AddToPlaylist;
 use crate::views::{Page, PageCx};
 use crate::widgets::text::{Load, POSTER_W};
-use crate::widgets::{avatar, backdrop, card, hero, image, shelf, state};
+use crate::widgets::{avatar, backdrop, card, hero, image, menu, shelf, state};
 
 /// The top's height; the portrait's size and place, and the words beside it.
 const HERO_H: f32 = 400.;
@@ -46,13 +55,33 @@ const POSTER_SCALE: f32 = 112. / POSTER_W;
 const POSTER_GAP: f32 = 21.;
 const TITLE_GAP: f32 = 4.;
 
+/// A phone's page: the band of the film it heads with and how much of it fades into the page.
+const PHONE_BAND_H: f32 = 220.;
+const PHONE_FADE: f32 = 110.;
+/// The page's colour over the band, so the portrait and the words read on any film.
+const PHONE_WASH: f32 = 0.55;
+/// The portrait, overlapping the band's bottom by [`PHONE_PORTRAIT_RISE`], and the words beside it.
+const PHONE_PORTRAIT: egui::Vec2 = vec2(110., 165.);
+const PHONE_PORTRAIT_RISE: f32 = 110.;
+const PHONE_WORDS_GAP: f32 = 16.;
+/// The name's top, down from the portrait's.
+const PHONE_NAME_TOP: f32 = 64.;
+const PHONE_NAME_SIZE: f32 = 26.;
+/// The works' posters, 10 apart so three fill the page's width.
+const PHONE_POSTER_GAP: f32 = 10.;
+
 struct PersonData {
     person: BaseItemDto,
     works: Vec<BaseItemDto>,
+    /// The film or show the page was opened from, which heads a phone's page.
+    from: Option<BaseItemDto>,
 }
 
-/// The person, and what they're in, newest first.
-async fn load(client: Client, id: String) -> jellyfin::Result<PersonData> {
+/// The person and what they're in, newest first, and the item it was opened from where that's one
+/// of the works (no request of its own). An item that isn't among them arrives separately
+/// (`PersonPage::request_from`), so neither the biography nor the works wait for it, and no layout
+/// but the phone asks for it.
+async fn load(client: Client, id: String, from: Option<String>) -> jellyfin::Result<PersonData> {
     let person = client
         .item(
             &id,
@@ -69,15 +98,23 @@ async fn load(client: Client, id: String) -> jellyfin::Result<PersonData> {
         ..Default::default()
     };
     let works = client.items(&query).await?.items;
-    Ok(PersonData { person, works })
+    let from = from.and_then(|from| works.iter().find(|work| work.id == from).cloned());
+    Ok(PersonData { person, works, from })
 }
 
 pub struct PersonPage {
     id: String,
+    /// The item the page was opened from (`Route::Person`'s `from`).
+    from: Option<String>,
     /// The top bar's title: the route's name until the person loads.
     name: String,
     data: Load<PersonData>,
     loading: Option<Task<jellyfin::Result<PersonData>>>,
+    /// The item a phone's band heads with, when it isn't among the works: asked for after the
+    /// page shows, so the biography and works don't wait for it.
+    from_load: Option<Task<jellyfin::Result<BaseItemDto>>>,
+    /// The band's item was asked for (it may have been refused).
+    from_requested: bool,
     /// The `services.user_data` the data was loaded at; `None` before the first load or after
     /// Retry.
     loaded_at: Option<u64>,
@@ -87,26 +124,68 @@ pub struct PersonPage {
     /// The biography was cut this frame, so its *More* (or *Less*) is drawn and the cursor can
     /// stop on it.
     show_more: bool,
+    /// The *Add to playlist* dialog a card's menu opened.
+    add_to_playlist: Option<AddToPlaylist>,
 }
 
 impl PersonPage {
-    pub fn new(id: String, name: String) -> Self {
+    pub fn new(id: String, name: String, from: Option<String>) -> Self {
         Self {
             id,
+            from,
             name,
             data: Load::Loading,
             loading: None,
+            from_load: None,
+            from_requested: false,
             loaded_at: None,
             cursor: Cursor::default(),
             bio_open: false,
             show_more: false,
+            add_to_playlist: None,
         }
     }
 
     fn reload(&mut self, cx: &mut PageCx) {
         self.loaded_at = Some(cx.services.user_data);
+        self.from_load = None;
+        self.from_requested = false;
         let client = cx.services.session.client.clone();
-        self.loading = Some(Task::spawn(cx.ctx, load(client, self.id.clone())));
+        self.loading = Some(Task::spawn(cx.ctx, load(client, self.id.clone(), self.from.clone())));
+    }
+
+    /// Asks for the item the band heads with, when it isn't among the works: only on a phone
+    /// (other layouts don't draw it), and once per load, so the page shows without waiting.
+    fn request_from(&mut self, cx: &mut PageCx) {
+        let Load::Loaded(data) = &self.data else {
+            return;
+        };
+        if !layout::compact(cx.ctx) || data.from.is_some() || self.from_requested {
+            return;
+        }
+        let Some(from) = self.from.clone() else {
+            return;
+        };
+        self.from_requested = true;
+        let client = cx.services.session.client.clone();
+        self.from_load = Some(Task::spawn(cx.ctx, async move { client.item(&from, &[]).await }));
+    }
+
+    /// The band's item, once it arrives (or why it didn't, which leaves the band on a work of
+    /// theirs).
+    fn poll_from(&mut self) {
+        let Some(result) = self.from_load.as_mut().and_then(Task::poll) else {
+            return;
+        };
+        self.from_load = None;
+        match result {
+            Ok(item) => {
+                if let Load::Loaded(data) = &mut self.data {
+                    data.from = Some(item);
+                }
+            }
+            Err(err) => tracing::debug!("the film a person was opened from didn't load: {err}"),
+        }
     }
 
     /// The person's top and the works under it, then what they asked for. Returns the page's
@@ -120,20 +199,30 @@ impl PersonPage {
         let bio_open = &mut self.bio_open;
         let show_more = &mut self.show_more;
         let mut open = None;
+        let mut chosen = None;
         let services = &mut *cx.services;
         let images = &mut services.images;
+        let downloads = &services.downloads;
+        let compact = layout::compact(ui.ctx());
+        let (margin, poster_gap) = match compact {
+            true => (layout::side(ui.ctx()), PHONE_POSTER_GAP),
+            false => (PAGE_MARGIN, POSTER_GAP),
+        };
         let area = crate::smooth_scroll::page(ui, egui::ScrollArea::vertical(), |ui| {
             let on_more = selected == Some(Position { section: 0, index: 0 });
-            top(ui, data, images, bio_open, show_more, on_more);
+            match compact {
+                true => phone_top(ui, data, images, bio_open, show_more, on_more),
+                false => top(ui, data, images, bio_open, show_more, on_more),
+            }
             egui::Frame::NONE
                 .inner_margin(egui::Margin {
-                    left: PAGE_MARGIN as i8,
-                    right: PAGE_MARGIN as i8,
+                    left: margin as i8,
+                    right: margin as i8,
                     top: 0,
                     bottom: 0,
                 })
                 .show(ui, |ui| {
-                    ui.add_space(24.);
+                    ui.add_space(if compact { 28. } else { 24. });
                     let works_section = usize::from(*show_more);
                     let mut row = None;
                     if !data.works.is_empty() {
@@ -142,7 +231,7 @@ impl PersonPage {
                             ui,
                             "person-works",
                             &title,
-                            POSTER_GAP,
+                            poster_gap,
                             TITLE_GAP,
                             0.,
                             |ui| {
@@ -162,11 +251,16 @@ impl PersonPage {
                                     if response.clicked() {
                                         open = Some(Route::for_item(work));
                                     }
+                                    if let Some(action) = menu::item_menu(&response, work, downloads) {
+                                        chosen = Some((action, work.clone()));
+                                    }
                                 }
                             },
                         ));
                     }
-                    ui.add_space(32.);
+                    // The dock floats over a phone's page; the shelf keeps room at the end so
+                    // its last row scrolls clear of it.
+                    ui.add_space(32. + if compact { layout::PHONE_DOCK_ROOM } else { 0. });
                     if moved && let Some(row) = row {
                         crate::layout::reveal(ui, row, None);
                     }
@@ -175,6 +269,11 @@ impl PersonPage {
         backdrop::note_scroll(ui, &area);
         if let Some(route) = open {
             cx.nav.push(NavRequest::Push(route));
+        }
+        if let Some((action, item)) = chosen
+            && let Some(menu::MenuAction::AddToPlaylist) = cx.services.carry_out(action, &item)
+        {
+            self.add_to_playlist = Some(AddToPlaylist::new(cx, &item));
         }
     }
 }
@@ -225,7 +324,14 @@ impl Page for PersonPage {
             Load::Loaded(_) => {}
         }
         if matches!(self.data, Load::Loaded(_)) {
+            self.request_from(cx);
+            self.poll_from();
             self.show_page(ui, cx);
+        }
+        if let Some(dialog) = &mut self.add_to_playlist
+            && !dialog.show(cx)
+        {
+            self.add_to_playlist = None;
         }
     }
 }
@@ -309,39 +415,7 @@ fn top(
         spread: 0,
         color: tokens.surface_shadow,
     };
-    ui.painter()
-        .add(shadow.as_shape(portrait, CornerRadius::same(tokens.radius_lg)));
-    let request = data.person.image(ImageType::Primary);
-    if request.is_some() {
-        image::show(
-            ui,
-            images,
-            portrait,
-            request.as_ref(),
-            Some(&data.person),
-            tokens.radius_lg,
-        );
-    } else {
-        ui.painter().rect_filled(
-            portrait,
-            CornerRadius::same(tokens.radius_lg),
-            avatar::colour(tokens, &data.person.name),
-        );
-        let initials: String = data
-            .person
-            .name
-            .split_whitespace()
-            .filter_map(|word| word.chars().next())
-            .take(2)
-            .collect();
-        ui.painter().text(
-            portrait.center(),
-            Align2::CENTER_CENTER,
-            initials,
-            text::font(ui, "2xl"),
-            tokens.avatar_foreground,
-        );
-    }
+    draw_portrait(ui, images, &data.person, portrait, shadow);
 
     let left = portrait.right() + WORDS_GAP;
     let mut y = rect.top() + 110.;
@@ -368,13 +442,8 @@ fn top(
     ui.painter().galley(name_rect.min, name.clone(), tokens.ink);
     hero::painted_label(ui, name_rect, &data.person.name, "person name");
     y += name.size().y + 12.;
-    // "Actor · Born 17 August 1943 in New York, USA"
-    let mut facts = vec![tr!("person-actor")];
-    if let Some(born) = born(&data.person) {
-        facts.push(born);
-    }
     let small = text::font(ui, "sm");
-    let facts = facts.join(" · ");
+    let facts = facts_line(&data.person);
     let mut facts_job = LayoutJob::single_section(
         facts.clone(),
         TextFormat {
@@ -429,30 +498,7 @@ fn top(
         y += height + 6.;
         *show_more = cut || open;
         if cut || open {
-            let word = match open {
-                true => tr!("item-less"),
-                false => tr!("item-more"),
-            };
-            let response = ui.put(
-                Rect::from_min_size(pos2(left, y), vec2(120., 22.)),
-                Label::new(
-                    RichText::new(word)
-                        .font(text::font(ui, "sm"))
-                        .strong()
-                        .color(tokens.brand),
-                )
-                .sense(Sense::CLICK)
-                .selectable(false),
-            );
-            // The keyboard's cursor stops here too: later, below it, the works.
-            if cursor_on_more {
-                crate::widgets::focus::ring(ui, response.rect.expand(4.), 6., crate::widgets::focus::Place::Outside);
-                response.scroll_to_me(None);
-            }
-            if response.clicked() {
-                *bio_open = !*bio_open;
-                ui.ctx().request_repaint();
-            }
+            more_link(ui, pos2(left, y), bio_open, cursor_on_more, false);
         }
     }
     // A child `Ui` (the *More* label) leaves the parent's cursor at its own bottom, which is
@@ -464,6 +510,182 @@ fn top(
     if drawn_to < flow {
         ui.add_space(flow - drawn_to);
     }
+}
+
+/// The person's portrait in `rect` (radius `lg`) over `shadow`, or their initials on their
+/// avatar's pastel where they have none.
+fn draw_portrait(ui: &mut Ui, images: &mut ImageCache, person: &BaseItemDto, rect: Rect, shadow: Shadow) {
+    let tokens = theme::tokens_of(ui);
+    ui.painter()
+        .add(shadow.as_shape(rect, CornerRadius::same(tokens.radius_lg)));
+    let request = person.image(ImageType::Primary);
+    if request.is_some() {
+        image::show(ui, images, rect, request.as_ref(), Some(person), tokens.radius_lg);
+        return;
+    }
+    ui.painter().rect_filled(
+        rect,
+        CornerRadius::same(tokens.radius_lg),
+        avatar::colour(tokens, &person.name),
+    );
+    let initials: String = person
+        .name
+        .split_whitespace()
+        .filter_map(|word| word.chars().next())
+        .take(2)
+        .collect();
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        initials,
+        text::font(ui, "2xl"),
+        tokens.avatar_foreground,
+    );
+}
+
+/// "Actor · Born 17 August 1943 in New York, USA", as far as the person's item says.
+fn facts_line(person: &BaseItemDto) -> String {
+    let mut facts = vec![tr!("person-actor")];
+    if let Some(born) = born(person) {
+        facts.push(born);
+    }
+    facts.join(" · ")
+}
+
+/// `text` at `font` in `color`, wrapped at `width` to `rows` lines at most, then an ellipsis.
+fn wrapped(ui: &Ui, text: &str, font: egui::FontId, color: egui::Color32, width: f32, rows: usize) -> Arc<Galley> {
+    let mut job = LayoutJob::single_section(
+        text.to_owned(),
+        TextFormat {
+            font_id: font,
+            color,
+            ..Default::default()
+        },
+    );
+    job.wrap = TextWrapping {
+        max_width: width.max(1.),
+        max_rows: rows,
+        break_anywhere: false,
+        overflow_character: Some('…'),
+    };
+    ui.fonts_mut(|fonts| fonts.layout_job(job))
+}
+
+/// A phone's top: the band of the film the page was opened from (else one of theirs) washed down
+/// and faded into the page, the portrait overlapping its bottom at the left with the name and the
+/// born line beside it, then the biography across the page with *More* (or *Less*).
+fn phone_top(
+    ui: &mut Ui,
+    data: &PersonData,
+    images: &mut ImageCache,
+    bio_open: &mut bool,
+    show_more: &mut bool,
+    cursor_on_more: bool,
+) {
+    let tokens = theme::tokens_of(ui);
+    let side = layout::side(ui.ctx());
+    let width = ui.available_width();
+    let band = Rect::from_min_size(ui.cursor().min, vec2(width, PHONE_BAND_H));
+    if let Some(film) = band_item(data) {
+        let shapes = hero::phone_picture(ui, images, band, film, PHONE_WASH, PHONE_FADE);
+        ui.painter().extend(shapes);
+    }
+
+    let portrait = Rect::from_min_size(
+        pos2(band.left() + side, band.bottom() - PHONE_PORTRAIT_RISE),
+        PHONE_PORTRAIT,
+    );
+    let shadow = Shadow {
+        offset: [0, 6],
+        blur: 20,
+        spread: 0,
+        color: tokens.surface_shadow,
+    };
+    draw_portrait(ui, images, &data.person, portrait, shadow);
+
+    // The name (two lines at most) and the born line beside the portrait.
+    let left = portrait.right() + PHONE_WORDS_GAP;
+    let words_w = band.right() - side - left;
+    let name_font = egui::FontId::proportional(PHONE_NAME_SIZE);
+    let name = wrapped(ui, &data.person.name, name_font, tokens.ink, words_w, 2);
+    let name_rect = Rect::from_min_size(pos2(left, portrait.top() + PHONE_NAME_TOP), name.size());
+    ui.painter().galley(name_rect.min, name, tokens.ink);
+    hero::painted_label(ui, name_rect, &data.person.name, "person name");
+    let facts = facts_line(&data.person);
+    let facts_galley = wrapped(ui, &facts, text::font(ui, "sm"), tokens.ink_muted, words_w, 3);
+    let facts_rect = Rect::from_min_size(pos2(left, name_rect.bottom() + 6.), facts_galley.size());
+    ui.painter().galley(facts_rect.min, facts_galley, tokens.ink_muted);
+    hero::painted_label(ui, facts_rect, &facts, "person facts");
+
+    // The biography across the page under them, its first lines and *More* when there's more.
+    let mut bottom = portrait.bottom().max(facts_rect.bottom());
+    if let Some(overview) = data.person.overview.as_deref().filter(|text| !text.is_empty()) {
+        let bio_w = width - 2. * side;
+        let rows = if *bio_open { usize::MAX } else { BIO_ROWS };
+        let galley = wrapped(ui, overview, text::font(ui, "base"), tokens.ink, bio_w, rows);
+        let bio = Rect::from_min_size(pos2(band.left() + side, bottom + 20.), vec2(bio_w, galley.size().y));
+        let cut = galley.elided;
+        ui.painter().galley(bio.min, galley, tokens.ink);
+        hero::painted_label(ui, bio, overview, "person biography");
+        bottom = bio.bottom();
+        *show_more = cut || *bio_open;
+        if *show_more {
+            bottom = more_link(ui, pos2(bio.left(), bio.bottom() + 4.), bio_open, cursor_on_more, true).bottom();
+        }
+    }
+    // The page goes on under the words: a child `Ui` (the *More* label) leaves the cursor at its
+    // own bottom, so put it under all that was painted.
+    let drawn_to = ui.cursor().min.y;
+    if drawn_to < bottom {
+        ui.add_space(bottom - drawn_to);
+    }
+}
+
+/// The biography's *More* (or *Less*, while `open`) at `at`, flipping `open` on a click; the
+/// keyboard's cursor stops on it too (`ringed`). The desktop's sits in the middle of a 120-wide
+/// place; a phone's starts at `at`, under the biography's first letter. Returns its rectangle.
+fn more_link(ui: &mut Ui, at: egui::Pos2, open: &mut bool, ringed: bool, flush: bool) -> Rect {
+    let tokens = theme::tokens_of(ui);
+    let word = match *open {
+        true => tr!("item-less"),
+        false => tr!("item-more"),
+    };
+    let label = Label::new(
+        RichText::new(word)
+            .font(text::font(ui, "sm"))
+            .strong()
+            .color(tokens.brand),
+    )
+    .sense(Sense::CLICK)
+    .selectable(false);
+    let place = Rect::from_min_size(at, vec2(120., 22.));
+    let response = match flush {
+        true => {
+            let builder = egui::UiBuilder::new()
+                .max_rect(place)
+                .layout(egui::Layout::top_down(egui::Align::Min));
+            ui.scope_builder(builder, |ui| ui.add(label)).inner
+        }
+        false => ui.put(place, label),
+    };
+    if ringed {
+        crate::widgets::focus::ring(ui, response.rect.expand(4.), 6., crate::widgets::focus::Place::Outside);
+        response.scroll_to_me(None);
+    }
+    if response.clicked() {
+        *open = !*open;
+        ui.ctx().request_repaint();
+    }
+    response.rect
+}
+
+/// The film that heads a phone's page: the one it was opened from, where it has a picture, else
+/// the first of their works that has one.
+fn band_item(data: &PersonData) -> Option<&BaseItemDto> {
+    data.from
+        .as_ref()
+        .filter(|from| from.backdrop_image().is_some())
+        .or_else(|| film_with_a_picture(&data.works))
 }
 
 /// The film of theirs that heads the page: the first of their works with a backdrop. `None` where

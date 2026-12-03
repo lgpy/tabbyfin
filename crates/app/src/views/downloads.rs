@@ -15,6 +15,12 @@
 //! its poster, name, quality and size, and at the right where it stands, with the buttons for what
 //! can be done about it. A download that is on its way has a *Pause*, which keeps what came for
 //! *Resume* to carry on from, as well as *Cancel*.
+//!
+//! On a phone in portrait (`layout::Size::Compact`) it's the same page at the phone's size: the
+//! title, the summary and the bar at the page's 16, then a surface row 100 tall for each with its
+//! poster, name, quality and size, where it stands on a line of its own under them (*On this
+//! device* with a tick, a bar with how far along and how long it has left, *Paused*, *Couldn't
+//! finish*), and two round buttons at the right.
 
 use egui::accesskit::Role;
 use std::collections::HashMap;
@@ -23,7 +29,8 @@ use std::time::{Duration, Instant};
 use egui::{Rect, RichText, Sense, TextWrapMode, Ui, WidgetInfo, WidgetText, pos2, vec2};
 use egui_material_icons::MaterialIcon;
 use egui_material_icons::icons::{
-    ICON_CLOSE, ICON_DELETE, ICON_DOWNLOAD, ICON_DOWNLOAD_DONE, ICON_PAUSE, ICON_PLAY_ARROW, ICON_REFRESH,
+    ICON_CHECK_CIRCLE, ICON_CLOSE, ICON_DELETE, ICON_DOWNLOAD, ICON_DOWNLOAD_DONE, ICON_ERROR, ICON_PAUSE,
+    ICON_PLAY_ARROW, ICON_REFRESH,
 };
 use jellyfin::models::{BaseItemDto, BaseItemKind, MediaStreamType};
 
@@ -39,20 +46,23 @@ use crate::widgets::menu::MenuAction;
 use crate::widgets::round_button::{self, RoundButton};
 use crate::widgets::{backdrop, image, label, progress, state};
 
-/// A row's height, and the room round its picture.
-const ROW_H: f32 = 88.;
-const PAD: f32 = 8.;
-const ROW_GAP: f32 = 8.;
-/// The picture's height; an episode's still is 16:9, anything else a 2:3 poster.
-const IMAGE_H: f32 = ROW_H - 2. * PAD;
 /// The round buttons at a row's right end.
 const BUTTON: f32 = 36.;
 const BUTTON_ICON: f32 = 20.;
 const BUTTON_GAP: f32 = 4.;
 /// With touch, far enough apart that the targets the buttons grow to don't overlap.
 const TOUCH_BUTTON_GAP: f32 = layout::TARGET - BUTTON;
-/// The widest the list gets, so a row's buttons stay near its title on a wide window.
-const MAX_W: f32 = 880.;
+/// A phone's rows: 100 tall, 12 apart, the poster 51 × 76 at 12 in, the name, the quality and size
+/// and the state from 14, 38 and 62 down, and round buttons 40 across, a finger's target apart.
+const PHONE_ROW_H: f32 = 100.;
+const PHONE_ROW_GAP: f32 = 12.;
+const PHONE_PAD: f32 = 12.;
+const PHONE_TEXT_GAP: f32 = 14.;
+const PHONE_LINES: [f32; 3] = [14., 38., 62.];
+const PHONE_BUTTON: f32 = 40.;
+const PHONE_BUTTON_GAP: f32 = layout::TARGET - PHONE_BUTTON;
+/// The tick or the mark before a state's words.
+const PHONE_MARK: f32 = 16.;
 
 /// How long a transfer has to have run before its time left is worth saying.
 const RATE_AFTER: Duration = Duration::from_secs(3);
@@ -92,40 +102,7 @@ impl Page for DownloadsPage {
         if !layout::compact(ui.ctx()) {
             return self.spotlight(ui, cx, &entries);
         }
-        if entries.is_empty() {
-            return state::icon_message(ui, ICON_DOWNLOAD, &tr!("downloads-empty"));
-        }
-        let side = layout::side(ui.ctx());
-        let wifi = cx.services.downloads.waiting_for_wifi();
-        let mut asked = None;
-        let area = egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            egui::Frame::NONE
-                .inner_margin(egui::Margin {
-                    left: side as i8,
-                    right: side as i8,
-                    top: 8,
-                    bottom: 16,
-                })
-                .show(ui, |ui| {
-                    let width = ui.available_width().min(MAX_W);
-                    ui.spacing_mut().item_spacing.y = ROW_GAP;
-                    ui.label(
-                        RichText::new(summary(&entries))
-                            .font(text::font(ui, "sm"))
-                            .color(theme::tokens_of(ui).ink_muted),
-                    );
-                    for (item, state) in &entries {
-                        let poster = cx.services.downloads.primary_image_path(&item.id);
-                        let images = &mut cx.services.images;
-                        let shown = Shown { state, wifi, width };
-                        if let Some(row_asked) = row(ui, images, item, poster.as_deref(), shown) {
-                            asked = Some(row_asked);
-                        }
-                    }
-                });
-        });
-        backdrop::scroll_edge(ui, &area);
-        carry_out(asked, cx);
+        self.phone(ui, cx, &entries);
     }
 }
 
@@ -149,36 +126,6 @@ fn carry_out(asked: Option<Asked>, cx: &mut PageCx) {
         Some(Asked::Resume(item)) => cx.services.downloads.resume_item(&item.id),
         None => {}
     }
-}
-
-/// "3 downloaded, 12.4 GB · 1 downloading": what's here and what's still to come.
-fn summary(entries: &[(BaseItemDto, DownloadState)]) -> String {
-    let (mut done, mut size, mut coming, mut failed) = (0, 0, 0, 0);
-    for (_, state) in entries {
-        match state {
-            DownloadState::Done { size: bytes } => {
-                done += 1;
-                size += bytes;
-            }
-            DownloadState::Failed(_) => failed += 1,
-            _ => coming += 1,
-        }
-    }
-    let mut parts = Vec::new();
-    if done > 0 {
-        parts.push(tr!(
-            "downloads-summary-done",
-            count = done,
-            size = downloads::bytes(size)
-        ));
-    }
-    if coming > 0 {
-        parts.push(tr!("downloads-summary-coming", count = coming));
-    }
-    if failed > 0 {
-        parts.push(tr!("downloads-summary-failed", count = failed));
-    }
-    parts.join(" · ")
 }
 
 /// Where a download stands, for the line under its title, and how far along its bar is.
@@ -206,151 +153,6 @@ fn status(state: &DownloadState, wifi: bool) -> (String, Option<f32>) {
         DownloadState::Done { size } => (downloads::bytes(*size), None),
         DownloadState::Failed(message) => (tr!("downloads-status-failed", message = message), None),
     }
-}
-
-/// The round buttons a download has, rightmost last: playing it once it's here, stopping,
-/// resuming a paused one, retrying or deleting it.
-fn buttons(state: &DownloadState) -> Vec<(MaterialIcon, String, RowAction)> {
-    match state {
-        DownloadState::Done { .. } => vec![
-            (ICON_PLAY_ARROW, tr!("downloads-action-play"), RowAction::Play),
-            (
-                ICON_DELETE.outlined(),
-                tr!("downloads-action-remove"),
-                RowAction::Offer(Offer::Remove),
-            ),
-        ],
-        DownloadState::Failed(_) => vec![
-            (
-                ICON_REFRESH,
-                tr!("downloads-action-retry"),
-                RowAction::Offer(Offer::Retry),
-            ),
-            (
-                ICON_CLOSE,
-                tr!("downloads-action-remove-queued"),
-                RowAction::Offer(Offer::Cancel),
-            ),
-        ],
-        DownloadState::Paused => vec![
-            (ICON_PLAY_ARROW, tr!("downloads-resume"), RowAction::Resume),
-            (
-                ICON_CLOSE,
-                tr!("downloads-action-cancel"),
-                RowAction::Offer(Offer::Cancel),
-            ),
-        ],
-        _ => vec![(
-            ICON_CLOSE,
-            tr!("downloads-action-cancel"),
-            RowAction::Offer(Offer::Cancel),
-        )],
-    }
-}
-
-/// How a row shows its download: where it stands, whether the queue waits for Wi-Fi, and the
-/// row's width.
-struct Shown<'a> {
-    state: &'a DownloadState,
-    wifi: bool,
-    width: f32,
-}
-
-/// One download as a sunk row.
-fn row(
-    ui: &mut Ui,
-    images: &mut crate::images::ImageCache,
-    item: &BaseItemDto,
-    poster: Option<&std::path::Path>,
-    shown: Shown,
-) -> Option<Asked> {
-    let Shown { state, wifi, width } = shown;
-    let tokens = theme::tokens_of(ui);
-    let title = playback::title(item);
-    let (rect, response) = ui.allocate_exact_size(vec2(width, ROW_H), Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &title));
-    let hovered = response.hovered();
-    ui.painter().rect_filled(
-        rect,
-        tokens.radius_control,
-        if hovered { tokens.inset_hover } else { tokens.inset },
-    );
-
-    let image_w = if item.kind == BaseItemKind::Episode {
-        IMAGE_H * 16. / 9.
-    } else {
-        IMAGE_H * 2. / 3.
-    };
-    let picture = Rect::from_min_size(rect.min + vec2(PAD, PAD), vec2(image_w, IMAGE_H));
-    // The poster saved with the download, which needs no server; the server's while it's on
-    // its way. Spoiler protection leaves an unwatched episode its placeholder: the saved file
-    // is the real thumbnail, so it isn't even loaded.
-    let saved = poster
-        .filter(|_| !crate::spoilers::hides(ui.ctx(), item))
-        .and_then(|path| images.get_file(path));
-    match saved {
-        Some(texture) => image::texture(ui, picture, &texture, tokens.radius_control),
-        None => {
-            let request = item.primary_image().map(|req| req.fill_width((2. * image_w) as u32));
-            image::show_item(ui, images, picture, request.as_ref(), item, tokens.radius_control);
-        }
-    }
-
-    let buttons = buttons(state);
-    let gap = if layout::touch(ui.ctx()) {
-        TOUCH_BUTTON_GAP
-    } else {
-        BUTTON_GAP
-    };
-    let buttons_w = buttons.len() as f32 * (BUTTON + gap);
-    let text_left = picture.right() + 12.;
-    let text_w = (rect.right() - PAD - buttons_w - 8. - text_left).max(0.);
-    let line = |text: String, size: &str, color| {
-        WidgetText::from(RichText::new(text).font(text::font(ui, size)).color(color)).into_galley(
-            ui,
-            Some(TextWrapMode::Truncate),
-            text_w,
-            egui::TextStyle::Body,
-        )
-    };
-    let (status, progress) = status(state, wifi);
-    let failed = matches!(state, DownloadState::Failed(_));
-    let heading = line(title.clone(), "base", tokens.ink);
-    let detail = line(status, "sm", if failed { tokens.danger } else { tokens.ink_muted });
-    let block_h = heading.size().y + 4. + detail.size().y + if progress.is_some() { 10. } else { 0. };
-    let mut y = rect.center().y - block_h / 2.;
-    ui.painter().galley(pos2(text_left, y), heading.clone(), tokens.ink);
-    y += heading.size().y + 4.;
-    ui.painter()
-        .galley(pos2(text_left, y), detail.clone(), tokens.ink_muted);
-    y += detail.size().y + 6.;
-    if let Some(done) = progress {
-        let track = Rect::from_min_size(pos2(text_left, y), vec2(text_w, 4.));
-        progress::paint(ui, track, done, tokens.surface_border, tokens.brand);
-    }
-
-    let mut asked = None;
-    let mut center = pos2(rect.right() - PAD - BUTTON / 2., rect.center().y);
-    for (icon, label, action) in buttons.into_iter().rev() {
-        let clicked = RoundButton::icon(icon, &label)
-            .size(BUTTON, BUTTON_ICON)
-            .tooltip(&label)
-            .show_at(ui, center, response.id.with(&label))
-            .clicked();
-        if clicked {
-            asked = Some(match action {
-                RowAction::Play => Asked::Play(item.clone()),
-                RowAction::Offer(offer) => Asked::Download(offer, item.clone()),
-                RowAction::Pause => Asked::Pause(item.clone()),
-                RowAction::Resume => Asked::Resume(item.clone()),
-            });
-        }
-        center.x -= BUTTON + gap;
-    }
-    if asked.is_none() && response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-        asked = Some(Asked::Open(item.clone()));
-    }
-    asked
 }
 
 /// Spotlight's rows: 96 tall, 8 apart, from 28 in from the window's sides so a poster lines up with
@@ -384,7 +186,7 @@ impl DownloadsPage {
                     left: 0,
                     right: 0,
                     top: 16,
-                    bottom: 24,
+                    bottom: (24. + layout::page_end(ui.ctx())) as i8,
                 })
                 .show(ui, |ui| {
                     // A wide window keeps the page in a column, so a row's name and its state
@@ -443,6 +245,68 @@ impl DownloadsPage {
                             }
                         });
                     });
+                });
+        });
+        backdrop::scroll_edge(ui, &area);
+        carry_out(asked, cx);
+    }
+
+    /// A phone's page: the title, what the downloads take and its bar, and a row each, all at the
+    /// page's 16 under the floating top row.
+    fn phone(&mut self, ui: &mut Ui, cx: &mut PageCx, entries: &[(BaseItemDto, DownloadState)]) {
+        self.note_transfers(entries);
+        let free = self.free_space(cx);
+        let wifi = cx.services.downloads.waiting_for_wifi();
+        let taken = taken(entries);
+        let tokens = theme::tokens_of(ui);
+        let side = layout::side(ui.ctx());
+        let mut asked = None;
+        let area = egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            // The top row's room, in the content so it scrolls away with the page.
+            ui.add_space(layout::bar_room(ui.ctx()));
+            egui::Frame::NONE
+                .inner_margin(egui::Margin {
+                    left: side as i8,
+                    right: side as i8,
+                    top: 8,
+                    bottom: (16. + layout::page_end(ui.ctx())) as i8,
+                })
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 3.;
+                    ui.label(label::page_title(ui, tr!("downloads-title")));
+                    if entries.is_empty() {
+                        ui.add_space(24.);
+                        return state::icon_message(ui, ICON_DOWNLOAD, &tr!("downloads-empty"));
+                    }
+                    ui.label(label::muted(ui, space_summary(entries.len(), taken, free)));
+                    ui.spacing_mut().item_spacing.y = 0.;
+                    if let Some(free) = free {
+                        ui.add_space(10.);
+                        let (track, _) =
+                            ui.allocate_exact_size(vec2(ui.available_width(), SPOT_TRACK_H), Sense::hover());
+                        let share = taken as f32 / (taken + free).max(1) as f32;
+                        // A sliver at least, so some space taken shows.
+                        let sliver = if taken > 0 { 6. / track.width().max(1.) } else { 0. };
+                        progress::paint(ui, track, share.max(sliver), tokens.surface_border, tokens.brand);
+                    }
+                    ui.add_space(22.);
+                    let width = ui.available_width();
+                    for (item, state) in entries {
+                        let poster = cx.services.downloads.primary_image_path(&item.id);
+                        let left = self.time_left(&item.id, state);
+                        let shown = SpotShown {
+                            state,
+                            wifi,
+                            left,
+                            width,
+                        };
+                        let images = &mut cx.services.images;
+                        if let Some(row_asked) = phone_row(ui, images, item, poster.as_deref(), shown) {
+                            asked = Some(row_asked);
+                        }
+                        ui.add_space(PHONE_ROW_GAP);
+                    }
                 });
         });
         backdrop::scroll_edge(ui, &area);
@@ -638,6 +502,30 @@ struct SpotShown<'a> {
     width: f32,
 }
 
+/// A row's picture in `rect`: the poster saved with the download, which needs no server, or the
+/// server's while it's on its way. Spoiler protection leaves an unwatched episode its placeholder:
+/// the saved file is the real thumbnail, so it isn't even loaded.
+fn row_picture(
+    ui: &mut Ui,
+    images: &mut crate::images::ImageCache,
+    item: &BaseItemDto,
+    poster: Option<&std::path::Path>,
+    rect: Rect,
+) {
+    let saved = poster
+        .filter(|_| !crate::spoilers::hides(ui.ctx(), item))
+        .and_then(|path| images.get_file(path));
+    match saved {
+        Some(texture) => image::texture(ui, rect, &texture, 6),
+        None => {
+            let request = item
+                .primary_image()
+                .map(|req| req.fill_width((2. * rect.width()) as u32));
+            image::show_item(ui, images, rect, request.as_ref(), item, 6);
+        }
+    }
+}
+
 /// One download as a surface row (radius `lg`, 96 tall): its picture, name, quality and size, and at
 /// the right where it stands.
 fn spotlight_row(
@@ -674,20 +562,7 @@ fn spotlight_row(
             SPOT_POSTER
         },
     );
-    // The poster saved with the download, which needs no server; the server's while it's on its
-    // way. Spoiler protection leaves an unwatched episode its placeholder.
-    let saved = poster
-        .filter(|_| !crate::spoilers::hides(ui.ctx(), item))
-        .and_then(|path| images.get_file(path));
-    match saved {
-        Some(texture) => image::texture(ui, picture, &texture, 6),
-        None => {
-            let request = item
-                .primary_image()
-                .map(|req| req.fill_width((2. * picture.width()) as u32));
-            image::show_item(ui, images, picture, request.as_ref(), item, 6);
-        }
-    }
+    row_picture(ui, images, item, poster, picture);
 
     // The buttons at the right end, then what the row says to their left.
     let actions = spotlight_actions(state);
@@ -794,29 +669,124 @@ fn spotlight_row(
     asked
 }
 
+/// One download as a phone's surface row (radius `lg`, 100 tall): its poster, name, quality and
+/// size, where it stands on a line under them, and its two round buttons at the right.
+fn phone_row(
+    ui: &mut Ui,
+    images: &mut crate::images::ImageCache,
+    item: &BaseItemDto,
+    poster: Option<&std::path::Path>,
+    shown: SpotShown,
+) -> Option<Asked> {
+    let SpotShown {
+        state,
+        wifi,
+        left,
+        width,
+    } = shown;
+    let tokens = theme::tokens_of(ui);
+    let title = playback::title(item);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, PHONE_ROW_H), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &title));
+    ui.painter().rect(
+        rect,
+        tokens.radius_lg,
+        tokens.surface,
+        egui::Stroke::new(1., tokens.surface_border),
+        egui::StrokeKind::Inside,
+    );
+    let picture = Rect::from_min_size(rect.min + vec2(PHONE_PAD, PHONE_PAD), SPOT_POSTER);
+    row_picture(ui, images, item, poster, picture);
+
+    // The buttons at the right end, then the words in what they leave.
+    let mut asked = None;
+    let mut center = pos2(rect.right() - PHONE_PAD - PHONE_BUTTON / 2., rect.center().y);
+    for (icon, name, action) in spotlight_actions(state).iter().rev() {
+        let clicked = RoundButton::icon(*icon, name)
+            .size(PHONE_BUTTON, BUTTON_ICON)
+            .framed()
+            .tooltip(name)
+            .show_at(ui, center, response.id.with(name))
+            .clicked();
+        if clicked && let Some(action) = action {
+            asked = Some(match action {
+                RowAction::Play => Asked::Play(item.clone()),
+                RowAction::Offer(offer) => Asked::Download(*offer, item.clone()),
+                RowAction::Pause => Asked::Pause(item.clone()),
+                RowAction::Resume => Asked::Resume(item.clone()),
+            });
+        }
+        center.x -= PHONE_BUTTON + PHONE_BUTTON_GAP;
+    }
+    let text_left = picture.right() + PHONE_TEXT_GAP;
+    let text_right = center.x + PHONE_BUTTON / 2. + PHONE_BUTTON_GAP - 12.;
+    let text_w = (text_right - text_left).max(0.);
+    let line = |text: String, size: &str, color| {
+        WidgetText::from(RichText::new(text).font(text::font(ui, size)).color(color)).into_galley(
+            ui,
+            Some(TextWrapMode::Truncate),
+            text_w,
+            egui::TextStyle::Body,
+        )
+    };
+    let [name_y, detail_y, state_y] = PHONE_LINES.map(|y| rect.top() + y);
+    let heading = line(title.clone(), "base", tokens.ink);
+    ui.painter().galley(pos2(text_left, name_y), heading, tokens.ink);
+    let detail = line(quality_and_size(item, state), "sm", tokens.ink_muted);
+    ui.painter().galley(pos2(text_left, detail_y), detail, tokens.ink_muted);
+
+    // Where it stands: a tick or a mark before a word, or the transfer's bar and how far along.
+    let marked = |ui: &Ui, icon: MaterialIcon, words: String, color| {
+        let galley = line(words, "sm", color);
+        let mid = state_y + galley.size().y / 2.;
+        round_button::glyph(ui, pos2(text_left + PHONE_MARK / 2., mid), icon, PHONE_MARK, color);
+        ui.painter()
+            .galley(pos2(text_left + PHONE_MARK + 6., state_y), galley, color);
+    };
+    match state {
+        DownloadState::Done { .. } => marked(ui, ICON_CHECK_CIRCLE, tr!("downloads-on-device"), tokens.success),
+        DownloadState::Failed(_) => marked(ui, ICON_ERROR, tr!("downloads-failed-short"), tokens.danger),
+        DownloadState::Downloading { done, total } => {
+            let share = total
+                .filter(|total| *total > 0)
+                .map(|total| (*done as f32 / total as f32).clamp(0., 1.));
+            let note = match (share, left) {
+                (Some(share), Some(left)) => tr!(
+                    "downloads-percent-left",
+                    percent = format!("{:.0}", share * 100.),
+                    time = left_text(left)
+                ),
+                (Some(share), None) => tr!("downloads-percent", percent = format!("{:.0}", share * 100.)),
+                (None, _) => tr!("downloads-status-so-far", done = downloads::bytes(*done)),
+            };
+            let note = line(note, "xs", tokens.ink_muted);
+            let mid = state_y + note.size().y / 2.;
+            let bar_w = (text_w - note.size().x - 8.).max(0.);
+            let bar = Rect::from_min_size(pos2(text_left, mid - 2.), vec2(bar_w, 4.));
+            progress::paint(ui, bar, share.unwrap_or(0.), tokens.surface_border, tokens.brand);
+            ui.painter()
+                .galley(pos2(text_right - note.size().x, state_y), note, tokens.ink_muted);
+        }
+        DownloadState::Queued | DownloadState::Paused => {
+            let words = line(status(state, wifi).0, "sm", tokens.ink_muted);
+            ui.painter().galley(pos2(text_left, state_y), words, tokens.ink_muted);
+        }
+    }
+
+    // Why it failed is the row's tooltip; the line only says it didn't finish.
+    let response = match state {
+        DownloadState::Failed(message) => response.on_hover_text(message),
+        _ => response,
+    };
+    if asked.is_none() && response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        asked = Some(Asked::Open(item.clone()));
+    }
+    asked
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn entry(state: DownloadState) -> (BaseItemDto, DownloadState) {
-        (BaseItemDto::default(), state)
-    }
-
-    #[test]
-    fn the_summary_counts_what_is_here_and_what_is_to_come() {
-        let entries = [
-            entry(DownloadState::Done { size: 4_000_000_000 }),
-            entry(DownloadState::Done { size: 300_000_000 }),
-            entry(DownloadState::Downloading {
-                done: 1,
-                total: Some(2),
-            }),
-            entry(DownloadState::Queued),
-            entry(DownloadState::Failed("No room.".to_owned())),
-        ];
-        assert_eq!(summary(&entries), "2 downloaded, 4.3 GB · 2 to come · 1 failed");
-        assert_eq!(summary(&entries[2..4]), "2 to come");
-    }
 
     #[test]
     fn a_transfer_shows_how_far_along_it_is() {

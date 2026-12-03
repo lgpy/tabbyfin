@@ -102,7 +102,7 @@ pub(super) fn hero(
 
 /// What the hero's meta line ends with: how many seasons the show has and its genres, the year
 /// being the item's own.
-fn meta_tail(shown: &BaseItemDto, data: &ItemData) -> String {
+pub(super) fn meta_tail(shown: &BaseItemDto, data: &ItemData) -> String {
     let mut parts = Vec::new();
     let seasons = data.seasons().len();
     if seasons > 0 {
@@ -158,7 +158,7 @@ pub(super) fn body(
     let season = seasons.iter().find(|season| season.id == open.id);
     if !seasons.is_empty() {
         let facts = match season {
-            Some(season) => facts(data, season, &episodes),
+            Some(season) => facts(data, season, &episodes, true),
             None => Facts {
                 name: &open.name,
                 line: String::new(),
@@ -268,9 +268,14 @@ pub(super) fn body(
     body
 }
 
-/// The open season's facts: the year its episodes are from, how many there are, what they run
-/// for together and what's left of them, and how far through it is.
-fn facts<'a>(data: &ItemData, season: &'a BaseItemDto, episodes: &Episodes<'_>) -> Facts<'a> {
+/// The open season's facts: the year its episodes are from, how many there are and what's left
+/// of them, how far through it is and, while `runtime` is set, what they run for together.
+pub(super) fn facts<'a>(
+    data: &ItemData,
+    season: &'a BaseItemDto,
+    episodes: &Episodes<'_>,
+    with_runtime: bool,
+) -> Facts<'a> {
     // Whether the season's episodes came back at all: an empty answer is the season's answer
     // (it has none), not a reason to fall back to the season DTO's counts, which can be stale.
     let answered = matches!(episodes, Episodes::Loaded(_));
@@ -294,7 +299,7 @@ fn facts<'a>(data: &ItemData, season: &'a BaseItemDto, episodes: &Episodes<'_>) 
                 .map(|n| n as usize)
         }),
     };
-    let runtime = match answered {
+    let total = match answered {
         true => {
             let total: i64 = loaded
                 .iter()
@@ -347,7 +352,7 @@ fn facts<'a>(data: &ItemData, season: &'a BaseItemDto, episodes: &Episodes<'_>) 
     if let Some(count) = count {
         parts.push(tr!("item-episode-count", count = count));
     }
-    if let Some(ticks) = runtime.filter(|ticks| ticks.0 > 0) {
+    if let Some(ticks) = total.filter(|ticks| ticks.0 > 0).filter(|_| with_runtime) {
         parts.push(runtime_text(ticks));
     }
     let mut watching = Vec::new();

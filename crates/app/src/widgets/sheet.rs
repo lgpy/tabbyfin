@@ -57,7 +57,41 @@ pub fn show<R>(
     title_inset: f32,
     content: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
-    show_pinned(ctx, id, title, pad, title_inset, |_| (), |ui, ()| content(ui))
+    show_with_title(
+        ctx,
+        id,
+        title,
+        None,
+        pad,
+        title_inset,
+        false,
+        |_| (),
+        |ui, ()| content(ui),
+    )
+}
+
+/// [`show`] with a `detail` at the title's right end, in `sm` `ink_muted` (the More sheet's
+/// "1995 · 2h 50m"). The title and the detail are what a finger pulls the sheet down by.
+pub fn show_detailed<R>(
+    ctx: &egui::Context,
+    id: Id,
+    title: Option<&str>,
+    detail: Option<&str>,
+    pad: f32,
+    title_inset: f32,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
+    show_with_title(
+        ctx,
+        id,
+        title,
+        detail,
+        pad,
+        title_inset,
+        true,
+        |_| (),
+        |ui, ()| content(ui),
+    )
 }
 
 /// [`show`] with `header` pinned under the title, `pad` in from the sides, and the contents
@@ -68,6 +102,21 @@ pub fn show_pinned<H, R>(
     title: Option<&str>,
     pad: f32,
     title_inset: f32,
+    header: impl FnOnce(&mut Ui) -> H,
+    content: impl FnOnce(&mut Ui, H) -> R,
+) -> Option<R> {
+    show_with_title(ctx, id, title, None, pad, title_inset, false, header, content)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn show_with_title<H, R>(
+    ctx: &egui::Context,
+    id: Id,
+    title: Option<&str>,
+    detail: Option<&str>,
+    pad: f32,
+    title_inset: f32,
+    full_size: bool,
     header: impl FnOnce(&mut Ui) -> H,
     content: impl FnOnce(&mut Ui, H) -> R,
 ) -> Option<R> {
@@ -127,17 +176,26 @@ pub fn show_pinned<H, R>(
             bottom: (inset + BOTTOM_PAD) as i8,
         });
     let lowered = height * (1. - t) + state.pulled;
-    let area = egui::Modal::default_area(area_id)
+    let mut area = egui::Modal::default_area(area_id)
         .anchor(Align2::CENTER_BOTTOM, vec2(0., lowered))
         .constrain_to(bounds)
         .constrain(false);
-    // The page dims as the sheet rises, and brightens again as it's pulled away.
+    if full_size {
+        // The first sizing pass would otherwise be egui's 400-point default, and a sheet's
+        // scroll area would fit itself (and scroll) to that, never growing to the room it has.
+        // Only the More sheet asks for this: the other sheets keep their own sizing.
+        area = area.default_size(vec2(width, bounds.height()));
+    }
+    // The page dims as the sheet rises, and brightens again as it's pulled away. Pure black, as
+    // the picked design has it: the theme's scrim is a plum (or almost clear in the dark theme),
+    // which over a light page reads as a wash rather than a dim.
     let pulled_share = if height > 0. {
         (state.pulled / height).clamp(0., 1.)
     } else {
         0.
     };
-    let backdrop = tokens.scrim.gamma_multiply(t * (1. - pulled_share));
+    let dim = if tokens.dark { 150 } else { 110 };
+    let backdrop = Color32::from_black_alpha(dim).gamma_multiply(t * (1. - pulled_share));
 
     let mut close = false;
     let mut dragging = false;
@@ -165,6 +223,15 @@ pub fn show_pinned<H, R>(
                         .color(tokens.ink)
                         .strong();
                     ui.add(egui::Label::new(title).truncate().selectable(false));
+                    if let Some(detail) = detail {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.add_space(title_inset);
+                            let detail = egui::RichText::new(detail)
+                                .font(text::font(ui, "sm"))
+                                .color(tokens.ink_muted);
+                            ui.add(egui::Label::new(detail).truncate().selectable(false));
+                        });
+                    }
                 });
                 ui.add_space(TITLE_GAP);
             }
@@ -209,7 +276,6 @@ pub fn show_pinned<H, R>(
                 })
                 .inner
         });
-
     // Short of closing, a pulled sheet eases back up.
     if !dragging && state.pulled > 0. && !close {
         state.pulled = if theme::animations(ctx) && state.pulled > 0.5 {

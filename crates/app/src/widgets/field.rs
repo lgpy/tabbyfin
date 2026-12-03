@@ -171,6 +171,23 @@ pub const SEARCH_INLINE: SearchLook = SearchLook {
     keeps_vertical: false,
 };
 
+/// A phone's search page field: 48 tall across the page, a 20-point magnifier, text in `base`,
+/// and the keys the page reads kept from egui, as Spotlight's field keeps them.
+pub const SEARCH_PHONE: SearchLook = SearchLook {
+    font: "base",
+    pad_y: 13,
+    glyph_x: 26.,
+    glyph_size: 20.,
+    left: 48,
+    right: 18,
+    right_clear: 48,
+    clear_size: 34.,
+    clear_icon: 19.,
+    clear_x: 26.,
+    keeps_tab: true,
+    keeps_vertical: true,
+};
+
 /// What [`search`] drew: the text edit's response, and whether the clear button was clicked, for
 /// the page to empty its text and take the keyboard.
 pub struct Searched {

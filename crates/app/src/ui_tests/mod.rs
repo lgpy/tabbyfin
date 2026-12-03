@@ -593,7 +593,6 @@ fn page_cx<'a>(ctx: &'a egui::Context, services: &'a mut Option<Services>, nav: 
         services: services.as_mut().expect("the services are made"),
         nav,
         render_state: None,
-        under_bar: None,
     }
 }
 
@@ -700,12 +699,11 @@ impl PageHarness {
         self.state().toasts()
     }
 
-    /// Types `text` into the top bar's search box over a page that searches itself
-    /// (`Page::own_search`), as the shell hands it on, and draws a frame.
+    /// Types `text` into a page that filters itself (Settings), as the page's own field would,
+    /// and draws a frame.
     pub fn search(&mut self, text: &str) {
         let page = self.harness.state_mut().page.as_mut().expect("the page is open");
-        assert!(page.own_search().is_some(), "the page searches itself");
-        page.set_own_search(text);
+        page.set_test_search(text);
         self.harness.step();
     }
 

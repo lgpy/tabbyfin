@@ -2,7 +2,7 @@
 //! `brand` while on, with a round knob that slides between the ends. Settings' flags are
 //! switches, and the playlist dialog's sharing is a [`row`].
 //!
-//! Each is one widget named to AccessKit as a switch with its state. [`switch`] is focusable
+//! Each is one widget named to AccessKit as a switch with its state. [`switch_sized`] is focusable
 //! (Space or Enter flips it, as egui's checkbox did) and takes `focus::ring` for the keyboard;
 //! a [`row`] can stay out of egui's focus for a view whose keys are its own (a dialog).
 
@@ -20,13 +20,8 @@ const KNOB_GAP: f32 = 3.;
 /// A [`row`]'s room above and below its label, and left of it and right of the track.
 const ROW_PADDING: Vec2 = vec2(12., 9.);
 
-/// A switch for `on`, called `name` for screen readers. Returns its response, `changed()` when a
-/// click or key flipped it.
-pub fn switch(ui: &mut Ui, on: &mut bool, name: &str) -> Response {
-    switch_sized(ui, on, name, SIZE)
-}
-
-/// [`switch`] with a track of another `size` (Spotlight's Settings rows draw 44 × 24).
+/// A switch for `on` with a track of `size` (Settings' rows draw 44 × 24), called `name` for
+/// screen readers. Returns its response, `changed()` when a click or key flipped it.
 pub fn switch_sized(ui: &mut Ui, on: &mut bool, name: &str, size: Vec2) -> Response {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let mut response = crate::layout::grow(ui, response, Sense::click());

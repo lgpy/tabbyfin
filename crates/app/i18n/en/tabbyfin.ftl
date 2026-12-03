@@ -49,7 +49,6 @@ library-filter-progress = Progress
 library-filter-rating = Rating
 library-filter-year = Year
 library-filter-resolution = Resolution
-library-filter-filters = Filters
 library-filter-clear = Clear filters
 library-filter-values = Genres and tags
 library-filter-order = Order
@@ -65,8 +64,6 @@ library-item-count = { $count ->
     [one] { $count } item
    *[other] { $count } items
     }
-library-values-chosen-items = { $chosen } chosen · { $items }
-library-values-chosen = { $chosen } chosen
 library-values-none-match = No genres or tags match “{ $search }”.
 library-values-genres = Genres
 library-values-tags = Tags
@@ -79,7 +76,6 @@ library-values-count = { $count ->
    *[other] { $count } filters
     }
 library-values-two = { $first }, { $second }
-library-done = Done
 library-clear = Clear
 search-title = Search
 search-type-to-search = Type in the search box to search.
@@ -145,6 +141,15 @@ item-from-start = From start
 item-add-to-playlist = Add to playlist…
 item-edit = Edit…
 item-delete-playlist = Delete playlist…
+item-sheet-mark-watched = Mark watched
+item-sheet-mark-unwatched = Mark unwatched
+item-sheet-add-favorite = Add to favorites
+item-sheet-remove-favorite = Remove from favorites
+item-sheet-add-to-playlist = Add to playlist
+item-sheet-search-subtitles = Search subtitles
+item-sheet-sync-subtitles = Sync subtitles
+item-sheet-edit-playlist = Edit playlist
+item-sheet-delete-playlist = Delete playlist
 item-version = Version
 item-version-number = Version { $number }
 item-nothing-to-play = Nothing here to play.
@@ -817,6 +822,7 @@ dialog-playlist-forbidden = This playlist belongs to someone else; it can't be c
 # The downloads page, and the platform's notice of the transfers (Android's notification).
 downloads-title = Downloads
 downloads-on-device = On this device
+downloads-failed-short = Couldn't finish
 downloads-delete = Delete
 downloads-pause = Pause
 downloads-resume = Resume
@@ -833,15 +839,6 @@ downloads-percent-left = { $percent }% · { $time }
 downloads-time-minutes = { $count } min
 downloads-time-seconds = { $count } s
 downloads-empty = Nothing downloaded yet. Download a movie or an episode from its page or its menu.
-downloads-summary-done = { $count ->
-    [one] { $count } downloaded, { $size }
-   *[other] { $count } downloaded, { $size }
-  }
-downloads-summary-coming = { $count } to come
-downloads-summary-failed = { $count ->
-    [one] { $count } failed
-   *[other] { $count } failed
-  }
 downloads-status-waiting-wifi = Waiting for Wi-Fi
 downloads-status-waiting = Waiting to download
 downloads-status-paused = Paused
@@ -849,7 +846,6 @@ downloads-status-progress = { $done } of { $total } · { $percent }%
 downloads-status-so-far = { $done } so far
 downloads-status-failed = Failed: { $message }
 downloads-action-play = Play
-downloads-action-remove = Remove download
 downloads-action-retry = Retry download
 downloads-action-remove-queued = Remove from downloads
 downloads-action-cancel = Cancel download
