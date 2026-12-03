@@ -374,9 +374,6 @@ pub struct Shell {
     /// How the bar's tabs fitted its last drawing: which libraries showed, and whether the rest
     /// collapsed into *More*. The keyboard's walk of the bar follows what was drawn.
     tab_fit: Option<TabFit>,
-    /// Whether the window was a phone's layout last frame (`layout::Size::Compact`): a window
-    /// turned over rebuilds the pages whose own layout the app picks as they open.
-    compact: Option<bool>,
 }
 
 /// Whether a bar that rides on the scroll is out of the way: the phone's bottom bar slides down
@@ -490,7 +487,6 @@ impl Shell {
             logo: load_logo(cx.ctx),
             hiding: HidingBar::default(),
             tab_fit: None,
-            compact: None,
             tab_turn: None,
             tab_entry: None,
         };
@@ -617,7 +613,6 @@ impl Shell {
             // and a page that scrolls under the bar draws its own edge (`backdrop::scroll_edge`).
             backdrop::fill_window(ui, theme::tokens_of(ui));
             let compact = layout::compact(ui.ctx());
-            self.follow_layout(compact, cx);
             // The panels' keys, read before anything of the page draws, so egui's focus pass
             // can't hand them to a button or a card behind them.
             self.syncplay_panel_keys(cx);
@@ -767,22 +762,6 @@ impl Shell {
         self.navigate(cx);
     }
 
-    /// Rebuilds the pages whose own layout the app picks as they open when the window turns from
-    /// a phone's to a desktop's or back: a person's page is a phone's library grid and a desktop's
-    /// Spotlight page, so the one on screen must be the layout the window now asks for. Their
-    /// state (a scroll position) goes with the page that had it; nothing else changes.
-    fn follow_layout(&mut self, compact: bool, cx: &mut PageCx) {
-        if self.compact == Some(compact) {
-            return;
-        }
-        self.compact = Some(compact);
-        for entry in &mut self.stack {
-            if matches!(entry.route, Route::Person { .. }) {
-                entry.page = views::open(entry.route.clone(), cx);
-            }
-        }
-    }
-
     /// Takes the bar's library views when they arrive: the tabs after Home, in the server's
     /// order. Without them (or if the request fails) the bar has Home and Favorites only.
     fn poll_views(&mut self, _cx: &mut PageCx) {
@@ -825,28 +804,45 @@ impl Shell {
     /// is its grid or a page opened from it, Favorites on Favorites. Nothing on Search, a person,
     /// Settings or Downloads.
     fn open_tab(&self) -> Option<Route> {
+        self.tab_under(false)
+    }
+
+    /// The dock's open tab: [`Self::open_tab`], except that a person's page keeps the tab it was
+    /// opened under, as an item's does (a phone's picked design), where the desktop bar's has
+    /// none open.
+    fn dock_tab(&self) -> Option<Route> {
+        self.tab_under(true)
+    }
+
+    /// The open tab, with `people` counting a person's page as one opened from the page below it.
+    fn tab_under(&self, people: bool) -> Option<Route> {
+        let opened =
+            |route: &Route| matches!(route, Route::Item { .. }) || people && matches!(route, Route::Person { .. });
         let top = &self.stack.last().expect("the page stack is never empty").route;
         match top {
             Route::Home => Some(Route::Home),
             Route::Favorites | Route::FavoritesOf(_) => Some(Route::Favorites),
             Route::Library { .. } => Some(top.clone()),
             // From a library's, Favorites' or Home's cards, that tab (or Home's) stays open; from
-            // the results or a person, none does: the page below the item's own chain of item
-            // pages (a series, a season, an episode) is what opened it.
-            Route::Item { .. } => self
+            // the results (or a person, on the desktop), none does: the page below the item's own
+            // chain of item pages (a series, a season, an episode) is what opened it.
+            route if opened(route) => self
                 .stack
                 .iter()
                 .rev()
                 .skip(1)
-                .find(|entry| !matches!(entry.route, Route::Item { .. }))
+                .find(|entry| !opened(&entry.route))
                 .and_then(|entry| match &entry.route {
                     Route::Library { .. } | Route::Favorites | Route::Home => Some(entry.route.clone()),
                     Route::FavoritesOf(_) => Some(Route::Favorites),
                     _ => None,
                 }),
-            Route::Search | Route::Person { .. } | Route::Settings | Route::SettingsSection(_) | Route::Downloads => {
-                None
-            }
+            Route::Item { .. }
+            | Route::Search
+            | Route::Person { .. }
+            | Route::Settings
+            | Route::SettingsSection(_)
+            | Route::Downloads => None,
         }
     }
 
@@ -1946,7 +1942,7 @@ impl Shell {
             ),
             vec2(window.width() - 2. * PHONE_DOCK_SIDE, layout::PHONE_DOCK_H),
         );
-        let open = self.open_tab();
+        let open = self.dock_tab();
         let open_index = open
             .as_ref()
             .and_then(|open| tabs.iter().position(|(_, route)| same_tab(open, route)));

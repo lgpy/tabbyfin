@@ -124,12 +124,7 @@ pub fn open(route: Route, cx: &mut PageCx) -> Box<dyn Page> {
             let marks_seen = cx.services.refused_marks.sequence();
             Box::new(item::ItemPage::new(id, name, marks_seen))
         }
-        Route::Person { id, name } => match crate::layout::compact(cx.ctx) {
-            // A phone shows what a person is in as the library grid it always did; Spotlight's
-            // person page (portrait, biography) is the desktop's.
-            true => Box::new(library::LibraryPage::new(cx, library::Source::Person { id }, name)),
-            false => Box::new(person::PersonPage::new(id, name)),
-        },
+        Route::Person { id, name, from } => Box::new(person::PersonPage::new(id, name, from)),
         Route::Search => Box::new(search::SearchPage::default()),
         Route::Favorites => Box::new(favorites::FavoritesPage::default()),
         Route::FavoritesOf(kind) => Box::new(library::LibraryPage::new(

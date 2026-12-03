@@ -1172,10 +1172,7 @@ impl Browse for SearchPage {
             Block::Results(kind) => {
                 let route = self.cards_of(kind).get(position.index).map(|item| {
                     if item.kind == BaseItemKind::Person {
-                        Route::Person {
-                            id: item.id.clone(),
-                            name: item.name.clone(),
-                        }
+                        Route::person(&item.id, &item.name, None)
                     } else {
                         Route::for_item(item)
                     }
@@ -1221,10 +1218,7 @@ impl Asked {
         prefetch: &mut crate::views::item::prefetch::Prefetch,
     ) {
         let route = if item.kind == BaseItemKind::Person {
-            Route::Person {
-                id: item.id.clone(),
-                name: item.name.clone(),
-            }
+            Route::person(&item.id, &item.name, None)
         } else {
             Route::for_item(item)
         };

@@ -3,6 +3,8 @@
 //!
 //! No frame at rest; under the pointer an `inset_hover` circle comes up behind it and the icon
 //! goes from `ink_muted` to `ink`. A toggle that is on keeps the circle with its icon in `brand`.
+//! A [`RoundButton::framed`] one shows its circle at rest too, `inset` with a `surface_border`
+//! line, its icon in `ink`: on a phone, where there is no pointer to bring it up.
 //! Over the video the caller gives its own colours ([`RoundButton::colours`]).
 
 use egui::accesskit::Role;
@@ -49,6 +51,8 @@ pub struct RoundButton<'a> {
     ringed: bool,
     enabled: bool,
     focus: Focus,
+    /// The circle shows at rest too.
+    framed: bool,
 }
 
 impl<'a> RoundButton<'a> {
@@ -75,7 +79,15 @@ impl<'a> RoundButton<'a> {
             ringed: false,
             enabled: true,
             focus: Focus::Tab,
+            framed: false,
         }
+    }
+
+    /// The circle at rest too, `inset` with a `surface_border` line, and the icon in `ink`: a
+    /// phone's buttons in a row (Downloads'), which no pointer hovers.
+    pub fn framed(mut self) -> Self {
+        self.framed = true;
+        self
     }
 
     /// The button's diameter and its icon's size.
@@ -170,7 +182,10 @@ impl<'a> RoundButton<'a> {
         // Held down by the pointer, the button sinks a little (`motion::sink`).
         let from = motion::shapes_from(ui);
         let painter = ui.painter();
-        if hovered || on {
+        if self.framed && !(hovered || on) {
+            let stroke = egui::Stroke::new(1., tokens.surface_border);
+            painter.circle(rect.center(), self.size / 2. - 0.5, tokens.inset, stroke);
+        } else if hovered || on {
             painter.circle_filled(rect.center(), self.size / 2., colours.circle);
         }
         // The focus by id, not `Response::has_focus`, which is false while the window lacks the
@@ -182,7 +197,7 @@ impl<'a> RoundButton<'a> {
                     colours.ink.gamma_multiply(0.45)
                 } else if on {
                     colours.on
-                } else if hovered {
+                } else if hovered || self.framed {
                     colours.ink_hover
                 } else {
                     colours.ink

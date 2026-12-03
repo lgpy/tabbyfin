@@ -822,6 +822,7 @@ dialog-playlist-forbidden = This playlist belongs to someone else; it can't be c
 # The downloads page, and the platform's notice of the transfers (Android's notification).
 downloads-title = Downloads
 downloads-on-device = On this device
+downloads-failed-short = Couldn't finish
 downloads-delete = Delete
 downloads-pause = Pause
 downloads-resume = Resume
@@ -838,15 +839,6 @@ downloads-percent-left = { $percent }% · { $time }
 downloads-time-minutes = { $count } min
 downloads-time-seconds = { $count } s
 downloads-empty = Nothing downloaded yet. Download a movie or an episode from its page or its menu.
-downloads-summary-done = { $count ->
-    [one] { $count } downloaded, { $size }
-   *[other] { $count } downloaded, { $size }
-  }
-downloads-summary-coming = { $count } to come
-downloads-summary-failed = { $count ->
-    [one] { $count } failed
-   *[other] { $count } failed
-  }
 downloads-status-waiting-wifi = Waiting for Wi-Fi
 downloads-status-waiting = Waiting to download
 downloads-status-paused = Paused
@@ -854,7 +846,6 @@ downloads-status-progress = { $done } of { $total } · { $percent }%
 downloads-status-so-far = { $done } so far
 downloads-status-failed = Failed: { $message }
 downloads-action-play = Play
-downloads-action-remove = Remove download
 downloads-action-retry = Retry download
 downloads-action-remove-queued = Remove from downloads
 downloads-action-cancel = Cancel download

@@ -481,7 +481,7 @@ impl<'a> Hero<'a> {
             painter.extend(old);
             ctx.request_repaint();
         }
-        ui.painter().extend(phone_veils(ui, band));
+        ui.painter().extend(phone_veils(ui, band, PHONE_FADE));
         ui.allocate_exact_size(vec2(width, PHONE_BAND_H), Sense::hover());
         let (words_alpha, lift) = match turning {
             Some((_, since)) => {
@@ -727,6 +727,28 @@ pub fn picture(ui: &Ui, images: &mut ImageCache, rect: Rect, item: &BaseItemDto,
     shapes
 }
 
+/// A phone's band of `item`'s backdrop (or its parent's, for an episode) across `rect`, at the
+/// page's colour at `wash` opacity all over (a person's page washes a film of theirs down, so it
+/// reads as a backdrop rather than the film), then the wash under the floating top row and the
+/// fade into the page over its bottom `fade` points.
+pub fn phone_picture(
+    ui: &Ui,
+    images: &mut ImageCache,
+    rect: Rect,
+    item: &BaseItemDto,
+    wash: f32,
+    fade: f32,
+) -> Vec<egui::Shape> {
+    let mut shapes = backdrop_of(ui, images, rect, item, None);
+    if wash > 0. {
+        let tokens = theme::tokens_of(ui);
+        let colour = backdrop::color_at(ui.ctx().viewport_rect(), rect.center().y, tokens).gamma_multiply(wash);
+        shapes.push(egui::Shape::rect_filled(rect, 0, colour));
+    }
+    shapes.extend(phone_veils(ui, rect, fade));
+    shapes
+}
+
 /// `item`'s backdrop (or its parent's, for an episode) covering `rect`, without the veils. `art`
 /// is the picture where the page has one of its own (an episode's still) rather than the item's
 /// backdrop.
@@ -742,8 +764,9 @@ fn backdrop_of(
 }
 
 /// What goes over a phone hero's backdrop: the wash under the floating top row, and the fade
-/// into the page at its bottom. No left veil: the words sit under the picture, not on it.
-fn phone_veils(ui: &Ui, band: Rect) -> [egui::Shape; 2] {
+/// into the page over its bottom `fade` points. No left veil: the words sit under the picture,
+/// not on it.
+fn phone_veils(ui: &Ui, band: Rect, fade: f32) -> [egui::Shape; 2] {
     let tokens = theme::tokens_of(ui);
     let window = ui.ctx().viewport_rect();
     [
@@ -755,7 +778,7 @@ fn phone_veils(ui: &Ui, band: Rect) -> [egui::Shape; 2] {
             tokens,
         ),
         backdrop::fade_into(
-            Rect::from_min_max(pos2(band.left(), band.bottom() - PHONE_FADE), band.max),
+            Rect::from_min_max(pos2(band.left(), band.bottom() - fade), band.max),
             window,
             0.,
             tokens,

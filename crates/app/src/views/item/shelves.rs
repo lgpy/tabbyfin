@@ -91,10 +91,7 @@ pub(super) fn people_shelf(
                     response.scroll_to_me(None);
                 }
                 if response.clicked() {
-                    asked.open = Some(Route::Person {
-                        id: person.id.clone(),
-                        name: person.name.clone(),
-                    });
+                    asked.open = Some(Route::person(&person.id, &person.name, Some(&data.item)));
                 }
             }
         },

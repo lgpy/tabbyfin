@@ -55,7 +55,7 @@ The desktop's downloads (`docs/PLAN.md`, *Downloads*) with what a phone adds:
 - **What waits for the app in front:** toasts, saving the queue, and an offline session's retry of the server (`App::tick_reconnect`) run on frames, so they happen when the app is opened again; the transfers don't wait for them.
 - **Storage:** the app's external files dir, which the Settings section shows.
 - **Playing:** Media3 reads the `file://` URL and the external subtitles' files through a `DefaultDataSource` (`Media3Bridge`), mpv as it does on the desktop.
-- **Touch:** the Downloads page's round buttons sit 48 points apart with touch, so each answers its own 48-point target.
+- **Touch:** the Downloads page's round buttons (40 across on a phone) sit a 48-point target apart with touch, so each answers its own.
 
 ## What the desktop code assumes
 

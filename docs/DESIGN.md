@@ -147,24 +147,7 @@ backdrop (gradient over the window)
 
 The restoring screen is the same backdrop and glow with only the mascot, so a launch that does need the form doesn't flash.
 
-On a phone, Settings is the full-page template (the desktop's is under *Spotlight*): the panels are the page's sections rather than one form, so the column is left-aligned and the surfaces stack.
-
-```
-backdrop (no glow)
-  menu column (no line beside it)
-    search field (icon inside, clear button at the right while it has text)
-    overline per store, then its sections: inset_hover pill on hover, focus and the open one,
-      which also gets list_row::open_bar and a brand icon
-    stores in order: This device, Integrations, Jellyfin server
-  section column (760 wide at most, centred in what's left)
-    store banner on the backdrop: icon, lg title, muted line (and the server's saving status)
-    surface per section, 24 apart, 24 padding (a lone panel's 28 is too roomy stacked)
-      xl title in ink + pill::icon_tag (the store's icon and name), left-aligned,
-        centred on each other
-      rows: base label in ink with its control at the right (select, switch, quiet button),
-        sm muted description, xs monospace key; a row too narrow for both (a phone's column, a
-        small tablet's) puts the control under the text, at the right
-```
+Settings is Spotlight's on the desktop and a tablet (below), and a list of its sections on a phone (under the phone's frame). A row too narrow for its control beside the words (a small tablet's column) puts the control under the text, at the right.
 
 Integrations holds optional server plugins: their availability, access, setup and the preferences that change what each one does (LAPSE's auto-select and delay-reset switches in Subtitle sync; Intro Skipper's skip actions in Intro Skipper, which save to the device config like any This device row). A plugin's row is its state and, at the right, compact round buttons: the refresh that asks the server again and, for Intro Skipper, *Open Jellyfin*; the row saves nothing, so its tooltips name the actions rather than a config key.
 
@@ -206,8 +189,8 @@ dock (8 above the gesture bar, 24 in from each side, 60 tall, radius 30)
                              name, the others an icon only in ink_muted, sharing the width.
                              Libraries that don't fit fold into a More tab before
                              Favorites, which opens a menu of them. A pushed page keeps its
-                             tab open (an item from Movies → Movies); Search, a person,
-                             Settings and Downloads open none
+                             tab open (an item from Movies → Movies, and a person from its
+                             cast); Search, Settings and Downloads open none
   both the dock and the top row slide away while the page scrolls down (0.2 s, cubic out;
   the row up, the dock down) and come back as it scrolls up or reaches its top; the soft
   keyboard hides the dock
@@ -215,7 +198,7 @@ dock (8 above the gesture bar, 24 in from each side, 60 tall, radius 30)
 
 Pages keep 16 from the sides there (`layout::side`), and room at their end so the last row clears the dock; a page that isn't headed by a picture keeps the top row's 56 at the top of its own scroll content (`layout::bar_room`), so it goes away with the page. On Home and an item's page the picture runs up behind the top row, which darkens the top 110 (`backdrop::wash`).
 
-Home leaves out *My Media* there, as the libraries are the dock's tabs. Settings is a list of its sections instead of the menu and column: a search field at the top (44 tall, radius 22, the search icon in it and a clear button while it has text), then a heading per store (`overline`), then one surface of rows, each its icon in `brand`, its title in `ink` at `base` over a `sm` muted line of what it has, and a chevron in `ink_muted`, at least 64 tall with an inset hairline between them and `inset_hover` while pressed. A row opens its section on a page of its own, titled with its name.
+Home leaves out *My Media* there, as the libraries are the dock's tabs.
 
 The pages keep 16 from the sides there (`layout::side`); the item page and the player have their own layouts there (below). Touch targets are 48 at least: lists draw their rows that tall, and smaller controls keep their size and sense 48 round their centre.
 
@@ -416,6 +399,67 @@ a shelf per kind           — its title (xl, ink) with See all (sm, brand) at t
 ```
 
 On desktop and tablet the library's pills are the top of its scroll too, wrapping rather than scrolling.
+
+A person on a phone (`views/person.rs`) is the desktop's page at the phone's size, headed by the film it was opened from:
+
+```
+band 220 tall              — the film or show whose cast the person was opened from (its series
+                             for an episode; from Search, the first of their works with a
+                             picture), cropped to cover, the page colour @ 55 % over it,
+                             backdrop::wash over the top 110 and fading into the page over its
+                             bottom 110 (hero::phone_picture)
+portrait 110 × 165         — radius lg, a soft shadow (0 × 6, blur 20), overlapping the band's
+                             bottom by 110 at the page's 16; their initials on their pastel
+                             without one
+beside it, 64 down         — the name at 26 (two lines, then …), 6 under it "Actor · Born 17
+                             August 1943 in New York, USA" (sm muted, three lines)
+biography                  — base, 20 under the portrait, five lines, then More (sm brand)
+In your library · n        — a sideways shelf of posters 112 wide, 10 apart, three across
+```
+
+Downloads on a phone (`views/downloads.rs`) is the desktop's at the phone's size, each row's state on a line of its own:
+
+```
+title                      — Downloads at 34, "4 items · 9.6 GB on this device · 212 GB free"
+                             (sm muted) and the 6-tall bar of the space they take
+a row each, 12 apart       — surface, surface_border outline, radius lg, 100 tall: poster 51 × 76
+                             (radius 6) at 12 in; the name (base) 14 down, the quality and
+                             size (sm muted) at 38, and at 62 where it stands: On this device
+                             in success with a tick (16), the transfer's bar (4 tall) with
+                             "45% · 2 min" (xs muted) at its right, Paused or Waiting (sm
+                             muted), or Couldn't finish in danger with a mark (16), the reason
+                             in the row's tooltip
+buttons                    — two round buttons 40/20 at the right, framed (inset with a
+                             surface_border line, the icon in ink), a finger's 48 apart: Play
+                             and Delete, Pause (Resume once paused) and Cancel, or Retry and
+                             Remove
+```
+
+Settings on a phone (`views/settings.rs`) is a list of its sections, each opening on a page of its own with Back in the top row:
+
+```
+the list
+  title                    — Settings at 34, 16 above the field
+  search field             — 44 tall, radius 22, the search icon in it and a clear button
+                             while it has text; typing replaces the list with what it finds,
+                             as section pages one after another
+  per store                — its overline (xs muted), then its sections as rows 48 tall: icon
+                             20 in brand at 12 in, the name (base, ink) from 42, a chevron in
+                             ink_muted at the right, a hairline from the name's edge between
+                             rows; inset_hover while pressed. Stores in order: This device,
+                             Integrations, Jellyfin server
+a section's page
+  heading                  — the desktop's: an inset_hover disc 40 with the icon in brand, the
+                             name at 2xl and the store as a pill, the store's line under it on a
+                             store's first section; 20 under it the rows
+  rows                     — straight on the backdrop, a hairline under each, 14 above and below
+                             the words: the name (base) with its control at the right, level
+                             with the name (a pill select 36 tall, at most 180 wide, or a switch
+                             44 × 24, with the undo button left of it), the description (sm
+                             muted) wrapped under the name clear of a 150 column for the
+                             control. A wider control (a plugin's status and buttons, the track
+                             picker) goes on a line of its own under the words, at the right
+```
 
 ## Spotlight: the desktop layout
 

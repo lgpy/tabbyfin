@@ -22,10 +22,13 @@ pub enum Route {
         id: String,
         name: String,
     },
-    /// A person's movies and shows.
+    /// A person's page: their portrait, biography and what of theirs is in the library.
     Person {
         id: String,
         name: String,
+        /// The film or show the person was opened from (its cast), whose picture heads a phone's
+        /// page; `None` from Search, where one of their own works stands in.
+        from: Option<String>,
     },
     Search,
     /// What the user marked favorite, the desktop bar's last tab.
@@ -40,6 +43,20 @@ pub enum Route {
 }
 
 impl Route {
+    /// A person's page opened from `from`'s cast: an episode's or a season's person is headed by
+    /// their show, so `from` is the series there.
+    pub fn person(id: &str, name: &str, from: Option<&BaseItemDto>) -> Self {
+        let from = from.map(|item| match item.kind {
+            BaseItemKind::Episode | BaseItemKind::Season => item.series_id.clone().unwrap_or_else(|| item.id.clone()),
+            _ => item.id.clone(),
+        });
+        Route::Person {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            from,
+        }
+    }
+
     pub fn for_item(item: &BaseItemDto) -> Self {
         match item.kind {
             BaseItemKind::CollectionFolder | BaseItemKind::UserView | BaseItemKind::Folder => Route::Library {

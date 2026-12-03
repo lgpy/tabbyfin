@@ -240,6 +240,7 @@ fn the_cast_are_round_faces_that_open_their_person() {
         [NavRequest::Push(Route::Person {
             id: "95a1149311cb37cc7d064729e0f0af1c".to_owned(),
             name: "Ada Lovelace".to_owned(),
+            from: Some(MOVIE.to_owned()),
         })]
     );
 }

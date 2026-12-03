@@ -355,11 +355,11 @@ fn mockup_fields_controls() {
                 states(ui, "toggle::switch", |ui| {
                     shown(ui, "", |ui| {
                         let mut off = state.on;
-                        toggle::switch(ui, &mut off, "Autoplay");
+                        toggle::switch_sized(ui, &mut off, "Autoplay", toggle::SIZE);
                     });
                     shown(ui, "on", |ui| {
                         let mut on = true;
-                        toggle::switch(ui, &mut on, "Autoplay");
+                        toggle::switch_sized(ui, &mut on, "Autoplay", toggle::SIZE);
                     });
                 });
                 states(ui, "focus::ring", |ui| {

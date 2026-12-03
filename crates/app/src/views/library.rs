@@ -232,9 +232,6 @@ pub enum Source {
     /// What the user marked favorite of one kind (Favorites' *See all*): the same grid, sorted and
     /// filtered by progress, with no genres or years to offer.
     Favorites { kind: BaseItemKind },
-    /// What a person is in, newest first: a phone opens this grid for a person, as it did before
-    /// Spotlight's person page (which lives on the desktop).
-    Person { id: String },
 }
 
 /// Where the genre, year and resolution filters apply: movie and show libraries, whose items
@@ -397,15 +394,6 @@ impl LibraryPage {
                     None,
                     false,
                 )
-            }
-            Source::Person { id } => {
-                let query = ItemsQuery {
-                    person_ids: vec![id],
-                    include_item_types: vec![BaseItemKind::Movie, BaseItemKind::Series],
-                    recursive: true,
-                    ..Default::default()
-                };
-                ("person".to_owned(), query, None, false)
             }
         };
         // What the page lists whatever the progress filter says.

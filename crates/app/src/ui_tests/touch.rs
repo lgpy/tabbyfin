@@ -1,7 +1,7 @@
 //! The phone's layout (`layout::Size::Compact`), driven headless with touch turned on for the
-//! harness's context: the shell's bars, Settings' sections, the library's pills and grid, Search
-//! with its field in the top row, Favorites' shelves, the item page's stacked header, and a long
-//! press opening a card's menu.
+//! harness's context: the shell's bars, Settings' sections and their pages, the library's pills
+//! and grid, Search with its field in the top row, Favorites' shelves, the item page's stacked
+//! header, a person's page, Downloads' rows, and a long press opening a card's menu.
 
 use egui::accesskit::{Role, Toggled};
 use egui::{Event, MouseWheelSource, MouseWheelUnit, Pos2, TouchDeviceId, TouchId, TouchPhase, vec2};
@@ -911,25 +911,48 @@ fn a_phones_long_account_menu_filters_by_name() {
     );
 }
 
-/// A person on a phone opens what it always did: the library grid of their works, not Spotlight's
-/// person page.
+/// A person on a phone opens Spotlight's person page, headed by the film it was opened from
+/// rather than the first of their works with a picture.
 #[test]
-fn a_phones_person_opens_the_library_grid() {
+fn a_phones_person_is_headed_by_the_film_it_was_opened_from() {
     let _config = ConfigDir::new("touch-person");
-    let server = home_server();
-    let mut ui = PageHarness::compact(PHONE, session(&server), |cx| {
-        crate::views::open(
-            Route::Person {
-                id: "person-1".into(),
-                name: "Pat Person".into(),
-            },
-            cx,
-        )
+    let server = FixtureServer::start();
+    let person = "390da78b6dc3e04b14278f448a6be5ac";
+    server.json_value(
+        "GET",
+        "/Items/390da78b6dc3e04b14278f448a6be5ac",
+        &serde_json::json!({
+            "Id": person,
+            "Name": "Robert De Niro",
+            "Type": "Person",
+            "PremiereDate": "1943-08-17T00:00:00.0000000Z",
+            "Overview": "One of the greatest actors of all time.",
+        }),
+    );
+    // Both films have a picture: the first would head the page without a `from`.
+    let mut works: serde_json::Value = crate::ui_tests::fixture_json("items_movies");
+    works["Items"][0]["BackdropImageTags"] = serde_json::json!(["tag"]);
+    let (first, opened_from) = (
+        works["Items"][0]["Id"].as_str().expect("an id").to_owned(),
+        works["Items"][1]["Id"].as_str().expect("an id").to_owned(),
+    );
+    server.json_value("GET", "/Items", &works);
+    let route = Route::Person {
+        id: person.into(),
+        name: "Robert De Niro".into(),
+        from: Some(opened_from.clone()),
+    };
+    let mut ui = phone_page(&server, route);
+    ui.step_until("the page", |harness| {
+        harness.query_by_label_contains("Actor ·").is_some() && harness.query_by_label("In your library · 2").is_some()
     });
-    ui.step_until("the grid", |harness| harness.query_by_label("2 items").is_some());
-    assert!(
-        ui.harness().query_by_label_contains("Actor ·").is_none(),
-        "no portrait and biography"
+    ui.step_until("the band's picture", |_| {
+        server.requests("GET", &format!("/Items/{opened_from}/Images/Backdrop")) > 0
+    });
+    assert_eq!(
+        server.requests("GET", &format!("/Items/{first}/Images/Backdrop")),
+        0,
+        "the first film with a picture doesn't head the page"
     );
 }
 
@@ -1944,4 +1967,84 @@ fn a_phones_chapters_sheet_seeks() {
         harness.query_by_label_contains("Night boat").is_none(),
         "the sheet closed"
     );
+}
+
+/// A phone's Downloads page over one download in `state`.
+fn phone_downloads(server: &FixtureServer, state: crate::downloads::DownloadState) -> PageHarness {
+    let mut ui = PageHarness::compact(PHONE, session(server), move |cx| {
+        let item = jellyfin::models::BaseItemDto {
+            id: "one".to_owned(),
+            name: "Heat".to_owned(),
+            kind: BaseItemKind::Movie,
+            ..Default::default()
+        };
+        cx.services.downloads.seed(item, state);
+        crate::views::open(Route::Downloads, cx)
+    });
+    ui.step();
+    ui
+}
+
+/// A phone's Downloads row has the two round buttons its state offers, and each does what it
+/// says: Play and Delete for a finished download, Pause and Cancel for one on its way, Resume and
+/// Cancel for a paused one, Retry and Remove for one that failed.
+#[test]
+fn a_phones_download_rows_offer_what_their_state_allows() {
+    use crate::downloads::DownloadState;
+
+    let server = FixtureServer::start();
+    let going = DownloadState::Downloading {
+        done: 1_000,
+        total: Some(4_000),
+    };
+    let failed = DownloadState::Failed("No room.".to_owned());
+    let cases = [
+        (DownloadState::Done { size: 3_100 }, "Delete", None),
+        (going.clone(), "Pause", Some(DownloadState::Paused)),
+        (going, "Cancel download", None),
+        (DownloadState::Paused, "Resume", Some(DownloadState::Queued)),
+        (DownloadState::Paused, "Cancel download", None),
+        (failed.clone(), "Retry download", Some(DownloadState::Queued)),
+        (failed, "Remove from downloads", None),
+    ];
+    // Each case in a config of its own: the downloads it seeds are saved there.
+    for (index, (state, button, after)) in cases.into_iter().enumerate() {
+        let _config = config_dir(&format!("touch-downloads-{index}"));
+        let mut ui = phone_downloads(&server, state.clone());
+        assert_eq!(
+            ui.harness().query_all_by_role(Role::Button).count(),
+            3,
+            "{state:?}: the row and its two buttons"
+        );
+        ui.harness().get_by_role_and_label(Role::Button, button).click();
+        ui.step();
+        assert_eq!(ui.services().downloads.state("one"), after, "{button} on {state:?}");
+    }
+
+    // Play starts the finished download's item.
+    let _config = config_dir("touch-downloads-play");
+    let mut ui = phone_downloads(&server, DownloadState::Done { size: 3_100 });
+    ui.harness().get_by_role_and_label(Role::Button, "Play").click();
+    for _ in 0..10 {
+        ui.step();
+    }
+    assert_eq!(ui.services().last_started_for_test().0.as_deref(), Some("one"));
+}
+
+/// A setting changed on a phone's section page saves to the config, as the desktop's does.
+#[test]
+fn a_phones_settings_section_saves_a_change() {
+    let _config = config_dir("touch-settings-save");
+    let server = FixtureServer::start();
+    let mut ui = phone_page(
+        &server,
+        Route::SettingsSection(crate::views::settings::Section::Appearance),
+    );
+    ui.step_until("the Appearance page", |harness| {
+        harness.query_by_role_and_label(Role::Switch, "Animations").is_some()
+    });
+    assert_eq!(Config::load().animations, None, "animations follow the default");
+    ui.harness().get_by_role_and_label(Role::Switch, "Animations").click();
+    ui.step();
+    assert_eq!(Config::load().animations, Some(false), "the switch saved its change");
 }

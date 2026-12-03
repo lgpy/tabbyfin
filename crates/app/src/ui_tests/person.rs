@@ -33,6 +33,7 @@ fn person_page(server: &FixtureServer) -> PageHarness {
             Route::Person {
                 id: PERSON.to_owned(),
                 name: "Robert De Niro".to_owned(),
+                from: None,
             },
             cx,
         )
@@ -132,6 +133,7 @@ fn a_persons_long_name_stays_beside_the_portrait() {
             Route::Person {
                 id: PERSON.to_owned(),
                 name: long.to_owned(),
+                from: None,
             },
             cx,
         )

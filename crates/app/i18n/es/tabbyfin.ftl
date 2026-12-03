@@ -823,6 +823,7 @@ dialog-playlist-forbidden = Esta lista es de otra persona; no se puede cambiar.
 # Las descargas, y el aviso que la plataforma muestra de ellas (la notificación de Android).
 downloads-title = Descargas
 downloads-on-device = En este dispositivo
+downloads-failed-short = No se pudo terminar
 downloads-delete = Eliminar
 downloads-pause = Pausar
 downloads-resume = Reanudar
@@ -839,15 +840,6 @@ downloads-percent-left = { $percent }% · { $time }
 downloads-time-minutes = { $count } min
 downloads-time-seconds = { $count } s
 downloads-empty = Aún no hay nada descargado. Descarga una película o un episodio desde su página o su menú.
-downloads-summary-done = { $count ->
-    [one] { $count } descargado, { $size }
-   *[other] { $count } descargados, { $size }
-  }
-downloads-summary-coming = { $count } por descargar
-downloads-summary-failed = { $count ->
-    [one] { $count } con error
-   *[other] { $count } con error
-  }
 downloads-status-waiting-wifi = Esperando al wifi
 downloads-status-waiting = Esperando para descargar
 downloads-status-paused = En pausa
@@ -855,7 +847,6 @@ downloads-status-progress = { $done } de { $total } · { $percent } %
 downloads-status-so-far = { $done } hasta ahora
 downloads-status-failed = Error: { $message }
 downloads-action-play = Reproducir
-downloads-action-remove = Quitar descarga
 downloads-action-retry = Reintentar descarga
 downloads-action-remove-queued = Quitar de las descargas
 downloads-action-cancel = Cancelar descarga

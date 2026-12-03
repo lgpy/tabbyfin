@@ -194,7 +194,7 @@ fn an_action_row_is_one_button_and_people_are_list_items() {
 #[test]
 fn a_switch_flips_by_click_and_space_and_names_its_state() {
     let mut ui = build_harness(egui::vec2(200., 100.), false, |ui, on| {
-        toggle::switch(ui, on, "Animations");
+        toggle::switch_sized(ui, on, "Animations", toggle::SIZE);
     });
     ui.run();
     let toggled = |ui: &egui_kittest::Harness<'static, bool>| {

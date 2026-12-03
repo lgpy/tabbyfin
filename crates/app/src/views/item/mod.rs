@@ -1949,10 +1949,11 @@ impl Browse for ItemPage {
             }
             section if section == slots.people => {
                 if let Some(person) = data.item.people.get(position.index) {
-                    cx.nav.push(NavRequest::Push(Route::Person {
-                        id: person.id.clone(),
-                        name: person.name.clone(),
-                    }));
+                    cx.nav.push(NavRequest::Push(Route::person(
+                        &person.id,
+                        &person.name,
+                        Some(&data.item),
+                    )));
                 }
             }
             section if section == slots.extras => {
