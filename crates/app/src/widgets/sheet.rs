@@ -186,13 +186,16 @@ fn show_with_title<H, R>(
         // Only the More sheet asks for this: the other sheets keep their own sizing.
         area = area.default_size(vec2(width, bounds.height()));
     }
-    // The page dims as the sheet rises, and brightens again as it's pulled away.
+    // The page dims as the sheet rises, and brightens again as it's pulled away. Pure black, as
+    // the picked design has it: the theme's scrim is a plum (or almost clear in the dark theme),
+    // which over a light page reads as a wash rather than a dim.
     let pulled_share = if height > 0. {
         (state.pulled / height).clamp(0., 1.)
     } else {
         0.
     };
-    let backdrop = tokens.scrim.gamma_multiply(t * (1. - pulled_share));
+    let dim = if tokens.dark { 150 } else { 110 };
+    let backdrop = Color32::from_black_alpha(dim).gamma_multiply(t * (1. - pulled_share));
 
     let mut close = false;
     let mut dragging = false;

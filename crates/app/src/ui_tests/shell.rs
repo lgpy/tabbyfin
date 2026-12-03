@@ -1294,10 +1294,10 @@ fn an_item_from_the_results_marks_no_tab() {
     assert!(open.is_empty(), "no tab is open on a page from the results: {open:?}");
 }
 
-/// A term typed in a phone's portrait gains the People results a desktop lists once the window is
-/// a desktop's: the phone's search leaves them out, so the desktop searches it again.
+/// A phone's search lists people too, at either width: the kind pills count them and the faces
+/// are a sideways row under the results.
 #[test]
-fn a_term_typed_in_portrait_gains_people_on_a_desktop() {
+fn a_phones_search_lists_people_at_either_width() {
     let _config = config_dir("shell-search-people");
     let server = FixtureServer::start();
     server.json("GET", "/UserViews", "user_views");
@@ -1331,17 +1331,25 @@ fn a_term_typed_in_portrait_gains_people_on_a_desktop() {
     for _ in 0..4 {
         bar.step();
     }
-    bar.step_until("the search box", |harness| {
-        harness.query_by_label("Type in the search box to search.").is_some()
+    bar.step_until("the recently added", |harness| {
+        harness.query_by_label("Recently added").is_some()
     });
+    for _ in 0..3 {
+        bar.step();
+    }
     bar.type_text("movie");
     bar.step_until("the results", |harness| {
         harness.query_all_by_label_contains("Second Movie").next().is_some()
+            && harness.query_by_label("People 1").is_some()
     });
     assert!(
-        bar.harness.query_by_label("People 1").is_none(),
-        "a phone's search leaves people out"
+        bar.harness.query_by_label("People 1").is_some(),
+        "a phone's search lists people"
     );
+    bar.harness.get_by_label("People 1").click();
+    bar.step_until("the person's face", |harness| {
+        harness.query_by_label("Pat Person").is_some()
+    });
 
     bar.harness.set_size(egui::vec2(1000., 700.));
     bar.step_until("the people in the results", |harness| {

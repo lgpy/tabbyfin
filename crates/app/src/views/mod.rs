@@ -85,6 +85,14 @@ pub trait Page {
         false
     }
 
+    /// A phone's floating top row, between its Back button (or the mascot) and the
+    /// Search/SyncPlay/account buttons at its right: the results page puts its field there.
+    /// `ui`'s room is what's left of the row; the page returns whether it drew the row, in which
+    /// case the shell leaves its own buttons off. Nothing on a desktop calls it.
+    fn phone_top_row(&mut self, _ui: &mut egui::Ui, _cx: &mut PageCx) -> bool {
+        false
+    }
+
     /// Takes the page's keyboard cursor off screen, for the top bar or the search box taking
     /// the keyboard: the next Down on the page shows it where it was. Pages with a cursor
     /// (`browse::Browse`) hide theirs; pages without one do nothing.

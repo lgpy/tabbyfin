@@ -108,7 +108,6 @@ const FLOATING_LOGO: f32 = 32.;
 /// top, and the room left under them.
 const PHONE_BUTTON: f32 = 40.;
 const PHONE_GLYPH: f32 = 22.;
-const PHONE_TOP_MARGIN: f32 = 8.;
 /// A phone's side margin.
 const PHONE_SIDE: f32 = 16.;
 /// The dock: 24 in from each side, 6 inside its ends, its tabs 48 tall on its 60, and the room
@@ -1845,8 +1844,8 @@ impl Shell {
                 ui.set_min_size(rect.size());
                 ui.set_max_size(rect.size());
                 let row = Rect::from_min_size(
-                    egui::pos2(rect.left() + PHONE_SIDE, rect.top() + PHONE_TOP_MARGIN),
-                    vec2(rect.width() - 2. * PHONE_SIDE, PHONE_BUTTON),
+                    egui::pos2(rect.left() + PHONE_SIDE, rect.top()),
+                    vec2(rect.width() - 2. * PHONE_SIDE, layout::PHONE_TOP_H),
                 );
                 ui.scope_builder(
                     UiBuilder::new()
@@ -1854,7 +1853,12 @@ impl Shell {
                         .layout(Layout::left_to_right(Align::Center)),
                     |ui| {
                         ui.spacing_mut().item_spacing.x = 8.;
-                        if self.can_go_back() {
+                        // A tab's page shows the mascot; Back is for a page pushed over one (an
+                        // item, Search, a person), as the picked design has it.
+                        let on_tab = self.stack.last().is_some_and(|entry| {
+                            matches!(entry.route, Route::Home | Route::Library { .. } | Route::Favorites)
+                        });
+                        if self.can_go_back() && !on_tab {
                             let back = tr!("shell-back");
                             let disc = button::frosted_round(
                                 ui,
@@ -1877,6 +1881,11 @@ impl Shell {
                                 self.logo.as_ref(),
                                 Rect::from_center_size(slot.center(), egui::Vec2::splat(FLOATING_LOGO)),
                             );
+                        }
+                        // The results page's field takes the rest of the row, with the buttons
+                        // beside it gone: it's what the row is for while it's open.
+                        if self.top_mut().phone_top_row(ui, cx) {
+                            return;
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             self.account_button(ui, cx, false);

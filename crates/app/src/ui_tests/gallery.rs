@@ -130,8 +130,8 @@ fn mockup_buttons_actions() {
 }
 
 /// The buttons that aren't boxes
-/// `subtle` and `link` in the text flow, `text` enabled and disabled, and the page's icon
-/// actions: `brand_wide` with the keyboard's ring and its note, and `quiet_icon` off, on and ringed.
+/// `subtle` and `link` in the text flow, `text` enabled and disabled, and the page's
+/// `brand_wide` with the keyboard's ring and its note.
 #[test]
 fn mockup_buttons_misc() {
     Mockup::new("buttons.misc")
@@ -151,8 +151,8 @@ fn mockup_buttons_misc() {
                         shown(ui, "text", |ui| button::text(ui, "Clear filters", true));
                         shown(ui, "disabled", |ui| button::text(ui, "Clear filters", false));
                     });
-                    states(ui, "button::brand_wide and button::quiet_icon", |ui| {
-                        shown(ui, "brand_wide: a phone page's Resume", |ui| {
+                    states(ui, "button::brand_wide", |ui| {
+                        shown(ui, "a phone page's Resume", |ui| {
                             button::brand_wide(
                                 ui,
                                 ICON_PLAY_ARROW,
@@ -165,15 +165,6 @@ fn mockup_buttons_misc() {
                         });
                         shown(ui, "ringed", |ui| {
                             button::brand_wide(ui, ICON_PLAY_ARROW, "Resume", None, None, 300., true);
-                        });
-                        shown(ui, "", |ui| {
-                            button::quiet_icon(ui, ICON_FAVORITE, "Favorite", None, 1., false);
-                        });
-                        shown(ui, "on", |ui| {
-                            button::quiet_icon(ui, ICON_FAVORITE, "Favorite", Some(true), 1., false);
-                        });
-                        shown(ui, "ringed", |ui| {
-                            button::quiet_icon(ui, ICON_MORE_VERT, "More", None, 1., true);
                         });
                     });
                 });
@@ -842,22 +833,6 @@ fn mockup_surfaces_panel() {
                                     ));
                                 });
                             });
-                            shown(ui, "surface::strip", |ui| {
-                                surface::strip(ui).show(ui, |ui| {
-                                    ui.horizontal(|ui| {
-                                        ui.spacing_mut().item_spacing.x = surface::GAP_ITEM;
-                                        select::button(
-                                            ui,
-                                            vec2(180., ui.spacing().interact_size.y),
-                                            "Title",
-                                            "Sort by",
-                                            false,
-                                        );
-                                        button::text(ui, "Clear filters", true);
-                                        button::quiet_icon(ui, ICON_TUNE, "Filters", None, 1., false);
-                                    });
-                                });
-                            });
                         });
                     });
                 });
@@ -1017,7 +992,7 @@ fn mockup_states_page() {
 // the fixture server; the rest of the pictures are the items' blurhashes.
 
 /// The cards
-/// `card::poster`, `landscape`, a person whose photo failed and one without, the placeholder, a chapter
+/// `card::poster_scaled`, `landscape`, a person whose photo failed and one without, the placeholder, a chapter
 /// with and without its image; then a `shelf`; an episode's `episode_card` (watched,
 /// the next one with its disc, the cursor's) and a show's `season_line`.
 #[test]
@@ -1459,8 +1434,8 @@ impl Page for Cards {
             let landscape = movies.get(1).expect("a second movie fixture");
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 24.;
-                shown(ui, "card::poster", |ui| {
-                    card::poster(ui, images, poster, false);
+                shown(ui, "card::poster_scaled, at a poster's size", |ui| {
+                    card::poster_scaled(ui, images, poster, 1., false);
                 });
                 shown(ui, "card::landscape", |ui| {
                     card::landscape(ui, images, landscape, false);
@@ -1509,7 +1484,7 @@ impl Page for Cards {
                 |ui| {
                     for index in 0..6 {
                         let item = &movies[index % movies.len()];
-                        card::poster(ui, images, item, index == 1);
+                        card::poster_scaled(ui, images, item, 1., index == 1);
                     }
                 },
             );

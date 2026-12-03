@@ -48,7 +48,6 @@ library-filter-progress = Progreso
 library-filter-rating = Valoración
 library-filter-year = Año
 library-filter-resolution = Resolución
-library-filter-filters = Filtros
 library-filter-clear = Quitar filtros
 library-filter-values = Géneros y etiquetas
 library-filter-order = Orden
@@ -64,8 +63,6 @@ library-item-count = { $count ->
     [one] { $count } elemento
    *[other] { $count } elementos
     }
-library-values-chosen-items = Elegidos: { $chosen } · { $items }
-library-values-chosen = Elegidos: { $chosen }
 library-values-none-match = Ningún género ni etiqueta coincide con «{ $search }».
 library-values-genres = Géneros
 library-values-tags = Etiquetas
@@ -78,7 +75,6 @@ library-values-count = { $count ->
    *[other] { $count } filtros
     }
 library-values-two = { $first }, { $second }
-library-done = Hecho
 library-clear = Quitar
 search-title = Buscar
 search-type-to-search = Escribe en el cuadro de búsqueda para buscar.

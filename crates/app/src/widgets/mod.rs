@@ -12,7 +12,6 @@ pub mod dialog;
 pub mod episode_card;
 pub mod field;
 pub mod focus;
-pub mod frosted;
 pub mod hero;
 pub mod image;
 pub mod label;

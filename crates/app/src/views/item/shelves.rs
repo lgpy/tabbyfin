@@ -15,10 +15,6 @@ use crate::nav::Route;
 use crate::widgets::text::CARD_GAP;
 use crate::widgets::{card, menu, shelf};
 
-/// The room a phone's round face has either side in its 84-wide cell (`card::person_round`);
-/// the cast shelf starts the cell that far out of the page's margin, so the first face is flush.
-const COMPACT_FACE_ROOM: f32 = 10.;
-
 /// The chapters shelf: their image, name and start, or short text tiles when none of them has an
 /// image. Chosen, the item plays from there with the version picked below its title.
 pub(super) fn chapters_shelf(
@@ -70,11 +66,12 @@ pub(super) fn people_shelf(
 ) -> Rect {
     let people = &data.item.people;
     // Spotlight shows round faces 88 across, 116 apart; a phone's are 64 across in 84-wide cells,
-    // as the picked mockup has them, the first face flush with the page's margin.
+    // as the picked mockup has them, the first face flush with the page's margin because its cell
+    // starts there.
     let compact = crate::layout::compact(ui.ctx());
-    let (face, gap, padding) = match compact {
-        true => (COMPACT_FACE, 0., -COMPACT_FACE_ROOM),
-        false => (SPOTLIGHT_FACE, SPOTLIGHT_FACE_GAP, 0.),
+    let (face, gap) = match compact {
+        true => (COMPACT_FACE, 0.),
+        false => (SPOTLIGHT_FACE, SPOTLIGHT_FACE_GAP),
     };
     shelf::shelf_with_gaps(
         ui,
@@ -82,11 +79,14 @@ pub(super) fn people_shelf(
         &tr!("item-cast-and-crew"),
         gap,
         SHELF_TITLE_GAP,
-        padding,
+        0.,
         |ui| {
             for (index, person) in people.iter().enumerate() {
                 let is_selected = cursor.is_selected(section, index);
-                let response = card::person_round(ui, images, person, face, is_selected);
+                let response = match compact {
+                    true => card::person_round_flush(ui, images, person, face, is_selected),
+                    false => card::person_round(ui, images, person, face, is_selected),
+                };
                 if is_selected && moved {
                     response.scroll_to_me(None);
                 }

@@ -49,7 +49,6 @@ library-filter-progress = Progress
 library-filter-rating = Rating
 library-filter-year = Year
 library-filter-resolution = Resolution
-library-filter-filters = Filters
 library-filter-clear = Clear filters
 library-filter-values = Genres and tags
 library-filter-order = Order
@@ -65,8 +64,6 @@ library-item-count = { $count ->
     [one] { $count } item
    *[other] { $count } items
     }
-library-values-chosen-items = { $chosen } chosen · { $items }
-library-values-chosen = { $chosen } chosen
 library-values-none-match = No genres or tags match “{ $search }”.
 library-values-genres = Genres
 library-values-tags = Tags
@@ -79,7 +76,6 @@ library-values-count = { $count ->
    *[other] { $count } filters
     }
 library-values-two = { $first }, { $second }
-library-done = Done
 library-clear = Clear
 search-title = Search
 search-type-to-search = Type in the search box to search.

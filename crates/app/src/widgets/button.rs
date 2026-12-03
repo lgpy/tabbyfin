@@ -1,8 +1,7 @@
 //! A button's contents with a material icon before the label: the SyncPlay panel's toggles. And
 //! the app's own buttons: [`brand`] for a screen's main action (or
 //! [`danger`] when it deletes something), [`quiet`] for the ones beside it, [`text`] for a small
-//! written-out action in a row of controls, and [`brand_wide`] and [`quiet_icon`] for a page's row
-//! of actions (a phone item page's).
+//! written-out action in a row of controls, and [`brand_wide`] for a phone page's row of actions.
 
 use egui::accesskit::Role;
 use egui::text::LayoutJob;
@@ -157,60 +156,8 @@ fn add(ui: &mut Ui, button: Button<'_>, state: State, color: Color32) -> Respons
     .inner
 }
 
-/// The icon's size on [`quiet_icon`].
+/// The icon's size on the icon buttons over a picture.
 pub const ICON_SIZE: f32 = 22.;
-
-/// A [`quiet`] square holding an icon, [`COZY_HEIGHT`] across: outlined on the surface, the
-/// icon in `ink_muted` (`ink` under the pointer). `on` makes it a toggle, which while on is
-/// `inset_hover` with its outline and icon in `brand`. `icon_scale` grows the icon (a pop as a
-/// toggle turns on). Clicks only, named and tooltipped by `label`; `ringed` draws the
-/// keyboard's ring for a page that keeps its own cursor.
-pub fn quiet_icon(
-    ui: &mut Ui,
-    icon: MaterialIcon,
-    label: &str,
-    on: Option<bool>,
-    icon_scale: f32,
-    ringed: bool,
-) -> Response {
-    let tokens = theme::tokens_of(ui);
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(COZY_HEIGHT), egui::Sense::CLICK);
-    let from = motion::shapes_from(ui);
-    match on {
-        Some(on) => response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, label)),
-        None => response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label)),
-    }
-    let on = on == Some(true);
-    let hovered = response.hovered();
-    let fill = if on || hovered {
-        tokens.inset_hover
-    } else {
-        tokens.surface
-    };
-    let outline = if on { tokens.brand } else { tokens.surface_border };
-    ui.painter().rect(
-        rect,
-        tokens.radius_control,
-        fill,
-        Stroke::new(1., outline),
-        egui::StrokeKind::Inside,
-    );
-    let color = if on {
-        tokens.brand
-    } else if hovered {
-        tokens.ink
-    } else {
-        tokens.ink_muted
-    };
-    round_button::glyph(ui, rect.center(), icon, ICON_SIZE * icon_scale, color);
-    if ringed {
-        focus::ring(ui, rect, tokens.radius_control as f32, Place::Outside);
-    }
-    motion::sink(ui, from, &response);
-    response
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(label)
-}
 
 /// The frosted fill of the floating bar and a hero's actions over a picture: the surface colour
 /// at 82 %, so the picture shows through as a tint and bright art doesn't swallow the controls.
