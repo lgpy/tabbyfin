@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The two Python steps of dev/site-shots.sh. Python stdlib only.
 
-  python -I dev/site-shots.py setup               # the :8098 server: wizard, library, watch state
+  python -I dev/site-shots.py setup               # the :8098 server: wizard, libraries, watch state
   python -I dev/site-shots.py capture [SHOT ...]  # the app's screens as PNGs (all, or dark-home …)
 
 `setup` is safe to re-run. `capture` runs the debug build with a config of its own (yours isn't
@@ -25,11 +25,17 @@ CLIENT = 'Client="tabbyfin-shots", Device="setup-script", DeviceId="tabbyfin-sho
 # The app's own device id: `capture` finds its session by it.
 DEVICE = "tabbyfin-shots"
 FILMS = 9
+# A show with its episodes, so the library has TV Shows too: Home's Latest rows split in two and
+# the bar gains its tab.
+SHOW = "Pioneer One"
+EPISODES = 3
 # The film whose own frames show (its page's chapters, the player), and its chapters.
 FEATURE = "Big Buck Bunny"
 CHAPTERS = 6
-# Part-watched films for Continue Watching (how far through, last played), and a watched one.
+# Part-watched films for Continue Watching (how far through, last played), and a watched one. The
+# episode's date is older, so Home's hero stays a film.
 RESUME = [("Tears of Steel", 0.28, "2026-01-02T12:00:00Z"), ("Sintel", 0.33, "2026-01-03T12:00:00Z")]
+EPISODE_RESUME = (0, 0.42, "2026-01-01T12:00:00Z")
 WATCHED = "Charge"
 # Where the player starts, and so where it's paused: a forest scene that isn't bright on a dark
 # page.
@@ -106,22 +112,24 @@ def setup():
     auth = request("/Users/AuthenticateByName", "POST", {"Username": "dev", "Pw": "dev"})
     token, user = auth["AccessToken"], auth["User"]["Id"]
 
-    if not any(folder["Name"] == "Movies" for folder in request("/Library/VirtualFolders", token=token)):
-        request(
-            "/Library/VirtualFolders?name=Movies&collectionType=movies&paths=/media/Movies&refreshLibrary=false",
-            "POST",
-            {"LibraryOptions": {}},
-            token,
+    for name, kind, path in (("Movies", "movies", "Movies"), ("TV Shows", "tvshows", "Shows")):
+        if not any(folder["Name"] == name for folder in request("/Library/VirtualFolders", token=token)):
+            request(
+                f"/Library/VirtualFolders?name={name.replace(' ', '%20')}&collectionType={kind}"
+                f"&paths=/media/{path}&refreshLibrary=false",
+                "POST",
+                {"LibraryOptions": {}},
+                token,
+            )
+        folder = next(f for f in request("/Library/VirtualFolders", token=token) if f["Name"] == name)
+        options = folder["LibraryOptions"]
+        options.update(
+            PreferredMetadataLanguage="en",
+            MetadataCountryCode="US",
+            EnableChapterImageExtraction=True,
+            EnableTrickplayImageExtraction=False,
         )
-    folder = next(f for f in request("/Library/VirtualFolders", token=token) if f["Name"] == "Movies")
-    options = folder["LibraryOptions"]
-    options.update(
-        PreferredMetadataLanguage="en",
-        MetadataCountryCode="US",
-        EnableChapterImageExtraction=True,
-        EnableTrickplayImageExtraction=False,
-    )
-    request("/Library/VirtualFolders/LibraryOptions", "POST", {"Id": folder["ItemId"], "LibraryOptions": options}, token)
+        request("/Library/VirtualFolders/LibraryOptions", "POST", {"Id": folder["ItemId"], "LibraryOptions": options}, token)
     config = request("/System/Configuration", token=token)
     config.update(ServerName="tabbyfin dev", MinResumeDurationSeconds=0)
     request("/System/Configuration", "POST", config, token)
@@ -148,10 +156,33 @@ def setup():
 
     wait_until("the chapter images", chapter_images, tries=60)
 
+    def show():
+        series = request(
+            f"/Items?userId={user}&Recursive=true&IncludeItemTypes=Series&fields=ImageTags,BackdropImageTags",
+            token=token,
+        )["Items"]
+        match = next((item for item in series if item["Name"] == SHOW), None)
+        if not match or not match.get("ImageTags", {}).get("Primary") or not match.get("BackdropImageTags"):
+            return None
+        episodes = request(
+            f"/Items?userId={user}&ParentId={match['Id']}&Recursive=true&IncludeItemTypes=Episode"
+            "&SortBy=ParentIndexNumber,IndexNumber",
+            token=token,
+        )["Items"]
+        return (match, episodes) if len(episodes) == EPISODES else None
+
+    _, episodes = wait_until("the show and its episodes", show)
+    print(f"1 show, {len(episodes)} episodes")
+
     for name, share, when in RESUME:
         ticks = request(f"/Items/{ids[name]}?userId={user}", token=token)["RunTimeTicks"]
         body = {"PlaybackPositionTicks": int(ticks * share), "LastPlayedDate": when, "Played": False}
         request(f"/UserItems/{ids[name]}/UserData?userId={user}", "POST", body, token)
+    index, share, when = EPISODE_RESUME
+    episode = episodes[index]
+    ticks = request(f"/Items/{episode['Id']}?userId={user}", token=token)["RunTimeTicks"]
+    body = {"PlaybackPositionTicks": int(ticks * share), "LastPlayedDate": when, "Played": False}
+    request(f"/UserItems/{episode['Id']}/UserData?userId={user}", "POST", body, token)
     request(f"/UserPlayedItems/{ids[WATCHED]}?userId={user}", "POST", token=token)
 
     with open(IDS, "w") as f:

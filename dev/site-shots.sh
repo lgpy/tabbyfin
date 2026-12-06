@@ -13,6 +13,8 @@
 # The films are Blender Studio's open movies on a Jellyfin of their own (port 8098, kept in
 # dev/.data/shots, stopped again at the end), with posters and metadata from TMDb. Big Buck
 # Bunny is the real film, since its frames show; the others are black video of the right length.
+# Beside them sits an open-licensed show, so the library has TV Shows and Home looks like a
+# library with both: Latest split in two, the TV Shows tab in the bar.
 # The first run downloads it (276 MB) and asks TMDb, so it needs the internet.
 #
 # Windows only (the capture is dev/shot-window.ps1). Needs Docker, ffmpeg and ImageMagick
@@ -73,6 +75,19 @@ Spring (2019)|464
 Sprite Fright (2021)|629
 Tears of Steel (2012)|734
 FILMS
+
+# A show, so the library has TV Shows too: Home's Latest rows split in two, the bar gains its
+# TV Shows tab, and Continue Watching can list an episode. It's the open-licensed web series
+# Pioneer One, and TMDb gives its poster and stills.
+shows=$data/media/Shows
+show="Pioneer One (2010)"
+for episode in 01 02 03; do
+  dir="$shows/$show/Season 01"
+  file="$dir/Pioneer One S01E$episode.mkv"
+  [ -s "$file" ] && continue
+  mkdir -p "$dir"
+  ffmpeg -v error -y -f lavfi -i color=c=black:s=320x180:r=1 -t 1500 -c:v libx264 -preset ultrafast "$file"
+done
 
 compose=(docker compose -f dev/compose.yaml --profile shots)
 "${compose[@]}" up -d jellyfin-shots
