@@ -140,7 +140,23 @@ fn glowing(ui: &mut Ui, draw: impl FnOnce(&mut Ui)) {
 fn centred(ui: &mut Ui, has_mascot: bool, contents: impl FnOnce(&mut Ui)) {
     let id = ui.scope_id().with("state-height");
     let height = ui.data(|data| data.get_temp::<f32>(id)).unwrap_or(0.);
-    ui.scope_builder(UiBuilder::new().layout(Layout::top_down(Align::Center)), |ui| {
+    // A page that hands over the window's whole width (Favorites, on a phone) still keeps its
+    // line off the screen's edges: the block stays the page's margin inside the window, the same
+    // on both sides so it stays centred.
+    let window = ui.ctx().content_rect();
+    let side = if crate::layout::compact(ui.ctx()) {
+        crate::layout::side(ui.ctx())
+    } else {
+        0.
+    };
+    let mut rect = ui.available_rect_before_wrap();
+    let inset = (window.left() + side - rect.left())
+        .max(rect.right() - (window.right() - side))
+        .clamp(0., rect.width() * 0.5);
+    rect.min.x += inset;
+    rect.max.x -= inset;
+    let builder = UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Center));
+    ui.scope_builder(builder, |ui| {
         let room = ui.available_height();
         let top = if has_mascot {
             ((room - mascot::PAGE) * 0.5).min(room - height)

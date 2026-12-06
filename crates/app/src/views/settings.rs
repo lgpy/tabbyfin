@@ -3278,13 +3278,19 @@ fn menu_entry(ui: &mut Ui, section: Section, selected: bool, matches: Option<usi
     response
 }
 
-/// A section in a phone's list, 48 tall: its icon (20) in `brand`, its name (`base`, `ink`) and a
+/// A section in a phone's list, at least 48 tall, with room for its name to wrap. Its icon (20)
+/// is in `brand`, with its name (`base`, `ink`) and a
 /// chevron at the right, with a hairline under all but a store's `last` from the name's edge.
 /// `inset_hover` while pressed.
 fn section_entry(ui: &mut Ui, section: Section, last: bool) -> egui::Response {
     let tokens = theme::tokens_of(ui);
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), PHONE_ENTRY_H), Sense::click());
+    let width = ui.available_width();
     let title = section.title();
+    let text_width = (width - PHONE_ENTRY_TEXT - 10. - PHONE_ENTRY_ICON / 2. - 8.).max(0.);
+    let font = text::font(ui, "base");
+    let galley = ui.fonts_mut(|fonts| fonts.layout(title.clone(), font, tokens.ink, text_width));
+    let height = PHONE_ENTRY_H.max(galley.size().y + 2. * SPACE.sm);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &title));
     let focused = ui.memory(|memory| memory.has_focus(response.id));
     if response.is_pointer_button_down_on() || response.hovered() || focused {
@@ -3318,10 +3324,6 @@ fn section_entry(ui: &mut Ui, section: Section, last: bool) -> egui::Response {
         PHONE_ENTRY_ICON,
         tokens.ink_muted,
     );
-    let width = (chevron_x - PHONE_ENTRY_ICON / 2. - 8. - left).max(0.);
-    let mut job = egui::text::LayoutJob::simple_singleline(title, text::font(ui, "base"), tokens.ink);
-    job.wrap = egui::text::TextWrapping::truncate_at_width(width);
-    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
     ui.painter()
         .galley(pos2(left, middle - galley.size().y / 2.), galley, tokens.ink);
     response
@@ -3605,9 +3607,8 @@ fn spot_row(
 
 /// A phone's row, straight on the backdrop as the desktop's: its name (`base`) with its control at
 /// the right, level with the name, the description (`sm` muted) wrapped under the name clear of
-/// the control, the folder under that, and a rule under it all. A control wider than
-/// [`PHONE_BESIDE`] (a status with its buttons, the track picker) goes on a line of its own under
-/// the words instead, at the right.
+/// the control, the folder under that, and a rule under it all. Wide controls go below the
+/// text when they need more room.
 fn phone_row(
     ui: &mut Ui,
     row: Row,
@@ -3644,12 +3645,12 @@ fn phone_row(
     };
 
     // A narrow control first, level with the name, so the words can keep clear of it.
-    let beside = spec.width <= PHONE_BESIDE;
+    let control_width = spec.width + if reset.is_some() { RESET_W + SPACE.sm } else { 0. };
+    let beside = control_width <= phone_beside(ui, &row);
     let drawn = beside.then(|| {
         let middle = top + name_h / 2.;
-        let width = spec.width + if reset.is_some() { RESET_W + SPACE.sm } else { 0. };
         let rect = Rect::from_min_max(
-            pos2(full.right() - width, middle - control_h / 2.),
+            pos2(full.right() - control_width, middle - control_h / 2.),
             pos2(full.right(), middle + control_h / 2.),
         );
         draw_control(ui, rect)
@@ -3657,11 +3658,14 @@ fn phone_row(
     let name_w = drawn
         .map_or(full.width(), |drawn| drawn.left() - SPACE.sm - left)
         .max(0.);
+    // A name too long for the room beside its control wraps: a phone has no tooltip to read the
+    // rest of a cut one in.
     let name = put_left(
         ui,
-        Rect::from_min_size(pos2(left, top), vec2(name_w, name_h)),
-        egui::Label::new(RichText::new(row.label.as_str()).font(name_font).color(tokens.ink)).truncate(),
+        Rect::from_min_size(pos2(left, top), vec2(name_w, f32::INFINITY)),
+        egui::Label::new(RichText::new(row.label.as_str()).font(name_font).color(tokens.ink)).wrap(),
     );
+    let name_bottom = name.rect.bottom();
     if let Some(tip) = key_tooltip(&row) {
         name.on_hover_text(tip);
     }
@@ -3669,8 +3673,8 @@ fn phone_row(
     let room = drawn.map_or(0., |drawn| {
         (full.right() - drawn.left() + SPACE.sm).max(PHONE_CONTROL_ROOM)
     });
-    let text_w = (full.width() - room).max(TEXT_MIN_W);
-    let mut bottom = top + name_h;
+    let text_w = (full.width() - room).max(0.);
+    let mut bottom = name_bottom.max(top + name_h);
     if !row.description.is_empty() {
         let description = RichText::new(row.description.as_str())
             .font(text::font(ui, "sm"))
@@ -3700,6 +3704,26 @@ fn phone_row(
     );
     ui.advance_cursor_after_rect(rect);
     reset_clicked
+}
+
+/// The widest a phone's control sits beside its row's words: [`PHONE_BESIDE`], or all the room a
+/// shorter name and description leave it, so a picker's value isn't cut short beside a name of a
+/// word or two.
+fn phone_beside(ui: &Ui, row: &Row) -> f32 {
+    let name = text::font(ui, "base");
+    let description = text::font(ui, "sm");
+    let words = ui.fonts_mut(|fonts| {
+        let mut width = |text: &str, font: &egui::FontId| {
+            fonts
+                .layout_no_wrap(text.to_owned(), font.clone(), egui::Color32::PLACEHOLDER)
+                .size()
+                .x
+        };
+        width(&row.label, &name).max(width(&row.description, &description))
+    });
+    let available = ui.available_rect_before_wrap().width();
+    let narrow_control = PHONE_BESIDE.min(available - TEXT_MIN_W - SPACE.sm);
+    (available - words - SPACE.sm).floor().max(narrow_control).max(0.)
 }
 
 /// What a row's label says under the pointer: the longer story its description only hints at
@@ -3851,21 +3875,23 @@ impl Pickers {
             .map(|(_, label)| label.as_ref());
         let mut focused = None;
         let name = row.label.clone();
-        // A phone's pill is held to what fits beside the setting's name.
-        let widest = match crate::layout::compact(ui.ctx()) {
-            true => PHONE_BESIDE,
-            false => PICK_MAX_W,
+        // A value outside the choices (a bitrate set by hand) shows the first one.
+        let shown = index.unwrap_or(0);
+        let value = labels.get(shown).copied().unwrap_or_default();
+        let widest = if crate::layout::compact(ui.ctx()) {
+            let reset_room = if reset.is_some() { RESET_W + SPACE.sm } else { 0. };
+            let available = (ui.available_width() - reset_room).max(0.);
+            pill::control_width(ui, value, true).min(available)
+        } else {
+            PICK_MAX_W
         };
         let spec = Control { width: widest };
         let reset_clicked = self::row(ui, row, reset, spec, |ui| {
-            // A value not among the choices (a bitrate set by hand) shows the first one.
-            let shown = index.unwrap_or(0);
             let look = pill::Options {
                 focusable: true,
                 max_width: Some(widest),
                 ..Default::default()
             };
-            let value = labels.get(shown).copied().unwrap_or_default();
             let (response, chosen) = select::pill_with(ui, menu, &name, value, &labels, shown, false, false, look);
             if let Some(chosen) = chosen {
                 picked = Some(options[chosen].0);
@@ -3918,7 +3944,7 @@ fn info(ui: &mut Ui, search: &Search, row: Row, value: &str) {
     }
     // A phone keeps the value beside the name too, cut short where it's long.
     let width = match crate::layout::compact(ui.ctx()) {
-        true => PHONE_BESIDE,
+        true => phone_beside(ui, &row),
         false => INFO_W,
     };
     self::row(ui, row, None, Control { width }, |ui| {
@@ -4230,6 +4256,21 @@ mod tests {
         Section::shown()
             .filter(|&section| search.matches(section, &rows) > 0)
             .collect()
+    }
+
+    #[test]
+    fn a_phone_section_entry_grows_to_fit_a_wrapped_name() {
+        let _harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(130., 100.))
+            .with_context_setup(|ctx| {
+                egui_material_icons::initialize(ctx);
+                crate::theme::apply(ctx, &Config::default());
+            })
+            .build_ui(|ui| {
+                ui.set_width(110.);
+                let entry = super::section_entry(ui, Section::TrackLanguages, true);
+                assert!(entry.rect.height() > super::PHONE_ENTRY_H);
+            });
     }
 
     #[test]

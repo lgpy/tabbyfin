@@ -297,6 +297,8 @@ episodes              — one sideways shelf of stills 280 × 157.5 (radius 8), 
 then Cast & crew and More like this, as a film's.
 ```
 
+Item shelves start at the page margin and scroll to the screen edges.
+
 More opens `widgets/sheet.rs`'s bottom sheet over the dimmed page: a handle, the item's name (lg, ink) with "year · runtime" (sm, ink_muted) at the right, then the actions in groups split by a 1 pt `surface_border` hairline across the sheet (8 above and below): playing it (From start, Shuffle, Trailer) | keeping track of it (Mark watched, Add to favorites, Add to playlist, a playlist's Edit and Delete) | the file (Download with its size at the right, of the version picked below, Search subtitles, Sync subtitles, Media info) | the versions, where there's more than one. Rows are 54 tall: the icon 22 in `ink_muted` (brand while a toggle is on), the label base in `ink`, a note at the right (xs/sm, ink_muted). A toggle names its state (Mark unwatched, Remove from favorites). The sheet takes the keyboard as the menu it replaced did: its first row has the focus, arrows walk the rows, Enter picks, Esc closes. Swipe down, a tap above or Back closes it, and picking a row closes it and runs the action.
 
 The player on a phone (touch, `views/player/phone.rs`), over the video edge to edge, the controls inside the safe area (the larger side inset on both sides, then 12), chosen over a centre cluster with the menus at the top and a labelled row under the seek bar:
@@ -350,8 +352,8 @@ phone toolbar (layout::Size::Compact; the top of the grid's scroll)
                              anything is filtered; inset, 36 tall, radius 18, a caret on those
                              that open a menu, brand while the filter's on, a steady width so
                              the row hardly moves as a choice changes
-phone grid                — posters three across between the 16-point sides, 12 apart, the
-                             page's right 16 kept for the letter bar
+phone grid                — posters between the 16-point sides, 12 apart, with room for
+                             the letter bar while sorted by name
 phone jump bar (the grid's right margin, while sorted by name)
   # A B …                  — ink_muted at 10, the first row's letter (by its first card's
                              name, past a leading article) brand at 11; the bar 16 wide in
@@ -443,8 +445,8 @@ the list
   search field             — 44 tall, radius 22, the search icon in it and a clear button
                              while it has text; typing replaces the list with what it finds,
                              as section pages one after another
-  per store                — its overline (xs muted), then its sections as rows 48 tall: icon
-                             20 in brand at 12 in, the name (base, ink) from 42, a chevron in
+  per store                — its overline (xs muted), then its sections as rows at least 48 tall: icon
+                             20 in brand at 12 in, the name (base, ink) wrapping from 42, a chevron in
                              ink_muted at the right, a hairline from the name's edge between
                              rows; inset_hover while pressed. Stores in order: This device,
                              Integrations, Jellyfin server
@@ -453,12 +455,9 @@ a section's page
                              name at 2xl and the store as a pill, the store's line under it on a
                              store's first section; 20 under it the rows
   rows                     — straight on the backdrop, a hairline under each, 14 above and below
-                             the words: the name (base) with its control at the right, level
-                             with the name (a pill select 36 tall, at most 180 wide, or a switch
-                             44 × 24, with the undo button left of it), the description (sm
-                             muted) wrapped under the name clear of a 150 column for the
-                             control. A wider control (a plugin's status and buttons, the track
-                             picker) goes on a line of its own under the words, at the right
+                             the text. Long names and descriptions wrap clear of the control.
+                             Select pills can use the space beside short labels. Wide controls
+                             that need more room go below the text, aligned right.
 ```
 
 ## Spotlight: the desktop layout

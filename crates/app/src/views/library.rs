@@ -1422,13 +1422,16 @@ impl LibraryPage {
         let gap = if compact { COMPACT_CARD_GAP } else { SPOTLIGHT_GAP };
         // Spotlight's scroll bar runs down the window's right edge, the letter bar just left of
         // it; it keeps the letters' room whether they show or not, so the columns don't change as
-        // the sort does. A phone's letters sit in the grid's right margin, over the page.
+        // the sort does. A phone's letters sit in the grid's right margin, over the page, which
+        // keeps their room only while they show.
         let scroll_room = {
             let scroll = &ui.spacing().scroll;
             scroll.bar_width + scroll.bar_inner_margin + scroll.bar_outer_margin
         };
         let (columns, scale) = if compact {
-            touch_columns(window - COMPACT_LETTERS_ROOM, padding, COMPACT_CARD_MIN_W, gap)
+            // Give the space back to the grid when the sort has no letters.
+            let letters_room = if letters { COMPACT_LETTERS_ROOM } else { 0. };
+            touch_columns(window - letters_room, padding, COMPACT_CARD_MIN_W, gap)
         } else {
             // Spotlight keeps the letter bar and the scroll bar's room out of the grid, so the
             // columns don't change as the sort hides the letters.

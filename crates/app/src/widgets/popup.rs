@@ -640,23 +640,32 @@ pub fn panel<R>(
         return None;
     }
     let mut width = width;
+    let mut anchor_at = PopupAnchor::from(anchor);
     if crate::layout::touch(&anchor.ctx) {
         match touch {
             OnTouch::Sheet(title) => return sheet::show(&anchor.ctx, id, title, PANEL_PAD, PANEL_PAD, content),
-            OnTouch::Hung => width = width.min(anchor.ctx.content_rect().width() - 2. * GAP),
+            OnTouch::Hung => {
+                // On a phone a panel is nearly the window's width, wider than the room to the
+                // left of a button that isn't the bar's last: hung by that button's right edge it
+                // would run off the screen and be pushed flat against its left edge. It keeps
+                // the page's margin from both sides instead, hung as far right as that lets it.
+                let window = anchor.ctx.content_rect();
+                let side = crate::layout::side(&anchor.ctx);
+                width = width.min(window.width() - 2. * side);
+                if align == RectAlign::BOTTOM_END
+                    && let PopupAnchor::ParentRect(button) = anchor_at
+                {
+                    let right = button
+                        .right()
+                        .max(window.left() + side + width)
+                        .min(window.right() - side);
+                    anchor_at = PopupAnchor::ParentRect(button.translate(egui::vec2(right - button.right(), 0.)));
+                }
+            }
         }
     }
     show_panel(
-        id,
-        anchor,
-        PopupAnchor::from(anchor),
-        None,
-        align,
-        true,
-        false,
-        width,
-        PANEL_PAD,
-        content,
+        id, anchor, anchor_at, None, align, true, false, width, PANEL_PAD, content,
     )
 }
 

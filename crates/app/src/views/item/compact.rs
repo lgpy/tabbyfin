@@ -317,6 +317,8 @@ pub(super) fn show_body(
         .find(|season| Some(season.id.as_str()) == open_id)
         .unwrap_or(&data.item);
     if !seasons.is_empty() {
+        // Clear of the synopsis and its More, as the season's name is of the posters.
+        ui.add_space(16.);
         body.seasons = season_shelf(
             ui,
             seasons,
@@ -374,78 +376,80 @@ fn season_shelf(
     let tokens = theme::tokens_of(ui);
     let name_h = ui.fonts_mut(|fonts| fonts.row_height(&text::font(ui, "xs")));
     let cell_h = SEASON_H + SEASON_NAME_GAP + name_h;
-    shelf::row(ui, "phone-seasons", SEASON_GAP, 0., |ui| {
-        for (index, season) in seasons.iter().enumerate() {
-            let is_open = open == Some(season.id.as_str());
-            let selected = cursor.is_selected(section, index);
-            let (cell, response) = ui.allocate_exact_size(vec2(SEASON_W, cell_h), Sense::click());
-            response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_open, &season.name));
-            let poster = Rect::from_min_size(cell.min, vec2(SEASON_W, SEASON_H));
-            image::show(
-                ui,
-                images,
-                poster,
-                poster_image(season).as_ref(),
-                Some(season),
-                image::RADIUS,
-            );
-            if !is_open {
-                ui.painter().rect_filled(
+    super::shelves::across(ui, "phone-seasons", |ui, padding| {
+        shelf::row(ui, "phone-seasons", SEASON_GAP, padding, |ui| {
+            for (index, season) in seasons.iter().enumerate() {
+                let is_open = open == Some(season.id.as_str());
+                let selected = cursor.is_selected(section, index);
+                let (cell, response) = ui.allocate_exact_size(vec2(SEASON_W, cell_h), Sense::click());
+                response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_open, &season.name));
+                let poster = Rect::from_min_size(cell.min, vec2(SEASON_W, SEASON_H));
+                image::show(
+                    ui,
+                    images,
                     poster,
-                    CornerRadius::same(image::RADIUS),
-                    tokens.backdrop_top.gamma_multiply(SEASON_VEIL),
+                    poster_image(season).as_ref(),
+                    Some(season),
+                    image::RADIUS,
                 );
-            }
-            if response.is_pointer_button_down_on() {
-                image::dim(ui, poster, image::RADIUS);
-            }
-            if is_open {
-                ui.painter().rect_stroke(
-                    poster,
-                    CornerRadius::same(image::RADIUS),
-                    Stroke::new(SEASON_RING, tokens.brand),
-                    StrokeKind::Inside,
+                if !is_open {
+                    ui.painter().rect_filled(
+                        poster,
+                        CornerRadius::same(image::RADIUS),
+                        tokens.backdrop_top.gamma_multiply(SEASON_VEIL),
+                    );
+                }
+                if response.is_pointer_button_down_on() {
+                    image::dim(ui, poster, image::RADIUS);
+                }
+                if is_open {
+                    ui.painter().rect_stroke(
+                        poster,
+                        CornerRadius::same(image::RADIUS),
+                        Stroke::new(SEASON_RING, tokens.brand),
+                        StrokeKind::Inside,
+                    );
+                } else if selected {
+                    focus::ring(ui, poster, image::RADIUS as f32, focus::Place::Inside);
+                }
+                let color = match is_open {
+                    true => tokens.brand,
+                    false => tokens.ink_muted,
+                };
+                let mut job = LayoutJob::single_section(
+                    season.name.clone(),
+                    TextFormat {
+                        font_id: text::font(ui, "xs"),
+                        color,
+                        ..Default::default()
+                    },
                 );
-            } else if selected {
-                focus::ring(ui, poster, image::RADIUS as f32, focus::Place::Inside);
-            }
-            let color = match is_open {
-                true => tokens.brand,
-                false => tokens.ink_muted,
-            };
-            let mut job = LayoutJob::single_section(
-                season.name.clone(),
-                TextFormat {
-                    font_id: text::font(ui, "xs"),
+                job.wrap = TextWrapping {
+                    max_width: SEASON_W,
+                    max_rows: 1,
+                    break_anywhere: false,
+                    overflow_character: Some('…'),
+                };
+                let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+                ui.painter().galley(
+                    pos2(
+                        cell.center().x - galley.size().x / 2.,
+                        poster.bottom() + SEASON_NAME_GAP,
+                    ),
+                    galley,
                     color,
-                    ..Default::default()
-                },
-            );
-            job.wrap = TextWrapping {
-                max_width: SEASON_W,
-                max_rows: 1,
-                break_anywhere: false,
-                overflow_character: Some('…'),
-            };
-            let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-            ui.painter().galley(
-                pos2(
-                    cell.center().x - galley.size().x / 2.,
-                    poster.bottom() + SEASON_NAME_GAP,
-                ),
-                galley,
-                color,
-            );
-            if selected && moved {
-                response.scroll_to_me(None);
+                );
+                if selected && moved {
+                    response.scroll_to_me(None);
+                }
+                if response.clicked() {
+                    asked.season = Some(season.clone());
+                }
+                if let Some(action) = menu::item_menu(&response, season, downloads) {
+                    asked.menu = Some((action, season.clone()));
+                }
             }
-            if response.clicked() {
-                asked.season = Some(season.clone());
-            }
-            if let Some(action) = menu::item_menu(&response, season, downloads) {
-                asked.menu = Some((action, season.clone()));
-            }
-        }
+        })
     })
 }
 
@@ -514,34 +518,42 @@ fn episode_shelf(
     if first {
         area = area.horizontal_scroll_offset(next as f32 * (EPISODE_W + EPISODE_GAP));
     }
-    area.show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = EPISODE_GAP;
-            for (index, episode) in list.iter().enumerate() {
-                let is_next = data.up_next.as_ref().is_some_and(|next| next.id == episode.id);
-                let chosen = cursor.is_selected(section, index);
-                let card = episode_card(
-                    ui, images, episode, is_next, chosen, still_h, name_h, line_h, overview_h,
-                );
-                if chosen {
-                    *selected = Some(card.card.rect);
-                    if moved {
-                        card.card.scroll_to_me(None);
-                    }
-                }
-                if card.card.hovered() {
-                    asked.hovered = Some(Route::for_item(episode));
-                }
-                let played = card.play.as_ref().is_some_and(Response::clicked);
-                if played {
-                    asked.play_episode = Some(episode.clone());
-                } else if card.card.clicked() {
-                    asked.open = Some(Route::for_item(episode));
-                }
-                if let Some(action) = menu::item_menu(&card.card, episode, downloads) {
-                    asked.menu = Some((action, episode.clone()));
-                }
-            }
+    // Across the window, the page's margin inside the row: the first card starts at the margin and
+    // the row scrolls out to the screen's edges.
+    super::shelves::across(ui, "phone-episodes", |ui, padding| {
+        area.show(ui, |ui| {
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(padding as i8, 0))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = EPISODE_GAP;
+                        for (index, episode) in list.iter().enumerate() {
+                            let is_next = data.up_next.as_ref().is_some_and(|next| next.id == episode.id);
+                            let chosen = cursor.is_selected(section, index);
+                            let card = episode_card(
+                                ui, images, episode, is_next, chosen, still_h, name_h, line_h, overview_h,
+                            );
+                            if chosen {
+                                *selected = Some(card.card.rect);
+                                if moved {
+                                    card.card.scroll_to_me(None);
+                                }
+                            }
+                            if card.card.hovered() {
+                                asked.hovered = Some(Route::for_item(episode));
+                            }
+                            let played = card.play.as_ref().is_some_and(Response::clicked);
+                            if played {
+                                asked.play_episode = Some(episode.clone());
+                            } else if card.card.clicked() {
+                                asked.open = Some(Route::for_item(episode));
+                            }
+                            if let Some(action) = menu::item_menu(&card.card, episode, downloads) {
+                                asked.menu = Some((action, episode.clone()));
+                            }
+                        }
+                    });
+                });
         });
     });
     ui.style_mut().spacing.scroll.kinetic = kinetic;
