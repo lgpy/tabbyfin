@@ -13,7 +13,7 @@ use jellyfin::Ticks;
 use jellyfin::models::{BaseItemDto, BaseItemKind};
 
 use super::children::band_note;
-use super::{Asked, Episodes, Fills, ItemAction, ItemData, OpenSeason, SeasonAction, Slots, spotlight};
+use super::{Asked, Episodes, Fills, ItemAction, ItemData, OpenSeason, Slots, spotlight};
 use crate::browse::Cursor;
 use crate::downloads::Downloads;
 use crate::i18n::tr;
@@ -33,15 +33,6 @@ const GRID_GAP: f32 = 24.;
 /// Whether `kind` has Spotlight's show layout: a series or a season.
 pub(super) fn heads(kind: BaseItemKind) -> bool {
     matches!(kind, BaseItemKind::Series | BaseItemKind::Season)
-}
-
-/// The season line's place among the page's cursor sections: a poster each and its two actions.
-pub(super) fn line_len(data: &ItemData) -> usize {
-    let seasons = data.seasons().len();
-    match seasons {
-        0 => 0,
-        _ => seasons + 2,
-    }
 }
 
 /// The show's hero: its backdrop, logo or name, "2016 · 5 seasons · Horror, Fantasy, Drama", the
@@ -185,14 +176,6 @@ pub(super) fn body(
         }
         if let Some(clicked) = shown.clicked {
             asked.season = Some(clicked.clone());
-        }
-        if let Some(season) = season.cloned() {
-            if shown.shuffle {
-                asked.season_action = Some((SeasonAction::Shuffle, season.clone()));
-            }
-            if shown.mark_watched {
-                asked.season_action = Some((SeasonAction::MarkWatched, season));
-            }
         }
     }
     if !seasons.is_empty() {

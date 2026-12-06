@@ -410,23 +410,22 @@ pub fn brand_wide(
 }
 
 /// [`brand_icon_wide`] for a hero, over a picture: [`OVER_PICTURE`] tall, as wide as its icon and
-/// label need plus room for `note` at its right end (a resume point's "1h 2m left", in `xs` at
-/// 75 % of the label's colour). Clicks only; `ringed` draws a page cursor's ring.
+/// label need, with `note` under the label (a resume point's "1h 2m left", in `xs` at 75 % of the
+/// label's colour). Clicks only; `ringed` draws a page cursor's ring.
 pub fn brand_note(ui: &mut Ui, icon: MaterialIcon, label: &str, note: Option<&str>, ringed: bool) -> Response {
     let tokens = theme::tokens_of(ui);
-    let label_width = ui
+    let label_galley = ui
         .painter()
-        .layout_no_wrap(label.to_owned(), text::font(ui, "base"), tokens.brand_foreground)
-        .size()
-        .x;
-    let note_width = note.map_or(0., |note| {
+        .layout_no_wrap(label.to_owned(), text::font(ui, "base"), tokens.brand_foreground);
+    let note_color = tokens.brand_foreground.gamma_multiply(0.75);
+    let note_galley = note.map(|note| {
         ui.painter()
-            .layout_no_wrap(note.to_owned(), text::font(ui, "xs"), tokens.brand_foreground)
-            .size()
-            .x
-            + 14.
+            .layout_no_wrap(note.to_owned(), text::font(ui, "xs"), note_color)
     });
-    let (rect, response) = ui.allocate_exact_size(vec2(64. + label_width + note_width, OVER_PICTURE), Sense::CLICK);
+    let text_width = note_galley
+        .as_ref()
+        .map_or(label_galley.size().x, |note| note.size().x.max(label_galley.size().x));
+    let (rect, response) = ui.allocate_exact_size(vec2(64. + text_width, OVER_PICTURE), Sense::CLICK);
     let response = crate::layout::grow(ui, response, Sense::CLICK);
     let from = motion::shapes_from(ui);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
@@ -443,21 +442,15 @@ pub fn brand_note(ui: &mut Ui, icon: MaterialIcon, label: &str, note: Option<&st
         24.,
         tokens.brand_foreground,
     );
-    ui.painter().text(
-        pos2(rect.left() + 44., rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        label,
-        text::font(ui, "base"),
-        tokens.brand_foreground,
-    );
-    if let Some(note) = note {
-        ui.painter().text(
-            pos2(rect.right() - 16., rect.center().y),
-            egui::Align2::RIGHT_CENTER,
-            note,
-            text::font(ui, "xs"),
-            tokens.brand_foreground.gamma_multiply(0.75),
-        );
+    // The note sits under the label, the two centred together in the button's height.
+    let text_x = rect.left() + 44.;
+    let text_h = label_galley.size().y + note_galley.as_ref().map_or(0., |note| note.size().y);
+    let label_top = rect.center().y - text_h / 2.;
+    let note_top = label_top + label_galley.size().y;
+    ui.painter()
+        .galley(pos2(text_x, label_top), label_galley, tokens.brand_foreground);
+    if let Some(galley) = note_galley {
+        ui.painter().galley(pos2(text_x, note_top), galley, note_color);
     }
     if ringed {
         focus::ring(ui, rect, tokens.radius_control as f32, Place::Outside);

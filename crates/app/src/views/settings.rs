@@ -29,9 +29,10 @@
 //!
 //! The page's search field filters it while it's on top: every row of every store by its
 //! section, label, description and key, leaving out the sections with nothing left; a menu entry
-//! leaves the search. On the desktop the field is the page's own, at the right of its title
-//! (Ctrl/Cmd+F focuses it, `Page::focus_search_field`); on a phone it's at the top of the list and
-//! of what a search finds there, and Ctrl/Cmd+F or the top row's Search puts the keyboard in it.
+//! leaves the search. On the desktop the field is the page's own, over the menu and level with
+//! the title, which heads the column (Ctrl/Cmd+F focuses it, `Page::focus_search_field`); on a
+//! phone it's at the top of the list and of what a search finds there, and Ctrl/Cmd+F or the top
+//! row's Search puts the keyboard in it.
 //!
 //! On the desktop (not `layout::Size::Compact`) the page is Spotlight's (`docs/DESIGN.md`): a
 //! brand wash behind the top, the title and the search field, the menu at the left with each
@@ -188,9 +189,8 @@ const BLEED: f32 = 12.;
 /// A row's height, and the room above and below its text.
 const ROW_H: f32 = 72.;
 const SPOT_ROW_PAD: f32 = 12.;
-/// The room right of the page's content, and the search field's size.
+/// The room right of the page's content, and the search field's height.
 const SPOT_SIDE: f32 = 40.;
-const SEARCH_W: f32 = 360.;
 const SEARCH_H: f32 = 42.;
 /// A picker's widest pill, and a switch's track.
 const PICK_MAX_W: f32 = 300.;
@@ -1715,16 +1715,17 @@ impl SettingsPage {
         ));
         let window = rect;
         let rect = spotlight_block(rect);
-        let title = RichText::new(self.title())
-            .font(egui::FontId::proportional(38.))
-            .color(tokens.ink);
-        let title_rect = Rect::from_min_size(rect.min + vec2(SPOT_SIDE, TITLE_Y), vec2(rect.width() / 2., 48.));
-        ui.scope_builder(UiBuilder::new().max_rect(title_rect), |ui| ui.label(title));
-
         let right = rect.right() - SPOT_SIDE;
         let gap = (right - rect.left() - MENU_X - MENU_W - COLUMN_READABLE_W).clamp(MENU_GAP_MIN, MENU_GAP);
         let left = rect.left() + MENU_X + MENU_W + gap;
         let column_w = column_width((right - left).max(0.));
+
+        // The title heads the column, over the sections it names.
+        let title = RichText::new(self.title())
+            .font(egui::FontId::proportional(38.))
+            .color(tokens.ink);
+        let title_rect = Rect::from_min_size(pos2(left, rect.top() + TITLE_Y), vec2((right - left).max(0.), 48.));
+        ui.scope_builder(UiBuilder::new().max_rect(title_rect), |ui| ui.label(title));
         let top = rect.top() + SPOT_TOP;
         let bottom = (rect.bottom() - PAGE_PADDING).max(top);
 
@@ -1742,14 +1743,17 @@ impl SettingsPage {
         ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
             self.content(ui, cx, Some(column_w));
         });
-        self.search_field(ui, rect, right);
+        self.search_field(ui, rect);
     }
 
-    /// The search field: a pill 42 tall at the right of the title, with the search icon in it and
-    /// a clear button while it has text. Esc clears it and gives the keyboard back.
-    fn search_field(&mut self, ui: &mut Ui, rect: Rect, right: f32) {
-        let width = SEARCH_W.min((rect.width() - 2. * SPOT_SIDE - 220.).max(160.));
-        let pill = Rect::from_min_size(pos2(right - width, rect.top() + TITLE_Y + 4.), vec2(width, SEARCH_H));
+    /// The search field: a pill 42 tall over the menu it filters, as wide as the menu and level
+    /// with the title, with the search icon in it and a clear button while it has text. Esc clears
+    /// it and gives the keyboard back.
+    fn search_field(&mut self, ui: &mut Ui, rect: Rect) {
+        let pill = Rect::from_min_size(
+            pos2(rect.left() + MENU_X, rect.top() + TITLE_Y + 4.),
+            vec2(MENU_W, SEARCH_H),
+        );
         let hint = tr!("shell-search-page", page = self.title().to_lowercase());
         self.search_in(ui, pill, &hint);
     }

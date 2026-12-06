@@ -7,8 +7,8 @@
 //! watched or favorite — and hands back *Add to playlist…* for the page to open its own
 //! dialog.
 //!
-//! Each action that takes a request first ([`Services::mark`], [`Services::play_up_next`],
-//! [`Services::play_shuffled`]) runs it on tokio and reports back in
+//! Each action that takes a request first ([`Services::mark`], [`Services::play_up_next`])
+//! runs it on tokio and reports back in
 //! [`Services::apply_menu_requests`], which `Services::tick` calls, so no page owns a task for
 //! it.
 //!
@@ -33,10 +33,9 @@ use crate::item_menu::{
     self, Mark, can_add_to_playlist, can_mark, can_queue, is_favorite, is_playable, is_played, resume_point,
 };
 use crate::playback::PlayOptions;
-use crate::services::{Marked, Queued, Resumed, Services, Shuffled, UpNext};
+use crate::services::{Marked, Queued, Resumed, Services, UpNext};
 use crate::theme;
 use crate::toasts::{Toast, ToastAction};
-use crate::views::item::shuffle;
 use crate::widgets::popup::{Entry, PopupMenu};
 use crate::widgets::text::timestamp;
 
@@ -508,31 +507,5 @@ impl Services {
                 }
             }
         }
-        let shuffled: Vec<Shuffled> = self.shuffles.drain().collect();
-        for result in shuffled {
-            match result {
-                Ok(mut episodes) => {
-                    shuffle(&mut episodes);
-                    self.play_all(episodes);
-                }
-                Err(err) => {
-                    let message = self.handle_error(&err);
-                    self.toast(Toast::error(message));
-                }
-            }
-        }
-    }
-
-    /// Plays all of a series' or season's episodes in random order, for the item page's
-    /// *Shuffle*: which episodes takes a request, so it runs on tokio and outlives the page —
-    /// going Back still starts the shuffle.
-    pub fn play_shuffled(&mut self, item: &BaseItemDto) {
-        let client = self.session.client.clone();
-        let item = item.clone();
-        let sender = self.shuffle_from.clone();
-        crate::runtime::detach(async move {
-            let result = item_menu::episodes_of(&client, &item).await;
-            let _ = sender.send(result);
-        });
     }
 }

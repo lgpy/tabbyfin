@@ -787,9 +787,10 @@ fn the_jellyfin_default_row_says_so_only_when_it_knows_neither_preference() {
     );
 }
 
-/// On a wide window the column stops at a readable width and the page is centred: the title
-/// is as far from the window's left edge as the Theme picker is from its right, rather than
-/// every row stretching out to the right edge.
+/// On a wide window the column stops at a readable width and the page is centred: the menu
+/// (24 in from the block's left) is 16 nearer the window's left edge than the Theme picker (40
+/// in from the block's right) is to its right, rather than every row stretching out to the
+/// right edge. The title heads the column.
 #[test]
 fn a_wide_window_centres_the_page() {
     let _config = ConfigDir::new("settings-column-width");
@@ -797,10 +798,15 @@ fn a_wide_window_centres_the_page() {
     let mut ui = settings_harness_sized(&server, egui::vec2(1600., 900.));
     ui.step();
     let picker = ui.harness().get_by_role_and_label(Role::ComboBox, "Theme").rect();
+    let entry = ui.harness().get_by_role_and_label(Role::Button, "Storage").rect();
     let title = ui.harness().get_by_label("Settings").rect();
-    let (left, right) = (title.left(), 1600. - picker.right());
-    assert!(left > 200., "the page has moved in from the left edge: {title:?}");
-    assert!((left - right).abs() < 4., "as far from either edge: {left} and {right}");
+    let (left, right) = (entry.left(), 1600. - picker.right());
+    assert!(left > 200., "the page has moved in from the left edge: {entry:?}");
+    assert!(
+        (left + 16. - right).abs() < 4.,
+        "as far from either edge: {left} and {right}"
+    );
+    assert!(title.left() > entry.right(), "the title is over the column: {title:?}");
 }
 
 /// menu entry scrolls its section to the top, and the menu marks it once it's there.

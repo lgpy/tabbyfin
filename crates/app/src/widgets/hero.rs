@@ -110,8 +110,7 @@ pub struct Hero<'a> {
     /// The runtime the meta line and `Ends at` say, when the page has a version chosen (an
     /// item's own source otherwise).
     runtime: Option<Ticks>,
-    /// The meta line without the runtime and the ratings (a show's: its year, its seasons and
-    /// its genres).
+    /// The meta line without the runtime (a show's: its year, ratings, seasons and genres).
     plain_meta: bool,
     /// How far the bottom fades into the page; [`FADE_MAX`] unless the page says otherwise.
     fade: Option<f32>,
@@ -251,8 +250,8 @@ impl<'a> Hero<'a> {
         self
     }
 
-    /// The meta line without the runtime and the ratings, for a show's page: its year, its
-    /// seasons and its genres.
+    /// The meta line without the runtime, for a show's page, whose runtime is an episode's: its
+    /// year, ratings, seasons and genres.
     pub fn plain_meta(mut self) -> Self {
         self.plain_meta = true;
         self
@@ -974,7 +973,7 @@ pub fn genres(item: &BaseItemDto, n: usize) -> String {
 /// The meta line: `S4:E1 · 2026 · 1h 50m · R · ★ 6.8 · <tail>`, the star in `warning` and the
 /// rest in `ink_muted`. `runtime` says how long it runs (the item's own unless a version is
 /// chosen); `episode` is whether the episode's label starts it, which a name that already
-/// carries the label leaves out; `plain` leaves out the runtime and the ratings. Returns its
+/// carries the label leaves out; `plain` leaves out the runtime. Returns its
 /// rectangle and the line as words, for AccessKit (the star is a glyph, so the words have it).
 #[expect(clippy::too_many_arguments)]
 fn meta_line(
@@ -1014,14 +1013,14 @@ fn meta_line(
         parts.push(text.clone());
         spoken.push(text);
     }
-    if let Some(rating) = item.official_rating.as_ref().filter(|_| !plain) {
+    if let Some(rating) = &item.official_rating {
         parts.push(rating.clone());
         spoken.push(rating.clone());
     }
     if !parts.is_empty() {
         put(&mut x, &parts.join(" · "));
     }
-    if let Some(score) = item.community_rating.filter(|_| !plain) {
+    if let Some(score) = item.community_rating {
         if x > at.x {
             put(&mut x, " · ");
         }

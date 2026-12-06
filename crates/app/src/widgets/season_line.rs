@@ -1,7 +1,6 @@
 //! A show's season line: the seasons as small posters with their names under them, the open one
 //! ringed `brand` and the others veiled, then a rule and the open season's facts filling the rest
-//! of the line — its name, a line about it, how far through it is, and Shuffle and *Mark watched*
-//! at the right.
+//! of the line — its name, a line about it, and how far through it is.
 //!
 //! The numbers are `docs/DESIGN.md`'s (*Spotlight*, "A show's page"): posters 64 × 96, 20 apart,
 //! the names `xs` centred under them, the ring 2.5 wide, the others under a 35 % veil of
@@ -17,15 +16,13 @@ use egui::{
     Align, CornerRadius, Layout, Rect, Response, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo,
     pos2, vec2,
 };
-use egui_material_icons::icons::{ICON_CHECK, ICON_SHUFFLE};
 use jellyfin::models::BaseItemDto;
 
-use crate::i18n::tr;
 use crate::images::ImageCache;
 use crate::theme::{self, text};
 use crate::widgets::hero;
 use crate::widgets::text::poster_image;
-use crate::widgets::{button, focus, image, progress};
+use crate::widgets::{focus, image, progress};
 
 /// A season's poster, the room between two of them, their names under them, and how far the ring
 /// reaches past a poster's edge.
@@ -38,8 +35,6 @@ const NAME_GAP: f32 = 8.;
 const RING_ROOM: f32 = 4.;
 /// The narrowest the facts' column may be beside the posters before they move under them.
 const FACTS_MIN: f32 = 300.;
-/// The narrowest the facts' line may get beside the buttons before they move under it.
-const TEXT_MIN: f32 = 240.;
 /// From the round of the rail's posters to the rule, and from the rule to the facts' text.
 const RULE_GAP: f32 = 32.;
 const FACTS_GAP: f32 = 12.;
@@ -50,9 +45,6 @@ const PROGRESS_GAP: f32 = 12.;
 const PROGRESS_W: f32 = 420.;
 /// How far under the posters the rule runs.
 const RULE_BOTTOM: f32 = 108.;
-/// The buttons' place from the line's top, and the room between them.
-const ACTIONS_TOP: f32 = 16.;
-const ACTION_GAP: f32 = 12.;
 /// The room between the posters and the facts when they're under them.
 const STACK_GAP: f32 = 16.;
 
@@ -66,14 +58,13 @@ pub struct Facts<'a> {
     pub progress: Option<f32>,
 }
 
-/// A show's seasons as one line: the rail, the open season's facts, and its two actions.
+/// A show's seasons as one line: the rail and the open season's facts.
 pub struct SeasonLine<'a> {
     pub seasons: &'a [BaseItemDto],
     /// The open season's id, ringed in `brand`.
     pub open: Option<&'a str>,
     pub facts: Facts<'a>,
-    /// The page cursor's place in the line: a poster's index, or past them, one of the two
-    /// actions (Shuffle, then *Mark watched*).
+    /// The page cursor's place in the line: a poster's index.
     pub selected: Option<usize>,
 }
 
@@ -84,8 +75,6 @@ pub struct Shown<'a> {
     /// Each poster's response, in order: the page's clicks, menus and keyboard.
     pub posters: Vec<Response>,
     pub clicked: Option<&'a BaseItemDto>,
-    pub shuffle: bool,
-    pub mark_watched: bool,
 }
 
 impl<'a> SeasonLine<'a> {
@@ -99,10 +88,7 @@ impl<'a> SeasonLine<'a> {
         let block_h = POSTER_H + NAME_GAP + name_h;
         let facts_name_h = ui.fonts_mut(|fonts| fonts.row_height(&text::font(ui, "2xl")));
         let facts_line_h = ui.fonts_mut(|fonts| fonts.row_height(&text::font(ui, "sm")));
-        let facts_base_h = NAME_TOP + facts_name_h + LINE_GAP + facts_line_h + PROGRESS_GAP + 4.;
-        let actions_w = button::frosted_width(ui, &tr!("item-mark-watched"))
-            + ACTION_GAP
-            + button::frosted_width(ui, &tr!("item-shuffle"));
+        let facts_h = NAME_TOP + facts_name_h + LINE_GAP + facts_line_h + PROGRESS_GAP + 4.;
         let rail_needed = match self.seasons.is_empty() {
             true => 0.,
             false => self.seasons.len() as f32 * (POSTER_W + GAP) - GAP + 2. * RING_ROOM,
@@ -112,16 +98,6 @@ impl<'a> SeasonLine<'a> {
             true => left + rail_needed.min(width) + RULE_GAP + FACTS_GAP,
             false => left,
         };
-        // The buttons take the line's right end beside the facts where the text keeps a readable
-        // width; where it wouldn't (a narrow window), they go under the line instead, so the
-        // facts' line isn't cut down to a word or two.
-        let text_room = (left + width - facts_x) - actions_w - ACTION_GAP;
-        let beside_actions = text_room >= TEXT_MIN;
-        let facts_h = facts_base_h
-            + match beside_actions {
-                true => 0.,
-                false => ACTION_GAP + button::OVER_PICTURE,
-            };
         let total_h = match beside {
             true => block_h.max(facts_h),
             false => block_h + STACK_GAP + facts_h,
@@ -225,18 +201,7 @@ impl<'a> SeasonLine<'a> {
                 Stroke::new(1., tokens.surface_border),
             );
         }
-        // The buttons take the line's right end beside the facts, or the facts' last row where
-        // they wouldn't leave the text room.
-        let actions_y = facts_y
-            + match beside_actions {
-                true => ACTIONS_TOP,
-                false => facts_h - button::OVER_PICTURE,
-            };
-        let actions_x = left + width - actions_w;
-        let text_w = match beside_actions {
-            true => (actions_x - ACTION_GAP - facts_x).max(60.),
-            false => (left + width - facts_x).max(60.),
-        };
+        let text_w = (left + width - facts_x).max(60.);
         let name = one_line(ui, self.facts.name, "2xl", tokens.ink, text_w);
         let name_rect = Rect::from_min_size(pos2(facts_x, facts_y + NAME_TOP), name.size());
         ui.painter().galley(name_rect.min, name, tokens.ink);
@@ -261,35 +226,16 @@ impl<'a> SeasonLine<'a> {
         };
         hero::painted_label(ui, facts, &label, "season facts");
 
-        let shuffle = ringed(self.selected, self.seasons.len());
-        let mark = ringed(self.selected, self.seasons.len() + 1);
-        let mut pressed = (false, false);
-        let row = Rect::from_min_size(pos2(actions_x, actions_y), vec2(actions_w, button::OVER_PICTURE));
-        ui.scope_builder(
-            UiBuilder::new()
-                .max_rect(row)
-                .layout(Layout::right_to_left(Align::Center)),
-            |ui| {
-                ui.spacing_mut().item_spacing.x = ACTION_GAP;
-                pressed.1 = button::frosted(ui, ICON_CHECK, &tr!("item-mark-watched"), mark).clicked();
-                pressed.0 = button::frosted(ui, ICON_SHUFFLE, &tr!("item-shuffle"), shuffle).clicked();
-            },
-        );
-        // A child `Ui` (the rail's and the buttons') leaves the parent's cursor at its own
-        // bottom, which is above the line's end: put it back there, so the page goes on under
-        // the whole line.
+        // A child `Ui` (the rail's) leaves the parent's cursor at its own bottom plus the item
+        // spacing, which can be either side of the line's end: take it back to the line's top,
+        // then down to its end, so the page goes on right under the whole line.
+        ui.advance_cursor_after_rect(Rect::from_min_size(pos2(left, top), vec2(0., 0.)));
         let end = top + total_h;
         let drawn_to = ui.cursor().min.y;
         if drawn_to < end {
             ui.add_space(end - drawn_to);
         }
-        Shown {
-            rect,
-            posters,
-            clicked,
-            shuffle: pressed.0,
-            mark_watched: pressed.1,
-        }
+        Shown { rect, posters, clicked }
     }
 }
 
@@ -300,9 +246,4 @@ fn one_line(ui: &Ui, text: &str, style: &str, color: egui::Color32, width: f32) 
     job.wrap = egui::text::TextWrapping::truncate_at_width(width);
     job.wrap.max_rows = 1;
     ui.fonts_mut(|fonts| fonts.layout_job(job))
-}
-
-/// Whether the page's cursor is on the action at `index`.
-fn ringed(selected: Option<usize>, index: usize) -> bool {
-    selected == Some(index)
 }

@@ -178,9 +178,6 @@ pub fn item_actions(item: &BaseItemDto, up_next: Option<&BaseItemDto>, subtitles
         (true, Some(position)) => vec![ItemAction::Resume(position), ItemAction::PlayFromStart],
         (true, None) => vec![ItemAction::Play],
     };
-    if up_next.is_some() {
-        actions.push(ItemAction::Shuffle);
-    }
     if item.local_trailer_count.unwrap_or(0) > 0 || !item.remote_trailers.is_empty() {
         actions.push(ItemAction::Trailer);
     }
@@ -209,8 +206,8 @@ fn downloadable(item: &BaseItemDto) -> bool {
 
 /// [`item_actions`] as Spotlight's hero shows them. A collection and a playlist have Play all,
 /// Shuffle and More rather than the header's Watched and Favorite, which say nothing about a list,
-/// and those go into More so nothing is lost. A show's hero has a film's row, with Shuffle after
-/// its Resume (or Play), so the two pages offer the same buttons in the same places.
+/// and those go into More so nothing is lost. A show's hero has a film's row, so the two pages
+/// offer the same buttons in the same places.
 pub fn hero_actions(item: &BaseItemDto, up_next: Option<&BaseItemDto>, subtitles: bool) -> Vec<ItemAction> {
     let list = matches!(item.kind, BaseItemKind::BoxSet | BaseItemKind::Playlist);
     let mut actions: Vec<ItemAction> = item_actions(item, up_next, subtitles)
@@ -393,13 +390,6 @@ enum Episodes<'a> {
     Loading,
     Loaded(&'a [BaseItemDto]),
     Failed(&'a str),
-}
-
-/// The season line's two buttons: play the open season's episodes shuffled, or mark it watched.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SeasonAction {
-    Shuffle,
-    MarkWatched,
 }
 
 /// The band of a season the keyboard just opened, and what its reveal still has to do: it's
@@ -841,10 +831,7 @@ impl ItemPage {
     /// shown.
     fn children_section(&self, data: &ItemData) -> Section {
         if series::heads(data.item.kind) {
-            return match self.hero_page {
-                true => Section::row(series::line_len(data)),
-                false => Section::row(data.seasons().len()),
-            };
+            return Section::row(data.seasons().len());
         }
         match data.item.kind {
             BaseItemKind::Series | BaseItemKind::BoxSet => Section::grid(data.children.len(), self.columns),
@@ -1013,11 +1000,6 @@ impl ItemPage {
                     cx.services.download_source(offer, &item, source);
                 }
             }
-            // A show plays all its episodes, shuffled, which takes a request; the services run
-            // it so leaving the page doesn't drop it.
-            ItemAction::Shuffle if matches!(data.item.kind, BaseItemKind::Series | BaseItemKind::Season) => {
-                cx.services.play_shuffled(&data.item);
-            }
             ItemAction::PlayAll | ItemAction::Shuffle => {
                 let mut items: Vec<BaseItemDto> = data
                     .children
@@ -1176,7 +1158,6 @@ impl ItemPage {
         // A playlist's rows are the only children one per line; a show's seasons are one row
         // whether they're a line (a desktop) or a phone's shelf.
         let children_columns = match (show_page, data.item.kind) {
-            (true, _) if hero_page => series::line_len(data).max(1),
             (true, _) => data.seasons().len().max(1),
             (false, BaseItemKind::Series | BaseItemKind::BoxSet) => columns,
             (false, BaseItemKind::Season) => episode_columns,
@@ -1523,6 +1504,9 @@ impl ItemPage {
             self.closing_season = None;
         }
 
+        // Whether More's menu was open before it draws: a click on More is a click outside the
+        // menu, which closes it as it draws, and that click mustn't then open it again.
+        let more_was_open = PopupMenu::is_open(cx.ctx, more_id);
         // More's sheet, over the page: it is drawn before the page's marks so its row's action
         // can run with the item's data still at hand.
         if let Some(response) = &asked.more {
@@ -1549,7 +1533,7 @@ impl ItemPage {
 
         if let Some(action) = asked.action {
             // A second click on More closes its menu, as its trigger does.
-            if action == ItemAction::More && PopupMenu::is_open(cx.ctx, more_id) {
+            if action == ItemAction::More && more_was_open {
                 PopupMenu::close(cx.ctx, more_id);
             } else {
                 self.run_action(action, cx);
@@ -1581,12 +1565,6 @@ impl ItemPage {
                 if !is_open {
                     self.toggle_season(&season, cx);
                 }
-            }
-        }
-        if let Some((action, season)) = asked.season_action {
-            match action {
-                SeasonAction::Shuffle => cx.services.play_shuffled(&season),
-                SeasonAction::MarkWatched => self.set_played(season.id.clone(), true, cx),
             }
         }
         if asked.toggle_overview {
@@ -1643,8 +1621,6 @@ struct Asked {
     play_from_here: Option<Vec<BaseItemDto>>,
     /// A season card was clicked: its episodes open under the seasons, or close.
     season: Option<BaseItemDto>,
-    /// The season line's Shuffle or *Mark watched*: the open season, and the button.
-    season_action: Option<(SeasonAction, BaseItemDto)>,
     /// A playlist entry's buttons were used: move or remove the entry at the index.
     entry: Option<(usize, EntryAction)>,
     /// An entry's Watched toggle was pressed: the item and the state to show.
@@ -1975,32 +1951,13 @@ impl Browse for ItemPage {
             section if section == slots.children => {
                 if series::heads(data.item.kind) {
                     // A show's seasons: a poster opens its season in place (the episodes switch
-                    // to it). Spotlight's line also ends with Shuffle and Mark watched.
-                    let seasons = data.seasons();
-                    let open = self
-                        .open_season
-                        .as_ref()
-                        .and_then(|open| seasons.iter().find(|season| season.id == open.id))
-                        .cloned();
-                    match position.index {
-                        index if index < seasons.len() => {
-                            let season = seasons[index].clone();
-                            match self.compact_page {
-                                true => self.open_season_episodes(&season, cx),
-                                false => self.activate_season(&season, cx),
-                            }
+                    // to it).
+                    if let Some(season) = data.seasons().get(position.index) {
+                        let season = season.clone();
+                        match self.compact_page {
+                            true => self.open_season_episodes(&season, cx),
+                            false => self.activate_season(&season, cx),
                         }
-                        index if index == seasons.len() && self.hero_page => {
-                            if let Some(season) = open {
-                                cx.services.play_shuffled(&season);
-                            }
-                        }
-                        _ if self.hero_page => {
-                            if let Some(season) = open {
-                                self.set_played(season.id, true, cx);
-                            }
-                        }
-                        _ => {}
                     }
                 } else if let Some(child) = data.children.get(position.index) {
                     if child.kind == BaseItemKind::Season {
@@ -2266,7 +2223,7 @@ mod tests {
 
     /// What leaves Spotlight's hero goes into its More menu, so it has everything the header's row
     /// has: a collection's Watched and Favorite (which is why a collection always has a More). A
-    /// show's row is a film's, From start and Download included, with Shuffle after its Resume.
+    /// show's row is a film's, From start and Download included.
     #[test]
     fn the_heros_row_keeps_what_its_more_menu_takes() {
         let collection = collection();
@@ -2286,7 +2243,6 @@ mod tests {
             [
                 ItemAction::Resume(Ticks(10_000_000)),
                 ItemAction::PlayFromStart,
-                ItemAction::Shuffle,
                 ItemAction::TogglePlayed,
                 ItemAction::ToggleFavorite,
                 ItemAction::Download,
@@ -2482,15 +2438,14 @@ mod tests {
     }
 
     /// A show's seasons are one section on every layout: a phone's shelf of posters (one row)
-    /// or Spotlight's line (its posters and the line's two actions); a season's page is the same
+    /// or Spotlight's line (its posters); a season's page is the same
     /// with that season open. A playlist's entries and a movie's have their own layouts.
     #[test]
     fn a_show_lays_its_seasons_out_as_one_shelf_or_line() {
         let mut series = page_with_children("Series", vec![entry("s1"), entry("s2"), entry("s3"), entry("s4")]);
         assert_eq!(series.children_section(data(&series)), Section::row(4));
-        // Spotlight's line also holds Shuffle and Mark watched after the posters.
         series.hero_page = true;
-        assert_eq!(series.children_section(data(&series)), Section::row(6));
+        assert_eq!(series.children_section(data(&series)), Section::row(4));
 
         let mut season = page_with_children("Season", vec![entry("e1"), entry("e2")]);
         if let Load::Loaded(data) = &mut season.data {

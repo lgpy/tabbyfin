@@ -100,10 +100,6 @@ pub struct Services {
     /// plays it (or says there's nothing to play) when it arrives.
     pub(crate) up_next: task::Receiver<UpNext>,
     pub(crate) up_next_from: task::Sender<UpNext>,
-    /// A series' or season's episodes, fetched for the item page's *Shuffle*: fetched on tokio
-    /// so it outlives the page, and played by `apply_menu_requests` when it arrives.
-    pub(crate) shuffles: task::Receiver<Shuffled>,
-    pub(crate) shuffle_from: task::Sender<Shuffled>,
     /// The items *Play next* and *Add to queue* of a series, season, collection or playlist
     /// fetched: `apply_menu_requests` queues them when they arrive.
     pub(crate) queued: task::Receiver<Queued>,
@@ -154,9 +150,6 @@ pub(crate) struct Resumed {
 
 /// The episode a series or season plays next, once it's fetched.
 pub(crate) type UpNext = jellyfin::Result<Option<jellyfin::models::BaseItemDto>>;
-
-/// All of a series' or season's episodes, once they're fetched for *Shuffle*.
-pub(crate) type Shuffled = jellyfin::Result<Vec<jellyfin::models::BaseItemDto>>;
 
 /// The items a menu queues, once they're fetched: whether they go next (rather than last), the
 /// name of what they came from, and the items.
@@ -225,7 +218,6 @@ impl Services {
         let (marking, marked) = task::channel(ctx);
         let (resuming, resumed) = task::channel(ctx);
         let (up_next_from, up_next) = task::channel(ctx);
-        let (shuffle_from, shuffles) = task::channel(ctx);
         let (queue_from, queued) = task::channel(ctx);
         let account = session.account_key();
         let config = crate::config::Config::load();
@@ -263,8 +255,6 @@ impl Services {
             resuming,
             up_next,
             up_next_from,
-            shuffles,
-            shuffle_from,
             queued,
             queue_from,
         }

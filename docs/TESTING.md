@@ -68,7 +68,7 @@ The harness presses keys from inside the app and the UI tests click headless, so
 - **Save as playlist…** from the queue panel against 12.2 and 10.11: the playlist appears in the library with the playing item first and the queued ones in order, under the show's name or one typed; a name already taken (the server makes a second playlist) and a failed request's toast.
 - **Play from here** on a real season's episodes and a long playlist: the episode plays from where it was left and the up-next card names the row after it; in a SyncPlay group and while casting the rows after it reach the group's or the TV's queue.
 - **Repeat and shuffle** from the panel, against 12.2 and 10.11: the dashboard's session view showing the repeat and shuffle state (`RepeatMode`, `PlaybackOrder`) a few seconds after a change; *repeat one* playing an episode again and *repeat all* starting a short queue over at its end; shuffle keeping what plays and *off* putting the order back; the web client's repeat and shuffle buttons (remote control) changing the panel's toggles.
-- **Series**: *Shuffle* on a big series; a series with specials placed between seasons; a show's season line (a poster switches the grid in place, the next-up episode's ring and disc, *Mark watched*) at a few window widths; a season page's *Play* and *Shuffle*.
+- **Series**: a series with specials placed between seasons; a show's season line (a poster switches the grid in place, the next-up episode's ring and disc) at a few window widths; a season page's *Play*.
 - **Versions**: switching to an item's second version restarts at the same position; the seek bar then shows that version's trickplay tiles, and an item without tiles shows only the time.
 - **Audio output device** (Settings → Audio): the picker lists the machine's outputs by their names, picking one moves the sound there from the next item; with a saved device unplugged (or its name edited in `config.toml`) playback still has sound through the automatic one, and the picker shows the saved name as *not found*.
 - **Audio channels** (Settings → Audio): with a 5.1 or 7.1 file on a surround system, *Automatic* sends what the system says it takes, *5.1* and *7.1* reach every speaker, and *Stereo* folds a surround track down; each from the next item.
@@ -96,7 +96,7 @@ The harness presses keys from inside the app and the UI tests click headless, so
 - The group moving on to the next episode together; join and leave notifications.
 - A member with a slow connection or a transcode: the group waits for it and it stays in sync.
 - A version switch in a group, from the player's version menu; removing a queue entry.
-- *Play all*, *Shuffle* on a series, *Start over* (a group seek) and the speed fixed at 1× in a group.
+- *Play all*, *Start over* (a group seek) and the speed fixed at 1× in a group.
 - Switching accounts during playback and in a group (the group is left first).
 
 ## 6. Live connection and remote control

@@ -512,25 +512,6 @@ fn a_seasons_own_page_is_the_show_layout_with_it_open() {
     );
 }
 
-/// The season line's *Mark watched* marks the open season watched on the server.
-#[test]
-fn mark_watched_marks_the_open_season() {
-    let _config = ConfigDir::new("item-season-mark");
-    let server = series_server();
-    server.status("POST", "/UserPlayedItems/0173092548b085805d91ffea12e3fb36", 204);
-    let mut ui = series_harness(&server);
-    ui.step_until("the season line", |harness| {
-        harness.query_by_role_and_label(Role::Button, "Mark watched").is_some()
-    });
-    let mark = ui.harness().get_by_role_and_label(Role::Button, "Mark watched");
-    assert!(mark.rect().is_positive());
-    let at = mark.rect().center();
-    ui.click_at(at);
-    ui.step_until("the season marked watched", |_| {
-        server.requests("POST", "/UserPlayedItems/0173092548b085805d91ffea12e3fb36") == 1
-    });
-}
-
 /// The playlist the tests make up from the fixtures' episodes.
 const PLAYLIST: &str = "5a1e7c0ffee0000000000000000000aa";
 
