@@ -6,7 +6,7 @@
 #   bash dev/site-assets.sh
 #
 # Needs ImageMagick (`magick`) on PATH. The social card (site/assets/og.jpg) isn't made here:
-# see dev/README.md.
+# dev/site-shots.sh takes it, after retaking the screenshots and running this.
 set -euo pipefail
 
 cd "$(dirname -- "$0")/.."

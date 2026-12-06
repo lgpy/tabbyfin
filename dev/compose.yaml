@@ -27,3 +27,16 @@ services:
       - ./.data/min/cache:/cache
       - ./.data/media:/media:ro
     restart: unless-stopped
+
+  # The website's screenshots (dev/site-shots.sh): the Blender open movies on port 8098, with
+  # TMDb's posters and metadata. Only started with `--profile shots` (`mise run site:shots`).
+  jellyfin-shots:
+    image: jellyfin/jellyfin:12.2
+    profiles: [shots]
+    user: "${UID:-1000}:${GID:-1000}"
+    ports:
+      - "8098:8096"
+    volumes:
+      - ./.data/shots/config:/config
+      - ./.data/shots/cache:/cache
+      - ./.data/shots/media:/media:ro

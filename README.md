@@ -12,11 +12,11 @@ Runs on **Linux**, **Windows** and **macOS**, and on **Android** phones and tabl
 
 ## Screenshots
 
-![Home: Continue Watching, the Latest shelves, and your libraries along the top](docs/screenshots/home.jpg)
+![Home: a film to pick up again, Continue Watching, the Latest shelves, and your libraries in the bar along the top](docs/screenshots/home.jpg)
 
 | | |
 |---|---|
-| ![A library grid, with its filters and sort](docs/screenshots/library.jpg) | ![A movie's page: poster, actions and chapters](docs/screenshots/item.jpg) |
+| ![A library grid, with its filters and sort](docs/screenshots/library.jpg) | ![A movie's page: its artwork, actions and chapters](docs/screenshots/item.jpg) |
 | ![The player paused, its controls over the video](docs/screenshots/player.jpg) | ![Settings, for this device and for the server](docs/screenshots/settings.jpg) |
 
 Films: Blender Studio's [open movies](https://studio.blender.org/films/) (CC BY), with posters and metadata from TMDb.
