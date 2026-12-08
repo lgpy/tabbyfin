@@ -9,9 +9,9 @@ pub use inhibit::Inhibitor;
 
 use super::{Controls, Link};
 
-pub fn controls(_frame: &eframe::Frame, link: &Link) -> Option<Box<dyn Controls>> {
+pub fn controls(_hwnd: Option<usize>, link: &Link) -> Option<Box<dyn Controls>> {
     Some(Box::new(mpris::Mpris::start(Link {
         commands: link.commands.clone(),
-        ctx: link.ctx.clone(),
+        wake: link.wake.clone(),
     })))
 }

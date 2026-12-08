@@ -329,14 +329,14 @@ pub trait Controls {
 /// one arrives (they come from another thread).
 pub struct Link {
     pub commands: mpsc::Sender<Command>,
-    pub ctx: egui::Context,
+    pub wake: crate::task::Wake,
 }
 
 impl Link {
     /// Called from the OS's threads.
     pub fn send(&self, command: Command) {
         if self.commands.send(command).is_ok() {
-            self.ctx.request_repaint();
+            (self.wake)();
         }
     }
 }
@@ -350,10 +350,13 @@ pub struct Desktop {
     link: Link,
     commands: mpsc::Receiver<Command>,
     title: String,
+    /// The main window's native handle, as a pointer-sized integer (HWND on Windows; the
+    /// other OSes' controls don't need it). Set once Rune reports the window (`on_window`).
+    hwnd: Option<usize>,
 }
 
 impl Desktop {
-    pub fn new(ctx: &egui::Context) -> Self {
+    pub fn new(wake: &crate::task::Wake) -> Self {
         let (commands_tx, commands) = mpsc::channel();
         Self {
             awake: Awake::new(os::Inhibitor::new()),
@@ -362,15 +365,22 @@ impl Desktop {
             reporter: Reporter::default(),
             link: Link {
                 commands: commands_tx,
-                ctx: ctx.clone(),
+                wake: wake.clone(),
             },
             commands,
             title: APP_NAME.to_owned(),
+            hwnd: None,
         }
     }
 
-    /// From `App::logic`, every frame: carries out what the OS asked, then tells it what plays.
-    pub fn update(&mut self, ctx: &egui::Context, frame: &eframe::Frame, services: Option<&mut Services>) {
+    /// The main window's native handle arrived (Rune's `on_window` hook): the OS media
+    /// controls attach to it on Windows.
+    pub fn set_hwnd(&mut self, hwnd: usize) {
+        self.hwnd = Some(hwnd);
+    }
+
+    /// From the app's poll hook, every frame: carries out what the OS asked, then tells it what plays.
+    pub fn update(&mut self, tx: &mut rune::Tx, services: Option<&mut Services>) {
         let mut services = services;
         while let Ok(command) = self.commands.try_recv() {
             let Some(services) = services.as_deref_mut() else {
@@ -393,7 +403,7 @@ impl Desktop {
 
         let title = window_title(snapshot.as_ref().map(|s| &s.info));
         if title != self.title {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            tx.set_title(title.clone());
             self.title = title;
         }
 
@@ -405,7 +415,7 @@ impl Desktop {
             return;
         };
         if self.controls.is_none() && !self.controls_failed {
-            self.controls = os::controls(frame, &self.link);
+            self.controls = os::controls(self.hwnd, &self.link);
             self.controls_failed = self.controls.is_none();
         }
         let Some(controls) = &mut self.controls else {
@@ -419,7 +429,7 @@ impl Desktop {
         }
         // The position is told again every few seconds while it plays.
         if snapshot.state.transport == Transport::Playing {
-            ctx.request_repaint_after(REFRESH);
+            crate::task::wake_after(&self.link.wake, REFRESH);
         }
     }
 
@@ -625,7 +635,7 @@ mod tests {
         let client = Client::new("http://tv.example", crate::session::client_info("tests"))
             .unwrap()
             .with_token(TOKEN);
-        let mut playback = PlaybackManager::new(&egui::Context::default(), client.clone(), "account".into());
+        let mut playback = PlaybackManager::new(&crate::task::noop_wake(), client.clone(), "account".into());
         let episodes: serde_json::Value = fixture_json("episodes");
         let item: jellyfin::models::BaseItemDto = serde_json::from_value(episodes["Items"][1].clone()).unwrap();
         let movie: jellyfin::models::BaseItemDto = fixture_json("item_movie");

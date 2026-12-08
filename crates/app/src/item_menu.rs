@@ -167,8 +167,8 @@ pub(crate) struct PlaylistEdits {
 }
 
 impl PlaylistEdits {
-    pub(crate) fn new(ctx: &egui::Context) -> Self {
-        let (done_from, done) = task::channel(ctx);
+    pub(crate) fn new(wake: &crate::task::Wake) -> Self {
+        let (done_from, done) = task::channel(wake);
         Self {
             queue: VecDeque::new(),
             sending: None,
@@ -317,7 +317,7 @@ mod tests {
 
     #[test]
     fn queued_edits_keep_the_order_they_were_made_in() {
-        let mut edits = PlaylistEdits::new(&egui::Context::default());
+        let mut edits = PlaylistEdits::new(&crate::task::noop_wake());
         edits.push("one".into(), move_edit("a", 1));
         edits.push("two".into(), remove("b"));
         edits.push("one".into(), move_edit("c", 0));
@@ -339,7 +339,7 @@ mod tests {
 
     #[test]
     fn a_refusal_drops_only_that_playlists_edits() {
-        let mut edits = PlaylistEdits::new(&egui::Context::default());
+        let mut edits = PlaylistEdits::new(&crate::task::noop_wake());
         edits.push("one".into(), move_edit("a", 1));
         edits.push("two".into(), remove("b"));
         edits.push("one".into(), move_edit("c", 0));

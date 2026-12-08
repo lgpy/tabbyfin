@@ -1,40 +1,43 @@
 //! The app: restores the saved session on launch and switches between sign-in and the signed-in
-//! shell. Owns what lives longer than a session (toasts, the keys taken from egui) and, while
-//! signed in, the session's [`Services`].
+//! shell. Owns what lives longer than a session (toasts, the window placement, the desktop
+//! integration) and, while signed in, the session's Services.
 //!
 //! The sign-in screen, waiting for an unreachable server, adding and switching accounts, signing
 //! out and an expired session. Adding an account keeps the signed-in screen (and its session,
-//! playback included) alive in [`App::parked`], so *Back to your account* returns to it
-//! untouched.
+//! playback included) alive in State::parked, so *Back to your account* returns to it untouched.
 //!
 //! Offline mode: when the saved account's server can't be reached at launch but the account has
-//! downloads, the signed-in screen opens anyway, offline ([`Services::offline`], the shell with
+//! downloads, the signed-in screen opens anyway, offline (Services::offline, the shell with
 //! only its Downloads), with the session the account had last time. The restore is tried again
-//! on a timer ([`Reconnect`]), and once the server answers the screen is swapped for an online
+//! on a timer (Reconnect), and once the server answers the screen is swapped for an online
 //! one, after any playback ends.
+//!
+//! Rune's frame model maps onto this directly: `setup` receives the waker every piece of
+//! background work wakes through, `poll` drains tasks, channels, deadlines and the toasts
+//! (and reports whether anything visible changed), and `view` draws the current screen.
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use jellyfin::Client;
+use rune::{Cx, El, KeyEvent, TextEdit, Tx, Waker, col, el};
 
-use crate::config::{Config, SavedServer};
+use crate::config::{Config, SavedServer, WindowGeometry};
 use crate::downloads;
 use crate::i18n::tr;
-use crate::keys::{self, Press};
+use crate::keys::{self, Action, Press, Scope};
+use crate::layout;
+use crate::nav::NavRequest;
 use crate::services::{AppEvent, Services};
 use crate::session::{Session, client_info, describe_error};
-use crate::task::{Deadline, Task};
+use crate::task::{Deadline, Task, Wake, noop_wake};
+use crate::theme::{self, Tokens};
 use crate::toasts::{Toast, ToastAction, Toasts};
-use crate::views::PageCx;
 use crate::views::login::{Login, LoginEvent, Prefill};
+use crate::views::Page;
 use crate::views::shell::Shell;
-use crate::widgets::{self, video};
-use crate::{credentials, runtime, smooth_scroll, theme, window};
-
-/// The mascot's size while the saved session is restored.
-const RESTORING_MASCOT: f32 = 160.;
-/// How far the glow behind the restoring screen's mascot reaches, as the sign-in form's does.
-const RESTORING_GLOW: f32 = 360.;
+use crate::window;
+use crate::{credentials, runtime};
 
 /// Restoring fails with the request's error, or none when there's no stored token.
 type Restored = Result<Session, RestoreFailed>;
@@ -47,9 +50,12 @@ struct RestoreFailed {
 }
 
 /// The first wait before an offline session asks the server again, doubled after each miss up
-/// to [`RECONNECT_MAX`].
+/// to RECONNECT_MAX.
 const RECONNECT_FIRST: Duration = Duration::from_secs(10);
 const RECONNECT_MAX: Duration = Duration::from_secs(60);
+
+/// How long after the last placement change the window's place is saved.
+const SAVE_PLACEMENT_AFTER: Duration = Duration::from_millis(500);
 
 /// An offline session's way back: the saved account's restore, tried again on a timer.
 struct Reconnect {
@@ -62,7 +68,7 @@ struct Reconnect {
     back: Option<Session>,
 }
 
-/// What [`Reconnect::tick`] found.
+/// What Reconnect::tick found.
 enum Reconnected {
     Online(Box<Session>),
     /// The server is back but no longer takes the token.
@@ -82,9 +88,9 @@ impl Reconnect {
         }
     }
 
-    fn tick(&mut self, ctx: &egui::Context, device_id: &str, playing: bool) -> Option<Reconnected> {
-        if self.task.is_none() && self.back.is_none() && self.due.fire(ctx) {
-            self.task = Some(restore(ctx, self.saved.clone(), device_id.to_owned()));
+    fn tick(&mut self, wake: &Wake, device_id: &str, playing: bool) -> Option<Reconnected> {
+        if self.task.is_none() && self.back.is_none() && self.due.fire(wake) {
+            self.task = Some(restore_task(wake, self.saved.clone(), device_id.to_owned()));
         }
         if let Some(result) = self.task.as_mut().and_then(Task::poll) {
             self.task = None;
@@ -107,6 +113,10 @@ impl Reconnect {
 }
 
 enum Screen {
+    /// Signing back in with the saved account's token, spawned when the waker arrives at setup.
+    RestoringPending {
+        allow_reconnect: bool,
+    },
     /// Signing back in with the saved account's token. `allow_reconnect` leaves the token in
     /// place when the server is unreachable, so sign-in can try the saved session again once it
     /// answers.
@@ -119,132 +129,339 @@ enum Screen {
     SignedIn(Box<SignedIn>),
 }
 
-struct SignedIn {
-    services: Services,
-    shell: Shell,
+pub(crate) struct SignedIn {
+    pub(crate) services: Services,
+    pub(crate) shell: Shell,
     /// Offline: asking the server again until it answers.
     reconnect: Option<Reconnect>,
 }
 
-pub struct App {
+/// The app state Rune owns for the window's life.
+pub struct State {
+    /// Wakes the UI from any thread; tasks, channels and deadlines hold clones of it.
+    wake: Wake,
     device_id: String,
     /// The current account: signed in, being restored, or the one sign-in is for.
     saved: Option<SavedServer>,
-    /// `None` only while a screen is swapped for another.
+    /// None only while a screen is swapped for another.
     screen: Option<Screen>,
     /// The signed-in session kept while another account is being added, to go back to. It keeps
     /// running (playback, the websocket) while the sign-in form is up.
     parked: Option<Box<SignedIn>>,
+    /// Nav requests pages and buttons queued for the shell to apply at the next poll.
+    pub nav: Vec<NavRequest>,
     toasts: Toasts,
-    /// Keys `raw_input_hook` took from egui for the app (`keys.rs`), routed in the next `ui`.
-    keys: Vec<Press>,
-    placement: window::Placement,
-    /// The zoom in effect, as the app asked for it: `ctx.zoom_factor` only changes at the start
-    /// of the next pass, so two zoom keys in one frame would otherwise both step from the same
-    /// level.
+    /// A toast button's press, carried out at the next poll.
+    pending_toast_action: Option<ToastAction>,
+    /// The config as last loaded: appearance reads from it, Settings' saves replace it.
+    config: Config,
+    /// The zoom in effect: the view applies it every frame, so two zoom keys in one frame step
+    /// from the level the first one set.
     zoom: f32,
-    /// The desktop's colour scheme (Linux), while the theme follows the system. Dropping it
-    /// stops following.
-    system_theme: Option<theme::SystemTheme>,
-    /// Whether the window had the focus last frame: the system text size is read again when it
-    /// gets the focus back, since no desktop tells the app it changed.
-    focused: bool,
-    /// That read, while it runs.
-    text_size_check: Option<Task<f32>>,
+    /// The window's last reported placement, waiting out its debounce before it's saved.
+    pending_placement: Option<(WindowGeometry, bool)>,
+    placement_deadline: Deadline,
+    /// The fullscreen state the app last asked for (remote ToggleFullscreen flips from it, as
+    /// the window's own state only updates next frame).
+    fullscreen: Option<bool>,
+    /// The main window's native handle, reported by Rune's on_window hook into this slot.
+    hwnd_slot: Arc<Mutex<Option<usize>>>,
     /// The display kept awake, the system's media controls and the window's title while
-    /// something plays (`desktop/`). Not on Android, which has its own.
+    /// something plays (desktop/). Not on Android, which has its own.
     #[cfg(not(target_os = "android"))]
-    desktop: crate::desktop::Desktop,
-    #[cfg(debug_assertions)]
-    debug_keys: Option<crate::debug::KeyScript>,
-    /// Whether the pass before the current one ran [`Self::ui`] (eframe also runs logic-only
-    /// passes, for a window the compositor won't show). `TABBYFIN_KEYS` only presses keys in
-    /// passes that draw, so a script's presses aren't handed to a pass that can't act on them.
-    #[cfg(debug_assertions)]
-    drew_last_pass: bool,
+    desktop: Option<crate::desktop::Desktop>,
 }
 
-impl App {
-    pub fn new(cc: &eframe::CreationContext, config: Config, placement: window::Placement) -> Self {
-        let ctx = &cc.egui_ctx;
-        if let Some(render_state) = &cc.wgpu_render_state {
-            let adapter = render_state.adapter.get_info();
-            let import = egui_wgpu::wgpu::Features::VULKAN_EXTERNAL_MEMORY_FD;
-            tracing::info!(
-                backend = ?adapter.backend,
-                adapter = %adapter.name,
-                vulkan_memory_import = render_state.device.features().contains(import),
-                "graphics"
-            );
-        }
-        egui_material_icons::initialize(ctx);
+impl State {
+    pub fn new(config: Config, hwnd_slot: Arc<Mutex<Option<usize>>>) -> Self {
         let screen = match &config.server {
-            Some(saved) => Screen::Restoring {
-                task: restore(ctx, saved.clone(), config.device_id.clone()),
+            Some(_) => Screen::RestoringPending {
                 allow_reconnect: true,
             },
             None => Screen::SignIn(Box::new(Login::new(
-                ctx,
                 config.device_id.clone(),
                 config.accounts.clone(),
                 false,
                 None,
             ))),
         };
-        let mut app = Self {
-            placement,
-            system_theme: None,
+        Self {
+            wake: noop_wake(),
             device_id: config.device_id.clone(),
             saved: config.server.clone(),
             screen: Some(screen),
             parked: None,
+            nav: Vec::new(),
             toasts: Toasts::default(),
-            keys: Vec::new(),
-            zoom: 1.,
-            // The window opens with the focus, and `apply_appearance` starts the first read of
-            // the system's text size, so the first focused frame isn't a reason for another.
-            focused: true,
-            text_size_check: None,
+            pending_toast_action: None,
+            zoom: theme::zoom(&config),
+            config,
+            pending_placement: None,
+            placement_deadline: Deadline::default(),
+            fullscreen: None,
+            hwnd_slot,
             #[cfg(not(target_os = "android"))]
-            desktop: crate::desktop::Desktop::new(ctx),
-            #[cfg(debug_assertions)]
-            debug_keys: crate::debug::KeyScript::from_env(),
-            #[cfg(debug_assertions)]
-            drew_last_pass: false,
+            desktop: None,
+        }
+    }
+
+    // -- shared reads for views ---------------------------------------------------------
+
+    /// The theme tokens for the window's current appearance.
+    pub fn tokens(&self, cx: &Cx<State>) -> Tokens {
+        Tokens::of(cx.system_dark())
+    }
+
+    /// The text size factor in effect: the setting's, or the system's.
+    pub fn text_scale(&self, cx: &Cx<State>) -> f32 {
+        theme::text_scale(self.config.text_size, cx.system_text_scale())
+    }
+
+    /// Whether animations run: the config's choice, and not the system's reduced motion.
+    pub fn animations(&self, cx: &Cx<State>) -> bool {
+        theme::animations(&self.config) && !cx.system_reduced_motion()
+    }
+
+    /// The layout size class for this window.
+    pub fn layout_size(&self, cx: &Cx<State>) -> layout::Size {
+        layout::of_width(cx.window_size().0, cx.touch_controls())
+    }
+
+    /// The signed-in session's services. Panics on any other screen: views that need them
+    /// only draw while signed in.
+    pub fn services(&self) -> &Services {
+        &self.signed_in().services
+    }
+
+    pub fn signed_in(&self) -> &SignedIn {
+        match self.screen.as_ref() {
+            Some(Screen::SignedIn(signed_in)) => signed_in,
+            _ => panic!("services outside the signed-in screen"),
+        }
+    }
+
+    fn signed_in_mut(&mut self) -> &mut SignedIn {
+        match self.screen.as_mut() {
+            Some(Screen::SignedIn(signed_in)) => signed_in,
+            _ => panic!("services outside the signed-in screen"),
+        }
+    }
+
+    /// The top bar's search field, for its on_edit handler.
+    pub fn shell_search_mut(&mut self) -> &mut TextEdit {
+        &mut self.signed_in_mut().shell.search
+    }
+
+    /// The top page and the services, split for a handler to act on both.
+    pub fn top_page_mut(&mut self) -> Option<(&mut dyn crate::views::Page, &mut Services, &mut Vec<NavRequest>)> {
+        let Self { screen, nav, .. } = self;
+        let Screen::SignedIn(signed_in) = screen.as_mut()? else {
+            return None;
         };
-        app.apply_appearance(ctx, &config);
-        app
+        let SignedIn { services, shell, .. } = signed_in.as_mut();
+        let page = shell.top_mut()?;
+        Some((page, services, nav))
     }
 
-    /// Applies the config's appearance and language, at launch and after Settings saved a
-    /// change (`AppEvent::AppearanceChanged`): starts or stops following the desktop's colour scheme
-    /// (Linux, while the theme preference is the system's), and reads the system's text size
-    /// the first time a setting follows it.
-    fn apply_appearance(&mut self, ctx: &egui::Context, config: &Config) {
-        crate::i18n::apply(crate::i18n::resolve(config.language));
-        theme::apply(ctx, config);
-        self.zoom = theme::zoom(config);
-        if theme::follows_the_desktop(config) {
-            // `theme::apply` stood light in for the desktop's scheme; put back the one the
-            // portal already said, since a running watch only speaks up on a change.
-            self.system_theme
-                .get_or_insert_with(|| theme::SystemTheme::start(ctx))
-                .reapply(ctx);
-        } else {
-            self.system_theme = None;
-        }
-        if config.text_size.is_none() && self.text_size_check.is_none() && !theme::system_text_scale_read() {
-            self.text_size_check = Some(theme::refresh_system_text_scale(ctx));
-        }
+    // -- toasts --------------------------------------------------------------------------
+
+    pub fn toast_hovered(&mut self, id: u64, hovered: bool) {
+        self.toasts.set_hovered(id, hovered);
     }
 
-    /// The restore finished: into the shell, or to sign-in with what went wrong.
-    fn finish_restore(&mut self, ctx: &egui::Context, frame: &eframe::Frame, result: Restored, allow_reconnect: bool) {
+    pub fn toast_close(&mut self, id: u64) {
+        self.toasts.dismiss(id);
+    }
+
+    /// A toast's action button: remember the action for the next poll, and start leaving.
+    pub fn toast_press(&mut self, id: u64) {
+        if let Some(action) = self.toasts.action_of(id) {
+            self.pending_toast_action = Some(action);
+        }
+        self.toasts.dismiss(id);
+    }
+
+    // -- appearance ----------------------------------------------------------------------
+
+    /// Reloads the config and applies its appearance and language (Settings saved a change).
+    fn apply_appearance(&mut self, tx: &mut Tx) {
+        self.config = Config::load();
+        crate::i18n::apply(crate::i18n::resolve(self.config.language));
+        tx.set_color_scheme(theme::color_scheme(&self.config));
+        self.zoom = theme::zoom(&self.config);
+    }
+}
+
+/// Rune's setup hook: the waker arrives here. Starts the restore the state was created
+/// pending (its task needs the waker to wake the UI on completion) and the desktop
+/// integration, whose OS callbacks wake through it too.
+pub fn setup(s: &mut State, waker: Waker) {
+    s.wake = waker.clone();
+    #[cfg(not(target_os = "android"))]
+    {
+        s.desktop = Some(crate::desktop::Desktop::new(&waker));
+    }
+    if matches!(s.screen, Some(Screen::RestoringPending { .. }))
+        && let Some(saved) = s.saved.clone()
+    {
+        s.restore(saved, true);
+    }
+}
+
+/// Rune's placement hook: remember the window's place, debounced by the poll hook's deadline.
+pub fn on_placement(s: &mut State, placement: rune::WindowPlacement, _tx: &mut Tx) -> bool {
+    if let Some(saved) = window::remember(&placement) {
+        s.pending_placement = Some(saved);
+        s.placement_deadline.set(SAVE_PLACEMENT_AFTER);
+    }
+    true
+}
+
+impl State {
+    /// The base state for a poll: the wake clone everything below shares.
+    fn wake(&self) -> Wake {
+        self.wake.clone()
+    }
+
+    /// One poll pass, in the old logic's order: placement save, restore result, the screen's
+    /// own work (services, login form, shell), the desktop integration, reconnect, the parked
+    /// session, service events, toast actions and toasts. Returns whether anything visible
+    /// changed, which is when Rune commits a new frame.
+    fn tick(&mut self, tx: &mut Tx) -> bool {
+        let wake = self.wake();
+        let mut changed = false;
+
+        if self.pending_placement.is_some() && self.placement_deadline.fire(&wake) {
+            let (geometry, maximized) = self.pending_placement.take().expect("pending checked above");
+            let mut config = Config::load();
+            config.window_bounds = Some(geometry);
+            config.window_maximized = maximized;
+            if let Err(err) = config.save() {
+                tracing::warn!("couldn't save the window placement: {err}");
+            }
+            changed = true;
+        }
+
+        // A finished restore swaps the screen for the sign-in form or the shell.
+        let restored = match self.screen.as_mut() {
+            Some(Screen::Restoring { task, allow_reconnect }) => {
+                task.poll().map(|result| (result, *allow_reconnect))
+            }
+            _ => None,
+        };
+        if let Some((result, allow_reconnect)) = restored {
+            self.finish_restore(result, allow_reconnect);
+            changed = true;
+        }
+
+        // The screen's own work: services and shell while signed in, the form's tasks at
+        // sign-in. A login event changes the screen, so it is handled apart, below.
+        let login_event = match self.screen.as_mut() {
+            Some(Screen::SignedIn(signed_in)) => {
+                signed_in.services.tick(&wake);
+                changed = true;
+                None
+            }
+            Some(Screen::SignIn(login)) => login.poll(&wake, tx),
+            _ => None,
+        };
+        if let Some(event) = login_event {
+            self.on_login_event(event);
+            changed = true;
+        }
+
+        // The shell's page poll (its tasks), with the services and nav split out.
+        {
+            let Self { screen, nav, .. } = self;
+            if let Some(Screen::SignedIn(signed_in)) = screen.as_mut() {
+                let SignedIn { services, shell, .. } = signed_in.as_mut();
+                changed |= shell.poll(services, nav, tx);
+            }
+        }
+
+        // What the OS is told about playback, and what it asks (media keys), follow the
+        // signed-in session, whatever screen is up.
+        #[cfg(not(target_os = "android"))]
+        {
+            if let Some(hwnd) = self.hwnd_slot.lock().ok().and_then(|mut slot| slot.take())
+                && let Some(desktop) = &mut self.desktop
+            {
+                desktop.set_hwnd(hwnd);
+            }
+            let Self { screen, desktop, .. } = self;
+            match (screen.as_mut(), desktop.as_mut()) {
+                (Some(Screen::SignedIn(signed_in)), Some(desktop)) => {
+                    desktop.update(tx, Some(&mut signed_in.services));
+                }
+                (_, Some(desktop)) => desktop.update(tx, None),
+                _ => {}
+            }
+        }
+
+        changed |= self.tick_reconnect(&wake);
+
+        // The parked session keeps running while the sign-in form is up. Its toasts still go
+        // up; its screen-changing events have nothing to act on and are dropped (a fullscreen
+        // request is about the window at that moment, not one to replay later); the rest wait
+        // queued for the shell.
+        if self.parked.is_some() {
+            let Self { parked, toasts, .. } = self;
+            if let Some(parked) = parked.as_mut() {
+                parked.services.tick(&wake);
+                let mut kept = Vec::new();
+                for event in std::mem::take(&mut parked.services.events) {
+                    match event {
+                        AppEvent::Toast(toast) => toasts.push(toast),
+                        AppEvent::SessionExpired
+                        | AppEvent::SignOut
+                        | AppEvent::SwitchAccount(_)
+                        | AppEvent::AddAccount
+                        | AppEvent::ToggleFullscreen => {}
+                        other => kept.push(other),
+                    }
+                }
+                parked.services.events = kept;
+            }
+        }
+
+        changed |= self.handle_events(tx);
+
+        if let Some(action) = self.pending_toast_action.take() {
+            changed = true;
+            match action {
+                ToastAction::OpenUrl(url) => {
+                    if let Err(err) = tx.open_url(&url) {
+                        tracing::warn!("couldn't open {url}: {err}");
+                    }
+                }
+                ToastAction::RestoreResume {
+                    item_id,
+                    name,
+                    position,
+                } => {
+                    if matches!(self.screen, Some(Screen::SignedIn(_))) {
+                        self.signed_in_mut().services.restore_resume(item_id, name, position);
+                    }
+                }
+            }
+        }
+
+        let animated = theme::animations(&self.config);
+        if let Some(due) = self.toasts.tick(animated) {
+            tx.wake_after(due);
+        }
+        changed |= !self.toasts.is_empty();
+
+        changed
+    }
+
+    /// The restore result, in the shell or to sign-in with what went wrong.
+    fn finish_restore(&mut self, result: Restored, allow_reconnect: bool) {
         match result {
             Ok(session) => {
                 tracing::info!(user = %session.user.name, "restored session");
                 self.remember(&session);
-                self.show_signed_in(ctx, frame, session);
+                self.show_signed_in(session, true);
             }
             Err(RestoreFailed { error: err, client }) => {
                 if let Some(err) = &err {
@@ -261,11 +478,10 @@ impl App {
                     && let Some(session) = offline_session(client, &saved)
                 {
                     tracing::info!(user = %session.user.name, "server unreachable; opening the downloads offline");
-                    self.screen = Some(Screen::SignedIn(Box::new(signed_in(ctx, frame, session, false))));
+                    self.show_signed_in(session, false);
                     if let Some(Screen::SignedIn(signed_in)) = self.screen.as_mut() {
                         signed_in.reconnect = Some(Reconnect::new(saved));
                     }
-                    ctx.request_repaint();
                     return;
                 }
                 let prefill = self.saved.as_ref().map(|saved| Prefill {
@@ -274,64 +490,78 @@ impl App {
                     error: err.as_ref().map(describe_error),
                     resume_saved_session: allow_reconnect && unreachable,
                 });
-                self.show_login(ctx, prefill);
+                self.show_login(prefill);
             }
         }
     }
 
-    /// Signs back in with the stored token. Falls back to the sign-in screen, pre-filled with
-    /// the saved server and username, if the token is missing, revoked or the server is down.
-    /// With `allow_reconnect`, an unreachable server leaves the token in place and the sign-in
-    /// screen tries the saved session again once the server answers.
-    fn restore(&mut self, ctx: &egui::Context, saved: SavedServer, allow_reconnect: bool) {
+    /// Signs back in with the stored token, falling back to sign-in if it has gone missing,
+    /// been revoked, or the server is down.
+    fn restore(&mut self, saved: SavedServer, allow_reconnect: bool) {
         self.saved = Some(saved.clone());
+        let wake = self.wake();
         self.screen = Some(Screen::Restoring {
-            task: restore(ctx, saved, self.device_id.clone()),
+            task: restore_task(&wake, saved, self.device_id.clone()),
             allow_reconnect,
         });
-        ctx.request_repaint();
     }
 
     /// The sign-in screen, listing the saved accounts. With a parked session (adding an
     /// account), it can be cancelled back to it.
-    fn show_login(&mut self, ctx: &egui::Context, prefill: Option<Prefill>) {
+    fn show_login(&mut self, prefill: Option<Prefill>) {
         let accounts = Config::load().accounts;
         let can_cancel = self.parked.is_some();
-        let login = Login::new(ctx, self.device_id.clone(), accounts, can_cancel, prefill);
+        let login = Login::new(self.device_id.clone(), accounts, can_cancel, prefill);
         self.screen = Some(Screen::SignIn(Box::new(login)));
-        ctx.request_repaint();
     }
 
-    fn show_signed_in(&mut self, ctx: &egui::Context, frame: &eframe::Frame, session: Session) {
-        self.screen = Some(Screen::SignedIn(Box::new(signed_in(ctx, frame, session, true))));
-        ctx.request_repaint();
+    fn show_signed_in(&mut self, session: Session, online: bool) {
+        let wake = self.wake();
+        let services = if online {
+            Services::new(session, &wake)
+        } else {
+            Services::offline(session, &wake)
+        };
+        let shell = Shell::new(online);
+        self.screen = Some(Screen::SignedIn(Box::new(SignedIn {
+            services,
+            shell,
+            reconnect: None,
+        }))); 
     }
 
     /// An offline session's restore: back online once it answers (the offline screen goes, its
     /// page stack with it), or to sign-in when the server no longer takes the token.
-    fn tick_reconnect(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
-        let outcome = match self.screen.as_mut() {
-            Some(Screen::SignedIn(signed_in)) => {
-                let playing = signed_in.services.playback.is_active();
-                signed_in
-                    .reconnect
-                    .as_mut()
-                    .and_then(|reconnect| reconnect.tick(ctx, &self.device_id, playing))
+    fn tick_reconnect(&mut self, wake: &Wake) -> bool {
+        let outcome = {
+            let Self { screen, device_id, .. } = self;
+            match screen.as_mut() {
+                Some(Screen::SignedIn(signed_in)) => {
+                    let playing = signed_in.services.playback.is_active();
+                    signed_in
+                        .reconnect
+                        .as_mut()
+                        .and_then(|reconnect| reconnect.tick(wake, device_id, playing))
+                }
+                _ => None,
             }
-            _ => None,
         };
         match outcome {
-            None => {}
+            None => false,
             Some(Reconnected::Online(session)) => {
                 tracing::info!(user = %session.user.name, "the server is back; going online");
                 if let Some(Screen::SignedIn(signed_in)) = self.screen.as_mut() {
                     signed_in.services.end();
                 }
                 self.remember(&session);
-                self.show_signed_in(ctx, frame, *session);
+                self.show_signed_in(*session, true);
                 self.toasts.push(Toast::success(tr!("shell-back-online")));
+                true
             }
-            Some(Reconnected::Expired) => self.session_expired(ctx),
+            Some(Reconnected::Expired) => {
+                self.session_expired();
+                true
+            }
         }
     }
 
@@ -380,7 +610,7 @@ impl App {
 
     /// Signs the current account out for good: revokes its token and drops it from the saved
     /// accounts. The sign-in screen then lists the others.
-    fn sign_out(&mut self, ctx: &egui::Context) {
+    fn sign_out(&mut self) {
         let Some(session) = self.active_session() else {
             return;
         };
@@ -395,7 +625,7 @@ impl App {
             }
         });
         let Some(saved) = self.saved.take() else {
-            self.show_login(ctx, None);
+            self.show_login(None);
             return;
         };
         self.forget_account(&saved);
@@ -406,7 +636,7 @@ impl App {
             error: None,
             resume_saved_session: false,
         });
-        self.show_login(ctx, prefill);
+        self.show_login(prefill);
     }
 
     /// Deletes an account's token and drops it from the saved accounts. A token that's still
@@ -451,7 +681,7 @@ impl App {
     }
 
     /// The server rejected the session's token: back to sign-in for the same account.
-    fn session_expired(&mut self, ctx: &egui::Context) {
+    fn session_expired(&mut self) {
         if !matches!(self.screen, Some(Screen::SignedIn(_))) {
             return;
         }
@@ -466,7 +696,7 @@ impl App {
             error: Some(describe_error(&jellyfin::Error::Unauthorized)),
             resume_saved_session: false,
         });
-        self.show_login(ctx, prefill);
+        self.show_login(prefill);
     }
 
     /// Deletes the current account's stored token (off the UI thread: the keychain blocks),
@@ -481,19 +711,19 @@ impl App {
     }
 
     /// Signs in to another server or user, keeping this session to come back to.
-    fn add_account(&mut self, ctx: &egui::Context) {
+    fn add_account(&mut self) {
         match self.screen.take() {
             Some(Screen::SignedIn(signed_in)) => {
                 tracing::info!("adding an account");
                 self.parked = Some(signed_in);
-                self.show_login(ctx, None);
+                self.show_login(None);
             }
             other => self.screen = other,
         }
     }
 
     /// Back to the session that was signed in before "Add account".
-    fn unpark(&mut self, ctx: &egui::Context) {
+    fn unpark(&mut self) {
         let Some(parked) = self.parked.take() else {
             return;
         };
@@ -504,16 +734,14 @@ impl App {
             .into_iter()
             .find(|account| account.credential_account() == key);
         self.screen = Some(Screen::SignedIn(parked));
-        ctx.request_repaint();
     }
 
-    /// Ends the current session (and a parked one) and signs in to `account` with its saved
-    /// token.
-    fn switch_account(&mut self, ctx: &egui::Context, account: SavedServer) {
+    /// Ends the current session (and a parked one) and signs in to account with its saved token.
+    fn switch_account(&mut self, account: SavedServer) {
         tracing::info!(account = %account.label(), "switching account");
         self.end_session();
         self.screen = None;
-        self.restore(ctx, account, false);
+        self.restore(account, false);
     }
 
     fn parked_matches(&self, account: &SavedServer) -> bool {
@@ -522,7 +750,7 @@ impl App {
             .is_some_and(|parked| parked.services.session.account_key() == account.credential_account())
     }
 
-    fn on_logged_in(&mut self, ctx: &egui::Context, frame: &eframe::Frame, session: Session) {
+    fn on_logged_in(&mut self, session: Session) {
         tracing::info!(user = %session.user.name, "signed in");
         if self.parked.is_some() {
             self.end_session();
@@ -538,27 +766,29 @@ impl App {
             });
         }
         self.remember(&session);
-        self.show_signed_in(ctx, frame, session);
+        self.show_signed_in(session, true);
     }
 
-    fn on_login_event(&mut self, ctx: &egui::Context, frame: &eframe::Frame, event: LoginEvent) {
+    fn on_login_event(&mut self, event: LoginEvent) {
         match event {
-            LoginEvent::LoggedIn(session) => self.on_logged_in(ctx, frame, *session),
+            LoginEvent::LoggedIn(session) => self.on_logged_in(*session),
             LoginEvent::ServerReachable => {
                 if let Some(saved) = self.saved.clone() {
-                    self.restore(ctx, saved, false);
+                    self.restore(saved, false);
                 }
             }
             // The account signed in before "Add account" just goes back to that session.
-            LoginEvent::UseAccount(account) if self.parked_matches(&account) => self.unpark(ctx),
-            LoginEvent::UseAccount(account) => self.switch_account(ctx, account),
+            LoginEvent::UseAccount(account) if self.parked_matches(&account) => self.unpark(),
+            LoginEvent::UseAccount(account) => self.switch_account(account),
             LoginEvent::ForgetAccount(account) => {
                 let was_current = self
                     .saved
                     .as_ref()
                     .is_some_and(|saved| saved.credential_account() == account.credential_account());
                 self.forget_account(&account);
-                if was_current && let Some(Screen::SignIn(login)) = self.screen.as_mut() {
+                if was_current
+                    && let Some(Screen::SignIn(login)) = self.screen.as_mut()
+                {
                     login.stop_resuming();
                 }
                 // Removing the account waiting behind the form leaves nothing to go back to:
@@ -577,84 +807,150 @@ impl App {
                     login.set_accounts(accounts);
                 }
             }
-            LoginEvent::Cancel => self.unpark(ctx),
+            LoginEvent::Cancel => self.unpark(),
         }
     }
 
-    /// The scopes whose keys the app takes from egui this frame (`keys.rs`). The app's own keys
-    /// work on every screen; the shell's and its pages' only while signed in.
-    fn key_scopes(&self, ctx: &egui::Context) -> Vec<keys::Scope> {
-        match self.screen.as_ref() {
-            Some(Screen::SignedIn(signed_in)) => signed_in
-                .shell
-                .scopes(ctx)
-                .into_iter()
-                .chain([keys::Scope::App])
-                .collect(),
-            Some(Screen::Restoring { .. } | Screen::SignIn(_)) | None => vec![keys::Scope::App],
-        }
-    }
-
-    /// What signed-in code asked the app to do this frame, after the shell drew.
-    fn handle_events(&mut self, ctx: &egui::Context) {
+    /// What signed-in code asked the app to do, drained after the services ticked.
+    fn handle_events(&mut self, tx: &mut Tx) -> bool {
         let events = match self.screen.as_mut() {
             Some(Screen::SignedIn(signed_in)) => std::mem::take(&mut signed_in.services.events),
-            _ => return,
+            _ => return false,
         };
-        // The window's fullscreen state only updates next frame, so two toggles in one frame
-        // would both read the old state; later toggles flip what the earlier ones asked for.
-        let mut fullscreen = None;
+        if events.is_empty() {
+            return false;
+        }
         for event in events {
             match event {
                 AppEvent::Toast(toast) => self.toasts.push(toast),
-                AppEvent::AppearanceChanged => self.apply_appearance(ctx, &Config::load()),
+                AppEvent::AppearanceChanged => self.apply_appearance(tx),
                 AppEvent::PlaybackStarted => {
                     if let Some(Screen::SignedIn(signed_in)) = self.screen.as_mut() {
-                        signed_in.shell.player_started(ctx);
+                        signed_in.shell.player_started();
                     }
                 }
                 AppEvent::PlaybackEnded | AppEvent::LeavePlayer => {
                     if let Some(Screen::SignedIn(signed_in)) = self.screen.as_mut() {
-                        signed_in.shell.player_ended(ctx);
+                        signed_in.shell.player_ended();
                     }
                 }
-                // Remote control's ToggleFullscreen: the window is the app's, and this runs for
-                // the signed-in session only; a parked session's request is dropped in
-                // `App::logic` like its other screen-changing events.
+                // Remote control's ToggleFullscreen: flip from the state last asked for,
+                // since the window's own only updates next frame.
                 AppEvent::ToggleFullscreen => {
-                    let now =
-                        fullscreen.unwrap_or_else(|| ctx.input(|input| input.viewport().fullscreen).unwrap_or(false));
-                    fullscreen = Some(!now);
-                    tracing::debug!(fullscreen = !now, "remote fullscreen");
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!now));
+                    let now = self.fullscreen.unwrap_or(false);
+                    self.fullscreen = Some(!now);
+                    tx.set_full_screen(!now);
                 }
                 // The screen changes; what's left of this frame's events would belong to the
                 // session that just ended.
                 AppEvent::SessionExpired => {
-                    self.session_expired(ctx);
+                    self.session_expired();
                     break;
                 }
                 AppEvent::SignOut => {
-                    self.sign_out(ctx);
+                    self.sign_out();
                     break;
                 }
                 AppEvent::AddAccount => {
-                    self.add_account(ctx);
+                    self.add_account();
                     break;
                 }
                 AppEvent::SwitchAccount(account) => {
-                    self.switch_account(ctx, account);
+                    self.switch_account(account);
                     break;
                 }
             }
         }
+        true
     }
+}
+
+/// Rune's poll hook: one pass over the state (see State::tick).
+pub fn poll(s: &mut State, _time: f64, tx: &mut Tx) -> bool {
+    s.tick(tx)
+}
+
+/// Rune's key-capture hook: the app's own keys (the zoom) always, then — while no widget owns
+/// the keyboard (a field focused, a dialog/menu/popup open) — the signed-in page's and the
+/// shell's bound keys, then the page's letter jump. Everything else falls through to Rune's
+/// focus handling, which is what cursor-less pages (Settings) want.
+pub fn on_key_capture(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let press = Press::from_event(event);
+    if let Some(action) = press.action(Scope::App) {
+        match action {
+            Action::ZoomIn => s.zoom = theme::step_zoom(s.zoom, 1),
+            Action::ZoomOut => s.zoom = theme::step_zoom(s.zoom, -1),
+            Action::ResetZoom => s.zoom = theme::reset_zoom(s.zoom),
+            _ => {}
+        }
+        return true;
+    }
+    let State { screen, nav, .. } = s;
+    let Some(Screen::SignedIn(signed_in)) = screen.as_mut() else {
+        return false;
+    };
+    let SignedIn { services, shell, .. } = signed_in.as_mut();
+    if shell.is_player() {
+        return shell.capture_key(services, nav, &press, tx);
+    }
+    if shell.overlay_open() || shell.text_focused() {
+        return false;
+    }
+    if shell.capture_key(services, nav, &press, tx) {
+        return true;
+    }
+    if shell.shell_key(nav, &press) {
+        return true;
+    }
+    shell.on_text(services, nav, tx, &press)
+}
+
+/// Rune's view for the window: applies zoom and the reduced-motion choice, draws the current
+/// screen in the safe area, and layers the toasts over it.
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    cx.zoom(s.zoom);
+    let animated = s.animations(cx);
+    cx.reduced_motion(!animated);
+    let content = match s.screen.as_ref() {
+        Some(Screen::SignedIn(signed_in)) => signed_in.shell.view(s, cx),
+        Some(Screen::SignIn(login)) => login.view(s, cx),
+        Some(Screen::Restoring { .. } | Screen::RestoringPending { .. }) | None => restoring_view(s, cx),
+    };
+    let tokens = s.tokens(cx);
+    let scale = s.text_scale(cx);
+    let (win_w, _win_h) = cx.window_size();
+    let toasts = s.toasts.view(&tokens, scale, animated);
+    let toast_layer = el()
+        .key("toast-layer")
+        .absolute((win_w - 340.0 * scale - 16.0).max(0.0), 0.0)
+        .h_full()
+        .child(toasts);
+    el()
+        .key("root")
+        .w_full()
+        .h_full()
+        .gradient(tokens.backdrop_top, tokens.backdrop_bottom)
+        .child(content)
+        .child(toast_layer)
+}
+
+/// The restoring screen: the mascot in the sign-in backdrop and glow, as the form will look,
+/// so a launch that does need the form doesn't flash.
+fn restoring_view(s: &State, cx: &mut Cx<State>) -> El {
+    let tokens = s.tokens(cx);
+    col()
+        .key("restoring")
+        .w_full()
+        .h_full()
+        .gradient(tokens.backdrop_top, tokens.backdrop_bottom)
+        .center()
+        .child(crate::widgets::video::black_box(s, cx))
 }
 
 /// Signs back in with the stored token: reads it from the keychain, then checks it with the
 /// server, which also says who it belongs to.
-fn restore(ctx: &egui::Context, saved: SavedServer, device_id: String) -> Task<Restored> {
-    Task::spawn(ctx, async move {
+fn restore_task(wake: &Wake, saved: SavedServer, device_id: String) -> Task<Restored> {
+    Task::spawn(wake, async move {
         let account = saved.credential_account();
         let token = tokio::task::spawn_blocking(move || credentials::load(&account))
             .await
@@ -691,300 +987,4 @@ fn offline_session(client: Client, saved: &SavedServer) -> Option<Session> {
     }
     let (user, server) = downloads::saved_session(&account)?;
     Some(Session { client, user, server })
-}
-
-/// The signed-in screen for `session`: online, or offline with only its downloads.
-fn signed_in(ctx: &egui::Context, frame: &eframe::Frame, session: Session, online: bool) -> SignedIn {
-    let mut services = if online {
-        Services::new(session, ctx)
-    } else {
-        Services::offline(session, ctx)
-    };
-    services
-        .playback
-        .set_video_import(video::import(frame.wgpu_render_state()));
-    let mut nav = Vec::new();
-    let shell = Shell::new(&mut PageCx {
-        ctx,
-        services: &mut services,
-        nav: &mut nav,
-        render_state: frame.wgpu_render_state(),
-    });
-    SignedIn {
-        services,
-        shell,
-        reconnect: None,
-    }
-}
-
-impl eframe::App for App {
-    /// Clear on Android, where the video plays in a surface under the window's (docs/android.md);
-    /// every screen paints its own backdrop over the rest.
-    #[cfg(target_os = "android")]
-    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        [0.; 4]
-    }
-
-    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
-        #[cfg(target_os = "android")]
-        crate::android::raw_input(ctx, raw_input);
-        // egui eases a wheel step over frames whatever the animations setting says, so with
-        // animations off the step is handed to its frame at once (`smooth_scroll.rs`).
-        if !theme::animations(ctx) {
-            let options = ctx.options(|options| options.input_options);
-            let height = raw_input
-                .screen_rect
-                .map_or_else(|| ctx.content_rect().height(), |rect| rect.height());
-            smooth_scroll::instant_wheel(raw_input, &options, height);
-        }
-        // A press injected into a pass that doesn't run `ui` (eframe's logic-only passes, for a
-        // window the compositor won't show) lands in no frame of its own: eframe hands that
-        // input to the next pass, so the presses bunch up and lose the script's timing. They
-        // wait here until a pass after a drawing one takes them, one per pass; `logic` asks for
-        // the next pass meanwhile.
-        #[cfg(debug_assertions)]
-        if self.drew_last_pass
-            && let Some(press) = self.debug_keys.as_mut().and_then(crate::debug::KeyScript::take_due)
-        {
-            press.inject(raw_input);
-        }
-        let scopes = self.key_scopes(ctx);
-        self.keys.extend(keys::take(ctx, raw_input, &scopes));
-    }
-
-    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        #[cfg(debug_assertions)]
-        let drew_last_pass = std::mem::replace(&mut self.drew_last_pass, false);
-        self.placement.tick(ctx);
-        self.zoom = ctx.zoom_factor();
-        // The appearance belongs to the app, so it's followed on every screen.
-        if let Some(system_theme) = &mut self.system_theme {
-            system_theme.tick(ctx);
-        }
-        self.follow_system_text_size(ctx);
-
-        // A finished restore swaps the screen for the sign-in form or the shell. This runs
-        // here, not in `ui`, because eframe only calls `ui` while the window is visible.
-        let restored = match self.screen.as_mut() {
-            Some(Screen::Restoring { task, allow_reconnect }) => task.poll().map(|result| (result, *allow_reconnect)),
-            _ => None,
-        };
-        if let Some((result, allow_reconnect)) = restored {
-            self.finish_restore(ctx, frame, result, allow_reconnect);
-        }
-
-        match self.screen.as_mut() {
-            Some(Screen::SignedIn(signed_in)) => signed_in.services.tick(ctx),
-            Some(Screen::SignIn(login)) => login.tick(ctx),
-            Some(Screen::Restoring { .. }) | None => {}
-        }
-        // What the OS is told about playback, and what it asks (media keys), follow the
-        // signed-in session, whatever screen is up.
-        #[cfg(not(target_os = "android"))]
-        {
-            let services = match self.screen.as_mut() {
-                Some(Screen::SignedIn(signed_in)) => Some(&mut signed_in.services),
-                _ => None,
-            };
-            self.desktop.update(ctx, frame, services);
-        }
-        // The volume keys the phone's activity took for the TV while casting arrive as steps
-        // (`android.rs`): it answers the key before this frame, so they wait for it.
-        #[cfg(target_os = "android")]
-        self.android_cast_volume();
-        self.tick_reconnect(ctx, frame);
-
-        // The form's requests finish here too, so an approval or a returning server signs in
-        // even with the window hidden.
-        if let Some(event) = match self.screen.as_mut() {
-            Some(Screen::SignIn(login)) => login.take_event(),
-            _ => None,
-        } {
-            self.on_login_event(ctx, frame, event);
-        }
-
-        if let Some(parked) = &mut self.parked {
-            parked.services.tick(ctx);
-            // The parked screen isn't drawn. Its toasts still go up, its screen-changing
-            // events have nothing to act on and are dropped, and everything else waits in the
-            // queue for the shell, which handles it after *Back to your account*. Event kinds
-            // added later default to kept.
-            let mut kept = Vec::new();
-            for event in std::mem::take(&mut parked.services.events) {
-                // The catch-all is unreachable today on purpose: an event kind added later
-                // must stay queued for the shell rather than be dropped here.
-                #[allow(unreachable_patterns)]
-                match event {
-                    AppEvent::Toast(toast) => self.toasts.push(toast),
-                    // A fullscreen request is about the window at that moment, not one to
-                    // replay later: it would leave the window fullscreen over whatever is up.
-                    AppEvent::SessionExpired
-                    | AppEvent::SignOut
-                    | AppEvent::SwitchAccount(_)
-                    | AppEvent::AddAccount
-                    | AppEvent::ToggleFullscreen => {}
-                    other => kept.push(other),
-                }
-            }
-            parked.services.events = kept;
-        }
-
-        #[cfg(debug_assertions)]
-        if let Some(due) = self.debug_keys.as_ref().and_then(crate::debug::KeyScript::next_due) {
-            let now = std::time::Instant::now();
-            match drew_last_pass {
-                // Its turn came in a pass that didn't draw: the next one that does takes it.
-                false => ctx.request_repaint_after(std::time::Duration::from_millis(100)),
-                true => ctx.request_repaint_after(due.saturating_duration_since(now)),
-            }
-        }
-    }
-
-    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        #[cfg(debug_assertions)]
-        {
-            self.drew_last_pass = true;
-        }
-        let ctx = ui.ctx().clone();
-        let taken = std::mem::take(&mut self.keys);
-        let keys = self.app_keys(&ctx, taken);
-        // Screens lay out in the safe area: on Android, clear of the system bars, cutouts and the
-        // soft keyboard; elsewhere the whole window. Backdrops still fill the window.
-        let safe = egui::UiBuilder::new().max_rect(ctx.content_rect());
-        ui.scope_builder(safe, |ui| {
-            match self.screen.as_mut() {
-                Some(Screen::SignedIn(signed_in)) => {
-                    let SignedIn { services, shell, .. } = signed_in.as_mut();
-                    let mut nav = Vec::new();
-                    let mut cx = PageCx {
-                        ctx: &ctx,
-                        services,
-                        nav: &mut nav,
-                        render_state: frame.wgpu_render_state(),
-                    };
-                    shell.show(ui, keys, &mut cx);
-                }
-                Some(Screen::SignIn(login)) => {
-                    // Frameless: the form paints the cozy backdrop over the whole window.
-                    egui::CentralPanel::default()
-                        .frame(egui::Frame::NONE)
-                        .show(ui, |ui| login.show(ui, &ctx));
-                }
-                Some(Screen::Restoring { .. }) | None => {
-                    // The mascot in the sign-in screen's backdrop and glow, so a launch that does
-                    // need the form doesn't flash.
-                    egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
-                        let tokens = theme::tokens_of(ui);
-                        widgets::backdrop::fill_window(ui, tokens);
-                        widgets::backdrop::glow(ui.painter(), ui.max_rect().center(), RESTORING_GLOW, tokens);
-                        ui.scope_builder(
-                            egui::UiBuilder::new().layout(egui::Layout::top_down(egui::Align::Center)),
-                            |ui| {
-                                ui.add_space(((ui.available_height() - RESTORING_MASCOT) * 0.5).max(0.));
-                                widgets::mascot::loader(ui, RESTORING_MASCOT);
-                            },
-                        );
-                    });
-                }
-            }
-        });
-        #[cfg(target_os = "android")]
-        {
-            // Back closes what's open or goes back where there's somewhere to go; otherwise
-            // Android puts the app in the background.
-            let goes_back = keys::egui_wants_keys(&ctx)
-                || matches!(&self.screen, Some(Screen::SignedIn(signed_in)) if signed_in.shell.handles_back());
-            // While casting, the volume keys are the TV's, which the activity takes before egui
-            // sees anything.
-            let casting = matches!(&self.screen, Some(Screen::SignedIn(signed_in)) if signed_in.services.is_casting());
-            crate::android::after_frame(&ctx, goes_back, casting);
-        }
-        self.handle_events(&ctx);
-        if let Some(action) = self.toasts.show(&ctx) {
-            match action {
-                ToastAction::OpenUrl(url) => ctx.open_url(egui::OpenUrl::new_tab(url)),
-                ToastAction::RestoreResume {
-                    item_id,
-                    name,
-                    position,
-                } => {
-                    if let Some(Screen::SignedIn(signed_in)) = &mut self.screen {
-                        signed_in.services.restore_resume(item_id, name, position);
-                    }
-                }
-            }
-        }
-    }
-
-    fn on_exit(&mut self) {
-        self.placement.save_now();
-        #[cfg(not(target_os = "android"))]
-        self.desktop.shut_down();
-        // Ending a session drops its services, which stops playback in the background; quitting
-        // has to wait for that, for the signed-in session and a parked one alike.
-        let current = match self.screen.as_mut() {
-            Some(Screen::SignedIn(signed_in)) => Some(&mut signed_in.services),
-            _ => None,
-        };
-        let parked = self.parked.as_mut().map(|parked| &mut parked.services);
-        Services::shut_down(current.into_iter().chain(parked));
-    }
-}
-
-impl App {
-    /// The volume keys Android took for the TV while casting (`android.rs`): a step a press,
-    /// applied as the player's own volume keys move the TV's volume. The activity has to answer
-    /// the key at once, so the steps wait for this frame.
-    #[cfg(target_os = "android")]
-    fn android_cast_volume(&mut self) {
-        let steps = crate::android::take_volume_steps();
-        if steps == 0 {
-            return;
-        }
-        if let Some(Screen::SignedIn(signed_in)) = self.screen.as_mut() {
-            signed_in.services.cast_volume_step(steps);
-        }
-    }
-
-    /// Carries out the app's own keys (the zoom, which works on every screen) and hands the rest
-    /// to the page and the shell.
-    fn app_keys(&mut self, ctx: &egui::Context, keys: Vec<Press>) -> Vec<Press> {
-        let mut zoom = self.zoom;
-        let keys = keys
-            .into_iter()
-            .filter(|press| {
-                let Some(action) = press.action(keys::Scope::App) else {
-                    return true;
-                };
-                match action {
-                    keys::Action::ZoomIn => zoom = theme::step_zoom(ctx, zoom, 1),
-                    keys::Action::ZoomOut => zoom = theme::step_zoom(ctx, zoom, -1),
-                    keys::Action::ResetZoom => zoom = theme::reset_zoom(ctx, zoom),
-                    _ => return true,
-                }
-                false
-            })
-            .collect();
-        self.zoom = zoom;
-        keys
-    }
-
-    /// A text size that follows the system is read again when the window gets the focus back:
-    /// no desktop tells an app its text size changed, so after changing it in the system's
-    /// settings, coming back to the app applies it.
-    fn follow_system_text_size(&mut self, ctx: &egui::Context) {
-        let focused = ctx.input(|input| input.focused);
-        if focused && !self.focused && Config::load().text_size.is_none() {
-            self.text_size_check = Some(theme::refresh_system_text_scale(ctx));
-        }
-        self.focused = focused;
-        let Some(scale) = self.text_size_check.as_mut().and_then(Task::poll) else {
-            return;
-        };
-        self.text_size_check = None;
-        if theme::note_system_text_scale(scale) {
-            tracing::info!(scale, "system text size changed");
-            self.apply_appearance(ctx, &Config::load());
-        }
-    }
 }

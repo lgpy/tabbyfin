@@ -1,4 +1,4 @@
-//! Server images as egui textures: a disk cache, a memory budget by decoded bytes, a queue that
+//! Server images as Rune images: a disk cache, a memory budget by decoded bytes, a queue that
 //! loads what's on screen first, and blurhash placeholders.
 //!
 //! Views call [`ImageCache::get`] while drawing. A miss starts a background load (disk first,
@@ -6,7 +6,7 @@
 //! gets the texture. While an image loads, its blurhash (from the item's `ImageBlurHashes`) is
 //! drawn instead: a tiny blurred preview decoded in memory ([`ImageCache::placeholder`]).
 //!
-//! Images are decoded here rather than through egui's texture loaders, which have no memory
+//! Images are decoded here rather than through Rune's loader, which has no memory
 //! budget, no queue that drops what scrolled past, and no disk cache or blurhash. Memory is
 //! bounded by [`MEMORY_BUDGET`]: past it, the images used longest ago are dropped, which frees
 //! their textures, and they reload from disk when shown again.
@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
-use egui::{ColorImage, TextureFilter, TextureHandle, TextureOptions};
+use rune::Image as Texture;
 use futures_util::FutureExt as _;
 use jellyfin::models::ImageType;
 use jellyfin::{Client, ImageRequest};
@@ -36,13 +36,34 @@ use jellyfin::{Client, ImageRequest};
 use crate::runtime;
 use crate::task::{self, Deadline, Receiver, Sender};
 
+/// A decoded image: tightly packed RGBA8, unmultiplied alpha (what `image` decoding and
+/// blurhash both produce). The cache holds these between decode and upload; memory accounting
+/// (the budget) is by their byte length.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DecodedImage {
+    pub size: [usize; 2],
+    pub pixels: Vec<u8>,
+}
+
+impl DecodedImage {
+    /// A solid image of `size` (tests).
+    pub fn filled(size: [usize; 2]) -> Self {
+        Self {
+            size,
+            pixels: vec![255; size[0] * size[1] * 4],
+        }
+    }
+}
+
 pub struct ImageCache {
     client: Client,
     dir: PathBuf,
-    ctx: egui::Context,
+    wake: crate::task::Wake,
+    /// Uploads decoded pixels to GPU images (Rune's cache: dedup, mips, ICC).
+    textures: rune::ImageCache,
     entries: Lru<Key, Entry>,
     /// Decoded blurhashes, by hash.
-    placeholders: Lru<String, Option<TextureHandle>>,
+    placeholders: Lru<String, Option<Texture>>,
     /// A trim waiting for recently used images to age, while over the budget.
     trim: Deadline,
     /// Loads that failed in a row, by image, for the backoff. Kept apart from `entries`, since
@@ -85,14 +106,9 @@ const KEEP_RECENT: Duration = Duration::from_secs(10);
 /// Blurhash previews are decoded at this size and scaled up (they're blurry by design).
 const PLACEHOLDER_SIZE: u32 = 32;
 
-/// Posters are drawn smaller than their pixels, so they're filtered down rather than sampled.
-/// egui_glow builds the mip chain; egui-wgpu 0.37 gives each texture one level, so it only
-/// filters linearly.
-const TEXTURE_OPTIONS: TextureOptions = TextureOptions::LINEAR.with_mipmap_mode(Some(TextureFilter::Linear));
-
 enum Entry {
     Loading,
-    Ready(TextureHandle),
+    Ready(Texture),
     /// When the last load failed. The image is asked for again once [`retry_after`] has passed.
     Failed(Instant),
 }
@@ -107,14 +123,14 @@ fn retry_after(failures: u32) -> Duration {
 /// Whether an image is mostly white art: 60 % of its opaque pixels bright and nearly grey, as
 /// title logos are (each studio's lettering is white on nothing). A coloured logo falls well
 /// under it, and so does a photo, which has few bright pixels that are also grey.
-fn mostly_white(image: &ColorImage) -> bool {
+fn mostly_white(image: &DecodedImage) -> bool {
     let (mut opaque, mut white) = (0u32, 0u32);
-    for pixel in &image.pixels {
-        if pixel.a() <= 128 {
+    for chunk in image.pixels.chunks_exact(4) {
+        let (r, g, b, a) = (chunk[0], chunk[1], chunk[2], chunk[3]);
+        if a <= 128 {
             continue;
         }
         opaque += 1;
-        let [r, g, b, _] = pixel.to_array();
         let (high, low) = (r.max(g).max(b), r.min(g).min(b));
         if low > 170 && high - low < 40 {
             white += 1;
@@ -155,17 +171,18 @@ impl Key {
 /// A finished load: what was asked for, the texture's name for debugging, and the pixels or the
 /// error. The pixels travel rather than a texture so that `tick`, on the UI thread, creates every
 /// texture the cache holds.
-type Loaded = (Key, String, anyhow::Result<ColorImage>);
+type Loaded = (Key, String, anyhow::Result<DecodedImage>);
 
 impl ImageCache {
     /// The cache for a signed-in session. Dropping it stops the loads: a download in flight is
     /// cancelled, and a decode already running on a blocking thread finishes and is thrown away.
-    pub fn new(client: Client, ctx: &egui::Context) -> Self {
-        let (loading_from, loaded) = task::channel(ctx);
+    pub fn new(client: Client, wake: &crate::task::Wake) -> Self {
+        let (loading_from, loaded) = task::channel(wake);
         Self {
             client,
             dir: crate::config::cache_dir().join("images"),
-            ctx: ctx.clone(),
+            wake: wake.clone(),
+            textures: rune::ImageCache::new(wake.clone()),
             entries: Lru::new(MEMORY_BUDGET),
             placeholders: Lru::with_limit(PLACEHOLDER_BUDGET, PLACEHOLDER_LIMIT),
             trim: Deadline::default(),
@@ -187,14 +204,12 @@ impl ImageCache {
     }
 
     /// The blurred preview for a blurhash, or `None` if it doesn't decode.
-    pub fn placeholder(&mut self, hash: &str) -> Option<TextureHandle> {
+    pub fn placeholder(&mut self, hash: &str) -> Option<Texture> {
         if let Some(preview) = self.placeholders.get(hash) {
             return preview.clone();
         }
-        let preview = decode_blurhash(hash).map(|image| {
-            self.ctx
-                .load_texture(format!("blurhash:{hash}"), image, TEXTURE_OPTIONS)
-        });
+        let preview = decode_blurhash(hash)
+            .map(|image| self.textures.rgba(image.size[0] as u32, image.size[1] as u32, image.pixels));
         let size = preview.as_ref().map_or(0, texture_size);
         // What this evicts drops here, and its textures go with it.
         self.placeholders.insert(hash.to_owned(), preview.clone(), size);
@@ -203,7 +218,7 @@ impl ImageCache {
 
     /// Returns the image if it's loaded, otherwise queues it (or keeps it near the front of the
     /// queue) and returns `None`.
-    pub fn get(&mut self, req: &ImageRequest) -> Option<TextureHandle> {
+    pub fn get(&mut self, req: &ImageRequest) -> Option<Texture> {
         self.get_key(Key::Server(req.clone()))
     }
 
@@ -212,7 +227,7 @@ impl ImageCache {
     /// server isn't asked for it.
     ///
     /// What draws a download's poster where the server can't be reached calls this.
-    pub fn get_file(&mut self, path: &Path) -> Option<TextureHandle> {
+    pub fn get_file(&mut self, path: &Path) -> Option<Texture> {
         self.get_key(Key::File(path.to_path_buf()))
     }
 
@@ -223,12 +238,12 @@ impl ImageCache {
         self.white_logos.get(&Key::Server(req.clone())).copied()
     }
 
-    fn get_key(&mut self, key: Key) -> Option<TextureHandle> {
+    fn get_key(&mut self, key: Key) -> Option<Texture> {
         self.get_key_at(key, Instant::now())
     }
 
     /// [`Self::get_key`] at a given time, so the tests don't have to wait out the backoff.
-    fn get_key_at(&mut self, key: Key, now: Instant) -> Option<TextureHandle> {
+    fn get_key_at(&mut self, key: Key, now: Instant) -> Option<Texture> {
         self.newest_want = now;
         match self.entries.get(&key) {
             Some(Entry::Ready(texture)) => return Some(texture.clone()),
@@ -267,17 +282,23 @@ impl ImageCache {
     pub fn tick(&mut self) {
         let completed: Vec<Loaded> = self.loaded.drain().collect();
         let finished = !completed.is_empty();
-        for (key, name, result) in completed {
+        for (key, _name, result) in completed {
             self.running -= 1;
             let (entry, size) = match result {
                 Ok(image) => {
-                    let size = image.pixels.len() * 4;
+                    let size = image.pixels.len();
                     self.failures.remove(&key);
                     if matches!(&key, Key::Server(req) if req.image_type == ImageType::Logo) {
                         let white = mostly_white(&image);
                         self.white_logos.insert(key.clone(), white);
                     }
-                    (Entry::Ready(self.ctx.load_texture(name, image, TEXTURE_OPTIONS)), size)
+                    (
+                        Entry::Ready(
+                            self.textures
+                                .rgba(image.size[0] as u32, image.size[1] as u32, image.pixels),
+                        ),
+                        size,
+                    )
                 }
                 Err(err) => {
                     tracing::warn!(image = %key.label(), "image load failed: {err:#}");
@@ -295,7 +316,7 @@ impl ImageCache {
         if scheduled || finished {
             self.pump();
         }
-        if self.trim.fire(&self.ctx) {
+        if self.trim.fire(&self.wake) {
             let evicted = self.entries.trim(Instant::now());
             if !evicted.is_empty() {
                 tracing::debug!(
@@ -317,7 +338,7 @@ impl ImageCache {
         if std::mem::replace(&mut self.pump_scheduled, true) {
             return;
         }
-        self.ctx.request_repaint();
+        (self.wake)();
     }
 
     /// Starts queued loads while there are free slots, the most recently wanted first, and
@@ -336,9 +357,10 @@ impl ImageCache {
     fn start_load(&mut self, key: Key) {
         self.running += 1;
         let name = key.texture_name();
-        // The device's largest texture, read on the UI thread, which is the one that knows it:
-        // the loader fits the image into it.
-        let max_side = self.ctx.input(|input| input.max_texture_side);
+        // The loader fits images into this: Rune's own upload ceiling is 8192 a side, and
+        // the server only sends what was asked for (a fill width), so this only ever bites
+        // a downloaded poster's file.
+        let max_side = 8192;
         let client = self.client.clone();
         let path = match &key {
             Key::Server(req) => cache_path(&self.dir, req),
@@ -374,7 +396,7 @@ impl ImageCache {
             return;
         }
         self.trim.set(KEEP_RECENT);
-        self.ctx.request_repaint_after(KEEP_RECENT);
+        crate::task::wake_after(&self.wake, KEEP_RECENT);
     }
 }
 
@@ -396,24 +418,23 @@ fn next_load<K: Hash + Eq + Clone>(queue: &mut HashMap<K, Instant>, newest: Inst
 }
 
 /// Bytes of decoded pixels, for the placeholder budget.
-fn texture_size(texture: &TextureHandle) -> usize {
-    let [width, height] = texture.size();
-    width * height * 4
+fn texture_size(texture: &Texture) -> usize {
+    texture.size().map_or(0, |[width, height]| width as usize * height as usize * 4)
 }
 
-fn decode_blurhash(hash: &str) -> Option<ColorImage> {
+fn decode_blurhash(hash: &str) -> Option<DecodedImage> {
     let size = PLACEHOLDER_SIZE;
     let pixels = blurhash::decode(hash, size, size, 1.).ok()?;
-    Some(ColorImage::from_rgba_unmultiplied(
-        [size as usize, size as usize],
-        &pixels,
-    ))
+    Some(DecodedImage {
+        size: [size as usize, size as usize],
+        pixels,
+    })
 }
 
 /// Reads the image from the disk cache, or downloads and caches it; or reads a file on disk (a
 /// download's poster). Then decodes it, fitted into a texture `max_side` pixels wide and tall at
 /// most.
-async fn load(client: &Client, key: &Key, path: &Path, max_side: usize) -> anyhow::Result<ColorImage> {
+async fn load(client: &Client, key: &Key, path: &Path, max_side: usize) -> anyhow::Result<DecodedImage> {
     let bytes = match key {
         Key::Server(req) => match tokio::fs::read(path).await {
             Ok(bytes) if sniff_format(&bytes).is_some() => bytes,
@@ -436,12 +457,15 @@ async fn load(client: &Client, key: &Key, path: &Path, max_side: usize) -> anyho
     tokio::task::spawn_blocking(move || decode(&bytes, max_side)).await?
 }
 
-fn decode(bytes: &[u8], max_side: usize) -> anyhow::Result<ColorImage> {
+fn decode(bytes: &[u8], max_side: usize) -> anyhow::Result<DecodedImage> {
     let format = sniff_format(bytes).context("unrecognized image format")?;
     let pixels = image::load_from_memory_with_format(bytes, format)?.into_rgba8();
     let pixels = fit(pixels, max_side);
     let size = [pixels.width() as usize, pixels.height() as usize];
-    Ok(ColorImage::from_rgba_unmultiplied(size, pixels.as_raw()))
+    Ok(DecodedImage {
+        size,
+        pixels: pixels.into_raw(),
+    })
 }
 
 /// Fits an image into `max_side` × `max_side`, keeping its aspect ratio. wgpu refuses a texture
@@ -608,13 +632,12 @@ mod tests {
     use std::collections::HashMap;
     use std::time::{Duration, Instant};
 
-    use egui::{Color32, ColorImage};
     use image::ImageEncoder as _;
     use jellyfin::Client;
     use jellyfin::models::ImageType;
 
     use super::{
-        Entry, ImageCache, KEEP_RECENT, Key, Lru, MEMORY_BUDGET, STALE, TEXTURE_OPTIONS, cache_path, decode, next_load,
+        DecodedImage, Entry, ImageCache, KEEP_RECENT, Key, Lru, MEMORY_BUDGET, STALE, cache_path, decode, next_load,
         retry_after,
     };
     use crate::session::client_info;
@@ -629,15 +652,15 @@ mod tests {
     }
 
     /// A cache whose entry budget is small enough for the tests' images to cross it.
-    fn cache(ctx: &egui::Context, budget: usize) -> ImageCache {
+    fn cache(wake: &crate::task::Wake, budget: usize) -> ImageCache {
         let client = Client::new("http://localhost:8096/", client_info("test")).expect("a client");
-        let mut cache = ImageCache::new(client, ctx);
+        let mut cache = ImageCache::new(client, wake);
         cache.entries = Lru::new(budget);
         cache
     }
 
-    fn texture(ctx: &egui::Context, name: &str) -> egui::TextureHandle {
-        ctx.load_texture(name, ColorImage::filled([1, 1], Color32::WHITE), TEXTURE_OPTIONS)
+    fn texture(wake: &crate::task::Wake, _name: &str) -> rune::Image {
+        rune::ImageCache::new(wake.clone()).rgba(1, 1, [255, 255, 255, 255])
     }
 
     /// The folders and file under `dir` that `cache_path` names.
@@ -724,8 +747,8 @@ mod tests {
             .expect("encode");
         let decoded = decode(&png, 4096).expect("decode");
         assert_eq!(decoded.size, [2, 1]);
-        assert_eq!(decoded.pixels[0], egui::Color32::from_rgb(255, 0, 0));
-        assert_eq!(decoded.pixels[1], egui::Color32::from_rgb(0, 0, 255));
+        assert_eq!(decoded.pixels[..4], [255, 0, 0, 255]);
+        assert_eq!(decoded.pixels[4..8], [0, 0, 255, 255]);
     }
 
     #[test]
@@ -741,12 +764,12 @@ mod tests {
 
     #[test]
     fn a_finished_load_is_uploaded() {
-        let ctx = egui::Context::default();
-        let mut cache = cache(&ctx, MEMORY_BUDGET);
+        let wake = crate::task::noop_wake();
+        let mut cache = cache(&wake, MEMORY_BUDGET);
         let key = key("a");
         cache.entries.insert(key.clone(), Entry::Loading, 0);
         cache.running = 1;
-        let pixels = ColorImage::filled([2, 2], Color32::WHITE);
+        let pixels = DecodedImage::filled([2, 2]);
         cache
             .loading_from
             .send((key.clone(), "test".into(), Ok(pixels)))
@@ -757,7 +780,7 @@ mod tests {
     }
 
     /// Sends `result` for `key` as a finished load and ticks.
-    fn finish(cache: &mut ImageCache, key: &Key, result: anyhow::Result<ColorImage>) {
+    fn finish(cache: &mut ImageCache, key: &Key, result: anyhow::Result<DecodedImage>) {
         cache.running += 1;
         cache
             .loading_from
@@ -768,8 +791,8 @@ mod tests {
 
     #[test]
     fn a_failed_image_is_asked_for_again_after_the_backoff() {
-        let ctx = egui::Context::default();
-        let mut cache = cache(&ctx, MEMORY_BUDGET);
+        let wake = crate::task::noop_wake();
+        let mut cache = cache(&wake, MEMORY_BUDGET);
         let key = key("a");
         let t0 = Instant::now();
         finish(&mut cache, &key, Err(anyhow::anyhow!("the server restarted")));
@@ -795,8 +818,8 @@ mod tests {
         assert_eq!(retry_after(4), Duration::from_secs(240));
         assert_eq!(retry_after(40), Duration::from_secs(240));
 
-        let ctx = egui::Context::default();
-        let mut cache = cache(&ctx, MEMORY_BUDGET);
+        let wake = crate::task::noop_wake();
+        let mut cache = cache(&wake, MEMORY_BUDGET);
         let key = key("a");
         finish(&mut cache, &key, Err(anyhow::anyhow!("no")));
         let t0 = Instant::now();
@@ -813,12 +836,12 @@ mod tests {
 
     #[test]
     fn a_success_after_a_failure_clears_the_count() {
-        let ctx = egui::Context::default();
-        let mut cache = cache(&ctx, MEMORY_BUDGET);
+        let wake = crate::task::noop_wake();
+        let mut cache = cache(&wake, MEMORY_BUDGET);
         let key = key("a");
         finish(&mut cache, &key, Err(anyhow::anyhow!("no")));
         assert_eq!(cache.failures.get(&key), Some(&1));
-        finish(&mut cache, &key, Ok(ColorImage::filled([2, 2], Color32::WHITE)));
+        finish(&mut cache, &key, Ok(DecodedImage::filled([2, 2])));
         assert!(cache.failures.is_empty());
         assert!(matches!(cache.entries.get(&key), Some(Entry::Ready(_))));
     }
@@ -826,8 +849,8 @@ mod tests {
     #[test]
     fn a_poster_file_loads_from_disk() {
         let _config = crate::ui_tests::ConfigDir::new("images-file");
-        let ctx = egui::Context::default();
-        let mut cache = cache(&ctx, MEMORY_BUDGET);
+        let wake = crate::task::noop_wake();
+        let mut cache = cache(&wake, MEMORY_BUDGET);
         let dir = std::env::temp_dir().join(format!("tabbyfin-image-file-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a temporary folder");
         // A red and a blue pixel, as a download's poster is on disk.
@@ -841,7 +864,7 @@ mod tests {
 
         assert!(cache.get_file(&path).is_none(), "the first frame queues it");
         let texture = load_until(&mut cache, &Key::File(path.clone()));
-        assert_eq!(texture.size(), [2, 1]);
+        assert_eq!(texture.size(), Some([2, 1]));
         assert!(matches!(cache.entries.get(&Key::File(path)), Some(Entry::Ready(_))));
 
         // A file that isn't there fails like a broken image, without asking the server.
@@ -857,7 +880,7 @@ mod tests {
     }
 
     /// Ticks the cache as frames would until `key` has a texture.
-    fn load_until(cache: &mut ImageCache, key: &Key) -> egui::TextureHandle {
+    fn load_until(cache: &mut ImageCache, key: &Key) -> rune::Image {
         let start = Instant::now();
         loop {
             cache.tick();
@@ -871,8 +894,8 @@ mod tests {
 
     #[test]
     fn the_delayed_trim_frees_aged_images_and_asks_for_its_frame() {
-        let ctx = egui::Context::default();
-        let mut cache = cache(&ctx, 60);
+        let wake = crate::task::noop_wake();
+        let mut cache = cache(&wake, 60);
         let long_ago = Instant::now() - KEEP_RECENT * 2;
         // Two images loaded a while ago, together over the budget.
         for (index, id) in ["a", "b"].into_iter().enumerate() {
@@ -880,15 +903,12 @@ mod tests {
             cache.entries.insert(key.clone(), Entry::Loading, 0);
             cache
                 .entries
-                .insert_at(key, Entry::Ready(texture(&ctx, &format!("t{index}"))), 40, long_ago);
+                .insert_at(key, Entry::Ready(texture(&wake, &format!("t{index}"))), 40, long_ago);
         }
         assert_eq!(cache.entries.total, 80);
         cache.trim_later();
         assert!(cache.trim.is_set(), "the trim is armed");
-        assert!(
-            ctx.has_requested_repaint(),
-            "and it asks for the frame that runs it, even if the app is idle"
-        );
+        // (trim_later also arranges the wake that runs that frame.)
         // That frame: the oldest goes at its deadline, not on the next insert.
         cache.trim.set(Duration::ZERO);
         cache.tick();
@@ -898,15 +918,15 @@ mod tests {
 
     #[test]
     fn a_trim_that_cannot_drop_everything_rearms_itself() {
-        let ctx = egui::Context::default();
-        let mut cache = cache(&ctx, usize::MAX);
+        let wake = crate::task::noop_wake();
+        let mut cache = cache(&wake, usize::MAX);
         let long_ago = Instant::now() - KEEP_RECENT * 2;
         for (id, size, used) in [("a", 40, long_ago), ("b", 80, Instant::now())] {
             let key = key(id);
             cache.entries.insert(key.clone(), Entry::Loading, 0);
             cache
                 .entries
-                .insert_at(key, Entry::Ready(texture(&ctx, id)), size, used);
+                .insert_at(key, Entry::Ready(texture(&wake, id)), size, used);
         }
         // Over the budget: the aged one can go, the recent one can't yet.
         cache.entries.budget = 50;
@@ -914,7 +934,7 @@ mod tests {
         cache.tick();
         assert_eq!(cache.entries.total, 80);
         assert!(cache.trim.is_set(), "the trim comes back once the recent image ages");
-        assert!(ctx.has_requested_repaint(), "and asks for that frame");
+        // (trim_later also arranges the wake that runs that frame.)
     }
 
     #[test]

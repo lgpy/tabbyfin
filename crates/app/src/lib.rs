@@ -1,17 +1,12 @@
-//! The app. `main.rs` runs it on the desktop ([`run`]); Android loads it as a shared library and
-//! starts it through [`android_main`] (docs/android.md).
+//! The app. `main.rs` runs it on the desktop ([`run`]); Android loads it as a shared library
+//! and starts it through Rune's Android host (docs/android.md).
 
 // Every module of the app is declared here.
-#[cfg(target_os = "android")]
-mod android;
 mod app;
 mod browse;
 mod cast;
 mod config;
 mod credentials;
-#[cfg(debug_assertions)]
-mod debug;
-#[cfg(not(target_os = "android"))]
 mod desktop;
 mod downloads;
 mod i18n;
@@ -41,17 +36,18 @@ mod toasts;
 mod track_languages;
 mod tracks;
 mod trickplay;
-// The UI tests: `egui_kittest` driving the pages and screens (debug builds' tests only).
-#[cfg(test)]
-mod ui_tests;
 mod update;
 mod views;
 mod widgets;
 mod window;
+// The UI tests: Rune driven headless through its runtime and AccessKit trees (debug builds'
+// tests only). Being rewritten onto the new harness; ConfigDir already moved.
+#[cfg(test)]
+mod ui_tests;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use egui_wgpu::wgpu;
+use rune::{AppSpec, raw_window_handle::RawWindowHandle};
 use tracing_subscriber::EnvFilter;
 
 /// Daily log files kept in [`config::log_dir`].
@@ -118,17 +114,16 @@ impl<'writer> tracing_subscriber::fmt::FormatFields<'writer> for PlainFields {
     }
 }
 
-/// Logging in the player host process: plain lines on stderr, which the app reads and logs
-/// (with its own timestamps) under the `player` target.
-fn init_host_logging() {
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_ansi(false)
-        .without_time()
-        .with_writer(std::io::stderr)
-        .init();
-}
+/// The bundled fonts: Inter for the sans slot, IBM Plex Mono for mono, and the two Material
+/// Symbols fonts the icons are drawn from (see theme::text).
+const FONTS: &[&[u8]] = &[
+    include_bytes!("../assets/fonts/Inter-Regular.ttf"),
+    include_bytes!("../assets/fonts/Inter-Medium.ttf"),
+    include_bytes!("../assets/fonts/Inter-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/IBMPlexMono-Regular.ttf"),
+    include_bytes!("../assets/fonts/MaterialSymbolsRounded.ttf"),
+    include_bytes!("../assets/fonts/MaterialSymbolsRoundedFilled.ttf"),
+];
 
 /// The desktop app: `main`.
 pub fn run() {
@@ -143,143 +138,56 @@ pub fn run() {
     #[cfg(windows)]
     window::become_dpi_aware();
     let config = config::Config::load();
-    let launch = window::launch(&config);
-    let options = eframe::NativeOptions {
-        viewport: window::viewport(launch),
-        // Centred on the first launch, and when the saved spot is on no monitor any more
-        // (Windows, checked before the window exists); a saved spot is used otherwise.
-        centered: launch.is_none(),
-        wgpu_options: wgpu_options(),
-        // The mascot's meshes are tessellated by lyon, not epaint, so nothing feathers their
-        // edges; multisampling smooths them.
-        multisampling: 4,
-        ..Default::default()
+    let placement = window::placement(&config);
+    let scheme = theme::color_scheme(&config);
+    let hwnd_slot: Arc<Mutex<Option<usize>>> = Arc::new(Mutex::new(None));
+    let hwnd_hook = hwnd_slot.clone();
+    let spec = AppSpec {
+        fonts: FONTS,
+        families: ("Inter", "IBM Plex Mono"),
+        setup: Some(app::setup),
+        poll: Some(app::poll),
+        min_size: Some(window::MIN_SIZE),
+        ..AppSpec::new(
+            "Tabbyfin",
+            window::DEFAULT_SIZE,
+            || unreachable!("the state comes from App::init below"),
+            app::view,
+        )
     };
-    let placement = window::Placement::new(launch);
-    let result = eframe::run_native(
-        "Tabbyfin",
-        options,
-        Box::new(|cc| Ok(Box::new(app::App::new(cc, config, placement)))),
-    );
-    if let Err(err) = result {
-        tracing::error!("couldn't open the window: {err}");
-        std::process::exit(1);
+    let mut builder = rune::App::new(spec)
+        .color_scheme(scheme)
+        .app_id(window::app_id())
+        .media_keys()
+        .on_key_capture(app::on_key_capture)
+        .on_placement(app::on_placement)
+        .on_window(move |window| {
+            let hwnd = window
+                .with_raw_handle(|handle| match handle.as_raw() {
+                    RawWindowHandle::Win32(win) => win.hwnd.get() as usize,
+                    _ => 0,
+                })
+                .unwrap_or(0);
+            if hwnd != 0
+                && let Ok(mut slot) = hwnd_hook.lock()
+            {
+                *slot = Some(hwnd);
+            }
+        });
+    if let Some(placement) = placement {
+        builder = builder.window_placement(placement);
     }
+    builder.init(move || app::State::new(config, hwnd_slot)).run();
 }
 
-/// Android's entry point, called by android-activity on its own thread when the activity starts.
-/// The window is the activity's, so there's no placement to restore.
-#[cfg(target_os = "android")]
-#[unsafe(no_mangle)]
-fn android_main(android_app: winit::platform::android::activity::AndroidApp) {
-    // The config, logs and image cache go in the app's private storage: `directories` knows no
-    // Android folders.
-    if let Some(dir) = android_app.internal_data_path() {
-        // libass (mpv's subtitles) finds the system's fonts through fontconfig, which has no
-        // configuration on Android: point it at one listing them, as Findroid does.
-        let fonts = dir.join("fonts.conf");
-        if let Err(err) = std::fs::write(&fonts, fonts_conf(&dir.join("fontconfig-cache"))) {
-            eprintln!("couldn't write {}: {err}", fonts.display());
-        }
-        // SAFETY: set before any of the app's threads start; nothing else reads them.
-        unsafe {
-            std::env::set_var("TABBYFIN_CONFIG_DIR", &dir);
-            std::env::set_var("FONTCONFIG_FILE", &fonts);
-        }
-    }
-    // Downloads go in the app's external files dir (`getExternalFilesDir`): shared storage,
-    // which has the room for films, still the app's own and gone with it. Internal storage
-    // when there's none mounted.
-    if let Some(dir) = android_app.external_data_path() {
-        // SAFETY: as above.
-        unsafe { std::env::set_var("TABBYFIN_DOWNLOADS_DIR", dir.join("downloads")) };
-    }
-    android::env_from_property();
-    let _log_guard = init_logging();
-    tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting tabbyfin");
-    android::init(android_app.clone());
-    // SAFETY: the activity's JavaVM and a global reference to it, valid for the life of the
-    // process.
-    unsafe { player::android::init(android_app.vm_as_ptr(), android_app.activity_as_ptr()) };
-
-    let config = config::Config::load();
-    let options = eframe::NativeOptions {
-        android_app: Some(android_app),
-        // A see-through surface, over the video's (`MainActivity`, `player::android`).
-        viewport: egui::ViewportBuilder::default().with_transparent(true),
-        wgpu_options: wgpu_options(),
-        multisampling: 4,
-        ..Default::default()
-    };
-    let result = eframe::run_native(
-        "Tabbyfin",
-        options,
-        Box::new(|cc| {
-            android::set_context(cc.egui_ctx.clone());
-            Ok(Box::new(app::App::new(cc, config, window::Placement::new(None))))
-        }),
-    );
-    if let Err(err) = result {
-        tracing::error!("couldn't open the window: {err}");
-    }
-}
-
-/// A fontconfig configuration for the system's fonts on Android, with its cache in `cache`.
-#[cfg(target_os = "android")]
-fn fonts_conf(cache: &std::path::Path) -> String {
-    format!(
-        r#"<fontconfig>
-    <dir>/system/fonts/</dir>
-    <dir>/product/fonts/</dir>
-    <cachedir>{}</cachedir>
-    <alias><family>serif</family><prefer><family>Noto Serif</family></prefer></alias>
-    <alias><family>sans-serif</family><prefer><family>Roboto</family><family>Noto Sans</family></prefer></alias>
-    <alias><family>monospace</family><prefer><family>Droid Sans Mono</family></prefer></alias>
-</fontconfig>
-"#,
-        cache.display()
-    )
-}
-
-/// The graphics API per OS. mpv's frames are shown without a copy by importing the player's
-/// textures into wgpu's device (docs/in-app-video.md), so the API matters: the player shares
-/// D3D11 textures, which D3D12 opens, and Vulkan memory, which Vulkan imports.
-#[cfg(windows)]
-const BACKENDS: wgpu::Backends = wgpu::Backends::DX12;
-#[cfg(target_os = "macos")]
-const BACKENDS: wgpu::Backends = wgpu::Backends::METAL;
-/// GL is the fallback where Vulkan is missing (some VMs, old drivers); only software video
-/// frames work there. wgpu prefers Vulkan when both run on the same kind of device.
-#[cfg(not(any(windows, target_os = "macos")))]
-const BACKENDS: wgpu::Backends = wgpu::Backends::VULKAN.union(wgpu::Backends::GL);
-
-/// egui-wgpu's setup with our backends (`WGPU_BACKEND` still overrides them, for testing), and a
-/// device that can import Vulkan memory where the adapter supports it: the device has to be
-/// created with that feature for the player's frames to be imported later.
-fn wgpu_options() -> egui_wgpu::WgpuConfiguration {
-    let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
-    setup.instance_descriptor.backends = wgpu::Backends::from_env().unwrap_or(BACKENDS);
-    // No debug labels or validation on Android: the emulator's Vulkan driver crashes naming
-    // objects, and phones have no validation layers. `WGPU_DEBUG` and `WGPU_VALIDATION` still
-    // turn them on.
-    #[cfg(target_os = "android")]
-    {
-        setup.instance_descriptor.flags = wgpu::InstanceFlags::empty().with_env();
-    }
-    let default_device = setup.device_descriptor.clone();
-    setup.device_descriptor = Arc::new(move |adapter| {
-        let mut descriptor = default_device(adapter);
-        descriptor.required_features |= adapter.features() & wgpu::Features::VULKAN_EXTERNAL_MEMORY_FD;
-        // egui-wgpu asks for wgpu's desktop limits, which phone GPUs (and the emulator's) fall
-        // short of; any of the adapter's own limits will do for egui.
-        #[cfg(target_os = "android")]
-        {
-            descriptor.required_limits = adapter.limits();
-        }
-        descriptor
-    });
-    egui_wgpu::WgpuConfiguration {
-        wgpu_setup: setup.into(),
-        ..Default::default()
-    }
+/// Logging in the player host process: plain lines on stderr, which the app reads and logs
+/// (with its own timestamps) under the `player` target.
+fn init_host_logging() {
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_ansi(false)
+        .without_time()
+        .with_writer(std::io::stderr)
+        .init();
 }

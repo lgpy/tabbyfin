@@ -1,6 +1,6 @@
 [package]
 name = "tabbyfin"
-description = "Desktop Jellyfin client built with egui"
+description = "Desktop Jellyfin client built with Rune"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -17,13 +17,9 @@ jellyfin.workspace = true
 player.workspace = true
 # Casting to a Chromecast (`cast.rs`, docs/chromecast.md).
 cast.workspace = true
-eframe.workspace = true
-egui.workspace = true
-# The renderer under eframe: pages reach its device and texture registry (`RenderState`) for
-# video.
-egui-wgpu.workspace = true
-egui_material_icons.workspace = true
-# The mascot loader's concave outlines, tessellated into egui meshes (`widgets/mascot.rs`).
+# The UI (pinned in the workspace root, with Rune's fork patches).
+rune.workspace = true
+# The mascot loader's concave outlines, tessellated into canvas paths (`widgets/mascot.rs`).
 lyon_tessellation.workspace = true
 
 anyhow.workspace = true
@@ -100,10 +96,8 @@ ash = "0.38"
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
-# Started by android-activity's GameActivity glue (`lib.rs`, `android_main`). GameActivity
-# rather than NativeActivity: it has soft keyboard input, and eframe's accessibility needs it.
-eframe = { workspace = true, features = ["android-game-activity"] }
-# `AndroidApp`, which `android_main` is handed. The version eframe uses.
+# `AndroidApp`, which the Android entry point is handed. The version Rune's host uses.
+# (The Android entry itself is being rewritten onto Rune's host; see docs/android.md.)
 winit = "0.30"
 # Logs to logcat.
 paranoid-android = "0.2"
@@ -111,14 +105,14 @@ paranoid-android = "0.2"
 android_system_properties = "0.1"
 
 [features]
-# Compiles a disposable mockup file into the UI tests (`src/ui_tests/mod.rs`).
-mockup = ["egui_kittest/wgpu", "egui_kittest/snapshot"]
+# Compiles a disposable mockup file into the UI tests (`src/ui_tests/mod.rs`). Kept as a
+# no-op feature while the tests move to Rune's headless runtime.
+mockup = []
 
 [dev-dependencies]
-# The UI tests (`src/ui_tests/`): egui driven headless through AccessKit, no GPU and no
-# snapshots. `wiremock` serves the fixtures the pages read, as `crates/jellyfin/tests/http.rs`
+# The UI tests (`src/ui_tests/`): Rune driven headless through its runtime and AccessKit
+# trees, no GPU. `wiremock` serves the fixtures the pages read, as `crates/jellyfin/tests/http.rs`
 # does.
-egui_kittest = "0.37"
 wiremock = "0.6.5"
 # Fluent's own parser, which `i18n-embed` already builds, to read the translation files in
 # `i18n.rs`'s tests (the version Cargo.lock has).

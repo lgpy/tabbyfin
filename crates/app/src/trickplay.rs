@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use egui::{ColorImage, TextureHandle, TextureOptions};
+use crate::images::DecodedImage;
 use jellyfin::Client;
 use jellyfin::models::TrickplayInfo;
 
@@ -20,9 +20,6 @@ use crate::task::{self, Receiver, Sender};
 /// Decoded sheets kept at a time: the one under the mouse and its neighbour.
 const KEEP_SHEETS: usize = 2;
 
-/// Thumbnails are shown small and never magnified much, so linear filtering is enough.
-const TEXTURE_OPTIONS: TextureOptions = TextureOptions::LINEAR;
-
 pub struct Trickplay {
     client: Client,
     item_id: String,
@@ -31,10 +28,11 @@ pub struct Trickplay {
     sheets: HashMap<u32, Sheet>,
     /// Sheet indexes, least recently used first.
     order: Vec<u32>,
-    ctx: egui::Context,
+    wake: crate::task::Wake,
+    textures: rune::ImageCache,
     /// Cropped sheets, for [`Trickplay::poll`] to upload as textures.
-    loaded: Receiver<(u32, anyhow::Result<Vec<ColorImage>>)>,
-    loading_from: Sender<(u32, anyhow::Result<Vec<ColorImage>>)>,
+    loaded: Receiver<(u32, anyhow::Result<Vec<DecodedImage>>)>,
+    loading_from: Sender<(u32, anyhow::Result<Vec<DecodedImage>>)>,
 }
 
 enum Sheet {
@@ -43,7 +41,7 @@ enum Sheet {
     /// thumbnail would be one upload instead of up to a hundred, but a sheet can be wider than
     /// the device's largest texture (10×10 tiles of 320 px is 3200 px), and the tiles as their own
     /// textures always fit.
-    Ready(Vec<TextureHandle>),
+    Ready(Vec<rune::Image>),
     Failed,
 }
 
@@ -53,9 +51,9 @@ impl Trickplay {
         item_id: String,
         media_source_id: String,
         info: TrickplayInfo,
-        ctx: &egui::Context,
+        wake: &crate::task::Wake,
     ) -> Self {
-        let (loading_from, loaded) = task::channel(ctx);
+        let (loading_from, loaded) = task::channel(wake);
         Self {
             client,
             item_id,
@@ -63,7 +61,8 @@ impl Trickplay {
             info,
             sheets: HashMap::new(),
             order: Vec::new(),
-            ctx: ctx.clone(),
+            wake: wake.clone(),
+            textures: rune::ImageCache::new(wake.clone()),
             loaded,
             loading_from,
         }
@@ -90,9 +89,9 @@ impl Trickplay {
                     images
                         .into_iter()
                         .enumerate()
-                        .map(|(slot, image)| {
-                            let name = format!("trickplay:{}:{sheet}:{slot}", self.item_id);
-                            self.ctx.load_texture(name, image, TEXTURE_OPTIONS)
+                        .map(|(_slot, image)| {
+                            self.textures
+                                .rgba(image.size[0] as u32, image.size[1] as u32, image.pixels)
                         })
                         .collect(),
                 ),
@@ -106,7 +105,7 @@ impl Trickplay {
     }
 
     /// The thumbnail for `position`, or `None` while its sheet loads (see [`Trickplay::poll`]).
-    pub fn thumbnail(&mut self, position: Duration) -> Option<TextureHandle> {
+    pub fn thumbnail(&mut self, position: Duration) -> Option<rune::Image> {
         self.poll();
         let (sheet, slot) = locate(&self.info, position)?;
         self.order.retain(|&i| i != sheet);
@@ -129,8 +128,8 @@ impl Trickplay {
             self.media_source_id.clone(),
             self.info,
         );
-        // The device's largest texture, read where it's known: the crops have to fit into it.
-        let max_side = self.ctx.input(|input| input.max_texture_side);
+        // The crops have to fit into a texture: Rune's own upload ceiling is 8192 a side.
+        let max_side = 8192;
         let sender = self.loading_from.clone();
         let closed = sender.clone();
         runtime::detach(async move {
@@ -172,7 +171,7 @@ fn locate(info: &TrickplayInfo, position: Duration) -> Option<(u32, usize)> {
 
 /// Decodes sheet `sheet` and cuts it into its thumbnails (the last sheet may be partly empty),
 /// each fitted into a texture `max_side` pixels wide and tall at most.
-fn crop(bytes: &[u8], info: &TrickplayInfo, sheet: u32, max_side: usize) -> anyhow::Result<Vec<ColorImage>> {
+fn crop(bytes: &[u8], info: &TrickplayInfo, sheet: u32, max_side: usize) -> anyhow::Result<Vec<DecodedImage>> {
     let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)?.into_rgba8();
     let per_sheet = info.tile_width * info.tile_height;
     let count = info.thumbnail_count.saturating_sub(sheet * per_sheet).min(per_sheet);
@@ -188,7 +187,10 @@ fn crop(bytes: &[u8], info: &TrickplayInfo, sheet: u32, max_side: usize) -> anyh
         let thumbnail = image::imageops::crop_imm(&image, x, y, info.width, info.height).to_image();
         let thumbnail = crate::images::fit(thumbnail, max_side);
         let size = [thumbnail.width() as usize, thumbnail.height() as usize];
-        thumbnails.push(ColorImage::from_rgba_unmultiplied(size, thumbnail.as_raw()));
+        thumbnails.push(DecodedImage {
+            size,
+            pixels: thumbnail.into_raw(),
+        });
     }
     Ok(thumbnails)
 }
@@ -200,7 +202,7 @@ mod tests {
     use image::ImageEncoder as _;
     use jellyfin::models::TrickplayInfo;
 
-    use super::{crop, locate};
+    use super::{DecodedImage, crop, locate};
 
     fn info(thumbnail_count: u32) -> TrickplayInfo {
         TrickplayInfo {
@@ -256,9 +258,13 @@ mod tests {
         };
         let thumbnails = crop(&jpeg, &info, 0, 4096).expect("crop");
         assert_eq!(thumbnails.len(), 3);
-        let middle = |thumbnail: &egui::ColorImage| thumbnail.pixels[8 * 4 + 4];
-        let near = |pixel: egui::Color32, [red, green, blue]: [u8; 3]| {
-            pixel.r().abs_diff(red) < 12 && pixel.g().abs_diff(green) < 12 && pixel.b().abs_diff(blue) < 12
+        // The byte offset of pixel (4, 4) in an 8-wide tile: the tile's middle.
+        let middle = |thumbnail: &DecodedImage| {
+            let at = (4 * 8 + 4) * 4;
+            [thumbnail.pixels[at], thumbnail.pixels[at + 1], thumbnail.pixels[at + 2]]
+        };
+        let near = |pixel: [u8; 3], [red, green, blue]: [u8; 3]| {
+            pixel[0].abs_diff(red) < 12 && pixel[1].abs_diff(green) < 12 && pixel[2].abs_diff(blue) < 12
         };
         for (thumbnail, tile) in thumbnails.iter().zip(tiles) {
             assert_eq!(thumbnail.size, [8, 8]);

@@ -2,13 +2,10 @@
 //! to fit a phone.
 //!
 //! Touch is Android's: a desktop window stays [`Size::Expanded`] however narrow it gets, so
-//! nothing on the desktop changes. The UI tests turn touch on for a context with [`set_touch`]
-//! to drive the phone's layout headless.
-//!
-//! The sizes are Android's window size classes, by the width the app lays out in (egui's
-//! content rectangle, clear of the system bars), in points, which are Android's dp.
-
-use egui::{Align, Context, Id, Rect, Ui, Vec2, pos2};
+//! nothing on the desktop changes. The sizes are Android's window size classes, by the width
+//! the app lays out in, in points, which are Android's dp. Width and touch come from Rune's
+//! view context (`Cx` size and `touch_controls`); the root view derives the size once per
+//! frame and pages read it off the state.
 
 /// Under this many points wide, the layout is [`Size::Compact`]: a phone in portrait.
 pub const COMPACT_BELOW: f32 = 600.;
@@ -27,32 +24,11 @@ pub enum Size {
     Expanded,
 }
 
-fn touch_id() -> Id {
-    Id::unique("layout_touch")
-}
-
-/// Whether the app is driven by touch: on Android, unless a test said otherwise.
-pub fn touch(ctx: &Context) -> bool {
-    ctx.data(|data| data.get_temp::<bool>(touch_id()))
-        .unwrap_or(cfg!(target_os = "android"))
-}
-
-/// Turns touch on or off for `ctx`: the UI tests' way to the phone's layout.
-#[cfg_attr(not(test), allow(dead_code))]
-pub fn set_touch(ctx: &Context, on: bool) {
-    ctx.data_mut(|data| data.insert_temp(touch_id(), on));
-}
-
-/// The layout size for the window's width; [`Size::Expanded`] without touch.
-pub fn size(ctx: &Context) -> Size {
-    if !touch(ctx) {
+/// The layout size for a window `width` points wide; [`Size::Expanded`] without touch.
+pub fn of_width(width: f32, touch: bool) -> Size {
+    if !touch {
         return Size::Expanded;
     }
-    of_width(ctx.content_rect().width())
-}
-
-/// The size for a window `width` points wide, with touch.
-pub fn of_width(width: f32) -> Size {
     if width < COMPACT_BELOW {
         Size::Compact
     } else if width < MEDIUM_BELOW {
@@ -62,13 +38,13 @@ pub fn of_width(width: f32) -> Size {
     }
 }
 
-pub fn compact(ctx: &Context) -> bool {
-    size(ctx) == Size::Compact
+pub fn compact(size: Size) -> bool {
+    size == Size::Compact
 }
 
 /// A page's distance from the window's sides: 24 points, 16 on a phone.
-pub fn side(ctx: &Context) -> f32 {
-    if compact(ctx) { 16. } else { 24. }
+pub fn side(size: Size) -> f32 {
+    if compact(size) { 16. } else { 24. }
 }
 
 /// The room Spotlight's bar takes at the top of the window: a page that doesn't lead with a
@@ -88,15 +64,15 @@ pub const PHONE_DOCK_ROOM: f32 = PHONE_DOCK_H + PHONE_DOCK_LIFT;
 
 /// The room a page keeps at its end so its last row clears a phone's floating dock: the dock's
 /// height and lift on a phone, none on the desktop's layouts (whose bar floats at the top).
-pub fn page_end(ctx: &Context) -> f32 {
-    if compact(ctx) { PHONE_DOCK_ROOM } else { 0. }
+pub fn page_end(size: Size) -> f32 {
+    if compact(size) { PHONE_DOCK_ROOM } else { 0. }
 }
 
 /// [`SPOTLIGHT_BAR_H`] or [`PHONE_TOP_H`], where the page's own top is free (no picture behind
 /// the bar). A page that scrolls as a whole adds it inside its scroll content, so it goes with
 /// the page's scroll instead of standing empty under a bar that has slid away.
-pub fn bar_room(ctx: &Context) -> f32 {
-    if compact(ctx) { PHONE_TOP_H } else { SPOTLIGHT_BAR_H }
+pub fn bar_room(size: Size) -> f32 {
+    if compact(size) { PHONE_TOP_H } else { SPOTLIGHT_BAR_H }
 }
 
 /// How much bigger Spotlight's cards get on a wide window: 1 up to a 1000-point one, then with the
@@ -106,105 +82,43 @@ pub fn wide_scale(width: f32) -> f32 {
     (width / 1000.).clamp(1., 1.5)
 }
 
-/// Reveals `rect` in the page's scroll area, as [`Ui::scroll_to_rect`] with no alignment does,
-/// keeping [`bar_room`] of the window above it when it's scrolled up into view: a scroll up brings
-/// Spotlight's bar back, and it would sit over the row and its focus ring. An aligned reveal is
-/// left as it was asked for: it puts the target where it says.
-pub fn reveal(ui: &Ui, rect: Rect, align: Option<Align>) {
-    if align.is_some() {
-        ui.scroll_to_rect(rect, align);
-        return;
-    }
-    let room = bar_room(ui.ctx());
-    ui.scroll_to_rect(Rect::from_min_max(pos2(rect.min.x, rect.min.y - room), rect.max), None);
-}
-
-/// The rectangle a control drawn in `rect` answers touches in: grown to [`TARGET`] each way
-/// round its centre with touch, `rect` itself without. The control draws at its own size; only
-/// what it senses grows, so a row of small buttons keeps its look.
-pub fn target(ui: &Ui, rect: Rect) -> Rect {
-    if !touch(ui.ctx()) {
-        return rect;
-    }
-    Rect::from_center_size(rect.center(), rect.size().max(Vec2::splat(TARGET)))
-}
-
-/// `response` answering touches over [`target`]'s rectangle too, for a control smaller than a
-/// finger: the grown rectangle is sensed as its own widget and the two responses joined, so a
-/// tap just outside the drawn control presses it. Without touch, `response` as it is.
-pub fn grow(ui: &Ui, response: egui::Response, sense: egui::Sense) -> egui::Response {
-    let grown = target(ui, response.rect);
-    if grown == response.rect {
-        return response;
-    }
-    let outer = ui.interact(grown, response.id.with("touch_target"), sense);
-    response.union(outer)
-}
-
 /// How the page's main scroll area moved in a frame, for the bar that rides on it to hide while
-/// the page scrolls down and come back as it scrolls up.
+/// the page scrolls down and come back as it scrolls up. The shell notes it from the scroll
+/// container's reported offset each poll.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PageScroll {
     /// Points the content moved up this frame (the offset grew); negative when it moved down.
     pub delta: f32,
     /// The area's offset from its top now.
     pub offset: f32,
-    /// Scrolled as far down as it goes. The offset moves back here when the area grows (as the
-    /// bar slides away), which isn't a scroll up.
+    /// Scrolled as far down as it goes.
     pub at_end: bool,
     /// How far it scrolls at all.
     pub max: f32,
 }
 
-fn page_scroll_id() -> Id {
-    Id::unique("page_scroll")
-}
-
-/// Notes where the page's main scroll area `area` is this frame, `offset` of at most `max`
-/// (`backdrop::scroll_edge` does, since every page's main area calls it). A new area, as a page
-/// opens, has moved nowhere yet.
-pub fn note_page_scroll(ctx: &Context, area: Id, offset: f32, max: f32) {
-    let last_id = area.with("page_scroll_last");
-    ctx.data_mut(|data| {
-        let last = data.get_temp::<f32>(last_id);
-        data.insert_temp(last_id, offset);
-        let delta = last.map_or(0., |last| offset - last);
-        let scroll = data.get_temp_mut_or_default::<PageScroll>(page_scroll_id());
-        scroll.delta += delta;
-        scroll.offset = offset;
-        scroll.at_end = offset >= max - 1.;
-        scroll.max = max;
-    });
-}
-
-/// How the page scrolled since this was last taken, if it was drawn.
-pub fn take_page_scroll(ctx: &Context) -> Option<PageScroll> {
-    ctx.data_mut(|data| data.remove_temp::<PageScroll>(page_scroll_id()))
-}
-
-/// Whether the soft keyboard is up: it takes the bottom of the window out of the content
-/// rectangle, much more of it than the gesture bar does.
-pub fn keyboard_open(ctx: &Context) -> bool {
-    touch(ctx) && ctx.viewport_rect().bottom() - ctx.content_rect().bottom() > 120.
+impl PageScroll {
+    /// Notes `offset` (of at most `max`) against the previous sighting: the delta since then,
+    /// 0 for a new area. Returns the new reading.
+    pub fn note(previous: PageScroll, offset: f32, max: f32) -> PageScroll {
+        PageScroll {
+            delta: offset - previous.offset,
+            offset,
+            at_end: offset >= max - 0.5,
+            max,
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Size, of_width};
 
     #[test]
-    fn sizes_follow_androids_window_classes() {
-        assert_eq!(of_width(369.), Size::Compact);
-        assert_eq!(of_width(599.), Size::Compact);
-        assert_eq!(of_width(600.), Size::Medium);
-        assert_eq!(of_width(820.), Size::Medium);
-        assert_eq!(of_width(840.), Size::Expanded);
-    }
-
-    #[test]
-    fn the_desktop_is_always_expanded() {
-        let ctx = Context::default();
-        set_touch(&ctx, false);
-        assert_eq!(size(&ctx), Size::Expanded);
+    fn desktop_is_always_expanded() {
+        assert_eq!(of_width(320., false), Size::Expanded);
+        assert_eq!(of_width(320., true), Size::Compact);
+        assert_eq!(of_width(700., true), Size::Medium);
+        assert_eq!(of_width(1200., true), Size::Expanded);
     }
 }

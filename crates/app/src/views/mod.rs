@@ -1,8 +1,9 @@
 //! The screens: the signed-in shell and its pages, sign-in, the player, dialogs.
 //!
-//! A page is a plain struct implementing [`Page`], kept on the shell's stack while it's open,
-//! and drawn each frame with a [`PageCx`] lending it the session's services. [`open`] makes the
-//! page for a route.
+//! A page is a plain struct implementing Page, kept on the shell's stack while it's open, and
+//! drawn each frame from the app state. Pages never await: their loads are tasks on the app's
+//! tokio runtime, polled from Page::poll; their input arrives as key actions (keys.rs) and as
+//! handlers on the elements they build, which mutate the app state between frames.
 
 pub mod casting;
 pub mod dialogs;
@@ -21,119 +22,98 @@ pub mod subtitle_search;
 pub mod subtitle_sync;
 pub mod value_filters;
 
-use crate::keys::{Action, Scope};
-use crate::nav::{NavRequest, Route};
-use crate::services::Services;
+use rune::{Cx, El, Tx, col, text};
 
-/// What a page gets each frame.
-pub struct PageCx<'a> {
-    pub ctx: &'a egui::Context,
-    pub services: &'a mut Services,
-    /// Where the page asks to open or leave pages; the shell applies them after the frame.
-    pub nav: &'a mut Vec<NavRequest>,
-    /// The device and texture registry egui draws with, for video. `None` in tests.
-    pub render_state: Option<&'a egui_wgpu::RenderState>,
+use crate::app::State;
+use crate::keys::{Action, Scope};
+use crate::services::Services;
+use crate::nav::Route;
+use crate::theme::text as text_style;
+
+/// The page for route. The shell applies the result (see shell.rs).
+pub fn open(route: Route) -> Box<dyn Page> {
+    match route {
+        Route::Home => Box::new(home::HomePage::default()),
+        Route::Library { name, .. } => Box::new(library::LibraryPage::new(name)),
+        Route::Item { id, name } => Box::new(item::ItemPage::new(id, name)),
+        Route::Person { id, name, from } => Box::new(person::PersonPage::new(id, name, from)),
+        Route::Search => Box::new(search::SearchPage::default()),
+        Route::Favorites => Box::new(favorites::FavoritesPage::default()),
+        Route::FavoritesOf(kind) => Box::new(library::LibraryPage::new(favorites::kind_title(kind))),
+        Route::Downloads => Box::new(downloads::DownloadsPage::default()),
+        Route::Settings => Box::new(settings::SettingsPage::new()),
+        Route::SettingsSection(section) => Box::new(settings::SettingsPage::for_section(section)),
+    }
 }
 
+/// A page shell for a screen whose real drawing hasn't been ported yet: its title, centred.
+pub fn placeholder(s: &State, cx: &mut Cx<State>, title: &str) -> El {
+    let t = s.tokens(cx);
+    let scale = s.text_scale(cx);
+    col()
+        .key("placeholder")
+        .w_full()
+        .h_full()
+        .center()
+        .child(text(title.to_owned()).font(text_style::style("lg", scale)).color(t.ink))
+}
+
+/// A browsing page's keys, its cursor, and what Enter opens. This is the old Browse trait
+/// renamed for the Rune model: handlers and polls take the whole app state, and reach the
+/// services and the nav requests through it.
 pub trait Page {
     /// The top bar's title while the page is on top, in the interface's language.
     fn title(&self) -> String;
 
-    /// The key bindings the page uses, besides the shell's (`keys.rs`). `None` leaves Tab, the
-    /// arrows, Space and Enter to egui's own focus, for a page of ordinary controls.
+    /// The key bindings the page uses, besides the shell's (keys.rs). None leaves Tab, the
+    /// arrows, Space and Enter to Rune's own focus, for a page of ordinary controls.
     fn scope(&self) -> Option<Scope> {
         None
     }
 
-    /// A key bound in [`Page::scope`], in the routing order after the top bar. Returns whether
-    /// the page used it; the ones it didn't go on to the shell.
-    fn on_key(&mut self, _action: Action, _cx: &mut PageCx) -> bool {
+    /// Draws the page from the app state.
+    fn view(&self, s: &State, cx: &mut Cx<State>) -> El;
+
+    /// Polls the page's tasks and timers; returns whether anything visible changed.
+    fn poll(&mut self, _services: &mut Services, _nav: &mut Vec<crate::nav::NavRequest>, _tx: &mut Tx) -> bool {
         false
     }
 
-    /// Text typed while the page has the keyboard and egui isn't using it (no widget focus, no
-    /// menu or dialog open, the top bar's keyboard not in the bar): the library's letter jump.
-    /// Returns whether the page used it. The shell offers the top page every text event of the
-    /// frame, before the page draws.
-    fn on_text(&mut self, _text: &str, _cx: &mut PageCx) -> bool {
+    /// A key bound in Page::scope, after the top bar. Returns whether the page used it; the
+    /// ones it didn't go on to the shell.
+    fn on_key(&mut self, _action: Action, _services: &mut Services, _nav: &mut Vec<crate::nav::NavRequest>, _tx: &mut Tx) -> bool {
         false
     }
 
-    /// The search field typed a new term (trimmed, never empty), for the results page to search
-    /// for. Only [`search::SearchPage`] uses it.
-    fn set_search_term(&mut self, _term: &str, _cx: &mut PageCx) {}
+    /// Text typed while the page has the keyboard and no field owns it: the library's letter
+    /// jump. Returns whether the page used it.
+    fn on_text(&mut self, _text: &str, _services: &mut Services, _nav: &mut Vec<crate::nav::NavRequest>, _tx: &mut Tx) -> bool {
+        false
+    }
 
-    /// For a page that filters itself (Settings), the text it's filtered by: the tests' way to
-    /// type into the page's own field without a keyboard.
-    #[cfg(test)]
-    fn set_test_search(&mut self, _text: &str) {}
+    /// The search field typed a new term (trimmed, never empty), for the results page to
+    /// search for. Only the search page uses it.
+    fn set_search_term(&mut self, _term: &str, _services: &mut Services) {}
 
-    /// Enter or Down in the search field: the results page takes the keyboard. Returns whether
-    /// it did, i.e. whether there is something to put the cursor on; otherwise the field keeps
-    /// the keyboard, as a search still running or with no results does.
-    ///
-    /// The results page has the field's keys around it too: the shell focuses the field whenever
-    /// the results come back on top (Back from one of their pages), and an Up or Shift+Tab the
-    /// results page leaves unused at its first row goes back into the field.
-    fn enter_results(&mut self, _cx: &mut PageCx) -> bool {
+    /// Enter or Down in the search field: the results page takes the keyboard. Returns
+    /// whether it did, i.e. whether there is something to put the cursor on.
+    fn enter_results(&mut self, _services: &mut Services) -> bool {
         false
     }
 
     /// Puts the keyboard in the page's own search field, for Ctrl/Cmd+F and the bar's Search
     /// button: the search page and Settings have one. Returns whether the page has such a field.
-    fn focus_search_field(&mut self, _ctx: &egui::Context) -> bool {
+    fn focus_search_field(&mut self, _s: &mut State) -> bool {
         false
     }
 
-    /// A phone's floating top row, between its Back button (or the mascot) and the
-    /// Search/SyncPlay/account buttons at its right: the results page puts its field there.
-    /// `ui`'s room is what's left of the row; the page returns whether it drew the row, in which
-    /// case the shell leaves its own buttons off. Nothing on a desktop calls it.
-    fn phone_top_row(&mut self, _ui: &mut egui::Ui, _cx: &mut PageCx) -> bool {
+    /// Whether one of the page's text fields has the keyboard: while it does, Rune's focus
+    /// handling keeps the keys and the app's capture stands aside (except the zoom keys).
+    fn text_focused(&self) -> bool {
         false
     }
 
     /// Takes the page's keyboard cursor off screen, for the top bar or the search box taking
-    /// the keyboard: the next Down on the page shows it where it was. Pages with a cursor
-    /// (`browse::Browse`) hide theirs; pages without one do nothing.
+    /// the keyboard: the next Down on the page shows it where it was.
     fn hide_cursor(&mut self) {}
-
-    /// Draws the page and handles its input. Results of the page's tasks are polled here too.
-    fn show(&mut self, ui: &mut egui::Ui, cx: &mut PageCx);
-}
-
-/// The page for `route`.
-pub fn open(route: Route, cx: &mut PageCx) -> Box<dyn Page> {
-    match route {
-        Route::Home => Box::new(home::HomePage::default()),
-        Route::Library {
-            id,
-            name,
-            collection_type,
-            newest_first,
-        } => Box::new(library::LibraryPage::new(
-            cx,
-            library::Source::Folder {
-                id,
-                collection_type,
-                newest_first,
-            },
-            name,
-        )),
-        Route::Item { id, name } => {
-            let marks_seen = cx.services.refused_marks.sequence();
-            Box::new(item::ItemPage::new(id, name, marks_seen))
-        }
-        Route::Person { id, name, from } => Box::new(person::PersonPage::new(id, name, from)),
-        Route::Search => Box::new(search::SearchPage::default()),
-        Route::Favorites => Box::new(favorites::FavoritesPage::default()),
-        Route::FavoritesOf(kind) => Box::new(library::LibraryPage::new(
-            cx,
-            library::Source::Favorites { kind },
-            favorites::kind_title(kind),
-        )),
-        Route::Downloads => Box::new(downloads::DownloadsPage::default()),
-        Route::Settings => Box::new(settings::SettingsPage::new()),
-        Route::SettingsSection(section) => Box::new(settings::SettingsPage::for_section(section)),
-    }
 }

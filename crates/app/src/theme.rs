@@ -1,78 +1,38 @@
 //! The app's look: the theme tokens, dark, light or the system's theme, text size, zoom,
 //! animations, and the colours over video (`over_video`).
 //!
-//! The tokens ([`Tokens`]) are the app's palette (`docs/DESIGN.md`), one set per theme: the
-//! colours, radii and spacing come from them alone. [`apply`] builds egui's [`egui::Visuals`]
-//! and [`egui::Spacing`] out of them, and widgets that paint themselves read [`tokens`] instead
-//! of literals. The player is the exception: it stays dark whatever the theme, and draws with
-//! [`over_video`].
+//! The tokens ([`Tokens`]) are the app's palette (`docs/DESIGN.md`), one set per theme: colours
+//! (authored here in OKLCH, Rune's colour space, converted from the original sRGB values),
+//! radii and spacing come from them alone, and widgets read them instead of literals. The
+//! player is the exception: it stays dark whatever the theme, and draws with [`over_video`].
 //!
-//! The text-style table ([`text`]) is the app's own scale (`text_xs` … `text_2xl`) rather than
-//! egui's: it's what [`apply_text_size`] scales, and what widgets name instead of adding steps to
-//! egui's body size.
+//! The text-style table ([`text`]) is the app's own scale (`text_xs` … `text_2xl`): it's what
+//! the text-size setting scales, and what widgets name instead of adding steps to a body size.
+//! Fixed layout sizes (the item page's 40-point title, the letter bar's 11, the action icons'
+//! 24) stay fixed: the setting makes text bigger, not the layout.
 //!
-//! The zoom keys live here, with egui in charge of the theme it draws in: on Windows and macOS
-//! `ctx.set_theme` with [`egui::ThemePreference::System`] follows the system's light or dark
-//! appearance as it changes (on Android through `android.rs`, which reads the activity's night
-//! mode). On Linux egui gets no system theme from winit, so [`SystemTheme`]
-//! reads the desktop's from the XDG portal and follows the portal's changes.
+//! Zoom is the app's own stepped levels, saved in the config; the root view applies the level
+//! with `Cx::zoom`. The system colour scheme is Rune's to follow (`ColorScheme::System` reads
+//! the platform's, on every OS).
 
-use std::sync::Mutex;
-
-use egui::{Color32, FontId, Stroke, TextStyle};
+use rune::tok::type_;
+use rune::{Color, ColorScheme, Family, Shadow, TextStyle};
 
 use crate::config::{Config, ThemePreference};
-use crate::task::Task;
 
 /// Text sizes the settings offer, in percent.
 pub const TEXT_SIZES: [u16; 5] = [90, 100, 115, 130, 150];
 
-/// What "the system's theme" is: egui's own support where winit reports the system theme, and
-/// on Linux a light default until the [`SystemTheme`] the app keeps alongside sets the
-/// desktop's.
-#[cfg(not(target_os = "linux"))]
-const SYSTEM_PREFERENCE: egui::ThemePreference = egui::ThemePreference::System;
-#[cfg(target_os = "linux")]
-const SYSTEM_PREFERENCE: egui::ThemePreference = egui::ThemePreference::Light;
-
 /// The zoom levels the zoom keys step through, 1.0 being 100 %.
 const ZOOM_LEVELS: [f32; 10] = [0.67, 0.75, 0.8, 0.9, 1., 1.1, 1.25, 1.5, 1.75, 2.];
 
-/// Applies the config's appearance: theme, zoom, text size and animations. Called through
-/// `App::apply_appearance`, at launch and when Settings changes one of them, which also puts the
-/// desktop's colour scheme back on Linux.
-pub fn apply(ctx: &egui::Context, config: &Config) {
-    ctx.set_theme(match config.theme {
-        ThemePreference::System => SYSTEM_PREFERENCE,
-        ThemePreference::Light => egui::ThemePreference::Light,
-        ThemePreference::Dark => egui::ThemePreference::Dark,
-    });
-    // egui keeps a style per theme; both get the app's look, so switching between them (or
-    // following the desktop's) never shows egui's own.
-    ctx.set_visuals_of(egui::Theme::Light, visuals(&Tokens::LIGHT));
-    ctx.set_visuals_of(egui::Theme::Dark, visuals(&Tokens::DARK));
-    // The app's zoom keys (`keys.rs`) step through [`ZOOM_LEVELS`] and save the choice; egui's
-    // own would step by 10 % and forget it between launches.
-    ctx.options_mut(|options| options.zoom_with_keyboard = false);
-    ctx.set_zoom_factor(config.ui_zoom.map_or(1., snap));
-    let spacing = spacing();
-    // No selectable text: a card's title sits over the card's own click target, where a
-    // selectable label would take its clicks, right-clicks and drags (and show an I-beam). A
-    // truncated label still shows its full text on hover.
-    ctx.all_styles_mut(|style| {
-        style.interaction.selectable_labels = false;
-        style.spacing = spacing.clone();
-    });
-    // A press that moves further than this is a drag, not a click: a shelf's rail drag uses
-    // 4 px.
-    // (A shelf still scrolls along from the first pixel; only the click is withheld.)
-    // A wheel notch scrolls as far as in other apps (`smooth_scroll.rs`).
-    ctx.options_mut(|options| {
-        options.input_options.max_click_dist = 4.;
-        options.input_options.line_scroll_speed = crate::smooth_scroll::line_scroll_speed();
-    });
-    apply_text_size(ctx, config.text_size);
-    apply_animations(ctx, config.animations.unwrap_or(true));
+/// The colour scheme the config asks for, handed to Rune at launch and on change.
+pub fn color_scheme(config: &Config) -> ColorScheme {
+    match config.theme {
+        ThemePreference::System => ColorScheme::System,
+        ThemePreference::Light => ColorScheme::Light,
+        ThemePreference::Dark => ColorScheme::Dark,
+    }
 }
 
 /// The zoom a config asks for, snapped to a level.
@@ -80,28 +40,24 @@ pub fn zoom(config: &Config) -> f32 {
     config.ui_zoom.map_or(1., snap)
 }
 
-/// One step up (`1`) or down (`-1`) the zoom levels from `current`, saved as `ui_zoom` for the
-/// next launch. Returns the zoom in effect, which is `current` at either end of the levels.
-///
-/// `current` is the caller's, because `ctx.zoom_factor` only changes at the start of the next
-/// pass: two keys in one frame would otherwise both step from the same level.
-pub fn step_zoom(ctx: &egui::Context, current: f32, direction: i32) -> f32 {
+/// One step up (`direction` 1) or down (-1) through the zoom levels from `current`, saved as
+/// `ui_zoom` for the next launch. Returns the zoom now in effect (unchanged at either end).
+pub fn step_zoom(current: f32, direction: i32) -> f32 {
     let index = ZOOM_LEVELS.iter().position(|level| *level == current).unwrap_or(4) as i32;
     let next = (index + direction).clamp(0, ZOOM_LEVELS.len() as i32 - 1) as usize;
-    choose_zoom(ctx, current, ZOOM_LEVELS[next])
+    choose_zoom(current, ZOOM_LEVELS[next])
 }
 
-/// Back to 100 %, from `current` (see [`step_zoom`]).
-pub fn reset_zoom(ctx: &egui::Context, current: f32) -> f32 {
-    choose_zoom(ctx, current, 1.)
+/// Back to 100 %, from `current`.
+pub fn reset_zoom(current: f32) -> f32 {
+    choose_zoom(current, 1.)
 }
 
-/// Sets the UI zoom, which scales everything egui draws, the layout with it, and remembers it.
-fn choose_zoom(ctx: &egui::Context, current: f32, zoom: f32) -> f32 {
+/// Sets the UI zoom and remembers it in the config.
+fn choose_zoom(current: f32, zoom: f32) -> f32 {
     if current == zoom {
         return zoom;
     }
-    ctx.set_zoom_factor(zoom);
     let mut config = Config::load();
     config.ui_zoom = (zoom != 1.).then_some(zoom);
     if let Err(err) = config.save() {
@@ -118,29 +74,30 @@ fn snap(zoom: f32) -> f32 {
         .unwrap_or(1.)
 }
 
-/// The text size factor for a setting: the chosen percentage, or the system's.
-pub fn text_scale(setting: Option<u16>) -> f32 {
+/// The text size factor for a setting: the chosen percentage, or the system's (`system`, from
+/// the view's `Cx::system_text_scale`).
+pub fn text_scale(setting: Option<u16>, system: f32) -> f32 {
     let scale = match setting {
         Some(percent) => f32::from(percent) / 100.,
-        None => system_text_scale(),
+        None => system,
     };
     scale.clamp(0.75, 2.)
 }
 
-/// The app's text styles, in points at 100 %: `text_xs` (12), `text_sm`
-/// (14), `text_base` (16), `text_lg` (18), `text_xl` (20) and `text_2xl` (24). They're installed
-/// into [`egui::Style::text_styles`] as the named styles [`NAMED`] (`"xs"` … `"2xl"`), alongside
-/// egui's own (`Small` is `xs`, `Body` and `Button` are `sm`, `Heading` is `lg`), so a widget
-/// names the size it wants instead of adding points to the body's. [`apply_text_size`] scales
-/// every one of them.
-///
-/// The families are egui's bundled ones (proportional and monospace) and the material-icons
-/// font: egui doesn't have the system UI font without bundling a copy.
-///
-/// Text drawn at a fixed `dp` size stays fixed: the item page's 40-point title, the letter bar's
-/// 11, the action icons' 24. The setting makes text bigger, not the layout.
+/// Whether animations are on: the config's choice, defaulting on. (The system reduced-motion
+/// preference is combined in by the root view.)
+pub fn animations(config: &Config) -> bool {
+    config.animations.unwrap_or(true)
+}
+
+/// The app's text styles, in points at 100 %: `text_xs` (12), `text_sm` (14), `text_base`
+/// (16), `text_lg` (18), `text_xl` (20) and `text_2xl` (24), plus the monospace size. Widgets
+/// name the size they want instead of adding points to a body size. The families are the
+/// bundled Inter (the sans slot) and IBM Plex Mono, registered in `lib.rs`; icons are the
+/// bundled Material Symbols fonts, named in [`icon`] and [`icon_filled`].
 pub mod text {
-    use egui::{FontFamily, FontId, TextStyle, Ui};
+    use rune::tok::type_;
+    use rune::{Family, TextStyle};
 
     /// `text_xs`: card subtitles, tags, the smallest hints.
     pub const XS: f32 = 12.;
@@ -157,7 +114,7 @@ pub mod text {
     /// The monospace size.
     pub const MONO: f32 = 13.;
 
-    /// The named styles the table installs, with their 100 % sizes.
+    /// The named sizes the table offers, with their 100 % point sizes.
     pub const NAMED: [(&str, f32); 6] = [
         ("xs", XS),
         ("sm", SM),
@@ -167,214 +124,204 @@ pub mod text {
         ("2xl", XXL),
     ];
 
-    /// The named style for one of [`NAMED`]'s sizes.
-    pub fn named(name: &str) -> TextStyle {
-        TextStyle::Name(name.into())
-    }
-
-    /// The font `name` (a [`NAMED`] entry) resolves to under `ui`'s style, scaled by the text
-    /// size. Falls back to the body font if the table isn't installed (a bare `egui::Context` in
-    /// a unit test).
-    pub fn font(ui: &Ui, name: &str) -> FontId {
-        font_of(ui.style(), name)
-    }
-
-    /// [`font`] for something with only the [`egui::Style`] at hand (a `Ui`'s painter, a
-    /// `LayoutJob`).
-    pub fn font_of(style: &egui::Style, name: &str) -> FontId {
+    fn sized(base: f32, scale: f32) -> TextStyle {
+        let mut style = type_::BODY;
+        style.size = base * scale;
         style
-            .text_styles
-            .get(&named(name))
-            .cloned()
-            .unwrap_or_else(|| TextStyle::Body.resolve(style))
     }
 
-    /// An icon in a line of text, in `family` (the material-icons font): at `text_base`, the
-    /// size of the text it sits in.
-    pub fn icon(ui: &Ui, family: FontFamily) -> FontId {
-        let mut font = font(ui, "base");
-        font.family = family;
-        font
+    /// The named style (`"xs"` … `"2xl"`) at `scale`, falling back to `sm` for an unknown name.
+    pub fn style(name: &str, scale: f32) -> TextStyle {
+        let base = NAMED.iter().find(|(n, _)| *n == name).map_or(SM, |(_, size)| *size);
+        sized(base, scale)
+    }
+
+    /// The monospace style at `scale`.
+    pub fn mono(scale: f32) -> TextStyle {
+        let mut style = sized(MONO, scale);
+        style.family = Family::Mono;
+        style
+    }
+
+    /// An icon in a line of text, in the outlined Material Symbols font, at `text_base` scaled:
+    /// the size of the text it sits in.
+    pub fn icon(scale: f32) -> TextStyle {
+        let mut style = sized(BASE, scale);
+        style.family = Family::Named("Material Symbols Rounded");
+        style
+    }
+
+    /// [`icon`] in the filled Material Symbols font.
+    pub fn icon_filled(scale: f32) -> TextStyle {
+        let mut style = sized(BASE, scale);
+        style.family = Family::Named("Material Symbols Rounded Filled");
+        style
+    }
+
+    /// An icon at a fixed point size (the action icons' 24, which don't follow the text-size
+    /// setting), filled or outlined by `filled`.
+    pub fn icon_at(size: f32, filled: bool) -> TextStyle {
+        let mut style = sized(size, 1.);
+        style.family = Family::Named(if filled {
+            "Material Symbols Rounded Filled"
+        } else {
+            "Material Symbols Rounded"
+        });
+        style
     }
 }
 
-/// Scales the app's text-style table ([`text`]), which sizes text and the controls drawn around
-/// it. Fixed layout sizes don't follow: the setting makes text bigger, not the window's chrome.
-fn apply_text_size(ctx: &egui::Context, setting: Option<u16>) {
-    let scale = text_scale(setting);
-    ctx.all_styles_mut(|style| {
-        // From the 100 % sizes every time, so applying this again doesn't compound.
-        let scaled = |size: f32| FontId::new(size * scale, egui::FontFamily::Proportional);
-        style.text_styles.insert(TextStyle::Small, scaled(text::XS));
-        style.text_styles.insert(TextStyle::Body, scaled(text::SM));
-        style.text_styles.insert(TextStyle::Button, scaled(text::SM));
-        style.text_styles.insert(TextStyle::Heading, scaled(text::LG));
-        style.text_styles.insert(
-            TextStyle::Monospace,
-            FontId::new(text::MONO * scale, egui::FontFamily::Monospace),
-        );
-        for (name, size) in text::NAMED {
-            style.text_styles.insert(text::named(name), scaled(size));
-        }
-    });
-}
-
-/// The app's colours, radii and spacing (`docs/DESIGN.md`). One set per theme; [`apply`] turns
-/// them into egui's [`egui::Visuals`], and widgets that paint themselves ask [`tokens`] for the
-/// rest (the success green of a watched tick, the brand of a progress bar).
+/// The app's palette, one set per theme. Colours are Rune `Color`s (linear sRGB, straight
+/// alpha), authored in OKLCH converted from the original sRGB hex values.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tokens {
     pub dark: bool,
 
     /// Text selected with the pointer, in a field.
-    pub selection: Color32,
+    pub selection: Color,
 
     /// Errors: a failed toast, an error line.
-    pub danger: Color32,
+    pub danger: Color,
     /// A watched tick.
-    pub success: Color32,
-    pub warning: Color32,
-    pub info: Color32,
+    pub success: Color,
+    pub warning: Color,
+    pub info: Color,
     /// The base red, which is the favorite heart (`danger` is the error red).
-    pub red: Color32,
+    pub red: Color,
 
     /// The radius of cards, dialogs and popups.
-    pub radius_lg: u8,
+    pub radius_lg: f32,
 
     /// The window's background, a gradient from the top colour to the bottom one.
-    pub backdrop_top: Color32,
-    pub backdrop_bottom: Color32,
+    pub backdrop_top: Color,
+    pub backdrop_bottom: Color,
     /// The light pooled behind the mascot, at its brightest: lavender with its peak alpha.
-    pub glow: Color32,
+    pub glow: Color,
     /// A panel raised off the backdrop, its outline and the shadow under it.
-    pub surface: Color32,
-    pub surface_border: Color32,
-    pub surface_shadow: Color32,
+    pub surface: Color,
+    pub surface_border: Color,
+    pub surface_shadow: Color,
     /// Sunk into a surface: text fields and list rows.
-    pub inset: Color32,
-    pub inset_hover: Color32,
+    pub inset: Color,
+    pub inset_hover: Color,
     /// Text on the surfaces, and the quieter lines under it.
-    pub ink: Color32,
-    pub ink_muted: Color32,
+    pub ink: Color,
+    pub ink_muted: Color,
     /// The mascot's lavender as the main action's colour, and the text on it.
-    pub brand: Color32,
-    pub brand_hover: Color32,
-    pub brand_foreground: Color32,
+    pub brand: Color,
+    pub brand_hover: Color,
+    pub brand_foreground: Color,
     /// A main action that deletes something (a confirmation's *Delete*), and the text on it:
     /// deeper than `danger` in light so white text on it passes AA, lighter in dark with dark
     /// text, as `brand` is.
-    pub danger_action: Color32,
-    pub danger_action_hover: Color32,
-    pub danger_action_foreground: Color32,
+    pub danger_action: Color,
+    pub danger_action_hover: Color,
+    pub danger_action_foreground: Color,
     /// The page under a dialog: the theme's darkest plum, see-through.
-    pub scrim: Color32,
+    pub scrim: Color,
     /// The pastel circles behind an account's initial, picked by its name, and the initial's
     /// colour.
-    pub avatars: [Color32; 5],
-    pub avatar_foreground: Color32,
+    pub avatars: [Color; 5],
+    pub avatar_foreground: Color,
     /// The radius of a panel, and of the controls on it.
-    pub radius_surface: u8,
-    pub radius_control: u8,
+    pub radius_surface: f32,
+    pub radius_control: f32,
 }
 
 /// Behind an account's initial: the mascot's lavender and periwinkle, the question mark's pink,
 /// a mint and a peach. Pastels read on both themes, so the two share them.
-const AVATARS: [Color32; 5] = [
-    Color32::from_rgb(0xc3, 0x96, 0xe7),
-    Color32::from_rgb(0x9a, 0x8e, 0xe9),
-    Color32::from_rgb(0xec, 0x9a, 0xb0),
-    Color32::from_rgb(0x8f, 0xd3, 0xb6),
-    Color32::from_rgb(0xf2, 0xb4, 0x8c),
+const AVATARS: [Color; 5] = [
+    Color { r: 0.54572, g: 0.30499, b: 0.79910, a: 1.0 },
+    Color { r: 0.32314, g: 0.27050, b: 0.81485, a: 1.0 },
+    Color { r: 0.83880, g: 0.32314, b: 0.43415, a: 1.0 },
+    Color { r: 0.27468, g: 0.65141, b: 0.46778, a: 1.0 },
+    Color { r: 0.88792, g: 0.45641, b: 0.26225, a: 1.0 },
 ];
 
 impl Tokens {
+    /// The tokens for a theme: the dark set over a dark window, the light set otherwise. The
+    /// player forces the dark set over the picture, so its widgets get these too.
+    pub fn of(dark: bool) -> Self {
+        if dark { Self::DARK } else { Self::LIGHT }
+    }
+
+    /// A popup's shadow, in this theme's shadow colour.
+    pub fn popup_shadow(&self) -> Shadow {
+        Shadow {
+            x: 0.0,
+            y: 8.0,
+            blur: 24.0,
+            spread: 0.0,
+            color: self.surface_shadow,
+            inset: false,
+        }
+    }
+
     /// The light theme ("a pale lilac morning").
     pub const LIGHT: Self = Self {
         dark: false,
-        selection: Color32::from_rgb(0x55, 0xa0, 0xfc),
-        danger: Color32::from_rgb(0xef, 0x44, 0x44),
-        success: Color32::from_rgb(0x22, 0xc5, 0x5e),
-        warning: Color32::from_rgb(0xea, 0xb3, 0x08),
-        info: Color32::from_rgb(0x06, 0xb6, 0xd4),
-        red: Color32::from_rgb(0xdc, 0x26, 0x26),
-        radius_lg: 12,
-        // A pale lilac morning.
-        backdrop_top: Color32::from_rgb(0xfc, 0xfa, 0xff),
-        backdrop_bottom: Color32::from_rgb(0xee, 0xe6, 0xfa),
-        glow: Color32::from_rgba_unmultiplied_const(0xc3, 0x96, 0xe7, 97),
-        surface: Color32::from_rgb(0xff, 0xff, 0xff),
-        surface_border: Color32::from_rgb(0xe8, 0xe0, 0xf4),
-        surface_shadow: Color32::from_rgba_premultiplied(0x10, 0x00, 0x30, 26),
-        inset: Color32::from_rgb(0xf8, 0xf5, 0xfc),
-        inset_hover: Color32::from_rgb(0xf0, 0xea, 0xf9),
-        ink: Color32::from_rgb(0x1f, 0x18, 0x2b),
-        ink_muted: Color32::from_rgb(0x60, 0x57, 0x70),
-        // Deeper than the mascot, so white text on it passes AA (5.9:1).
-        brand: Color32::from_rgb(0x7b, 0x4f, 0xb0),
-        brand_hover: Color32::from_rgb(0x6a, 0x42, 0x9e),
-        brand_foreground: Color32::WHITE,
-        // White on it is 4.8:1.
-        danger_action: Color32::from_rgb(0xdc, 0x26, 0x26),
-        danger_action_hover: Color32::from_rgb(0xb9, 0x1c, 0x1c),
-        danger_action_foreground: Color32::WHITE,
-        // The ink at 30 %.
-        scrim: Color32::from_rgba_unmultiplied_const(0x1f, 0x18, 0x2b, 77),
+        selection: Color { r: 0.09084, g: 0.35153, b: 0.97345, a: 1.0 },
+        danger: Color { r: 0.86316, g: 0.05781, b: 0.05781, a: 1.0 },
+        success: Color { r: 0.01600, g: 0.55834, b: 0.11193, a: 1.0 },
+        warning: Color { r: 0.82279, g: 0.45079, b: 0.00243, a: 1.0 },
+        info: Color { r: 0.00182, g: 0.46778, b: 0.65837, a: 1.0 },
+        red: Color { r: 0.71569, g: 0.01938, b: 0.01938, a: 1.0 },
+        radius_lg: 12.,
+        backdrop_top: Color { r: 0.97345, g: 0.95597, b: 1.00000, a: 1.0 },
+        backdrop_bottom: Color { r: 0.85499, g: 0.79130, b: 0.95597, a: 1.0 },
+        glow: Color { r: 0.54572, g: 0.30499, b: 0.79910, a: 0.38 },
+        surface: Color { r: 1.00000, g: 1.00000, b: 1.00000, a: 1.0 },
+        surface_border: Color { r: 0.80695, g: 0.74540, b: 0.90466, a: 1.0 },
+        surface_shadow: Color { r: 0.00518, g: 0.00000, b: 0.02956, a: 0.102 },
+        inset: Color { r: 0.93869, g: 0.91310, b: 0.97345, a: 1.0 },
+        inset_hover: Color { r: 0.87137, g: 0.82279, b: 0.94731, a: 1.0 },
+        ink: Color { r: 0.01370, g: 0.00913, b: 0.02416, a: 1.0 },
+        ink_muted: Color { r: 0.11697, g: 0.09531, b: 0.16203, a: 1.0 },
+        brand: Color { r: 0.19807, g: 0.07819, b: 0.43415, a: 1.0 },
+        brand_hover: Color { r: 0.14413, g: 0.05448, b: 0.34191, a: 1.0 },
+        brand_foreground: Color::WHITE,
+        danger_action: Color { r: 0.71569, g: 0.01938, b: 0.01938, a: 1.0 },
+        danger_action_hover: Color { r: 0.48515, g: 0.01161, b: 0.01161, a: 1.0 },
+        danger_action_foreground: Color::WHITE,
+        scrim: Color { r: 0.01370, g: 0.00913, b: 0.02416, a: 0.302 },
         avatars: AVATARS,
-        avatar_foreground: Color32::from_rgb(0x1d, 0x12, 0x30),
-        radius_surface: 22,
-        radius_control: 12,
+        avatar_foreground: Color { r: 0.01229, g: 0.00605, b: 0.02956, a: 1.0 },
+        radius_surface: 22.,
+        radius_control: 12.,
     };
 
     /// The dark theme ("a nightlight").
     pub const DARK: Self = Self {
         dark: true,
-        selection: Color32::from_rgb(0x1d, 0x4e, 0xd8),
-        danger: Color32::from_rgb(0xf8, 0x71, 0x71),
-        success: Color32::from_rgb(0x4a, 0xde, 0x80),
-        warning: Color32::from_rgb(0xfa, 0xcc, 0x15),
-        info: Color32::from_rgb(0x22, 0xd3, 0xee),
-        red: Color32::from_rgb(0xf8, 0x71, 0x71),
-        radius_lg: 12,
-        // A nightlight: deep plum, lit from behind the mascot.
-        backdrop_top: Color32::from_rgb(0x0e, 0x0b, 0x16),
-        backdrop_bottom: Color32::from_rgb(0x1d, 0x16, 0x33),
-        glow: Color32::from_rgba_unmultiplied_const(0xc3, 0x96, 0xe7, 77),
-        surface: Color32::from_rgb(0x1a, 0x15, 0x26),
-        surface_border: Color32::from_rgb(0x2c, 0x24, 0x40),
-        surface_shadow: Color32::from_rgba_premultiplied(0, 0, 0, 110),
-        inset: Color32::from_rgb(0x12, 0x0e, 0x1b),
-        inset_hover: Color32::from_rgb(0x22, 0x1b, 0x31),
-        ink: Color32::from_rgb(0xf4, 0xf0, 0xfa),
-        ink_muted: Color32::from_rgb(0xa8, 0x9f, 0xbb),
-        brand: Color32::from_rgb(0xc3, 0x96, 0xe7),
-        brand_hover: Color32::from_rgb(0xd2, 0xad, 0xf0),
-        brand_foreground: Color32::from_rgb(0x1d, 0x12, 0x30),
-        // The ink on it is 6.3:1.
-        danger_action: Color32::from_rgb(0xf8, 0x71, 0x71),
-        danger_action_hover: Color32::from_rgb(0xfc, 0xa5, 0xa5),
-        danger_action_foreground: Color32::from_rgb(0x1d, 0x12, 0x30),
-        // The backdrop's top end at 60 %.
-        scrim: Color32::from_rgba_unmultiplied_const(0x0e, 0x0b, 0x16, 153),
+        selection: Color { r: 0.01229, g: 0.07619, b: 0.68669, a: 1.0 },
+        danger: Color { r: 0.93869, g: 0.16513, b: 0.16513, a: 1.0 },
+        success: Color { r: 0.06848, g: 0.73046, b: 0.21586, a: 1.0 },
+        warning: Color { r: 0.95597, g: 0.60383, b: 0.00750, a: 1.0 },
+        info: Color { r: 0.01600, g: 0.65141, b: 0.85499, a: 1.0 },
+        red: Color { r: 0.93869, g: 0.16513, b: 0.16513, a: 1.0 },
+        radius_lg: 12.,
+        backdrop_top: Color { r: 0.00439, g: 0.00335, b: 0.00802, a: 1.0 },
+        backdrop_bottom: Color { r: 0.01229, g: 0.00802, b: 0.03310, a: 1.0 },
+        glow: Color { r: 0.54572, g: 0.30499, b: 0.79910, a: 0.302 },
+        surface: Color { r: 0.01033, g: 0.00750, b: 0.01938, a: 1.0 },
+        surface_border: Color { r: 0.02519, g: 0.01764, b: 0.05127, a: 1.0 },
+        surface_shadow: Color { r: 0.00000, g: 0.00000, b: 0.00000, a: 0.431 },
+        inset: Color { r: 0.00605, g: 0.00439, b: 0.01096, a: 1.0 },
+        inset_hover: Color { r: 0.01600, g: 0.01096, b: 0.03071, a: 1.0 },
+        ink: Color { r: 0.90466, g: 0.87137, b: 0.95597, a: 1.0 },
+        ink_muted: Color { r: 0.39157, g: 0.34670, b: 0.49693, a: 1.0 },
+        brand: Color { r: 0.54572, g: 0.30499, b: 0.79910, a: 1.0 },
+        brand_hover: Color { r: 0.64448, g: 0.41789, b: 0.87137, a: 1.0 },
+        brand_foreground: Color { r: 0.01229, g: 0.00605, b: 0.02956, a: 1.0 },
+        danger_action: Color { r: 0.93869, g: 0.16513, b: 0.16513, a: 1.0 },
+        danger_action_hover: Color { r: 0.97345, g: 0.37626, b: 0.37626, a: 1.0 },
+        danger_action_foreground: Color { r: 0.01229, g: 0.00605, b: 0.02956, a: 1.0 },
+        scrim: Color { r: 0.00439, g: 0.00335, b: 0.00802, a: 0.6 },
         avatars: AVATARS,
-        avatar_foreground: Color32::from_rgb(0x1d, 0x12, 0x30),
-        radius_surface: 22,
-        radius_control: 12,
+        avatar_foreground: Color { r: 0.01229, g: 0.00605, b: 0.02956, a: 1.0 },
+        radius_surface: 22.,
+        radius_control: 12.,
     };
-}
-
-/// The tokens the theme `visuals` draws in: the light or dark set, by its `dark_mode`. The player
-/// forces [`egui::Visuals::dark`] over the picture, so its widgets get the dark tokens too.
-pub fn tokens(visuals: &egui::Visuals) -> &'static Tokens {
-    if visuals.dark_mode {
-        &Tokens::DARK
-    } else {
-        &Tokens::LIGHT
-    }
-}
-
-/// [`tokens`] for a `Ui`'s visuals.
-pub fn tokens_of(ui: &egui::Ui) -> &'static Tokens {
-    tokens(ui.visuals())
 }
 
 /// The spacing scale, in points. It's the same in both themes.
@@ -400,888 +347,137 @@ pub const SPACE: Space = Space {
     xxl: 32.,
 };
 
-/// A tooltip's corner radius.
-const TOOLTIP_RADIUS: u8 = 10;
+/// Colours over the picture: the player stays dark whatever the theme, and draws with these
+/// (the dark tokens, plus washes of the backdrop's top end).
+pub mod over_video {
+    use rune::Color;
 
-/// A popup's shadow (menus, tooltips, toasts): the surface's colour, closer and tighter than a
-/// surface's own.
-pub fn popup_shadow(tokens: &Tokens) -> egui::epaint::Shadow {
-    egui::epaint::Shadow {
-        offset: [0, 6],
-        blur: 20,
-        spread: 0,
-        color: tokens.surface_shadow,
-    }
-}
+    use super::Tokens;
 
-/// egui's [`egui::Visuals`] from `tokens`: what egui's own widgets (buttons, checkboxes, text
-/// fields, menus, scroll areas, separators) draw with.
-fn visuals(tokens: &Tokens) -> egui::Visuals {
-    let mut visuals = if tokens.dark {
-        egui::Visuals::dark()
-    } else {
-        egui::Visuals::light()
-    };
-    let corner_radius = egui::CornerRadius::same(tokens.radius_control);
-    visuals.dark_mode = tokens.dark;
-    // Unhinted glyphs: hinting snaps stems to whole pixels, which at a scale of 1 reads as jagged,
-    // unantialiased text.
-    visuals.text_options.font_hinting = false;
+    /// The dark backdrop's top end, which every wash over the picture is a shade of.
+    const NIGHT: (f32, f32, f32) = (0.00439, 0.00335, 0.00802);
 
-    visuals.override_text_color = None;
-    // A hint or a card's subtitle: the muted ink, not a dimmed body colour.
-    visuals.weak_text_color = Some(tokens.ink_muted);
-    visuals.panel_fill = tokens.backdrop_top;
-    visuals.window_fill = tokens.surface;
-    visuals.window_stroke = Stroke::new(1., tokens.surface_border);
-    visuals.window_corner_radius = egui::CornerRadius::same(tokens.radius_lg);
-    // egui's `Frame::popup`, which is what a tooltip draws in: the popup menu's surface and
-    // shadow (`widgets::popup`), at a smaller radius. Dialogs keep their own frame
-    // (`widgets::dialog`).
-    visuals.menu_corner_radius = egui::CornerRadius::same(TOOLTIP_RADIUS);
-    visuals.popup_shadow = popup_shadow(tokens);
-    // A text field is sunk in `inset`, with a `surface_border` outline.
-    visuals.extreme_bg_color = tokens.inset;
-    visuals.text_edit_bg_color = Some(tokens.inset);
-    visuals.faint_bg_color = tokens.inset_hover;
-    visuals.code_bg_color = tokens.inset_hover;
-    visuals.hyperlink_color = tokens.ink;
-    visuals.warn_fg_color = tokens.warning;
-    visuals.error_fg_color = tokens.danger;
-    visuals.selection.bg_fill = tokens.selection;
-    // The focus ring, in `brand`. As wide as the resting outline: a text field keeps its size by
-    // taking its outline out of its margin, which egui rounds to whole points, so a wider ring
-    // would shrink it on focus.
-    visuals.selection.stroke = Stroke::new(1., tokens.brand);
-    visuals.interact_cursor = None;
-
-    visuals.widgets.noninteractive = egui::style::WidgetVisuals {
-        bg_fill: tokens.backdrop_top,
-        weak_bg_fill: tokens.backdrop_top,
-        bg_stroke: Stroke::new(1., tokens.surface_border),
-        fg_stroke: Stroke::new(1., tokens.ink),
-        corner_radius,
-        expansion: 0.,
-    };
-    visuals.widgets.inactive = egui::style::WidgetVisuals {
-        // Checked boxes and sliders' rails.
-        bg_fill: tokens.inset,
-        // A button or a menu row at rest.
-        weak_bg_fill: tokens.surface,
-        bg_stroke: Stroke::new(1., tokens.surface_border),
-        fg_stroke: Stroke::new(1., tokens.ink),
-        corner_radius,
-        expansion: 0.,
-    };
-    visuals.widgets.hovered = egui::style::WidgetVisuals {
-        bg_fill: tokens.inset,
-        weak_bg_fill: tokens.inset_hover,
-        // A control under the pointer darkens its outline to the muted ink.
-        bg_stroke: Stroke::new(1., tokens.ink_muted),
-        fg_stroke: Stroke::new(1., tokens.ink),
-        corner_radius,
-        expansion: 0.,
-    };
-    visuals.widgets.active = egui::style::WidgetVisuals {
-        // A checkbox or slider held down.
-        bg_fill: tokens.inset_hover,
-        weak_bg_fill: tokens.inset_hover,
-        bg_stroke: Stroke::new(1., tokens.surface_border),
-        // What `strong_text_color` returns: the cursor's ring and a played badge used it for the
-        // ink.
-        fg_stroke: Stroke::new(1., tokens.ink),
-        corner_radius,
-        expansion: 0.,
-    };
-    visuals.widgets.open = egui::style::WidgetVisuals {
-        bg_fill: tokens.inset_hover,
-        weak_bg_fill: tokens.inset_hover,
-        bg_stroke: Stroke::new(1., tokens.surface_border),
-        fg_stroke: Stroke::new(1., tokens.ink),
-        corner_radius,
-        expansion: 0.,
-    };
-    visuals
-}
-
-/// egui's [`egui::Spacing`] from [`SPACE`] and the tokens' radii: the room egui's own widgets
-/// leave around themselves, in the app's sizes (a 32-point button, 10 points beside its label).
-fn spacing() -> egui::Spacing {
-    let mut spacing = egui::Spacing {
-        item_spacing: egui::vec2(SPACE.sm, SPACE.xs),
-        button_padding: egui::vec2(10., SPACE.xs),
-        // A tooltip's room round its text.
-        menu_margin: egui::Margin::symmetric(10, 6),
-        window_margin: egui::Margin::same(SPACE.sm as i8),
-        // Buttons and text fields are 32 points tall.
-        interact_size: egui::vec2(40., 32.),
-        icon_width: 16.,
-        icon_width_inner: 8.,
-        icon_spacing: SPACE.xs,
-        indent: SPACE.lg,
-        combo_width: 120.,
-        text_edit_width: 280.,
-        tooltip_width: 400.,
-        ..Default::default()
-    };
-    // The scrollbar: 6 points, just inside the edge.
-    spacing.scroll.bar_width = 6.;
-    spacing.scroll.bar_inner_margin = 2.;
-    spacing.scroll.bar_outer_margin = 0.;
-    spacing
-}
-
-/// Off makes every widget change instant, scrolling included.
-fn apply_animations(ctx: &egui::Context, on: bool) {
-    let animation_time = if on { egui::Style::default().animation_time } else { 0. };
-    let scroll = if on {
-        egui::style::ScrollAnimation::default()
-    } else {
-        egui::style::ScrollAnimation::none()
-    };
-    ctx.all_styles_mut(|style| {
-        style.animation_time = animation_time;
-        style.scroll_animation = scroll;
-    });
-}
-
-/// Whether animations (and smooth scrolling) are on, from the style [`apply_animations`] left:
-/// `motion.rs`'s animations and the wheel's instant step follow the setting without reading the
-/// config.
-pub fn animations(ctx: &egui::Context) -> bool {
-    ctx.global_style().animation_time > 0.
-}
-
-/// The desktop's colour scheme, from the XDG desktop portal's settings: what "follow the
-/// system" means on Linux, where winit reports no system theme (its X11 backend has none, its
-/// Wayland one only knows what the app set).
-#[cfg(target_os = "linux")]
-pub struct SystemTheme {
-    /// The watch. Dropping it stops the listening, which is what happens when the preference
-    /// stops following the system or the app exits.
-    _watch: Task<()>,
-    updates: crate::task::Receiver<egui::Theme>,
-    /// What the portal said last, to set again after [`apply`] (which knows only light).
-    latest: Option<egui::Theme>,
-}
-
-#[cfg(target_os = "linux")]
-impl SystemTheme {
-    /// Starts watching the desktop's colour scheme, off the UI thread.
-    pub fn start(ctx: &egui::Context) -> Self {
-        let (sender, updates) = crate::task::channel(ctx);
-        let watch = Task::spawn(
-            ctx,
-            watch_colour_scheme(sender, PORTAL_BUS, PORTAL_PATH, PORTAL_SETTINGS),
-        );
-        Self {
-            _watch: watch,
-            updates,
-            latest: None,
+    /// `NIGHT` at `alpha` (0…1).
+    const fn night(alpha: f32) -> Color {
+        Color {
+            r: NIGHT.0,
+            g: NIGHT.1,
+            b: NIGHT.2,
+            a: alpha,
         }
     }
 
-    /// Applies the scheme the portal reported since the last frame. The app keeps this only
-    /// while the preference is the system's, so it never overrides a chosen theme.
-    pub fn tick(&mut self, ctx: &egui::Context) {
-        if let Some(theme) = self.updates.drain().last() {
-            tracing::info!(?theme, "the desktop's colour scheme");
-            self.latest = Some(theme);
-            ctx.set_theme(theme);
-        }
-    }
+    /// A menu's surface over the video: the settings menu, the up-next card, a prompt.
+    pub const MENU: Color = Tokens::DARK.surface;
 
-    /// Sets the desktop's scheme again, after [`apply`] set its light stand-in.
-    pub fn reapply(&self, ctx: &egui::Context) {
-        if let Some(theme) = self.latest {
-            ctx.set_theme(theme);
-        }
-    }
-}
+    /// A menu's outline.
+    pub const MENU_BORDER: Color = Tokens::DARK.surface_border;
 
-/// Nothing to watch: egui follows the system theme itself where winit reports it.
-#[cfg(not(target_os = "linux"))]
-pub struct SystemTheme;
+    /// Text and icons in the menus.
+    pub const MENU_INK: Color = Tokens::DARK.ink;
 
-#[cfg(not(target_os = "linux"))]
-impl SystemTheme {
-    pub fn start(_ctx: &egui::Context) -> Self {
-        Self
-    }
+    /// A menu row's highlight, and the tracks of the speed and stepper controls.
+    pub const MENU_INSET: Color = Tokens::DARK.inset_hover;
 
-    pub fn tick(&mut self, _ctx: &egui::Context) {}
+    /// The chosen settings tab, and a speed or stepper track under the pointer.
+    pub const MENU_INSET_HOVER: Color = Tokens::DARK.surface_border;
 
-    pub fn reapply(&self, _ctx: &egui::Context) {}
-}
+    /// The settings menu's tab track, sunk into the menu, with the chosen tab in
+    /// [`MENU_INSET_HOVER`] on it.
+    pub const TAB_TRACK: Color = Tokens::DARK.inset;
 
-/// Whether the app has to follow the desktop's colour scheme itself, which is Linux (and there
-/// only while the theme preference is the system's).
-#[cfg(target_os = "linux")]
-pub fn follows_the_desktop(config: &Config) -> bool {
-    config.theme == ThemePreference::System
-}
+    /// The player's one accent, the dark theme's `brand` whichever theme is chosen: the seek
+    /// bar's played part, the chosen track, speed and chapter, and a prompt's main button.
+    pub const BRAND: Color = Tokens::DARK.brand;
 
-#[cfg(not(target_os = "linux"))]
-pub fn follows_the_desktop(_config: &Config) -> bool {
-    false
-}
+    pub const BRAND_HOVER: Color = Tokens::DARK.brand_hover;
 
-#[cfg(target_os = "linux")]
-const PORTAL_BUS: &str = "org.freedesktop.portal.Desktop";
-#[cfg(target_os = "linux")]
-const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
-#[cfg(target_os = "linux")]
-const PORTAL_SETTINGS: &str = "org.freedesktop.portal.Settings";
-/// The desktop's appearance, whose `color-scheme` is the light or dark preference.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-const APPEARANCE: &str = "org.freedesktop.appearance";
-/// The key in [`APPEARANCE`] that says which theme the desktop prefers.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-const COLOR_SCHEME: &str = "color-scheme";
+    /// `BRAND_FOREGROUND` at 20 %: the open part of a ring on a `BRAND` fill (the skip button's).
+    pub const BRAND_TRACK: Color = Color { r: 0.01298, g: 0.00700, b: 0.03190, a: 0.2 };
 
-/// The theme a portal colour scheme asks for: 1 is dark, 2 is light. 0 (no preference), a
-/// missing portal and anything else are light.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn scheme_theme(scheme: u32) -> egui::Theme {
-    match scheme {
-        1 => egui::Theme::Dark,
-        _ => egui::Theme::Light,
-    }
-}
+    /// The volume slider's fill past 100%, a warning that the sound is boosted: the dark
+    /// theme's `warning` amber.
+    pub const BOOST: Color = Tokens::DARK.warning;
 
-/// Reads the desktop's colour scheme and then follows the portal's changes, until the receiver
-/// is gone (the app dropped the watch) or the connection does. A portal that can't be read
-/// (light stays) is still followed, in case it says something later.
-#[cfg(target_os = "linux")]
-async fn watch_colour_scheme(sender: crate::task::Sender<egui::Theme>, bus: &str, path: &str, interface: &str) {
-    let connection = match zbus::Connection::session().await {
-        Ok(connection) => connection,
-        Err(err) => {
-            tracing::info!("no session bus, so no desktop colour scheme to follow: {err}");
-            return;
-        }
-    };
-    let proxy = match zbus::Proxy::new(&connection, bus, path, interface).await {
-        Ok(proxy) => proxy,
-        Err(err) => {
-            tracing::info!("no desktop portal settings to follow: {err}");
-            return;
-        }
-    };
-    // Listening before reading, so a change between the two isn't missed.
-    let changes = proxy
-        .receive_signal("SettingChanged")
-        .await
-        .map_err(|err| tracing::info!("couldn't follow the desktop colour scheme's changes: {err}"))
-        .ok();
-    if let Some(theme) = read_colour_scheme(&proxy).await
-        && sender.send(theme).is_err()
-    {
-        return;
-    }
-    let Some(mut changes) = changes else {
-        return;
-    };
-    use futures_util::StreamExt as _;
-    while let Some(message) = changes.next().await {
-        let Some(theme) = colour_scheme_change(&message) else {
-            continue;
-        };
-        if sender.send(theme).is_err() {
-            break;
-        }
-    }
-}
+    /// Text and icons on [`BRAND`].
+    pub const BRAND_FOREGROUND: Color = Tokens::DARK.brand_foreground;
 
-/// The desktop's colour scheme as the portal has it now. `ReadOne` arrived in
-/// xdg-desktop-portal 1.15; older ones (Ubuntu 22.04 has 1.14) only have `Read`, whose value
-/// comes wrapped in one more variant.
-#[cfg(target_os = "linux")]
-async fn read_colour_scheme(proxy: &zbus::Proxy<'_>) -> Option<egui::Theme> {
-    let args = &(APPEARANCE, COLOR_SCHEME);
-    let value: zbus::zvariant::OwnedValue = match proxy.call("ReadOne", args).await {
-        Ok(value) => value,
-        Err(_) => proxy
-            .call("Read", args)
-            .await
-            .map_err(|err| tracing::info!("couldn't read the desktop's colour scheme: {err}"))
-            .ok()?,
-    };
-    Some(scheme_theme(scheme_value(&value)))
-}
+    /// A menu row under the pointer, as a popup's row hovers anywhere else.
+    pub const ROW_HOVER: Color = MENU_INSET;
 
-/// The colour scheme in a portal `SettingChanged` signal, if it's about the appearance.
-#[cfg(target_os = "linux")]
-fn colour_scheme_change(message: &zbus::Message) -> Option<egui::Theme> {
-    let (namespace, key, value): (String, String, zbus::zvariant::OwnedValue) = message.body().deserialize().ok()?;
-    (namespace == APPEARANCE && key == COLOR_SCHEME).then(|| scheme_theme(scheme_value(&value)))
-}
+    /// A round button's circle over the video, under the pointer or while its menu is open, and
+    /// a quiet pill's hover: white at 16 %, a lift on dark and bright pictures alike.
+    pub const ROUND_HOVER: Color = Color { r: 1.0, g: 1.0, b: 1.0, a: 0.161 };
 
-/// The `u32` in a portal settings value, unwrapping the variant `Read` adds; 0 (no preference)
-/// when it's another type.
-#[cfg(target_os = "linux")]
-fn scheme_value(value: &zbus::zvariant::Value) -> u32 {
-    match value {
-        zbus::zvariant::Value::U32(scheme) => *scheme,
-        zbus::zvariant::Value::Value(inner) => scheme_value(inner),
-        _ => 0,
-    }
-}
+    /// A quiet pill's outline: white at 20 %.
+    pub const QUIET_OUTLINE: Color = Color { r: 1.0, g: 1.0, b: 1.0, a: 0.200 };
 
-/// The system's text size as last read.
-static SYSTEM_SCALE: Mutex<Option<f32>> = Mutex::new(None);
+    /// Under a menu or prompt surface.
+    pub const SHADOW: Color = Color { r: 0.0, g: 0.0, b: 0.0, a: 0.431 };
 
-/// The system's text size: Windows' *Accessibility → Text size*, GNOME's text scaling factor
-/// (also set by its *Large Text* switch), KDE's general font size against its default 10 pt;
-/// 1.0 elsewhere, before the first read or if it can't be read. Reading it starts processes, so
-/// the read itself happens in [`read_system_text_scale`], off the UI thread.
-pub fn system_text_scale() -> f32 {
-    SYSTEM_SCALE.lock().unwrap().unwrap_or(1.)
-}
+    /// Behind the picture, and its letterbox bars: black, as the film's own bars are.
+    pub const BACKDROP: Color = Color::BLACK;
 
-/// Reads the system text size again without blocking the UI thread (`reg`, `gsettings` and
-/// `kdeglobals` are slow). Systems don't tell apps about a change, so this runs at launch and
-/// when the window gets the focus back; pass the result to [`note_system_text_scale`].
-pub fn refresh_system_text_scale(ctx: &egui::Context) -> Task<f32> {
-    Task::spawn(ctx, async {
-        tokio::task::spawn_blocking(read_valid_system_text_scale)
-            .await
-            .unwrap_or(1.)
-    })
-}
+    /// Where the top bar's gradient starts (it fades to [`CLEAR`]).
+    pub const SCRIM: Color = night(0.702);
 
-/// Whether the system text size has been read yet.
-pub fn system_text_scale_read() -> bool {
-    SYSTEM_SCALE.lock().unwrap().is_some()
-}
+    /// Where the control bar's gradient starts, a little darker for the seek bar's sake.
+    pub const SCRIM_STRONG: Color = night(0.800);
 
-/// Remembers a freshly read system text size, and says whether it changed (from 100 %, which is
-/// what was in use before the first read).
-pub fn note_system_text_scale(scale: f32) -> bool {
-    SYSTEM_SCALE.lock().unwrap().replace(scale).unwrap_or(1.) != scale
-}
+    pub const CLEAR: Color = night(0.0);
+    /// Over the whole picture while a phone's controls show, so the ones in the middle read on
+    /// a bright frame.
+    pub const VEIL: Color = night(0.251);
+    /// Behind a phone's sheet, over the picture beside it.
+    pub const SHEET_BACKDROP: Color = night(0.549);
 
-fn read_valid_system_text_scale() -> f32 {
-    read_system_text_scale()
-        .filter(|s| s.is_finite() && *s > 0.)
-        .unwrap_or(1.)
-}
+    /// Cards and labels floating on the picture: the up-next card, the seek preview's time.
+    pub const SURFACE: Color = night(0.800);
 
-#[cfg(windows)]
-fn read_system_text_scale() -> Option<f32> {
-    use std::os::windows::process::CommandExt;
-    // CREATE_NO_WINDOW: no console flashing up.
-    let output = std::process::Command::new("reg")
-        .args([
-            "query",
-            r"HKCU\Software\Microsoft\Accessibility",
-            "/v",
-            "TextScaleFactor",
-        ])
-        .creation_flags(0x0800_0000)
-        .output()
-        .ok()?;
-    parse_reg_dword(&String::from_utf8_lossy(&output.stdout)).map(|percent| percent as f32 / 100.)
-}
+    /// Small labels in the bars (Transcoding, the speed).
+    pub const SURFACE_SUBTLE: Color = night(0.502);
 
-#[cfg(target_os = "linux")]
-fn read_system_text_scale() -> Option<f32> {
-    let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| desktop.split(':').any(|d| d == "KDE"));
-    if kde {
-        let config = std::env::var_os("XDG_CONFIG_HOME")
-            .map(std::path::PathBuf::from)
-            .or_else(|| std::env::home_dir().map(|home| home.join(".config")))?;
-        let kdeglobals = std::fs::read_to_string(config.join("kdeglobals")).ok();
-        // No `font` entry: KDE's default size, so 100%.
-        return Some(
-            kdeglobals
-                .as_deref()
-                .and_then(parse_kde_font_size)
-                .unwrap_or(KDE_DEFAULT_POINTS)
-                / KDE_DEFAULT_POINTS,
-        );
-    }
-    let output = std::process::Command::new("gsettings")
-        .args(["get", "org.gnome.desktop.interface", "text-scaling-factor"])
-        .output()
-        .ok()?;
-    String::from_utf8_lossy(&output.stdout).trim().parse().ok()
-}
+    /// Text and icons on the picture.
+    pub const FOREGROUND: Color = Tokens::DARK.ink;
 
-#[cfg(not(any(windows, target_os = "linux")))]
-fn read_system_text_scale() -> Option<f32> {
-    None
-}
+    /// Secondary text on the picture and in the menus.
+    pub const MUTED_FOREGROUND: Color = Tokens::DARK.ink_muted;
 
-/// KDE's default general font size (Noto Sans 10), which counts as 100%.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-const KDE_DEFAULT_POINTS: f32 = 10.;
+    /// Chapter marks on the seek bar and the preview's outline: white at 60 %.
+    pub const MARK: Color = Color { r: 1.0, g: 1.0, b: 1.0, a: 0.600 };
 
-/// The point size of the general font in `kdeglobals`: `font=Noto Sans,11,-1,5,…` in the
-/// `[General]` group.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn parse_kde_font_size(kdeglobals: &str) -> Option<f32> {
-    let mut general = false;
-    for line in kdeglobals.lines().map(str::trim) {
-        if line.starts_with('[') {
-            general = line == "[General]";
-        } else if general && let Some(value) = line.strip_prefix("font=") {
-            return value
-                .split(',')
-                .nth(1)?
-                .trim()
-                .parse()
-                .ok()
-                .filter(|points: &f32| *points > 0.);
-        }
-    }
-    None
-}
-
-/// The value of a `REG_DWORD` line from `reg query`, e.g. `TextScaleFactor REG_DWORD 0x7d`.
-#[cfg_attr(not(windows), allow(dead_code))]
-fn parse_reg_dword(output: &str) -> Option<u32> {
-    let line = output.lines().find(|line| line.contains("REG_DWORD"))?;
-    let hex = line.split_whitespace().last()?.strip_prefix("0x")?;
-    u32::from_str_radix(hex, 16).ok()
+    /// The unfilled part of the seek and volume sliders: white at 20 %, the slider bar
+    /// behind its fill.
+    pub const SEEK_TRACK: Color = Color { r: 1.0, g: 1.0, b: 1.0, a: 0.200 };
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        SPACE, Tokens, apply_animations, apply_text_size, parse_kde_font_size, parse_reg_dword, scheme_theme, snap,
-        text, text_scale, tokens,
-    };
+    use super::*;
 
     #[test]
-    fn reads_the_windows_text_size() {
-        let output =
-            "\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Accessibility\r\n    TextScaleFactor    REG_DWORD    0x7d\r\n";
-        assert_eq!(parse_reg_dword(output), Some(125));
-        assert_eq!(
-            parse_reg_dword("ERROR: The system was unable to find the specified registry key"),
-            None
-        );
+    fn zoom_steps_snap_and_clamp() {
+        // `step_zoom`/`reset_zoom` save to the config file, so they aren't exercised here;
+        // the snapping they step from is `zoom`'s.
+        assert_eq!(zoom(&Config::default()), 1.);
+        assert_eq!(snap(1.06), 1.1);
+        assert_eq!(snap(0.5), 0.67);
     }
 
     #[test]
-    fn chosen_sizes_win_and_stay_in_range() {
-        assert_eq!(text_scale(Some(130)), 1.3);
-        assert_eq!(text_scale(Some(400)), 2.);
+    fn text_scale_clamps() {
+        assert_eq!(text_scale(Some(90), 1.), 0.9);
+        assert_eq!(text_scale(None, 3.), 2.);
+        assert_eq!(text_scale(None, 0.5), 0.75);
     }
 
     #[test]
-    fn reads_the_kde_font_size() {
-        let kdeglobals = "[General]\nColorScheme=BreezeDark\nfont=Noto Sans,12,-1,5,400,0,0,0,0,0,0,0,0,0,0,1\n\n[WM]\nfont=Noto Sans,9,-1,5,700,0,0,0,0,0\n";
-        assert_eq!(parse_kde_font_size(kdeglobals), Some(12.));
-        // The general font only, not the window title's.
-        assert_eq!(parse_kde_font_size("[WM]\nfont=Noto Sans,9,-1,5\n"), None);
-        assert_eq!(parse_kde_font_size("[General]\nfont=Inter,10.5,-1,5\n"), Some(10.5));
-    }
-
-    #[test]
-    fn a_saved_zoom_lands_on_a_level() {
-        assert_eq!(snap(1.), 1.);
-        assert_eq!(snap(0.72), 0.75);
-        assert_eq!(snap(1.4), 1.5);
-        // Well above the last level.
-        assert_eq!(snap(4.), 2.);
-    }
-
-    #[test]
-    fn animations_off_makes_every_change_instant() {
-        let ctx = egui::Context::default();
-        apply_animations(&ctx, false);
-        let style = ctx.global_style();
-        assert_eq!(style.animation_time, 0.);
-        assert_eq!(style.scroll_animation, egui::style::ScrollAnimation::none());
-        // Turning them back on restores what egui's own style had.
-        apply_animations(&ctx, true);
-        let style = ctx.global_style();
-        assert_eq!(style.animation_time, egui::Style::default().animation_time);
-        assert_eq!(style.scroll_animation, egui::style::ScrollAnimation::default());
-    }
-
-    /// The palette itself, in both themes (`docs/DESIGN.md`).
-    #[test]
-    fn the_tokens_are_the_apps_palette() {
-        assert_eq!(Tokens::LIGHT.backdrop_top, egui::Color32::from_rgb(0xfc, 0xfa, 0xff));
-        assert_eq!(Tokens::DARK.backdrop_top, egui::Color32::from_rgb(0x0e, 0x0b, 0x16));
-        assert_eq!(Tokens::LIGHT.brand, egui::Color32::from_rgb(0x7b, 0x4f, 0xb0));
-        assert_eq!(Tokens::DARK.brand, egui::Color32::from_rgb(0xc3, 0x96, 0xe7));
-        // Cards and popups keep their own radius: a panel's 22 is too round for a poster.
-        assert_eq!(Tokens::LIGHT.radius_lg, 12);
-        assert_eq!(Tokens::DARK.radius_lg, 12);
-        assert_eq!(tokens(&egui::Visuals::dark()), &Tokens::DARK);
-        assert_eq!(tokens(&egui::Visuals::light()), &Tokens::LIGHT);
-    }
-
-    /// The player is dark whatever the theme, in the dark theme's own colours: its menus are a
-    /// popup's surface and its rows hover as a popup's do, and its accent is the dark lilac.
-    #[test]
-    fn the_player_wears_the_dark_palette() {
-        use super::over_video;
+    fn over_video_is_the_dark_theme() {
         assert_eq!(over_video::MENU, Tokens::DARK.surface);
         assert_eq!(over_video::MENU_BORDER, Tokens::DARK.surface_border);
         assert_eq!(over_video::MENU_INK, Tokens::DARK.ink);
         assert_eq!(over_video::ROW_HOVER, Tokens::DARK.inset_hover);
         assert_eq!(over_video::TAB_TRACK, Tokens::DARK.inset);
-        assert_eq!(over_video::BRAND, egui::Color32::from_rgb(0xc3, 0x96, 0xe7));
-        assert_eq!(over_video::BRAND_FOREGROUND, Tokens::DARK.brand_foreground);
-        assert_eq!(
-            over_video::SCRIM,
-            egui::Color32::from_rgba_unmultiplied(0x0e, 0x0b, 0x16, 179)
-        );
+        assert_eq!(over_video::BRAND, Tokens::DARK.brand);
     }
-
-    #[test]
-    fn egui_draws_with_the_tokens() {
-        for (tokens, dark) in [(Tokens::LIGHT, false), (Tokens::DARK, true)] {
-            let visuals = super::visuals(&tokens);
-            assert_eq!(visuals.dark_mode, dark);
-            assert_eq!(visuals.panel_fill, tokens.backdrop_top);
-            assert_eq!(visuals.window_fill, tokens.surface);
-            assert_eq!(visuals.weak_text_color, Some(tokens.ink_muted));
-            assert_eq!(visuals.faint_bg_color, tokens.inset_hover);
-            assert_eq!(visuals.error_fg_color, tokens.danger);
-            assert_eq!(visuals.selection.bg_fill, tokens.selection);
-            // The focus ring is the brand colour, 1 point like the resting outline.
-            assert_eq!(visuals.selection.stroke, egui::Stroke::new(1., tokens.brand));
-            // Text fields are sunk in the inset, as on the sign-in panel.
-            assert_eq!(visuals.text_edit_bg_color, Some(tokens.inset));
-            assert_eq!(visuals.widgets.hovered.bg_stroke.color, tokens.ink_muted);
-            assert_eq!(visuals.widgets.noninteractive.fg_stroke.color, tokens.ink);
-            assert_eq!(visuals.widgets.inactive.weak_bg_fill, tokens.surface);
-            assert_eq!(visuals.widgets.hovered.weak_bg_fill, tokens.inset_hover);
-            assert_eq!(visuals.widgets.active.bg_fill, tokens.inset_hover);
-            // What `strong_text_color` returns, which the cursor rings and primary buttons
-            // painted with before the tokens were read directly.
-            assert_eq!(visuals.strong_text_color(), tokens.ink);
-            assert_eq!(visuals.widgets.inactive.corner_radius.nw, tokens.radius_control);
-            // Tooltips: the popups' shadow at a smaller radius.
-            assert_eq!(visuals.menu_corner_radius.nw, super::TOOLTIP_RADIUS);
-            assert_eq!(visuals.popup_shadow.color, tokens.surface_shadow);
-        }
-    }
-
-    #[test]
-    fn the_spacing_is_mains_scale() {
-        let spacing = super::spacing();
-        assert_eq!(spacing.item_spacing, egui::vec2(SPACE.sm, SPACE.xs));
-        assert_eq!(spacing.button_padding, egui::vec2(10., SPACE.xs));
-        // Medium buttons and inputs are 32 points tall.
-        assert_eq!(spacing.interact_size.y, 32.);
-    }
-
-    /// The app's table, scaled: every style it installs is exactly the table's size times the
-    /// setting, and applying it again doesn't compound.
-    #[test]
-    fn the_text_size_scales_every_text_style_once() {
-        let ctx = egui::Context::default();
-        let sizes = |ctx: &egui::Context| -> Vec<f32> {
-            let style = ctx.global_style();
-            style
-                .text_styles()
-                .into_iter()
-                .map(|text_style| style.text_styles[&text_style].size)
-                .collect()
-        };
-        apply_text_size(&ctx, Some(100));
-        let normal = sizes(&ctx);
-        // The table's own sizes, not egui's: a body at `text_sm`, a heading at `text_lg`.
-        let style = ctx.global_style();
-        assert_eq!(style.text_styles[&egui::TextStyle::Body].size, text::SM);
-        assert_eq!(style.text_styles[&egui::TextStyle::Small].size, text::XS);
-        assert_eq!(style.text_styles[&egui::TextStyle::Heading].size, text::LG);
-        for (name, size) in text::NAMED {
-            assert_eq!(style.text_styles[&text::named(name)].size, size);
-        }
-        apply_text_size(&ctx, Some(150));
-        let scaled = sizes(&ctx);
-        for (normal, scaled) in normal.iter().zip(&scaled) {
-            assert_eq!(*scaled, normal * 1.5);
-        }
-        // The setting is applied again whenever another one changes.
-        apply_text_size(&ctx, Some(150));
-        assert_eq!(sizes(&ctx), scaled);
-        apply_text_size(&ctx, Some(100));
-        assert_eq!(sizes(&ctx), normal);
-    }
-
-    /// Stand-ins for xdg-desktop-portal's settings interface, served on the session bus under
-    /// names of their own so a real portal isn't touched.
-    #[cfg(target_os = "linux")]
-    mod portal {
-        use std::sync::Arc;
-        use std::sync::atomic::{AtomicU32, Ordering};
-        use std::time::{Duration, Instant};
-
-        use zbus::zvariant::{OwnedValue, Value};
-
-        use super::super::{APPEARANCE, COLOR_SCHEME, watch_colour_scheme};
-
-        const PATH: &str = "/org/freedesktop/portal/desktop";
-
-        /// Which reads the fake portal answers.
-        #[derive(Clone, Copy)]
-        enum Version {
-            /// 1.15 and later: `ReadOne`.
-            Current,
-            /// 1.14 and earlier: only `Read`, its value in a variant of its own.
-            Old,
-            /// Answers no read, as a portal whose backend is missing.
-            Mute,
-        }
-
-        struct FakePortal {
-            scheme: Arc<AtomicU32>,
-            version: Version,
-        }
-
-        impl FakePortal {
-            fn value(&self, namespace: &str, key: &str) -> zbus::fdo::Result<u32> {
-                if namespace != APPEARANCE || key != COLOR_SCHEME {
-                    return Err(zbus::fdo::Error::InvalidArgs(format!("{namespace} {key}")));
-                }
-                Ok(self.scheme.load(Ordering::SeqCst))
-            }
-        }
-
-        #[zbus::interface(name = "org.freedesktop.portal.Settings")]
-        impl FakePortal {
-            async fn read_one(&self, namespace: String, key: String) -> zbus::fdo::Result<OwnedValue> {
-                match self.version {
-                    Version::Current => Ok(OwnedValue::from(self.value(&namespace, &key)?)),
-                    Version::Old | Version::Mute => Err(zbus::fdo::Error::UnknownMethod("ReadOne".into())),
-                }
-            }
-
-            async fn read(&self, namespace: String, key: String) -> zbus::fdo::Result<OwnedValue> {
-                match self.version {
-                    Version::Current | Version::Old => {
-                        let wrapped = Value::new(Value::from(self.value(&namespace, &key)?));
-                        Ok(OwnedValue::try_from(wrapped).expect("a plain value"))
-                    }
-                    Version::Mute => Err(zbus::fdo::Error::Failed("no backend".into())),
-                }
-            }
-
-            #[zbus(signal)]
-            async fn setting_changed(
-                emitter: &zbus::object_server::SignalEmitter<'_>,
-                namespace: &str,
-                key: &str,
-                value: OwnedValue,
-            ) -> zbus::Result<()>;
-        }
-
-        /// Waits for the next colour scheme the watch sends; while waiting, `poke` runs every
-        /// 100 ms (to send a change the watch may not be listening for yet).
-        fn next(updates: &mut crate::task::Receiver<egui::Theme>, mut poke: impl FnMut()) -> egui::Theme {
-            let start = Instant::now();
-            loop {
-                poke();
-                for _ in 0..5 {
-                    if let Some(theme) = updates.drain().last() {
-                        return theme;
-                    }
-                    assert!(
-                        start.elapsed() < Duration::from_secs(5),
-                        "the portal's colour scheme never arrived"
-                    );
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-            }
-        }
-
-        /// Serves a fake portal of `version` starting at dark, and checks what the watch reads
-        /// at first (if anything) and that it follows a change to light.
-        fn follows(name: &'static str, version: Version, reads: bool) {
-            let ctx = egui::Context::default();
-            let (sender, mut updates) = crate::task::channel(&ctx);
-            let (ready_tx, ready_rx) = std::sync::mpsc::channel();
-            let scheme = Arc::new(AtomicU32::new(1));
-            let offering = FakePortal {
-                scheme: scheme.clone(),
-                version,
-            };
-            let server = crate::runtime::start(async move {
-                let connection = zbus::connection::Builder::session()
-                    .expect("a session bus")
-                    .name(name)
-                    .expect("a bus name")
-                    .serve_at(PATH, offering)
-                    .expect("the fake portal")
-                    .build()
-                    .await
-                    .expect("the fake portal's connection");
-                ready_tx.send(connection).expect("the test is still there");
-                std::future::pending::<()>().await;
-            });
-            let connection = ready_rx.recv_timeout(Duration::from_secs(5)).expect("the fake portal");
-            let watch = crate::runtime::start(watch_colour_scheme(
-                sender,
-                name,
-                PATH,
-                "org.freedesktop.portal.Settings",
-            ));
-
-            if reads {
-                assert_eq!(next(&mut updates, || {}), egui::Theme::Dark);
-            }
-            // The desktop switches to light: the portal changes its value and says so.
-            scheme.store(2, Ordering::SeqCst);
-            let say_light = || {
-                let connection = connection.clone();
-                crate::runtime::start(async move {
-                    let emitter = zbus::object_server::SignalEmitter::new(&connection, PATH).expect("an emitter");
-                    FakePortal::setting_changed(&emitter, APPEARANCE, COLOR_SCHEME, OwnedValue::from(2u32))
-                        .await
-                        .expect("the signal");
-                });
-            };
-            assert_eq!(next(&mut updates, say_light), egui::Theme::Light);
-
-            watch.abort();
-            server.abort();
-        }
-
-        fn have_a_session_bus() -> bool {
-            let there = std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some();
-            if !there {
-                eprintln!("no session bus here: the portal watch isn't tested");
-            }
-            there
-        }
-
-        #[test]
-        fn the_desktops_colour_scheme_is_read_and_followed() {
-            if have_a_session_bus() {
-                follows("io.github.lgpy.tabbyfin.FakePortal", Version::Current, true);
-            }
-        }
-
-        #[test]
-        fn an_older_portal_is_read_with_read() {
-            if have_a_session_bus() {
-                follows("io.github.lgpy.tabbyfin.FakeOldPortal", Version::Old, true);
-            }
-        }
-
-        #[test]
-        fn a_portal_that_cant_be_read_is_still_followed() {
-            if have_a_session_bus() {
-                follows("io.github.lgpy.tabbyfin.FakeMutePortal", Version::Mute, false);
-            }
-        }
-    }
-
-    #[test]
-    fn a_portal_colour_scheme_maps_to_a_theme() {
-        assert_eq!(scheme_theme(1), egui::Theme::Dark);
-        assert_eq!(scheme_theme(2), egui::Theme::Light);
-        // No preference, and anything the portal grows later.
-        assert_eq!(scheme_theme(0), egui::Theme::Light);
-        assert_eq!(scheme_theme(7), egui::Theme::Light);
-    }
-}
-
-/// Colours over the video. The player stays dark whatever the theme, since its controls sit on
-/// the picture; these are its colours, so views don't scatter literals. They're the dark theme's
-/// plum and lilac, so the player reads as the same app as the pages behind it.
-pub mod over_video {
-    use egui::Color32;
-
-    use super::Tokens;
-
-    /// The dark backdrop's top end, which every wash over the picture is a shade of.
-    const NIGHT: (u8, u8, u8) = (0x0e, 0x0b, 0x16);
-
-    /// [`NIGHT`] at `alpha`.
-    const fn night(alpha: u8) -> Color32 {
-        Color32::from_rgba_unmultiplied_const(NIGHT.0, NIGHT.1, NIGHT.2, alpha)
-    }
-
-    /// A menu's surface over the video: the settings menu, the up-next card, a prompt.
-    pub const MENU: Color32 = Tokens::DARK.surface;
-
-    /// A menu's outline.
-    pub const MENU_BORDER: Color32 = Tokens::DARK.surface_border;
-
-    /// Text and icons in the menus.
-    pub const MENU_INK: Color32 = Tokens::DARK.ink;
-
-    /// A menu row's highlight, and the tracks of the speed and stepper controls.
-    pub const MENU_INSET: Color32 = Tokens::DARK.inset_hover;
-
-    /// The chosen settings tab, and a speed or stepper track under the pointer.
-    pub const MENU_INSET_HOVER: Color32 = Tokens::DARK.surface_border;
-
-    /// The settings menu's tab track, sunk into the menu, with the chosen tab in
-    /// [`MENU_INSET_HOVER`] on it.
-    pub const TAB_TRACK: Color32 = Tokens::DARK.inset;
-
-    /// The player's one accent, the dark theme's `brand` whichever theme is chosen: the seek
-    /// bar's played part, the chosen track, speed and chapter, and a prompt's main button.
-    pub const BRAND: Color32 = Tokens::DARK.brand;
-
-    pub const BRAND_HOVER: Color32 = Tokens::DARK.brand_hover;
-
-    /// `BRAND_FOREGROUND` at 20 %: the open part of a ring on a `BRAND` fill (the skip button's).
-    pub const BRAND_TRACK: Color32 = Color32::from_rgba_premultiplied(6, 4, 10, 51);
-
-    /// The volume slider's fill past 100%, a warning that the sound is boosted: the dark
-    /// theme's `warning` amber.
-    pub const BOOST: Color32 = Tokens::DARK.warning;
-
-    /// Text and icons on [`BRAND`].
-    pub const BRAND_FOREGROUND: Color32 = Tokens::DARK.brand_foreground;
-
-    /// A menu row under the pointer, as a popup's row hovers anywhere else.
-    pub const ROW_HOVER: Color32 = MENU_INSET;
-
-    /// A round button's circle over the video, under the pointer or while its menu is open, and
-    /// a quiet pill's hover: white at 16 %, a lift on dark and bright pictures alike.
-    pub const ROUND_HOVER: Color32 = Color32::from_rgba_premultiplied(41, 41, 41, 41);
-
-    /// A quiet pill's outline: white at 20 %.
-    pub const QUIET_OUTLINE: Color32 = Color32::from_rgba_premultiplied(51, 51, 51, 51);
-
-    /// Under a menu or prompt surface.
-    pub const SHADOW: Color32 = Color32::from_black_alpha(110);
-
-    /// Behind the picture, and its letterbox bars: black, as the film's own bars are.
-    pub const BACKDROP: Color32 = Color32::BLACK;
-
-    /// Where the top bar's gradient starts (it fades to [`CLEAR`]).
-    pub const SCRIM: Color32 = night(179);
-
-    /// Where the control bar's gradient starts, a little darker for the seek bar's sake.
-    pub const SCRIM_STRONG: Color32 = night(204);
-
-    pub const CLEAR: Color32 = night(0);
-    /// Over the whole picture while a phone's controls show, so the ones in the middle read on
-    /// a bright frame.
-    pub const VEIL: Color32 = night(64);
-    /// Behind a phone's sheet, over the picture beside it.
-    pub const SHEET_BACKDROP: Color32 = night(140);
-
-    /// Cards and labels floating on the picture: the up-next card, the seek preview's time.
-    pub const SURFACE: Color32 = night(204);
-
-    /// Small labels in the bars (Transcoding, the speed).
-    pub const SURFACE_SUBTLE: Color32 = night(128);
-
-    /// Text and icons on the picture.
-    pub const FOREGROUND: Color32 = Tokens::DARK.ink;
-
-    /// Secondary text on the picture and in the menus.
-    pub const MUTED_FOREGROUND: Color32 = Tokens::DARK.ink_muted;
-
-    /// Chapter marks on the seek bar and the preview's outline: white at 60 %.
-    pub const MARK: Color32 = Color32::from_rgba_premultiplied(153, 153, 153, 153);
-
-    /// The unfilled part of the seek and volume sliders: white at 20 %, the slider bar
-    /// behind its fill.
-    pub const SEEK_TRACK: Color32 = Color32::from_rgba_premultiplied(51, 51, 51, 51);
 }

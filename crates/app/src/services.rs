@@ -45,8 +45,8 @@ pub struct ConfigSaves {
 }
 
 impl ConfigSaves {
-    fn new(ctx: &egui::Context) -> Self {
-        let (done_from, done) = task::channel(ctx);
+    fn new(wake: &crate::task::Wake) -> Self {
+        let (done_from, done) = task::channel(wake);
         Self {
             pending: UserConfigurationChanges::default(),
             sending: false,
@@ -131,6 +131,9 @@ pub struct Services {
     /// The account's downloaded files, their queue and the transfers running now
     /// (`downloads.rs`); `tick_downloads` turns what they did into toasts.
     pub downloads: Downloads,
+    /// Hide unwatched episodes' pictures and overviews (`spoilers.rs`): the account's
+    /// setting, kept here so widgets can ask through the services they already hold.
+    pub spoiler_protection: bool,
 }
 
 /// A watched or favorite change, as its request finishes: what was asked for, on which item,
@@ -190,14 +193,14 @@ impl Services {
     /// The services of a session the server answered for: the websocket connects, downloads
     /// start, and what a downloaded file's playback missed while the server was down goes out
     /// now.
-    pub fn new(session: Session, ctx: &egui::Context) -> Self {
+    pub fn new(session: Session, wake: &crate::task::Wake) -> Self {
         // A launch the server can't answer still knows the account, and which downloads to show
         // (`downloads::saved_session`). Both writes are small and happen off the UI thread.
         let (account, user, server) = (session.account_key(), session.user.clone(), session.server.clone());
         crate::runtime::detach(async move {
             let _ = tokio::task::spawn_blocking(move || downloads::save_session(&account, &user, &server)).await;
         });
-        let services = Self::build(session, ctx, true);
+        let services = Self::build(session, wake, true);
         let (client, account) = (services.session.client.clone(), services.session.account_key());
         // A playback the last run left unfinished (a crash) never reached the server; it does
         // now. Only an online session can report it.
@@ -210,40 +213,41 @@ impl Services {
     /// nothing else talks to the server. [`Live`] connects to nothing and [`Downloads`] starts
     /// no transfer (a queued one waits for the next online sign-in). The app signs in this way
     /// when the server can't be reached and the account has downloads.
-    pub fn offline(session: Session, ctx: &egui::Context) -> Self {
-        Self::build(session, ctx, false)
+    pub fn offline(session: Session, wake: &crate::task::Wake) -> Self {
+        Self::build(session, wake, false)
     }
 
-    fn build(session: Session, ctx: &egui::Context, online: bool) -> Self {
-        let (marking, marked) = task::channel(ctx);
-        let (resuming, resumed) = task::channel(ctx);
-        let (up_next_from, up_next) = task::channel(ctx);
-        let (queue_from, queued) = task::channel(ctx);
+    fn build(session: Session, wake: &crate::task::Wake, online: bool) -> Self {
+        let (marking, marked) = task::channel(wake);
+        let (resuming, resumed) = task::channel(wake);
+        let (up_next_from, up_next) = task::channel(wake);
+        let (queue_from, queued) = task::channel(wake);
         let account = session.account_key();
         let config = crate::config::Config::load();
-        crate::spoilers::set(ctx, config.hide_spoilers.unwrap_or(false));
+        let spoiler_protection = config.hide_spoilers.unwrap_or(false);
         let wifi_only = config.download_wifi_only();
-        let mut downloads = Downloads::new(session.client.clone(), &account, ctx, wifi_only);
-        let mut playback = PlaybackManager::new(ctx, session.client.clone(), account);
+        let mut downloads = Downloads::new(session.client.clone(), &account, wake, wifi_only);
+        let mut playback = PlaybackManager::new(wake, session.client.clone(), account);
         if !online {
             downloads.hold();
             playback.set_offline();
         }
         Self {
             online,
-            images: ImageCache::new(session.client.clone(), ctx),
+            images: ImageCache::new(session.client.clone(), wake),
             playback,
-            syncplay: SyncPlay::new(session.client.clone(), ctx),
+            syncplay: SyncPlay::new(session.client.clone(), wake),
             live: if online {
-                Live::connect(session.client.clone(), ctx)
+                Live::connect(session.client.clone(), wake)
             } else {
-                Live::disconnected(session.client.clone(), ctx)
+                Live::disconnected(session.client.clone(), wake)
             },
-            remote: Remote::new(session.client.clone(), ctx),
-            cast: Cast::new(&session, ctx, online),
-            playlist_edits: PlaylistEdits::new(ctx),
-            config_saves: ConfigSaves::new(ctx),
+            remote: Remote::new(session.client.clone(), wake),
+            cast: Cast::new(&session, wake, online),
+            playlist_edits: PlaylistEdits::new(wake),
+            config_saves: ConfigSaves::new(wake),
             downloads,
+            spoiler_protection,
             session,
             user_data: 0,
             prefetch: Prefetch::default(),
@@ -264,10 +268,9 @@ impl Services {
     /// deadlines, uploading the images that finished loading. Runs from `App::logic` before each
     /// frame, and also while the window is hidden, so playback keeps reporting, the websocket
     /// keeps refreshing pages and remote control keeps working when it's minimised.
-    pub fn tick(&mut self, ctx: &egui::Context) {
+    pub fn tick(&mut self, wake: &crate::task::Wake) {
         self.images.tick();
-        self.prefetch.tick(ctx, &self.session.client, self.user_data);
-        crate::widgets::menu::set_queueing(ctx, self.queueing());
+        self.prefetch.tick(wake, &self.session.client, self.user_data);
         self.apply_menu_requests();
         self.tick_playlist_edits();
         self.tick_config_saves();

@@ -5,11 +5,13 @@
 //! never see it.
 //!
 //! A page implements [`Browse`] and passes its keys to [`on_key`] (its `Page::on_key`). While
-//! drawing, it marks the card at [`Cursor::is_selected`] and calls [`reveal`] for it, and calls
-//! [`hide_on_click`].
+//! drawing, it marks the card at [`Cursor::is_selected`]; after a move it sets the scroll
+//! container's `virtual_selected_row`/`reveal_selected` from the reveal flag [`Cursor::take_reveal`]
+//! hands its poll hook. The shell hides the cursor on a pointer press (see `views::shell`).
 
 use crate::keys::Action;
-use crate::views::PageCx;
+use crate::nav::NavRequest;
+use crate::services::Services;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Move {
@@ -112,6 +114,12 @@ impl Cursor {
     pub fn take_reveal(&mut self) -> bool {
         std::mem::take(&mut self.reveal)
     }
+
+    /// [`Cursor::take_reveal`] without consuming it, for a view that reads the flag the
+    /// poll hook already took into its own `reveal_now`.
+    pub fn reveal_pending(&self) -> bool {
+        self.reveal
+    }
 }
 
 /// Keeps a position valid after the sections changed (e.g. after a reload).
@@ -179,12 +187,12 @@ pub trait Browse {
     fn sections(&self) -> Vec<Section>;
 
     /// Enter on a card.
-    fn activate(&mut self, position: Position, cx: &mut PageCx);
+    fn activate(&mut self, position: Position, services: &mut Services, nav: &mut Vec<NavRequest>);
 
     /// A key that would move the cursor past the first or last section. Returns whether the
     /// page used it. By default Up goes on to the shell, which moves into the top bar; the
     /// cursor hides meanwhile, and the next key on the page shows it where it was.
-    fn at_edge(&mut self, mv: Move, _cx: &mut PageCx) -> bool {
+    fn at_edge(&mut self, mv: Move, _services: &mut Services, _nav: &mut Vec<NavRequest>) -> bool {
         if mv == Move::Up {
             self.cursor().hide();
             return false;
@@ -194,19 +202,19 @@ pub trait Browse {
 
     /// Left or Right on a control that takes them itself (a picker or a switch), instead of
     /// moving the cursor. Returns whether it did.
-    fn adjust(&mut self, _position: Position, _forward: bool, _cx: &mut PageCx) -> bool {
+    fn adjust(&mut self, _position: Position, _forward: bool, _services: &mut Services, _nav: &mut Vec<NavRequest>) -> bool {
         false
     }
 }
 
 /// A browsing page's keys: its `Page::on_key`. Returns whether the key was used; the ones that
 /// weren't go on to the shell.
-pub fn on_key<B: Browse>(page: &mut B, action: Action, cx: &mut PageCx) -> bool {
+pub fn on_key<B: Browse>(page: &mut B, action: Action, services: &mut Services, nav: &mut Vec<NavRequest>) -> bool {
     let mv = match action {
         Action::Move(mv) => mv,
         Action::Activate => match page.cursor().selected() {
             Some(position) => {
-                page.activate(position, cx);
+                page.activate(position, services, nav);
                 return true;
             }
             // Enter with the cursor hidden shows it, like an arrow key.
@@ -215,23 +223,21 @@ pub fn on_key<B: Browse>(page: &mut B, action: Action, cx: &mut PageCx) -> bool 
         _ => return false,
     };
     if let (Some(position), Move::Left | Move::Right) = (page.cursor().selected(), mv)
-        && page.adjust(position, mv == Move::Right, cx)
+        && page.adjust(position, mv == Move::Right, services, nav)
     {
         return true;
     }
     let sections = page.sections();
     match page.cursor().apply(mv, &sections) {
         Some(_) => true,
-        None => page.at_edge(mv, cx),
+        None => page.at_edge(mv, services, nav),
     }
 }
 
-/// Hides the cursor when the mouse is pressed on the page, so mouse users never see it. Call it
-/// with the page's whole `Ui`.
-pub fn hide_on_click(cursor: &mut Cursor, ui: &egui::Ui) {
-    if ui.input(|input| input.pointer.any_pressed()) && ui.rect_contains_pointer(ui.max_rect()) {
-        cursor.hide();
-    }
+/// Hides the cursor when the pointer presses on the page, so mouse users never see it. The
+/// shell calls this from the page container's press handler.
+pub fn hide_on_click(cursor: &mut Cursor) {
+    cursor.hide();
 }
 
 #[cfg(test)]

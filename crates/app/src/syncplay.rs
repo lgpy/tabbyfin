@@ -101,7 +101,7 @@ struct Loading {
 /// The SyncPlay part of [`Services`]: the group, its queue, and what keeps the local player in
 /// step with it.
 pub struct SyncPlay {
-    ctx: egui::Context,
+    wake: crate::task::Wake,
     client: Client,
     /// The group this session is in.
     pub group: Option<GroupInfo>,
@@ -157,10 +157,10 @@ pub struct SyncPlay {
 }
 
 impl SyncPlay {
-    pub fn new(client: Client, ctx: &egui::Context) -> Self {
-        let (inbox_sender, inbox) = task::channel(ctx);
+    pub fn new(client: Client, wake: &crate::task::Wake) -> Self {
+        let (inbox_sender, inbox) = task::channel(wake);
         Self {
-            ctx: ctx.clone(),
+            wake: wake.clone(),
             requests: request_queue(client.clone(), inbox_sender.clone()),
             client,
             group: None,
@@ -210,7 +210,7 @@ impl SyncPlay {
     /// Fetches the server's groups into [`Self::groups`].
     pub fn refresh_groups(&mut self) {
         let client = self.client.clone();
-        self.listing = Some(Task::spawn(&self.ctx, async move { client.syncplay_groups().await }));
+        self.listing = Some(Task::spawn(&self.wake, async move { client.syncplay_groups().await }));
     }
 
     pub fn create(&self, name: String) {
@@ -436,7 +436,7 @@ impl SyncPlay {
         self.loading = Some(Loading {
             playlist_item_id: entry.playlist_item_id,
             start,
-            item: Task::spawn(&self.ctx, async move { client.item(&item_id, &[]).await }),
+            item: Task::spawn(&self.wake, async move { client.item(&item_id, &[]).await }),
         });
     }
 
@@ -491,7 +491,7 @@ impl SyncPlay {
             return;
         }
         let client = self.client.clone();
-        self.naming = Some(Task::spawn(&self.ctx, async move {
+        self.naming = Some(Task::spawn(&self.wake, async move {
             let query = ItemsQuery {
                 ids,
                 ..Default::default()
@@ -503,7 +503,7 @@ impl SyncPlay {
     /// Samples the server clock now and every minute while in the group, reporting the ping.
     fn start_clock(&mut self) {
         let (client, inbox) = (self.client.clone(), self.inbox_sender.clone());
-        self.clock_task = Some(Task::spawn(&self.ctx, async move {
+        self.clock_task = Some(Task::spawn(&self.wake, async move {
             // The task's own copy, for the ping; the UI's gets the same samples.
             let mut clock = ServerClock::default();
             let mut samples = FIRST_SAMPLES;
@@ -543,7 +543,7 @@ impl SyncPlay {
             }
             return;
         }
-        self.scheduled = Some(Task::spawn(&self.ctx, async move {
+        self.scheduled = Some(Task::spawn(&self.wake, async move {
             tokio::time::sleep_until(at.into()).await;
             let late = at.elapsed();
             for command in commands {
@@ -980,7 +980,7 @@ impl Services {
         }
         self.check_ready();
         let syncplay = &mut self.syncplay;
-        if syncplay.drift.fire(&syncplay.ctx) {
+        if syncplay.drift.fire(&syncplay.wake) {
             syncplay.drift.set(DRIFT_INTERVAL);
             self.correct_drift();
         }
@@ -1476,7 +1476,7 @@ mod tests {
 
     fn syncplay() -> SyncPlay {
         let client = jellyfin::Client::new("http://localhost:1/", crate::session::client_info("test")).expect("client");
-        SyncPlay::new(client, &egui::Context::default())
+        SyncPlay::new(client, &crate::task::noop_wake())
     }
 
     fn command(kind: CommandKind, entry: &str) -> Command {

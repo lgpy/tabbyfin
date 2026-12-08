@@ -47,14 +47,14 @@ impl Refresh {
 
     /// Whether a refresh is due now, which also ends the burst. One that comes due during
     /// playback is dropped rather than postponed.
-    fn due(&mut self, ctx: &egui::Context, playing: bool) -> bool {
-        self.deadline.fire(ctx) && !playing
+    fn due(&mut self, wake: &crate::task::Wake, playing: bool) -> bool {
+        self.deadline.fire(wake) && !playing
     }
 }
 
 /// The open session websocket. Dropping it (with the services, on sign-out) disconnects.
 pub struct Live {
-    ctx: egui::Context,
+    wake: crate::task::Wake,
     client: Client,
     events: task::Receiver<SocketEvent>,
     /// The last connect's capabilities report, while it runs: a reconnect replaces it, and
@@ -69,10 +69,10 @@ pub struct Live {
 impl Live {
     /// Connects, and keeps reconnecting with backoff (`Client::socket`). What the server sends
     /// waits in a channel that wakes the UI, for [`Services::tick_live`].
-    pub fn connect(client: Client, ctx: &egui::Context) -> Self {
-        let (sender, events) = task::channel(ctx);
+    pub fn connect(client: Client, wake: &crate::task::Wake) -> Self {
+        let (sender, events) = task::channel(wake);
         let socket_client = client.clone();
-        let socket = Task::spawn(ctx, async move {
+        let socket = Task::spawn(wake, async move {
             let mut socket = socket_client.socket();
             while let Some(event) = socket.recv().await {
                 if sender.send(event).is_err() {
@@ -81,7 +81,7 @@ impl Live {
             }
         });
         Self {
-            ctx: ctx.clone(),
+            wake: wake.clone(),
             client,
             events,
             capabilities: None,
@@ -92,12 +92,12 @@ impl Live {
 
     /// A session signed in without the server: no websocket, so nothing arrives and nothing is
     /// pushed. [`Services::tick_live`] finds an empty stream and no capabilities to report.
-    pub fn disconnected(client: Client, ctx: &egui::Context) -> Self {
-        let (sender, events) = task::channel(ctx);
+    pub fn disconnected(client: Client, wake: &crate::task::Wake) -> Self {
+        let (sender, events) = task::channel(wake);
         // With no sender left, the stream is over: `drain` returns nothing, `recv` never waits.
         drop(sender);
         Self {
-            ctx: ctx.clone(),
+            wake: wake.clone(),
             client,
             events,
             capabilities: None,
@@ -110,7 +110,7 @@ impl Live {
     /// get a remote control for this one.
     fn report_capabilities(&mut self) {
         let client = self.client.clone();
-        self.capabilities = Some(Task::spawn(&self.ctx, async move {
+        self.capabilities = Some(Task::spawn(&self.wake, async move {
             let capabilities = Capabilities {
                 supports_media_control: true,
                 supported_commands: GeneralCommand::SUPPORTED.to_vec(),
@@ -137,7 +137,7 @@ impl Live {
 
     /// Whether the burst's refresh is due, which also ends it.
     fn refresh_due(&mut self, playing: bool) -> bool {
-        self.refresh.due(&self.ctx, playing)
+        self.refresh.due(&self.wake, playing)
     }
 }
 
@@ -189,21 +189,21 @@ mod tests {
     /// active: the rule `tick_live` follows.
     #[test]
     fn a_burst_refreshes_once_and_not_during_playback() {
-        let ctx = egui::Context::default();
+        let wake = crate::task::noop_wake();
         let mut refresh = Refresh::after(Duration::from_millis(10));
-        assert!(!refresh.due(&ctx, false), "nothing to refresh before a change");
+        assert!(!refresh.due(&wake, false), "nothing to refresh before a change");
         refresh.note();
         assert!(refresh.deadline.is_set(), "the first message starts the burst");
         refresh.note();
         refresh.note();
         assert!(refresh.deadline.is_set(), "later messages join the pending refresh");
         std::thread::sleep(Duration::from_millis(20));
-        assert!(refresh.due(&ctx, false), "the burst refreshes once it's due");
+        assert!(refresh.due(&wake, false), "the burst refreshes once it's due");
         assert!(!refresh.deadline.is_set());
-        assert!(!refresh.due(&ctx, false), "and only once");
+        assert!(!refresh.due(&wake, false), "and only once");
         refresh.note();
         std::thread::sleep(Duration::from_millis(20));
-        assert!(!refresh.due(&ctx, true), "playback changes the resume point itself");
+        assert!(!refresh.due(&wake, true), "playback changes the resume point itself");
         assert!(!refresh.deadline.is_set(), "a due refresh during playback is dropped");
     }
 }

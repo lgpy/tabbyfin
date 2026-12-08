@@ -45,7 +45,7 @@ struct Placing {
 
 /// Remote control's own part: the play requests waiting for their items, oldest first.
 pub struct Remote {
-    ctx: egui::Context,
+    wake: crate::task::Wake,
     client: Client,
     /// Play requests whose items are arriving, in the order they were made. They're placed one
     /// at a time, oldest first, so a play next sent right after a play now still adds to the
@@ -54,9 +54,9 @@ pub struct Remote {
 }
 
 impl Remote {
-    pub fn new(client: Client, ctx: &egui::Context) -> Self {
+    pub fn new(client: Client, wake: &crate::task::Wake) -> Self {
         Self {
-            ctx: ctx.clone(),
+            wake: wake.clone(),
             client,
             placing: VecDeque::new(),
         }
@@ -125,7 +125,7 @@ impl Services {
             ids: ids.clone(),
             ..Default::default()
         };
-        let items = Task::spawn(&self.remote.ctx, async move {
+        let items = Task::spawn(&self.remote.wake, async move {
             client.items(&query).await.map(|result| result.items)
         });
         self.remote.placing.push_back(Placing {

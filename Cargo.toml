@@ -15,14 +15,12 @@ jellyfin = { path = "crates/jellyfin" }
 player = { path = "crates/player" }
 cast = { path = "crates/cast" }
 
-# The UI. egui, eframe and egui-wgpu are released together; bump them together, along with
-# egui_material_icons (built for one egui version).
-eframe = "0.37"
-egui = "0.37"
-egui-wgpu = "0.37"
-egui_material_icons = { version = "0.9", features = ["filled", "outline"] }
-# The mascot loader: egui fills convex paths only and the jellycat's outlines are concave, so
-# they're tessellated into meshes (`crates/app/src/widgets/mascot.rs`).
+# The UI: Rune, pinned to a `dev` revision (it has no releases yet; `rune check` verifies the
+# pins below still match). The nine `[patch.crates-io]` forks at the foot of this file are
+# part of the bargain: they must share this git URL and rev, and they apply workspace-wide.
+rune = { git = "https://github.com/anomalyco/rune", rev = "2187e016578420bcee6db41774311ba6d845c461" }
+# The mascot loader: Rune's canvas fills convex paths only and the jellycat's outlines are
+# concave, so they're tessellated into paths (`crates/app/src/widgets/mascot.rs`).
 lyon_tessellation = "1"
 
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "http2"] }
@@ -48,3 +46,16 @@ thiserror = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-appender = "0.2"
+
+[patch.crates-io]
+# Rune's forks, at the same rev as the `rune` dependency above (see Rune's README,
+# "Depending on Rune"). Bump all ten lines together, from Rune's own root Cargo.toml.
+winit = { git = "https://github.com/anomalyco/rune", rev = "2187e016578420bcee6db41774311ba6d845c461" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "2187e016578420bcee6db41774311ba6d845c461" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "2187e016578420bcee6db41774311ba6d845c461" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "2187e016578420bcee6db41774311ba6d845c461" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "2187e016578420bcee6db41774311ba6d845c461" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "2187e016578420bcee6db41774311ba6d845c461" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "2187e016578420bcee6db41774311ba6d845c461" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "2187e016578420bcee6db41774311ba6d845c461" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "2187e016578420bcee6db41774311ba6d845c461" }

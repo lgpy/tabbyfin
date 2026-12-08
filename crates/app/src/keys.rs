@@ -1,33 +1,29 @@
 //! Every key binding, and who gets a key.
 //!
-//! **egui or the app.** egui moves focus between widgets by itself (Tab, and the arrows once a
-//! widget has focus) and presses the focused widget with Space or Enter. On a page with the
-//! browse cursor that would fight the cursor: Tab is its next section, Enter opens its card. So
-//! each frame, before egui sees the input, `App::raw_input_hook` gives the keyboard to one of
-//! them, from the state the last frame left (as egui's own focus does):
+//! Rune routes a press through IME, then the app's key-capture hook, then the focused
+//! element's key handlers, then the app's `on_key`, then its built-in focus walk (Tab,
+//! arrows, Space/Enter activation). The app's capture hook (wired in `app.rs`) is where this
+//! table applies, mirroring who had the keyboard under egui:
 //!
-//! - **egui**, while it's busy with keys ([`egui_wants_keys`]): a widget has focus (a text field,
-//!   or anything reached with Tab where the page lets egui's focus work), or a modal dialog, menu
-//!   or popup is open. Every key is egui's then — except the app's own ([`Scope::App`], the
-//!   zoom), which are taken first whatever holds the focus: Ctrl/Cmd with `=`, `-` and `0` type
-//!   and press nothing. The code that owns such a widget reads the
-//!   keys it uses itself (the search box's Esc, Down, Enter and Tab, a menu's arrow keys and
-//!   Enter, a dialog's Up and Down), and a text field that uses Up and Down stops egui moving
-//!   focus with them (`Memory::set_focus_lock_filter`).
-//! - **the app**, otherwise: [`take`] removes every press bound in an active [`Scope`] from
-//!   egui's input, so egui never sees them, and the shell routes them before anything is drawn.
-//!   Keys without a binding stay with egui.
+//! - **The app**, while no widget is busy with keys: bound presses in the active scopes are
+//!   taken by capture and never reach focus handling. This is the browse cursor's world —
+//!   Tab is its next section, Enter opens its card, and Rune's own arrow focus walk must not
+//!   fight it.
+//! - **Widgets**, while one has the keyboard: a text field is focused, or a modal dialog,
+//!   menu or popup is open. Capture then takes only the app's own keys (`Scope::App`, the
+//!   zoom), which type and press nothing, and lets the rest go to the widget that owns them
+//!   (a field's key handler reads its Esc/Down/Enter/Tab; a menu's arrows).
 //!
 //! The active scopes are the top page's (`Page::scope`), the app's and the shell's. A page
-//! without the cursor (Settings) has no scope of its own, so Tab, the arrows, Space and Enter
-//! stay with egui there and its focus works as usual, while Esc and Backspace still go back.
+//! without the cursor (Settings) has no scope of its own: capture leaves Tab, the arrows,
+//! Space and Enter to Rune's focus handling there, while Esc, Backspace and the first Up
+//! (into the bar, `Scope::BarEntry`) still go to the shell.
 //!
-//! **Routing order**, for the keys the app took: the app's own (`Scope::App`, the zoom) before
-//! anything is drawn, then the top bar while the keyboard is in it, then the page (its scope's
-//! actions), then the shell's (Back, search). Dialogs, menus and focused text fields come before
-//! all of them, through egui as above.
+//! Routing order for a taken press: the app's own (zoom) first, then the page, then the
+//! shell's (Back, search). Text typed with nothing focused goes to the page last (the
+//! library's letter jump).
 
-use egui::{Key, Modifiers};
+use rune::{Key, KeyEvent, Mods};
 
 /// Where a binding applies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,7 +35,7 @@ pub enum Scope {
     /// A page with the browse cursor (`browse::Browse`).
     Browse,
     /// A page without a cursor of its own (Settings, Downloads): Up (and Shift+Tab) leaves it for
-    /// the bar, which is how the bar is reached from there. Only those keys: egui keeps the rest
+    /// the bar, which is how the bar is reached from there. Only those keys: Rune keeps the rest
     /// of its focus walk.
     BarEntry,
     /// The player page.
@@ -98,14 +94,51 @@ pub enum Action {
     CycleAbLoop,
 }
 
+/// A key in a binding: a named key, or a character as typed (a letter, digit or punctuation
+/// mark; case follows the binding's Shift). Rune reports characters layout-dependently
+/// (`Key::Text`), and Cmd/Ctrl chords as `Key::Command(char)`, so matching is by character,
+/// not by physical key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeySpec {
+    ArrowLeft,
+    ArrowRight,
+    ArrowUp,
+    ArrowDown,
+    Enter,
+    Escape,
+    Backspace,
+    Delete,
+    Tab,
+    PageUp,
+    PageDown,
+    /// Space, which Rune reports as text.
+    Space,
+    /// A typed character, lowercase for letters.
+    Char(char),
+}
+
+/// The modifiers a binding requires. `primary` is Rune's `Mods::cmd`: Ctrl off macOS, Cmd on
+/// macOS (and iOS), either on the web.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ModsSpec {
+    pub shift: bool,
+    pub alt: bool,
+    pub primary: bool,
+}
+
+const NONE: ModsSpec = ModsSpec { shift: false, alt: false, primary: false };
+const SHIFT: ModsSpec = ModsSpec { shift: true, alt: false, primary: false };
+const ALT: ModsSpec = ModsSpec { shift: false, alt: true, primary: false };
+const PRIMARY: ModsSpec = ModsSpec { shift: false, alt: false, primary: true };
+
 pub struct Binding {
     pub scope: Scope,
-    pub key: Key,
-    pub modifiers: Modifiers,
+    pub key: KeySpec,
+    pub modifiers: ModsSpec,
     pub action: Action,
 }
 
-const fn bind(scope: Scope, modifiers: Modifiers, key: Key, action: Action) -> Binding {
+const fn bind(scope: Scope, modifiers: ModsSpec, key: KeySpec, action: Action) -> Binding {
     Binding {
         scope,
         key,
@@ -114,401 +147,294 @@ const fn bind(scope: Scope, modifiers: Modifiers, key: Key, action: Action) -> B
     }
 }
 
-const NONE: Modifiers = Modifiers::NONE;
-
-/// Every key binding. `COMMAND` is Ctrl, or Cmd on macOS.
+/// Every key binding. `PRIMARY` is Ctrl, or Cmd on macOS.
 pub const BINDINGS: &[Binding] = {
     use crate::browse::Move;
     use Action::*;
+    use KeySpec::*;
     use Scope::*;
     &[
-        bind(App, Modifiers::COMMAND, Key::Equals, ZoomIn),
+        bind(App, PRIMARY, Char('='), ZoomIn),
         // The `+` key itself, and the keypad's.
-        bind(App, Modifiers::COMMAND, Key::Plus, ZoomIn),
-        bind(App, Modifiers::COMMAND, Key::Minus, ZoomOut),
-        bind(App, Modifiers::COMMAND, Key::Num0, ResetZoom),
-        bind(Shell, Modifiers::COMMAND, Key::F, OpenSearch),
-        bind(Shell, NONE, Key::Escape, Back),
-        bind(Shell, NONE, Key::Backspace, Back),
-        bind(Shell, Modifiers::ALT, Key::ArrowLeft, Back),
-        bind(Browse, NONE, Key::ArrowLeft, Move(Move::Left)),
-        bind(Browse, NONE, Key::ArrowRight, Move(Move::Right)),
-        bind(Browse, NONE, Key::ArrowUp, Move(Move::Up)),
-        bind(Browse, NONE, Key::ArrowDown, Move(Move::Down)),
-        bind(Browse, NONE, Key::Tab, Move(Move::NextSection)),
-        bind(Browse, Modifiers::SHIFT, Key::Tab, Move(Move::PrevSection)),
-        bind(Browse, NONE, Key::Enter, Activate),
+        bind(App, PRIMARY, Char('+'), ZoomIn),
+        bind(App, PRIMARY, Char('-'), ZoomOut),
+        bind(App, PRIMARY, Char('0'), ResetZoom),
+        bind(Shell, PRIMARY, Char('f'), OpenSearch),
+        bind(Shell, NONE, Escape, Back),
+        bind(Shell, NONE, Backspace, Back),
+        bind(Shell, ALT, ArrowLeft, Back),
+        bind(Browse, NONE, ArrowLeft, Move(Move::Left)),
+        bind(Browse, NONE, ArrowRight, Move(Move::Right)),
+        bind(Browse, NONE, ArrowUp, Move(Move::Up)),
+        bind(Browse, NONE, ArrowDown, Move(Move::Down)),
+        bind(Browse, NONE, Tab, Move(Move::NextSection)),
+        bind(Browse, SHIFT, Tab, Move(Move::PrevSection)),
+        bind(Browse, NONE, Enter, Activate),
         // A page without a cursor of its own: the first Up into the bar, as a cursor page's is
         // its last Up.
-        bind(BarEntry, NONE, Key::ArrowUp, Move(Move::Up)),
-        bind(BarEntry, Modifiers::SHIFT, Key::Tab, Move(Move::PrevSection)),
+        bind(BarEntry, NONE, ArrowUp, Move(Move::Up)),
+        bind(BarEntry, SHIFT, Tab, Move(Move::PrevSection)),
         // The item page's rows (`views/item/`); other pages leave these unused.
-        bind(Browse, NONE, Key::W, ToggleWatched),
-        bind(Browse, Modifiers::ALT, Key::ArrowUp, MoveEntryUp),
-        bind(Browse, Modifiers::ALT, Key::ArrowDown, MoveEntryDown),
-        bind(Browse, NONE, Key::Delete, RemoveEntry),
-        bind(Player, NONE, Key::Space, TogglePause),
-        bind(Player, NONE, Key::ArrowRight, SeekForward),
-        bind(Player, NONE, Key::ArrowLeft, SeekBackward),
-        bind(Player, NONE, Key::ArrowUp, VolumeUp),
-        bind(Player, NONE, Key::ArrowDown, VolumeDown),
-        bind(Player, NONE, Key::M, ToggleMute),
-        bind(Player, Modifiers::SHIFT, Key::N, NextEpisode),
-        bind(Player, Modifiers::SHIFT, Key::P, PreviousEpisode),
-        bind(Player, NONE, Key::PageDown, NextChapter),
-        bind(Player, NONE, Key::PageUp, PrevChapter),
-        bind(Player, NONE, Key::Enter, Skip),
-        bind(Player, NONE, Key::S, Skip),
-        bind(Player, NONE, Key::F, ToggleFullscreen),
-        bind(Player, NONE, Key::I, ToggleInfo),
-        bind(Player, NONE, Key::Escape, ExitPlayer),
-        bind(Player, NONE, Key::CloseBracket, SpeedUp),
-        bind(Player, NONE, Key::OpenBracket, SpeedDown),
-        bind(Player, NONE, Key::X, SubtitleDelayUp),
-        bind(Player, NONE, Key::Z, SubtitleDelayDown),
-        bind(Player, NONE, Key::Q, ToggleQueue),
-        bind(Player, NONE, Key::A, CycleAspect),
-        bind(Player, NONE, Key::Period, FrameForward),
-        bind(Player, NONE, Key::Comma, FrameBack),
-        bind(Player, NONE, Key::L, CycleAbLoop),
+        bind(Browse, NONE, Char('w'), ToggleWatched),
+        bind(Browse, ALT, ArrowUp, MoveEntryUp),
+        bind(Browse, ALT, ArrowDown, MoveEntryDown),
+        bind(Browse, NONE, Delete, RemoveEntry),
+        bind(Player, NONE, Space, TogglePause),
+        bind(Player, NONE, ArrowRight, SeekForward),
+        bind(Player, NONE, ArrowLeft, SeekBackward),
+        bind(Player, NONE, ArrowUp, VolumeUp),
+        bind(Player, NONE, ArrowDown, VolumeDown),
+        bind(Player, NONE, Char('m'), ToggleMute),
+        bind(Player, SHIFT, Char('n'), NextEpisode),
+        bind(Player, SHIFT, Char('p'), PreviousEpisode),
+        bind(Player, NONE, PageDown, NextChapter),
+        bind(Player, NONE, PageUp, PrevChapter),
+        bind(Player, NONE, Enter, Skip),
+        bind(Player, NONE, Char('s'), Skip),
+        bind(Player, NONE, Char('f'), ToggleFullscreen),
+        bind(Player, NONE, Char('i'), ToggleInfo),
+        bind(Player, NONE, Escape, ExitPlayer),
+        bind(Player, NONE, Char(']'), SpeedUp),
+        bind(Player, NONE, Char('['), SpeedDown),
+        bind(Player, NONE, Char('x'), SubtitleDelayUp),
+        bind(Player, NONE, Char('z'), SubtitleDelayDown),
+        bind(Player, NONE, Char('q'), ToggleQueue),
+        bind(Player, NONE, Char('a'), CycleAspect),
+        bind(Player, NONE, Char('.'), FrameForward),
+        bind(Player, NONE, Char(','), FrameBack),
+        bind(Player, NONE, Char('l'), CycleAbLoop),
     ]
 };
 
-/// A key press the app took from egui (see the module docs).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A key press as the capture hook sees it.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Press {
     pub key: Key,
-    pub modifiers: Modifiers,
+    pub mods: Mods,
 }
 
 impl Press {
+    /// The press `event` carries. Rune's key hooks only see presses (releases go to their
+    /// own hooks), so every event the capture hook gets is one.
+    pub fn from_event(event: &KeyEvent) -> Self {
+        Self {
+            key: event.key.clone(),
+            mods: event.mods,
+        }
+    }
+
     /// What this press does in `scope`, if it's bound there.
-    pub fn action(self, scope: Scope) -> Option<Action> {
+    pub fn action(&self, scope: Scope) -> Option<Action> {
         BINDINGS
             .iter()
             .find(|binding| binding.scope == scope && self.matches(binding))
             .map(|binding| binding.action)
     }
 
-    /// Modifiers must match exactly (Alt+Left is Back, Left alone moves the cursor), except on
-    /// punctuation, which some layouts only type with Shift or AltGr.
-    fn matches(self, binding: &Binding) -> bool {
-        if self.key != binding.key {
+    fn matches(&self, binding: &Binding) -> bool {
+        if !self.key_matches(binding) {
             return false;
         }
-        match self.key {
-            Key::OpenBracket | Key::CloseBracket | Key::Plus | Key::Minus | Key::Equals => {
-                self.modifiers.matches_logically(binding.modifiers)
-            }
-            _ => self.modifiers.matches_exact(binding.modifiers),
+        let want = binding.modifiers;
+        // Modifiers must match exactly (Alt+Left is Back, Left alone moves the cursor), except
+        // on punctuation, which some layouts only type with Shift or AltGr.
+        let logical = matches!(
+            binding.key,
+            KeySpec::Char('[' | ']' | '+' | '-' | '=')
+        );
+        self.mods.alt == want.alt
+            && self.mods.cmd == want.primary
+            && (logical || self.mods.shift == want.shift)
+    }
+
+    fn key_matches(&self, binding: &Binding) -> bool {
+        match binding.key {
+            KeySpec::ArrowLeft => self.key == Key::Left,
+            KeySpec::ArrowRight => self.key == Key::Right,
+            KeySpec::ArrowUp => self.key == Key::Up,
+            KeySpec::ArrowDown => self.key == Key::Down,
+            KeySpec::Enter => self.key == Key::Enter,
+            KeySpec::Escape => self.key == Key::Escape,
+            KeySpec::Backspace => self.key == Key::Backspace,
+            KeySpec::Delete => self.key == Key::Delete,
+            KeySpec::Tab => self.key == Key::Tab,
+            KeySpec::PageUp => self.key == Key::PageUp,
+            KeySpec::PageDown => self.key == Key::PageDown,
+            KeySpec::Space => self.key == Key::Text(" ".into()),
+            KeySpec::Char(c) => self.char_matches(c, binding.modifiers),
         }
     }
-}
 
-/// Whether egui keeps the keyboard this frame: a widget has focus, or a modal, menu or popup
-/// is open. Judged from the last frame's state, like egui's own focus handling.
-pub fn egui_wants_keys(ctx: &egui::Context) -> bool {
-    ctx.memory(|memory| memory.focused().is_some() || memory.top_modal_layer().is_some())
-        || egui::Popup::is_any_open(ctx)
-}
-
-/// Takes the presses bound in `scopes` out of `input`. Called from `App::raw_input_hook`, before
-/// egui sees the input. Releases stay in: egui ignores the release of a key it never saw pressed.
-///
-/// The app's own keys are taken even while egui wants the keyboard (a text field with the focus,
-/// a menu, a dialog): Ctrl/Cmd with `=`, `-` and `0` mean
-/// nothing to egui's widgets. Everything else waits for egui to be done with the keyboard.
-pub fn take(ctx: &egui::Context, input: &mut egui::RawInput, scopes: &[Scope]) -> Vec<Press> {
-    let mut taken = if scopes.contains(&Scope::App) {
-        take_bound(input, &[Scope::App])
-    } else {
-        Vec::new()
-    };
-    if egui_wants_keys(ctx) {
-        return taken;
-    }
-    let page_scopes: Vec<Scope> = scopes.iter().copied().filter(|scope| *scope != Scope::App).collect();
-    taken.extend(take_bound(input, &page_scopes));
-    taken
-}
-
-fn take_bound(input: &mut egui::RawInput, scopes: &[Scope]) -> Vec<Press> {
-    let mut taken = Vec::new();
-    input.events.retain(|event| {
-        let egui::Event::Key {
-            key,
-            pressed: true,
-            modifiers,
-            ..
-        } = *event
-        else {
-            return true;
+    fn char_matches(&self, c: char, want: ModsSpec) -> bool {
+        if want.primary {
+            // Primary chords arrive as `Key::Command(char)` (lowercased). The zoom-in keys are
+            // the exception that proves it: `=` and `+` are the same key with and without
+            // Shift on most layouts, and either spelling zooms in.
+            let lower = c.to_ascii_lowercase();
+            return self.is_command(lower)
+                || (lower == '=' && self.is_command('+'))
+                || (lower == '+' && self.is_command('='));
+        }
+        // A typed character, in the case the binding's Shift asks for: `W` (no shift, the
+        // letter as typed) against `N` (Shift+N). Punctuation has no case, and layouts that
+        // need Shift to type it are matched anyway (see `matches`).
+        let expected: String = if want.shift {
+            c.to_uppercase().collect()
+        } else {
+            c.to_lowercase().collect()
         };
-        let press = Press { key, modifiers };
-        let bound = scopes.iter().any(|&scope| press.action(scope).is_some());
-        if bound {
-            taken.push(press);
-        }
-        !bound
-    });
-    taken
-}
+        matches!(&self.key, Key::Text(t) if *t == expected)
+    }
 
-/// Takes presses of `key` with exactly `modifiers` out of egui's input, for the widgets that
-/// read a key themselves while egui keeps the keyboard (the search box, the account menu) and
-/// want the plain key only. [`egui::InputState::consume_key`] matches modifiers logically, so
-/// Shift or Alt with the key would count as the key alone and, say, Alt+Down would open the
-/// results or move the menu highlight. `modifiers` match as in [`Press::action`].
-pub fn take_exact(ctx: &egui::Context, modifiers: Modifiers, key: Key) -> bool {
-    let mut taken = false;
-    ctx.input_mut(|input| {
-        input.events.retain(|event| {
-            let egui::Event::Key {
-                key: pressed,
-                pressed: true,
-                modifiers: pressed_modifiers,
-                ..
-            } = *event
-            else {
-                return true;
-            };
-            let matches = pressed == key && pressed_modifiers.matches_exact(modifiers);
-            taken |= matches;
-            !matches
-        });
-    });
-    taken
+    fn is_command(&self, c: char) -> bool {
+        match &self.key {
+            Key::Command(k) => *k == c,
+            Key::Text(t) => c == ' ' && t == " " && self.mods.cmd,
+            _ => false,
+        }
+    }
+
+    /// The text this press types, when it is one printable character with no chord modifier
+    /// held: what the page's letter jump reads. Chords (Ctrl/Cmd, Alt) type nothing.
+    pub fn typed_char(&self) -> Option<char> {
+        if self.mods.cmd || self.mods.alt || self.mods.ctrl {
+            return None;
+        }
+        match &self.key {
+            Key::Text(t) => {
+                let mut chars = t.chars();
+                match (chars.next(), chars.next()) {
+                    (Some(c), None) if !c.is_control() => Some(c),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use egui::{Event, Key, Modifiers, RawInput};
+    use rune::{Key, Mods};
 
-    use super::{Action, BINDINGS, Press, Scope, take, take_bound, take_exact};
+    use super::{Action, Press, Scope};
     use crate::browse::Move;
 
-    fn press(key: Key, modifiers: Modifiers) -> Press {
-        Press { key, modifiers }
+    fn press(key: Key, mods: Mods) -> Press {
+        Press { key, mods }
     }
 
-    fn key_event(key: Key, modifiers: Modifiers, pressed: bool) -> Event {
-        Event::Key {
-            key,
-            physical_key: None,
-            pressed,
-            repeat: false,
-            modifiers,
-        }
+    fn text(c: char) -> Key {
+        Key::Text(c.to_string())
     }
+
+    const NONE: Mods = Mods { shift: false, alt: false, ctrl: false, cmd: false, logo: false };
+    const ALT: Mods = Mods { alt: true, ..NONE };
+    const SHIFT: Mods = Mods { shift: true, ..NONE };
+    /// Ctrl off macOS, as Rune reports it: `cmd` repeated alongside `ctrl`.
+    const CTRL: Mods = Mods { ctrl: true, cmd: true, ..NONE };
+    /// Cmd on macOS, as Rune reports it: `cmd` with `logo`.
+    const CMD: Mods = Mods { logo: true, cmd: true, ..NONE };
 
     #[test]
     fn modifiers_tell_bindings_apart() {
-        let alt = Modifiers::ALT;
-        assert_eq!(press(Key::ArrowLeft, alt).action(Scope::Shell), Some(Action::Back));
-        assert_eq!(press(Key::ArrowLeft, alt).action(Scope::Browse), None);
+        assert_eq!(press(Key::Left, ALT).action(Scope::Shell), Some(Action::Back));
+        assert_eq!(press(Key::Left, ALT).action(Scope::Browse), None);
         assert_eq!(
-            press(Key::ArrowLeft, Modifiers::NONE).action(Scope::Browse),
+            press(Key::Left, NONE).action(Scope::Browse),
             Some(Action::Move(Move::Left))
         );
         assert_eq!(
-            press(Key::Tab, Modifiers::SHIFT).action(Scope::Browse),
+            press(Key::Tab, SHIFT).action(Scope::Browse),
             Some(Action::Move(Move::PrevSection))
         );
-        assert_eq!(press(Key::N, Modifiers::NONE).action(Scope::Player), None);
+        assert_eq!(press(text('n'), NONE).action(Scope::Player), None);
     }
 
     #[test]
     fn ctrl_f_is_search_where_ctrl_is_command() {
-        // What egui-winit reports for Ctrl outside macOS, and for Cmd on macOS.
-        let ctrl = Modifiers {
-            ctrl: true,
-            command: true,
-            ..Default::default()
-        };
-        let cmd = Modifiers {
-            mac_cmd: true,
-            command: true,
-            ..Default::default()
-        };
-        assert_eq!(press(Key::F, ctrl).action(Scope::Shell), Some(Action::OpenSearch));
-        assert_eq!(press(Key::F, cmd).action(Scope::Shell), Some(Action::OpenSearch));
-        assert_eq!(press(Key::F, Modifiers::NONE).action(Scope::Shell), None);
+        for mods in [CTRL, CMD] {
+            assert_eq!(press(Key::Command('f'), mods).action(Scope::Shell), Some(Action::OpenSearch));
+            assert_eq!(press(text('f'), NONE).action(Scope::Shell), None);
+        }
     }
 
     #[test]
     fn the_item_pages_row_keys_are_the_browsers_alone() {
         assert_eq!(
-            press(Key::W, Modifiers::NONE).action(Scope::Browse),
+            press(text('w'), NONE).action(Scope::Browse),
             Some(Action::ToggleWatched)
         );
         assert_eq!(
-            press(Key::ArrowUp, Modifiers::ALT).action(Scope::Browse),
+            press(Key::Up, ALT).action(Scope::Browse),
             Some(Action::MoveEntryUp)
         );
         assert_eq!(
-            press(Key::ArrowDown, Modifiers::ALT).action(Scope::Browse),
+            press(Key::Down, ALT).action(Scope::Browse),
             Some(Action::MoveEntryDown)
         );
         assert_eq!(
-            press(Key::Delete, Modifiers::NONE).action(Scope::Browse),
+            press(Key::Delete, NONE).action(Scope::Browse),
             Some(Action::RemoveEntry)
         );
         // Plain Up stays the cursor's, and Alt+Up isn't Up.
         assert_eq!(
-            press(Key::ArrowUp, Modifiers::NONE).action(Scope::Browse),
+            press(Key::Up, NONE).action(Scope::Browse),
             Some(Action::Move(Move::Up))
         );
         // The rows' keys are the browsing pages' alone.
-        assert_eq!(press(Key::W, Modifiers::NONE).action(Scope::Player), None);
-        assert_eq!(press(Key::Delete, Modifiers::NONE).action(Scope::Shell), None);
-        assert_eq!(press(Key::W, Modifiers::NONE).action(Scope::Shell), None);
+        assert_eq!(press(text('w'), NONE).action(Scope::Player), None);
+        assert_eq!(press(Key::Delete, NONE).action(Scope::Shell), None);
+        assert_eq!(press(text('w'), NONE).action(Scope::Shell), None);
     }
 
     #[test]
     fn q_opens_the_queue_in_the_player_alone() {
         assert_eq!(
-            press(Key::Q, Modifiers::NONE).action(Scope::Player),
+            press(text('q'), NONE).action(Scope::Player),
             Some(Action::ToggleQueue)
         );
-        assert_eq!(press(Key::Q, Modifiers::NONE).action(Scope::Browse), None);
-        assert_eq!(press(Key::Q, Modifiers::NONE).action(Scope::Shell), None);
+        assert_eq!(press(text('q'), NONE).action(Scope::Browse), None);
+        assert_eq!(press(text('q'), NONE).action(Scope::Shell), None);
+    }
+
+    #[test]
+    fn shift_n_is_the_next_episode() {
+        assert_eq!(
+            press(text('N'), SHIFT).action(Scope::Player),
+            Some(Action::NextEpisode)
+        );
+        assert_eq!(press(text('n'), NONE).action(Scope::Player), None);
     }
 
     #[test]
     fn punctuation_ignores_the_shift_a_layout_needs() {
         assert_eq!(
-            press(Key::CloseBracket, Modifiers::SHIFT).action(Scope::Player),
+            press(text(']'), SHIFT).action(Scope::Player),
             Some(Action::SpeedUp)
         );
     }
 
     #[test]
-    fn the_zoom_keys_are_command_and_minus_and_equal() {
-        let ctrl = Modifiers {
-            ctrl: true,
-            command: true,
-            ..Default::default()
-        };
-        let cmd = Modifiers {
-            mac_cmd: true,
-            command: true,
-            ..Default::default()
-        };
-        for modifiers in [ctrl, cmd] {
-            assert_eq!(press(Key::Equals, modifiers).action(Scope::App), Some(Action::ZoomIn));
-            // A layout where `+` is Shift and `=` still zooms in.
-            let shifted = Modifiers {
-                shift: true,
-                ..modifiers
-            };
-            assert_eq!(press(Key::Equals, shifted).action(Scope::App), Some(Action::ZoomIn));
-            assert_eq!(press(Key::Plus, modifiers).action(Scope::App), Some(Action::ZoomIn));
-            assert_eq!(press(Key::Minus, modifiers).action(Scope::App), Some(Action::ZoomOut));
-            assert_eq!(press(Key::Num0, modifiers).action(Scope::App), Some(Action::ResetZoom));
+    fn the_zoom_keys_are_primary_and_minus_and_equal() {
+        for mods in [CTRL, CMD] {
+            assert_eq!(press(Key::Command('='), mods).action(Scope::App), Some(Action::ZoomIn));
+            // The same key shifted (`+`) zooms in too, whichever spelling arrives.
+            let shifted = Mods { shift: true, ..mods };
+            assert_eq!(press(Key::Command('+'), shifted).action(Scope::App), Some(Action::ZoomIn));
+            assert_eq!(press(Key::Command('='), shifted).action(Scope::App), Some(Action::ZoomIn));
+            assert_eq!(press(Key::Command('0'), mods).action(Scope::App), Some(Action::ResetZoom));
+            assert_eq!(press(Key::Command('-'), mods).action(Scope::App), Some(Action::ZoomOut));
         }
         // No modifier, no zoom: `=` and `-` are ordinary keys elsewhere.
-        assert_eq!(press(Key::Equals, Modifiers::NONE).action(Scope::App), None);
-        assert_eq!(press(Key::Minus, Modifiers::NONE).action(Scope::App), None);
+        assert_eq!(press(text('='), NONE).action(Scope::App), None);
     }
 
     #[test]
-    fn no_key_is_bound_twice_in_a_scope() {
-        for (i, a) in BINDINGS.iter().enumerate() {
-            for b in &BINDINGS[i + 1..] {
-                assert!(
-                    !(a.scope == b.scope && a.key == b.key && a.modifiers == b.modifiers),
-                    "{:?} {:?} is bound twice in {:?}",
-                    a.modifiers,
-                    a.key,
-                    a.scope
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn the_zoom_is_taken_from_a_text_field_and_from_an_open_menu() {
-        let ctx = egui::Context::default();
-        // A widget with the keyboard, as after a click into a text field.
-        ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("search")));
-        assert!(super::egui_wants_keys(&ctx));
-        let ctrl = Modifiers {
-            ctrl: true,
-            command: true,
-            ..Default::default()
-        };
-        let mut input = RawInput {
-            events: vec![
-                key_event(Key::Equals, ctrl, true),
-                key_event(Key::Equals, ctrl, false),
-                // Tab belongs to egui while it has the focus.
-                key_event(Key::Tab, Modifiers::NONE, true),
-            ],
-            ..Default::default()
-        };
-        let taken = take(&ctx, &mut input, &[Scope::Browse, Scope::Shell, Scope::App]);
-        assert_eq!(taken, [press(Key::Equals, ctrl)]);
-        // Tab and its like stayed with egui.
-        assert!(input.events.contains(&key_event(Key::Tab, Modifiers::NONE, true)));
-        assert!(!input.events.contains(&key_event(Key::Equals, ctrl, true)));
-    }
-
-    #[test]
-    fn only_bound_presses_are_taken() {
-        let mut input = RawInput {
-            events: vec![
-                key_event(Key::Tab, Modifiers::NONE, true),
-                key_event(Key::Tab, Modifiers::NONE, false),
-                key_event(Key::Space, Modifiers::NONE, true),
-                Event::Text(" ".into()),
-                key_event(Key::Escape, Modifiers::NONE, true),
-            ],
-            ..Default::default()
-        };
-        let taken = take_bound(&mut input, &[Scope::Browse, Scope::Shell]);
-        assert_eq!(
-            taken,
-            [press(Key::Tab, Modifiers::NONE), press(Key::Escape, Modifiers::NONE)]
-        );
-        // Space isn't bound on a browsing page, so egui keeps it (and the Tab release).
-        assert_eq!(
-            input.events,
-            [
-                key_event(Key::Tab, Modifiers::NONE, false),
-                key_event(Key::Space, Modifiers::NONE, true),
-                Event::Text(" ".into()),
-            ]
-        );
-    }
-
-    #[test]
-    fn exact_keys_ignore_extra_modifiers() {
-        let ctx = egui::Context::default();
-        let alt = Modifiers::ALT;
-        let ctrl = Modifiers {
-            ctrl: true,
-            command: true,
-            ..Default::default()
-        };
-        ctx.input_mut(|input| {
-            input.events = vec![
-                key_event(Key::ArrowDown, alt, true),
-                key_event(Key::ArrowDown, Modifiers::NONE, true),
-                key_event(Key::F, ctrl, true),
-                key_event(Key::Tab, Modifiers::SHIFT, true),
-            ];
-        });
-        // Alt+Down isn't Down, Shift+Tab isn't Tab.
-        assert!(!take_exact(&ctx, Modifiers::NONE, Key::Tab));
-        assert!(take_exact(&ctx, Modifiers::NONE, Key::ArrowDown));
-        assert!(!take_exact(&ctx, Modifiers::NONE, Key::ArrowDown));
-        assert!(take_exact(&ctx, Modifiers::SHIFT, Key::Tab));
-        // Ctrl (or Cmd) and F, which is what the search shortcut binds.
-        assert!(take_exact(&ctx, Modifiers::COMMAND, Key::F));
-        // Only what matched went: Alt+Down is still egui's.
-        assert_eq!(
-            ctx.input(|input| input.events.clone()),
-            [key_event(Key::ArrowDown, alt, true)]
-        );
+    fn typed_char_excludes_chords() {
+        assert_eq!(press(text('a'), NONE).typed_char(), Some('a'));
+        assert_eq!(press(text('A'), SHIFT).typed_char(), Some('A'));
+        assert_eq!(press(Key::Command('a'), CTRL).typed_char(), None);
+        assert_eq!(press(Key::Left, NONE).typed_char(), None);
     }
 }

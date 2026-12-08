@@ -1,50 +1,33 @@
 //! An item's context menu: play or resume it, play a series or season from its next episode,
-//! mark it watched or favorite, add it to a playlist, download it. The rules (what's offered for which kind,
-//! what's checked) are [`crate::item_menu`]'s.
+//! mark it watched or favorite, add it to a playlist, download it. The rules (what's offered
+//! for which kind, what's checked) are crate::item_menu's.
 //!
-//! The menu returns what was chosen instead of carrying it out. [`Services::carry_out`] does
+//! The menu returns what was chosen instead of carrying it out. Services::carry_out does
 //! everything only the services can — playing, playing a series' next episode, marking it
 //! watched or favorite — and hands back *Add to playlist…* for the page to open its own
 //! dialog.
 //!
-//! Each action that takes a request first ([`Services::mark`], [`Services::play_up_next`])
-//! runs it on tokio and reports back in
-//! [`Services::apply_menu_requests`], which `Services::tick` calls, so no page owns a task for
-//! it.
-//!
-//! It's a [`PopupMenu`] opened by a right-click, so once open the keyboard walks it like any other
-//! menu. One menu is shared by every card (only one can be open), so the card that opened it is
-//! remembered and only that one draws it.
+//! Each action that takes a request first (Services::mark, Services::play_up_next) runs it on
+//! tokio and reports back in Services::apply_menu_requests, which Services::tick calls, so no
+//! page owns a task for it.
 
 use std::collections::VecDeque;
 
-use egui::{Id, Response};
-use egui_material_icons::icons::{
-    ICON_ADD_TO_QUEUE, ICON_CHECK, ICON_CHECK_CIRCLE, ICON_CLOSE, ICON_DELETE, ICON_DOWNLOAD, ICON_FAVORITE,
-    ICON_PLAY_ARROW, ICON_PLAYLIST_ADD, ICON_PLAYLIST_PLAY, ICON_QUEUE_PLAY_NEXT, ICON_REFRESH, ICON_REPLAY,
-};
+use jellyfin::models::BaseItemDto;
 
-use jellyfin::models::{BaseItemDto, BaseItemKind};
-
-use crate::downloads::{Downloads, Offer};
-
+use crate::downloads::Offer;
 use crate::i18n::tr;
-use crate::item_menu::{
-    self, Mark, can_add_to_playlist, can_mark, can_queue, is_favorite, is_playable, is_played, resume_point,
-};
+use crate::item_menu::{self, Mark, resume_point};
 use crate::playback::PlayOptions;
 use crate::services::{Marked, Queued, Resumed, Services, UpNext};
-use crate::theme;
 use crate::toasts::{Toast, ToastAction};
-use crate::widgets::popup::{Entry, PopupMenu};
-use crate::widgets::text::timestamp;
 
-/// What a choice in [`item_menu`] asks for.
+/// What a choice in the item menu asks for.
 #[derive(Debug, Clone, Copy)]
 pub enum MenuAction {
     /// Play the item, resuming at `start` if it's partway through.
     Play { start: Option<jellyfin::Ticks> },
-    /// Play a series or season from its next episode (`item_menu::first_unwatched`).
+    /// Play a series or season from its next episode (item_menu::first_unwatched).
     UpNext,
     /// Set watched or favorite state.
     Mark(Mark),
@@ -62,157 +45,6 @@ pub enum MenuAction {
     PlayFromHere,
     /// Start, stop, delete or retry its download.
     Download(Offer),
-}
-
-/// The menu worn by `response`: right-click it to open it. `downloads` says which download
-/// entry it has. Kinds with none of the entries (libraries, people) get no menu.
-pub fn item_menu(response: &Response, item: &BaseItemDto, downloads: &Downloads) -> Option<MenuAction> {
-    item_menu_in(response, item, downloads, false)
-}
-
-/// [`item_menu`] for a row of a list (a season's episodes, a playlist's entries): `in_list` adds
-/// *Play from here*.
-pub fn item_menu_in(
-    response: &Response,
-    item: &BaseItemDto,
-    downloads: &Downloads,
-    in_list: bool,
-) -> Option<MenuAction> {
-    let queue = queueing(&response.ctx) && can_queue(item);
-    if !can_mark(item) && !queue {
-        return None;
-    }
-    menu(response, item, downloads, queue, in_list && is_playable(item))
-}
-
-/// Whether the menus offer *Play next* and *Add to queue*: something is playing or queued.
-/// [`Services::tick`] keeps it current, since the cards that draw the menus only have their
-/// `Response`.
-pub fn set_queueing(ctx: &egui::Context, queueing: bool) {
-    ctx.data_mut(|data| data.insert_temp(Id::unique("item_menu_queueing"), queueing));
-}
-
-fn queueing(ctx: &egui::Context) -> bool {
-    ctx.data(|data| data.get_temp::<bool>(Id::unique("item_menu_queueing")))
-        .unwrap_or(false)
-}
-
-fn menu(
-    response: &Response,
-    item: &BaseItemDto,
-    downloads: &Downloads,
-    queue: bool,
-    from_here: bool,
-) -> Option<MenuAction> {
-    let ctx = &response.ctx;
-    let id = Id::unique("item_context_menu");
-    let owner = id.with("owner");
-    // A right click, or a long press with touch.
-    let opening = response.secondary_clicked() || response.long_touched();
-    if opening {
-        ctx.data_mut(|data| data.insert_temp(owner, response.id));
-    } else if ctx.data(|data| data.get_temp::<Id>(owner)) != Some(response.id) {
-        return None;
-    }
-    let tokens = theme::tokens(&ctx.global_style().visuals);
-    let mut actions = Vec::new();
-    let mut entries = Vec::new();
-    if is_playable(item) {
-        match resume_point(item) {
-            Some(position) => {
-                actions.push(MenuAction::Play { start: Some(position) });
-                entries
-                    .push(Entry::new(tr!("item-resume-from", time = timestamp(position.into()))).icon(ICON_PLAY_ARROW));
-                actions.push(MenuAction::Play { start: None });
-                entries.push(Entry::new(tr!("item-play-from-beginning")).icon(ICON_REPLAY));
-            }
-            None => {
-                actions.push(MenuAction::Play { start: None });
-                entries.push(Entry::new(tr!("item-play")).icon(ICON_PLAY_ARROW));
-            }
-        }
-    } else if matches!(item.kind, BaseItemKind::Series | BaseItemKind::Season) {
-        // Which episode, and whether it resumes, takes a request; the item page's button shows
-        // it, and this asks the page to play it.
-        actions.push(MenuAction::UpNext);
-        entries.push(Entry::new(tr!("item-play")).icon(ICON_PLAY_ARROW));
-    }
-    if from_here {
-        actions.push(MenuAction::PlayFromHere);
-        entries.push(Entry::new(tr!("item-play-from-here")).icon(ICON_PLAYLIST_PLAY));
-    }
-    if queue {
-        actions.push(MenuAction::PlayNext);
-        entries.push(Entry::new(tr!("item-play-next")).icon(ICON_QUEUE_PLAY_NEXT));
-        actions.push(MenuAction::AddToQueue);
-        entries.push(Entry::new(tr!("item-add-to-queue")).icon(ICON_ADD_TO_QUEUE));
-    }
-    if resume_point(item).is_some() {
-        actions.push(MenuAction::RemoveFromContinue);
-        entries.push(
-            Entry::new(tr!("item-remove-from-continue"))
-                .icon(ICON_CLOSE)
-                .separated(),
-        );
-    }
-    if !can_mark(item) {
-        let chosen = PopupMenu::new(id)
-            .title(&item.name)
-            .opening_at_pointer(opening)
-            .show(response, &entries)
-            .chosen;
-        return chosen.map(|index| actions[index]);
-    }
-    // Named and drawn like the item page's toggles: the icon shows whether it's on.
-    let played = is_played(item);
-    actions.push(MenuAction::Mark(Mark::Played(!played)));
-    let watched = if played {
-        Entry::new(tr!("item-watched"))
-            .icon(ICON_CHECK_CIRCLE)
-            .tint(tokens.success)
-    } else {
-        Entry::new(tr!("item-watched")).icon(ICON_CHECK.outlined())
-    };
-    entries.push(watched.toggled(played).separated());
-    let favorite = is_favorite(item);
-    actions.push(MenuAction::Mark(Mark::Favorite(!favorite)));
-    let heart = if favorite {
-        Entry::new(tr!("item-favorite")).icon(ICON_FAVORITE).tint(tokens.red)
-    } else {
-        Entry::new(tr!("item-favorite")).icon(ICON_FAVORITE.outlined())
-    };
-    entries.push(heart.toggled(favorite));
-    if can_add_to_playlist(item) {
-        actions.push(MenuAction::AddToPlaylist);
-        entries.push(
-            Entry::new(tr!("item-add-to-playlist"))
-                .icon(ICON_PLAYLIST_ADD)
-                .separated(),
-        );
-    }
-    if let Some(offer) = downloads.offer(item) {
-        let folder = matches!(item.kind, BaseItemKind::Series | BaseItemKind::Season);
-        let entry = match offer {
-            Offer::Download if folder => Entry::new(tr!("item-download-all-episodes")).icon(ICON_DOWNLOAD),
-            Offer::Download => Entry::new(tr!("item-download")).icon(ICON_DOWNLOAD),
-            Offer::Cancel => Entry::new(tr!("item-cancel-download")).icon(ICON_CLOSE),
-            Offer::Remove => Entry::new(tr!("item-remove-download")).icon(ICON_DELETE.outlined()),
-            Offer::Retry => Entry::new(tr!("item-retry-download")).icon(ICON_REFRESH),
-        };
-        actions.push(MenuAction::Download(offer));
-        // Its own group after Add to playlist, or after Favorite where there's none.
-        entries.push(if can_add_to_playlist(item) {
-            entry
-        } else {
-            entry.separated()
-        });
-    }
-    let chosen = PopupMenu::new(id)
-        .title(&item.name)
-        .opening_at_pointer(opening)
-        .show(response, &entries)
-        .chosen;
-    chosen.map(|index| actions[index])
 }
 
 /// How many refused marks the services remember. A page left off screen catches up with the
@@ -261,7 +93,7 @@ impl RefusedMarks {
     }
 }
 
-/// What a menu choice needs beyond the menu: playing (its controls are in `playback.rs`),
+/// What a menu choice needs beyond the menu: playing (its controls are in playback.rs),
 /// marking, and the episode fetch that *Play* on a series or season comes down to.
 impl Services {
     /// Carries out a choice from the item menu: playing the item, playing a series' or season's
@@ -313,7 +145,7 @@ impl Services {
         self.download_source(offer, item, None);
     }
 
-    /// [`Services::download`] for a page that shows one of the item's versions: the download is
+    /// Services::download for a page that shows one of the item's versions: the download is
     /// that version (`media_source_id`), not the server's default.
     pub fn download_source(&mut self, offer: Offer, item: &BaseItemDto, media_source_id: Option<String>) {
         match offer {
@@ -336,7 +168,7 @@ impl Services {
 
     /// Puts `item` right after what's playing (`next`) or at the end of the queue. A series,
     /// season, collection or playlist adds its items in order, which takes a request: it runs on
-    /// tokio and [`Services::apply_menu_requests`] queues them. A toast says what happened.
+    /// tokio and Services::apply_menu_requests queues them. A toast says what happened.
     pub fn queue_item(&mut self, item: &BaseItemDto, next: bool) {
         if item_menu::is_playable(item) {
             self.queue_items(next, &item.name, vec![item.clone()]);
@@ -368,7 +200,7 @@ impl Services {
     }
 
     /// Plays a series or season from its next episode, resuming it if it's partway there: which
-    /// episode takes a request, so it runs on tokio and [`Services::tick`] plays it.
+    /// episode takes a request, so it runs on tokio and Services::tick plays it.
     pub fn play_up_next(&mut self, item: &BaseItemDto) {
         let client = self.session.client.clone();
         let item = item.clone();
@@ -406,7 +238,7 @@ impl Services {
         self.set_resume(item.id.clone(), item.name.clone(), was, false);
     }
 
-    /// The undo of [`Services::clear_resume`].
+    /// The undo of Services::clear_resume.
     pub fn restore_resume(&mut self, item_id: String, name: String, position: jellyfin::Ticks) {
         self.set_resume(item_id, name, position, true);
     }
@@ -429,7 +261,7 @@ impl Services {
 
     /// The requests those actions started that have finished, as of this frame: a mark that
     /// makes the pages reload, or the episode to play next (or why there isn't one).
-    /// `Services::tick` calls it, so it runs while the window is hidden too.
+    /// Services::tick calls it, so it runs while the window is hidden too.
     pub(crate) fn apply_menu_requests(&mut self) {
         let marked: Vec<Marked> = self.marked.drain().collect();
         for (mark, item_id, result) in marked {

@@ -4,7 +4,6 @@
 
 use std::ffi::c_void;
 
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::System::Power::{ES_CONTINUOUS, ES_DISPLAY_REQUIRED, SetThreadExecutionState};
@@ -34,16 +33,13 @@ impl Inhibit for Inhibitor {
 }
 
 /// The media overlay and the taskbar button, both on the main window.
-pub fn controls(frame: &eframe::Frame, link: &Link) -> Option<Box<dyn Controls>> {
-    let hwnd = match frame.window_handle().ok()?.as_raw() {
-        RawWindowHandle::Win32(handle) => HWND(handle.hwnd.get() as *mut c_void),
-        _ => return None,
-    };
+pub fn controls(hwnd: Option<usize>, link: &Link) -> Option<Box<dyn Controls>> {
+    let hwnd = HWND(hwnd? as *mut c_void);
     let media = media_controls::start(
         Some(hwnd.0),
         Link {
             commands: link.commands.clone(),
-            ctx: link.ctx.clone(),
+            wake: link.wake.clone(),
         },
     )?;
     Some(Box::new(WindowControls {

@@ -109,7 +109,7 @@ fn reconnect_policy() -> Reconnect {
 
 /// The cast part of [`Services`]: the devices on the network and the cast in progress.
 pub struct Cast {
-    ctx: egui::Context,
+    wake: crate::task::Wake,
     client: Client,
     /// Whether the session is online (`Services::online`): an offline one can't discover or
     /// cast, since the receiver would need the server.
@@ -389,8 +389,8 @@ impl Casting {
 impl Cast {
     /// The cast part of `session`'s services. `online` decides whether devices are looked for:
     /// offline there's no server for the receiver to play from.
-    pub fn new(session: &Session, ctx: &egui::Context, online: bool) -> Self {
-        let (found_from, found) = task::channel(ctx);
+    pub fn new(session: &Session, wake: &crate::task::Wake, online: bool) -> Self {
+        let (found_from, found) = task::channel(wake);
         let config = Config::load();
         let client = session.client.clone();
         let app_id = session
@@ -412,7 +412,7 @@ impl Cast {
             subtitle_appearance: None,
         };
         let mut cast = Self {
-            ctx: ctx.clone(),
+            wake: wake.clone(),
             client,
             online,
             devices: Vec::new(),
@@ -522,7 +522,7 @@ impl Cast {
     /// Connects to `device` and launches the receiver; `handover` is played once it's up.
     fn connect(&mut self, device: Device, handover: Option<(BaseItemDto, PlayRequest)>) {
         let (commands, commands_rx) = mpsc::unbounded_channel();
-        let (updates_tx, updates) = task::channel(&self.ctx);
+        let (updates_tx, updates) = task::channel(&self.wake);
         let (done_tx, done) = std::sync::mpsc::channel();
         let target = Target {
             addr: device.socket_addr(),
@@ -1321,7 +1321,7 @@ impl Services {
         }
         if let Some(id) = fetch {
             let client = self.cast.client.clone();
-            let task = Task::spawn(&self.cast.ctx, {
+            let task = Task::spawn(&self.cast.wake, {
                 let id = id.clone();
                 async move { client.item(&id, &[ItemField::MediaSources, ItemField::Chapters]).await }
             });
@@ -1344,7 +1344,7 @@ impl Services {
             && session
                 .reload
                 .as_mut()
-                .is_some_and(|reload| reload.due.fire(&self.cast.ctx))
+                .is_some_and(|reload| reload.due.fire(&self.cast.wake))
             && let Some(reload) = session.reload.take()
         {
             session.play_now(reload.request);
@@ -1353,7 +1353,7 @@ impl Services {
             .cast
             .session
             .as_mut()
-            .is_some_and(|session| session.stopped.fire(&self.cast.ctx));
+            .is_some_and(|session| session.stopped.fire(&self.cast.wake));
         if stopped {
             if let Some(session) = &mut self.cast.session {
                 session.casting.item_id = None;

@@ -63,10 +63,10 @@ impl Inhibit for Inhibitor {
     }
 }
 
-pub fn controls(_frame: &eframe::Frame, link: &Link) -> Option<Box<dyn Controls>> {
+pub fn controls(_hwnd: Option<usize>, link: &Link) -> Option<Box<dyn Controls>> {
     let link = Link {
         commands: link.commands.clone(),
-        ctx: link.ctx.clone(),
+        wake: link.wake.clone(),
     };
     Some(Box::new(media_controls::start(None, link)?))
 }

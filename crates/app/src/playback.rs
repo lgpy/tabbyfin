@@ -723,7 +723,7 @@ impl NowPlaying {
 /// from one item to the next (volume, speed, subtitle size).
 pub struct PlaybackManager {
     /// Wakes the UI when a session sends something, and for a reconnect that's due.
-    ctx: egui::Context,
+    wake: crate::task::Wake,
     client: Client,
     /// The signed-in account ([`crate::config::SavedServer::credential_account`]).
     account: String,
@@ -803,7 +803,7 @@ struct Reconnect {
 
 impl PlaybackManager {
     /// The manager for a signed-in session.
-    pub fn new(ctx: &egui::Context, client: Client, account: String) -> Self {
+    pub fn new(wake: &crate::task::Wake, client: Client, account: String) -> Self {
         let config = Config::load();
         let volume = config.volume.unwrap_or(DEFAULT_VOLUME);
         let adjustments = Adjustments {
@@ -814,7 +814,7 @@ impl PlaybackManager {
         }
         .clamped();
         Self {
-            ctx: ctx.clone(),
+            wake: wake.clone(),
             client,
             account,
             online: true,
@@ -943,7 +943,7 @@ impl PlaybackManager {
     /// Sets the sleep timer, or clears it with `None`.
     pub fn set_sleep(&mut self, sleep: Option<SleepTimer>) {
         self.sleep = sleep;
-        self.ctx.request_repaint();
+        (self.wake)();
     }
 
     /// Time left on a timed sleep timer.
@@ -1064,7 +1064,7 @@ impl PlaybackManager {
     /// that session; alone it's a new one, still loading.
     #[cfg(test)]
     pub fn start_loading_for_test(&mut self, item: BaseItemDto) {
-        let (_updates_tx, updates) = task::channel(&self.ctx);
+        let (_updates_tx, updates) = task::channel(&self.wake);
         let (commands, _received) = mpsc::unbounded_channel();
         if self.now_playing.is_none() {
             self.generation += 1;
@@ -1159,7 +1159,7 @@ impl PlaybackManager {
         let mpv =
             !cfg!(target_os = "android") || config.android_player.unwrap_or_default().engine() == player::Engine::Mpv;
         let resumed_from = options.start.filter(|_| options.resumed).map(Duration::from);
-        let (updates_tx, updates) = task::channel(&self.ctx);
+        let (updates_tx, updates) = task::channel(&self.wake);
         let (commands_tx, commands_rx) = mpsc::unbounded_channel();
 
         {
@@ -1218,7 +1218,7 @@ impl PlaybackManager {
     /// The reconnect to start now, once its delay is over.
     fn reconnect_due(&mut self) -> Option<Reconnect> {
         let reconnect = self.reconnect.as_mut()?;
-        if reconnect.due.fire(&self.ctx) {
+        if reconnect.due.fire(&self.wake) {
             self.reconnect.take()
         } else {
             None
@@ -1539,7 +1539,7 @@ impl Services {
         let state = self.playback.now_playing()?;
         let generation = self.playback.generation;
         let (commands, _) = mpsc::unbounded_channel();
-        let (_, updates) = task::channel(&self.playback.ctx);
+        let (_, updates) = task::channel(&self.playback.wake);
         let running = Running {
             generation,
             item: state.item.clone(),
@@ -2120,7 +2120,7 @@ impl Services {
         };
         let now = Instant::now();
         if now < due {
-            self.playback.ctx.request_repaint_after(due - now);
+            crate::task::wake_after(&self.playback.wake, due - now);
             return;
         }
         // The pause goes to a live session, or to the TV; with neither it would be dropped.
@@ -4594,7 +4594,7 @@ mod tests {
 
     fn manager() -> PlaybackManager {
         let client = jellyfin::Client::new("http://localhost:1/", crate::session::client_info("test")).expect("client");
-        PlaybackManager::new(&egui::Context::default(), client, "account".into())
+        PlaybackManager::new(&crate::task::noop_wake(), client, "account".into())
     }
 
     fn queued(manager: &PlaybackManager) -> Vec<String> {
