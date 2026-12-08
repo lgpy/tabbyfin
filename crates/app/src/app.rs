@@ -150,6 +150,8 @@ pub struct State {
     parked: Option<Box<SignedIn>>,
     /// Nav requests pages and buttons queued for the shell to apply at the next poll.
     pub nav: Vec<NavRequest>,
+    /// The popup menu currently open, if any (widgets::popup): one at a time, app-wide.
+    pub(crate) overlay_menu: Option<crate::widgets::popup::MenuState>,
     toasts: Toasts,
     /// A toast button's press, carried out at the next poll.
     pending_toast_action: Option<ToastAction>,
@@ -192,6 +194,7 @@ impl State {
             screen: Some(screen),
             parked: None,
             nav: Vec::new(),
+            overlay_menu: None,
             toasts: Toasts::default(),
             pending_toast_action: None,
             zoom: theme::zoom(&config),
@@ -338,6 +341,10 @@ impl State {
     fn tick(&mut self, tx: &mut Tx) -> bool {
         let wake = self.wake();
         let mut changed = false;
+
+        if let Some(menu) = &mut self.overlay_menu {
+            menu.tick();
+        }
 
         if self.pending_placement.is_some() && self.placement_deadline.fire(&wake) {
             let (geometry, maximized) = self.pending_placement.take().expect("pending checked above");
@@ -899,6 +906,25 @@ pub fn on_key_capture(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
+    // An open popup menu gets its keys first, like egui's modal layer did: filtering
+    // hands text keys back to its field, everything else is the menu's.
+    if s.overlay_menu.is_some() {
+        let filtering = s.overlay_menu.as_ref().is_some_and(|menu| menu.filtering());
+        let outcome = s.overlay_menu.as_mut().expect("checked above").on_key(&press);
+        match outcome {
+            crate::widgets::popup::MenuOutcome::Handled => return true,
+            crate::widgets::popup::MenuOutcome::Close => {
+                s.close_menu();
+                return true;
+            }
+            crate::widgets::popup::MenuOutcome::Pick(index) => {
+                s.menu_pick(index);
+                return true;
+            }
+            crate::widgets::popup::MenuOutcome::Search => s.close_menu(),
+            crate::widgets::popup::MenuOutcome::None => return !filtering,
+        }
+    }
     let State { screen, nav, .. } = s;
     let Some(Screen::SignedIn(signed_in)) = screen.as_mut() else {
         return false;
@@ -934,6 +960,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let scale = s.text_scale(cx);
     let (win_w, _win_h) = cx.window_size();
     let toasts = s.toasts.view(&tokens, scale, animated);
+    let menu_layer = match &s.overlay_menu {
+        Some(menu) => crate::widgets::popup::view(menu, s, cx),
+        None => el().key("menu-layer-none"),
+    };
     let toast_layer = el()
         .key("toast-layer")
         .absolute((win_w - 340.0 * scale - 16.0).max(0.0), 0.0)
@@ -946,6 +976,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .gradient(tokens.backdrop_top, tokens.backdrop_bottom)
         .child(content)
         .child(toast_layer)
+        .child(menu_layer)
 }
 
 /// The restoring screen: the mascot in the sign-in backdrop and glow, as the form will look,
