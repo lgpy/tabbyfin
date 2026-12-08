@@ -112,7 +112,7 @@ impl Reconnect {
     }
 }
 
-enum Screen {
+pub(crate) enum Screen {
     /// Signing back in with the saved account's token, spawned when the waker arrives at setup.
     RestoringPending {
         allow_reconnect: bool,
@@ -247,6 +247,14 @@ impl State {
         }
     }
 
+    /// The sign-in form, for its handlers.
+    pub fn login_mut(&mut self) -> &mut Login {
+        match self.screen.as_mut() {
+            Some(Screen::SignIn(login)) => login,
+            _ => panic!("login outside the sign-in screen"),
+        }
+    }
+
     /// The top bar's search field, for its on_edit handler.
     pub fn shell_search_mut(&mut self) -> &mut TextEdit {
         &mut self.signed_in_mut().shell.search
@@ -319,7 +327,7 @@ pub fn on_placement(s: &mut State, placement: rune::WindowPlacement, _tx: &mut T
 
 impl State {
     /// The base state for a poll: the wake clone everything below shares.
-    fn wake(&self) -> Wake {
+    pub(crate) fn wake(&self) -> Wake {
         self.wake.clone()
     }
 
@@ -362,7 +370,13 @@ impl State {
                 changed = true;
                 None
             }
-            Some(Screen::SignIn(login)) => login.poll(&wake, tx),
+            Some(Screen::SignIn(login)) => {
+                let event = login.tick(&wake);
+                // The mascot animates and a busy button spins on the sign-in screen:
+                // keep frames coming at the animation step.
+                tx.wake_after(Duration::from_millis(33));
+                event
+            }
             _ => None,
         };
         if let Some(event) = login_event {

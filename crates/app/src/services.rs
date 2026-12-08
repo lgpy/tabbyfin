@@ -74,8 +74,9 @@ pub struct Services {
     /// downloads, the server can't be reached) has no websocket, starts no downloads and
     /// reports nothing; the app replaces it with an online one when the server is back.
     pub online: bool,
-    /// Server images as egui textures (`images.rs`), with their queue and memory budget.
-    pub images: ImageCache,
+    /// Server images (`images.rs`): the decoded-image cache behind a RefCell, since views
+    /// draw from `&State` and asking the cache queues loads. Borrowed only on the UI thread.
+    pub images: std::cell::RefCell<ImageCache>,
     /// Bumped when the user's watch data changed elsewhere (played state, resume points,
     /// favorites). Pages remember the value they loaded at and load again when it differs.
     pub user_data: u64,
@@ -234,7 +235,7 @@ impl Services {
         }
         Self {
             online,
-            images: ImageCache::new(session.client.clone(), wake),
+            images: std::cell::RefCell::new(ImageCache::new(session.client.clone(), wake)),
             playback,
             syncplay: SyncPlay::new(session.client.clone(), wake),
             live: if online {
@@ -269,7 +270,7 @@ impl Services {
     /// frame, and also while the window is hidden, so playback keeps reporting, the websocket
     /// keeps refreshing pages and remote control keeps working when it's minimised.
     pub fn tick(&mut self, wake: &crate::task::Wake) {
-        self.images.tick();
+        self.images.borrow_mut().tick();
         self.prefetch.tick(wake, &self.session.client, self.user_data);
         self.apply_menu_requests();
         self.tick_playlist_edits();
