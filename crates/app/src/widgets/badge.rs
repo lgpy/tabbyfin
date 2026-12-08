@@ -31,7 +31,7 @@ pub fn check(brand: Color, brand_foreground: Color) -> El {
                 .fill(brand)
                 .center()
                 .child(
-                    text("\u{e5ca}")
+                    text("\u{e668}")
                         .font(text_style::icon_at(CHECK_ICON, true))
                         .color(brand_foreground),
                 ),

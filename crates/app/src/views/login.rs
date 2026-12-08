@@ -755,7 +755,7 @@ impl Login {
     fn credentials_step(&self, s: &State, tokens: &Tokens, scale: f32, form_w: f32) -> El {
         let _ = s;
         let eye = round_button::icon_button(
-            if self.show_password { "\u{e8f3}" } else { "\u{e645}" },
+            if self.show_password { "\u{e8f4}" } else { "\u{e8f5}" },
             &tr!("login-password"),
             36.,
             20.,
@@ -1043,6 +1043,7 @@ mod tests {
         let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
         let config = rustls::ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
+            .expect("safe protocol versions")
             .with_no_client_auth()
             .with_single_cert(vec![certified.cert.der().clone()], key)
             .expect("a certificate and its key");

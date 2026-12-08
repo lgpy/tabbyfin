@@ -30,7 +30,13 @@ pub fn glow(radius: f32, tokens: &Tokens) -> El {
 /// either end past them. For a veil drawn over the picture (the player's fades).
 pub fn color_at(y: f32, height: f32, tokens: &Tokens) -> Color {
     let t = if height > 0. { (y / height).clamp(0., 1.) } else { 0. };
-    tokens.backdrop_top.mix(tokens.backdrop_bottom, t)
+    if t == 0. {
+        tokens.backdrop_top
+    } else if t == 1. {
+        tokens.backdrop_bottom
+    } else {
+        tokens.backdrop_top.mix(tokens.backdrop_bottom, t)
+    }
 }
 
 #[cfg(test)]

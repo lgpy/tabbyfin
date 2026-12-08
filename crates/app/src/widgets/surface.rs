@@ -144,7 +144,7 @@ impl Kind {
             Kind::Danger => "\u{f8b6}",
             Kind::Info => "\u{e88e}",
             Kind::Success => "\u{f0be}",
-            Kind::Warning => "\u{e002}",
+            Kind::Warning => "\u{f083}",
         }
     }
 

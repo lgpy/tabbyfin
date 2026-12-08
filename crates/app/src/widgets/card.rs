@@ -27,7 +27,7 @@ use crate::widgets::{avatar, badge, focus, image, progress};
 /// Between a card's image and its title, and between its lines.
 const GAP: f32 = 4.;
 /// How big the play button is under the pointer, against the image's smaller side.
-const PLAY_RATIO: f32 = 0.32;
+pub const PLAY_RATIO: f32 = 0.32;
 /// The progress bar's height and its distance from the image's sides and bottom.
 const BAR_H: f32 = 5.;
 const BAR_INSET: f32 = 10.;
@@ -68,7 +68,8 @@ pub fn landscape_left(
     s: &State,
     cx: &mut Cx<State>,
 ) -> El {
-    landscape_scaled(item, scale, selected, play, s, cx)
+    let size = (LANDSCAPE_W * scale, LANDSCAPE_H * scale);
+    item_card(item, size, landscape_image(item).as_ref(), selected, play, left_text(item), s, cx)
 }
 
 /// An item's card: its image, then card_text's title and subtitle under it.
@@ -158,7 +159,7 @@ pub fn chapter(
                 .key("missing-image")
                 .absolute(size.0 / 2. - icon_size / 2., size.1 / 2. - icon_size / 2.)
                 .child(
-                    text("\u{e8a5}")
+                    text("\u{f022}")
                         .font(text_style::icon_at(icon_size, true))
                         .color(tokens.ink_muted),
                 ),
@@ -483,14 +484,15 @@ fn progress_stack(w: f32, h: f32, fraction: f32) -> El {
         )
 }
 
-/// card_text, with the time left in the subtitle where the item has a resume point. (Kept for
-/// the hero's port; cards use card_text until then.)
-#[allow(dead_code)]
+/// card_text, with the time left in the subtitle where the item has a resume point.
 fn left_text(item: &BaseItemDto) -> (String, String) {
     let (title, subtitle) = card_text(item);
+    let Some(left) = crate::widgets::hero::time_left(item, item.run_time_ticks) else {
+        return (title, subtitle);
+    };
     if item.kind == BaseItemKind::Episode {
-        (title, format!("{} · ", episode_label(item)))
+        (title, format!("{} · {left}", episode_label(item)))
     } else {
-        (title, subtitle)
+        (title, left)
     }
 }

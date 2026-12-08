@@ -7,6 +7,8 @@ mod browse;
 mod cast;
 mod config;
 mod credentials;
+#[cfg(debug_assertions)]
+mod debug;
 mod desktop;
 mod downloads;
 mod i18n;

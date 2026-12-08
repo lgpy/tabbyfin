@@ -168,6 +168,15 @@ pub struct State {
     fullscreen: Option<bool>,
     /// The face the restoring screen's mascot wears this launch (rolled once, kept).
     restoring_face: crate::widgets::mascot::Face,
+    /// The `TABBYFIN_KEYS` script being played (debug builds).
+    #[cfg(debug_assertions)]
+    debug_keys: Option<crate::debug::KeyScript>,
+    /// The `TABBYFIN_ROUTE` start still to apply (debug builds).
+    #[cfg(debug_assertions)]
+    debug_start: Option<crate::debug::Start>,
+    /// A `TABBYFIN_ROUTE=play:…` item being fetched (debug builds).
+    #[cfg(debug_assertions)]
+    debug_play: Option<(Task<jellyfin::Result<jellyfin::models::BaseItemDto>>, crate::playback::PlayOptions)>,
     /// The main window's native handle, reported by Rune's on_window hook into this slot.
     hwnd_slot: Arc<Mutex<Option<usize>>>,
     /// The display kept awake, the system's media controls and the window's title while
@@ -204,6 +213,12 @@ impl State {
             pending_placement: None,
             placement_deadline: Deadline::default(),
             fullscreen: None,
+            #[cfg(debug_assertions)]
+            debug_keys: crate::debug::KeyScript::from_env(),
+            #[cfg(debug_assertions)]
+            debug_start: crate::debug::Start::from_env(),
+            #[cfg(debug_assertions)]
+            debug_play: None,
             restoring_face: if uuid::Uuid::new_v4().as_u128() % 2 == 0 {
                 crate::widgets::mascot::Face::Evil
             } else {
@@ -243,6 +258,12 @@ impl State {
         &self.signed_in().services
     }
 
+    /// The signed-in session's services, for a handler to act on them (play a card, hover
+    /// prefetch). Panics on any other screen, like services().
+    pub(crate) fn services_mut(&mut self) -> &mut Services {
+        &mut self.signed_in_mut().services
+    }
+
     pub fn signed_in(&self) -> &SignedIn {
         match self.screen.as_ref() {
             Some(Screen::SignedIn(signed_in)) => signed_in,
@@ -250,7 +271,7 @@ impl State {
         }
     }
 
-    fn signed_in_mut(&mut self) -> &mut SignedIn {
+    pub(crate) fn signed_in_mut(&mut self) -> &mut SignedIn {
         match self.screen.as_mut() {
             Some(Screen::SignedIn(signed_in)) => signed_in,
             _ => panic!("services outside the signed-in screen"),
@@ -381,6 +402,22 @@ impl State {
             changed = true;
         }
 
+        #[cfg(debug_assertions)]
+        {
+            if let Some(script) = &mut self.debug_keys {
+                if let Some(press) = script.take_due() {
+                    press.send(tx);
+                    changed = true;
+                }
+                if let Some(due) = script.next_due() {
+                    tx.wake_after(due.saturating_duration_since(std::time::Instant::now()));
+                }
+            }
+            if matches!(self.screen, Some(Screen::SignedIn(_))) {
+                changed |= self.debug_tick();
+            }
+        }
+
         // The screen's own work: services and shell while signed in, the form's tasks at
         // sign-in. A login event changes the screen, so it is handled apart, below.
         let login_event = match self.screen.as_mut() {
@@ -402,6 +439,18 @@ impl State {
         if let Some(event) = login_event {
             self.on_login_event(event);
             changed = true;
+        }
+
+        // A keyboard-opened shell menu queued by capture (which has no &mut State to open
+        // it with) opens now, before anything draws.
+        {
+            let pending = match &mut self.screen {
+                Some(Screen::SignedIn(signed_in)) => signed_in.shell.take_pending_menu(),
+                _ => None,
+            };
+            if let Some(pending) = pending {
+                self.open_menu(pending.anchor, pending.entries, pending.opened, pending.options, pending.pick);
+            }
         }
 
         // The shell's page poll (its tasks), with the services and nav split out.
@@ -556,7 +605,7 @@ impl State {
         } else {
             Services::offline(session, &wake)
         };
-        let shell = Shell::new(online);
+        let shell = Shell::new(online, &wake, services.session.client.clone());
         self.screen = Some(Screen::SignedIn(Box::new(SignedIn {
             services,
             shell,
@@ -845,6 +894,97 @@ impl State {
         }
     }
 
+    /// Dev aids (`TABBYFIN_ROUTE`): open the asked-for page once signed in, type the search
+    /// term into the search page, and play the asked-for item once fetched (waiting for a
+    /// SyncPlay group when `TABBYFIN_SYNCPLAY` is set, as the old shell did).
+    #[cfg(debug_assertions)]
+    fn debug_tick(&mut self) -> bool {
+        use crate::debug::Start;
+
+        let mut changed = false;
+        if let Some(start) = self.debug_start.take() {
+            changed = true;
+            match start {
+                Start::Open(route) => {
+                    tracing::info!("TABBYFIN_ROUTE: opening {route:?}");
+                    self.nav.push(NavRequest::Push(route));
+                }
+                Start::Search(term) => {
+                    tracing::info!("TABBYFIN_ROUTE: typing {term:?} into the search field");
+                    self.nav.push(NavRequest::Push(crate::nav::Route::Search));
+                    let State { screen, nav, .. } = self;
+                    if let Some(Screen::SignedIn(signed_in)) = screen.as_mut() {
+                        signed_in.shell.apply_nav(nav);
+                        let SignedIn { services, shell, .. } = signed_in.as_mut();
+                        let focused = shell
+                            .top_mut()
+                            .is_some_and(|page| {
+                                page.set_search_term(&term, services);
+                                page.focus_search_field(services)
+                            });
+                        if !focused {
+                            shell.keyboard_in_bar = true;
+                            shell.search = rune::TextEdit::new(term);
+                            shell.search.focused = true;
+                        }
+                    }
+                }
+                Start::Play {
+                    id,
+                    audio,
+                    subtitle,
+                    source,
+                } => {
+                    let options = crate::playback::PlayOptions {
+                        audio_stream_index: audio,
+                        subtitle: match subtitle {
+                            Some(-1) => crate::playback::SubtitleChoice::Off,
+                            Some(index) => crate::playback::SubtitleChoice::Stream(index),
+                            None => crate::playback::SubtitleChoice::Auto,
+                        },
+                        media_source_id: source,
+                        ..Default::default()
+                    };
+                    let client = self.signed_in().services.session.client.clone();
+                    let wake = self.wake();
+                    let fetch_id = id.clone();
+                    self.debug_play = Some((
+                        Task::spawn(&wake, async move { client.item(&fetch_id, &[]).await }),
+                        options,
+                    ));
+                    self.nav.push(NavRequest::Push(crate::nav::Route::Item {
+                        id,
+                        name: "Item".to_owned(),
+                    }));
+                }
+            }
+        }
+        if std::env::var_os("TABBYFIN_SYNCPLAY").is_some()
+            && !self.signed_in().services.in_group()
+        {
+            return changed;
+        }
+        let result = self.debug_play.as_mut().and_then(|(item, _)| item.poll());
+        if let Some(result) = result {
+            let (_, options) = self.debug_play.take().expect("polled above");
+            changed = true;
+            match result {
+                Ok(item) => {
+                    let start = item
+                        .user_data
+                        .as_ref()
+                        .map(|d| d.playback_position_ticks)
+                        .filter(|t| t.0 > 0);
+                    self.signed_in_mut()
+                        .services
+                        .play(&item, crate::playback::PlayOptions { start, ..options });
+                }
+                Err(err) => tracing::error!("TABBYFIN_ROUTE: couldn't load the item to play: {err}"),
+            }
+        }
+        changed
+    }
+
     /// What signed-in code asked the app to do, drained after the services ticked.
     fn handle_events(&mut self, tx: &mut Tx) -> bool {
         let events = match self.screen.as_mut() {
@@ -946,11 +1086,13 @@ pub fn on_key_capture(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     if shell.is_player() {
         return shell.capture_key(services, nav, &press, tx);
     }
-    if shell.overlay_open() || shell.text_focused() {
-        return false;
-    }
+    // The shell's own modal keys (dialog, panels) before the focus gate: capture_key
+    // returns false for keys a field owns, and swallows only modal panel/dialog keys.
     if shell.capture_key(services, nav, &press, tx) {
         return true;
+    }
+    if shell.overlay_open() || shell.text_focused() {
+        return false;
     }
     if shell.shell_key(nav, &press) {
         return true;

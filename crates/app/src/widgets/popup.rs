@@ -509,7 +509,7 @@ pub fn view(state: &MenuState, s: &State, cx: &mut Cx<State>) -> El {
             crate::keyboard::Kind::Search,
             &tokens,
             scale,
-            Some(crate::widgets::round_button::glyph("\u{e8b6}", 18.0 * scale, tokens.ink_muted, true)),
+            Some(crate::widgets::round_button::glyph("\u{ef7a}", 18.0 * scale, tokens.ink_muted, true)),
             None,
             |_st: &mut State, _tx: &mut Tx| {},
         )
