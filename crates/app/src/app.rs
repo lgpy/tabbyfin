@@ -166,6 +166,8 @@ pub struct State {
     /// The fullscreen state the app last asked for (remote ToggleFullscreen flips from it, as
     /// the window's own state only updates next frame).
     fullscreen: Option<bool>,
+    /// The face the restoring screen's mascot wears this launch (rolled once, kept).
+    restoring_face: crate::widgets::mascot::Face,
     /// The main window's native handle, reported by Rune's on_window hook into this slot.
     hwnd_slot: Arc<Mutex<Option<usize>>>,
     /// The display kept awake, the system's media controls and the window's title while
@@ -202,6 +204,11 @@ impl State {
             pending_placement: None,
             placement_deadline: Deadline::default(),
             fullscreen: None,
+            restoring_face: if uuid::Uuid::new_v4().as_u128() % 2 == 0 {
+                crate::widgets::mascot::Face::Evil
+            } else {
+                crate::widgets::mascot::Face::Cute
+            },
             hwnd_slot,
             #[cfg(not(target_os = "android"))]
             desktop: None,
@@ -368,6 +375,11 @@ impl State {
             self.finish_restore(result, allow_reconnect);
             changed = true;
         }
+        if matches!(self.screen, Some(Screen::Restoring { .. } | Screen::RestoringPending { .. })) {
+            // The restoring mascot animates while the restore runs.
+            tx.wake_after(Duration::from_millis(33));
+            changed = true;
+        }
 
         // The screen's own work: services and shell while signed in, the form's tasks at
         // sign-in. A login event changes the screen, so it is handled apart, below.
@@ -382,6 +394,7 @@ impl State {
                 // The mascot animates and a busy button spins on the sign-in screen:
                 // keep frames coming at the animation step.
                 tx.wake_after(Duration::from_millis(33));
+                changed = true;
                 event
             }
             _ => None,
@@ -983,13 +996,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 /// so a launch that does need the form doesn't flash.
 fn restoring_view(s: &State, cx: &mut Cx<State>) -> El {
     let tokens = s.tokens(cx);
+    let animated = s.animations(cx);
     col()
         .key("restoring")
         .w_full()
         .h_full()
         .gradient(tokens.backdrop_top, tokens.backdrop_bottom)
         .center()
-        .child(crate::widgets::video::black_box(s, cx))
+        .child(crate::widgets::mascot::show(s.restoring_face, crate::widgets::mascot::PAGE * 1.6667, animated, 1.0))
 }
 
 /// Signs back in with the stored token: reads it from the keychain, then checks it with the

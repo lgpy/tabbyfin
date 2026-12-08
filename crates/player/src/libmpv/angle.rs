@@ -16,7 +16,7 @@ use std::ptr;
 
 use khronos_egl as egl;
 use windows::Win32::Graphics::Direct3D11::*;
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM;
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::core::Interface;
 
 use super::Core;
@@ -291,7 +291,7 @@ impl Backend for Angle {
     }
 
     fn create_slot(&self, width: u32, height: u32) -> Result<Slot> {
-        let shared = SharedTexture::new(&self.device, width, height, DXGI_FORMAT_R8G8B8A8_UNORM)?;
+        let shared = SharedTexture::new(&self.device, width, height, DXGI_FORMAT_B8G8R8A8_UNORM)?;
         // SAFETY: EGL/GL calls with valid objects on the context's thread.
         unsafe {
             let attributes = [
