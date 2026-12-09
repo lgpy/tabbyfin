@@ -20,12 +20,10 @@
 //! its length and width ([`bio_needs_more`]) instead of from a laid-out galley, and the *More*
 //! link sits in the words' column rather than in a centred 120-wide place on the desktop. A
 //! card's context menu is the same item menu the library builds, hung from the card on a
-//! secondary press, except *Add to playlist…*, which is recorded in `add_to_playlist` for the
-//! dialog being ported by the item-page thread (see the field).
+//! secondary press, with *Add to playlist…* opening the page's dialog (see the field).
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use jellyfin::models::{BaseItemDto, BaseItemKind, ImageType, ItemField, ItemSortBy};
@@ -44,6 +42,7 @@ use crate::services::Services;
 use crate::task::{Task, Wake};
 use crate::theme::{Tokens, text as text_style};
 use crate::views::Page;
+use crate::views::dialogs::{AddToPlaylist, AddToPlaylistSlot};
 use crate::widgets::menu::MenuAction;
 use crate::widgets::popup::{Entry, MenuOptions, Opened};
 use crate::widgets::shelf;
@@ -168,13 +167,8 @@ pub struct PersonPage {
     scroll_offset: Rc<Cell<f32>>,
     scroll_max: Rc<Cell<f32>>,
     prev_scroll: Cell<PageScroll>,
-    /// *Add to playlist…* from a card's menu, while it's open: the item's id. TODO(dialogs):
-    /// `views/dialogs.rs` ports its *Add to playlist* dialog with the item page (in parallel);
-    /// this field is where the page will own it (the egui page held the dialog itself). Until
-    /// then the pick is recorded here and opens nothing, exactly as the library page stubs it.
-    /// TODO(dialogs): replace with the ported AddToPlaylist dialog when it lands. An
-    /// Arc<Mutex<..>> because the menu pick closure that fills it must be Send.
-    add_to_playlist: Arc<Mutex<Option<String>>>,
+    /// *Add to playlist…* from a card's menu, while it's open.
+    add_slot: AddToPlaylistSlot,
 }
 
 impl PersonPage {
@@ -198,7 +192,7 @@ impl PersonPage {
             scroll_offset: Rc::new(Cell::new(0.)),
             scroll_max: Rc::new(Cell::new(0.)),
             prev_scroll: Cell::new(PageScroll::default()),
-            add_to_playlist: Arc::new(Mutex::new(None)),
+            add_slot: std::sync::Arc::new(std::sync::Mutex::new(None)),
         }
     }
 
@@ -336,6 +330,43 @@ impl Page for PersonPage {
         self.cursor.hide();
     }
 
+    fn overlay_key(
+        &mut self,
+        press: &crate::keys::Press,
+        services: &mut Services,
+        _nav: &mut Vec<NavRequest>,
+        _tx: &mut Tx,
+    ) -> bool {
+        // The *Add to playlist* dialog's keys, before the page's bound scope.
+        if let Ok(mut guard) = self.add_slot.lock()
+            && let Some(dialog) = guard.as_mut()
+        {
+            let wake = self.wake.borrow().clone().unwrap_or_else(crate::task::noop_wake);
+            match press.key {
+                rune::Key::Escape => {
+                    if !dialog.busy() {
+                        *guard = None;
+                    }
+                }
+                rune::Key::Enter => {
+                    let index = dialog.highlighted();
+                    let client = services.session.client.clone();
+                    dialog.choose(index, client, &wake);
+                }
+                rune::Key::Up => dialog.move_highlight(-1),
+                rune::Key::Down => dialog.move_highlight(1),
+                rune::Key::Backspace => dialog.backspace(),
+                _ => {
+                    if let Some(c) = press.typed_char() {
+                        dialog.type_char(c);
+                    }
+                }
+            }
+            return true;
+        }
+        false
+    }
+
     fn page_scroll(&self) -> Option<PageScroll> {
         let current = PageScroll::note(self.prev_scroll.get(), self.scroll_offset.get(), self.scroll_max.get());
         self.prev_scroll.set(current);
@@ -352,7 +383,7 @@ impl Page for PersonPage {
         let size = s.layout_size(cx);
         let compact = layout::compact(size);
         self.compact.set(compact);
-        match &self.data {
+        let content = match &self.data {
             Load::Loading => col()
                 .key("person-loading")
                 .w_full()
@@ -378,7 +409,14 @@ impl Page for PersonPage {
                     ))
             }
             Load::Loaded(data) => self.show_page(data, compact, s, cx),
+        };
+        let mut root = el().key("person-root").w_full().h_full().child(content);
+        if let Ok(guard) = self.add_slot.lock()
+            && let Some(dialog) = guard.as_ref()
+        {
+            root = root.child(dialog.view(&self.add_slot, s, cx).absolute(0., 0.));
         }
+        root
     }
 
     fn poll(&mut self, services: &mut Services, _nav: &mut Vec<NavRequest>, tx: &mut Tx) -> bool {
@@ -423,6 +461,20 @@ impl Page for PersonPage {
             }
             changed = true;
         }
+        // The *Add to playlist* dialog's request.
+        {
+            let mut guard = match self.add_slot.lock() {
+                Ok(guard) => guard,
+                Err(_) => return changed,
+            };
+            if let Some(dialog) = guard.as_mut() {
+                let was_busy = dialog.busy() || dialog.has_loading();
+                if !dialog.poll(services) {
+                    *guard = None;
+                }
+                changed |= was_busy;
+            }
+        }
         changed
     }
 }
@@ -448,7 +500,7 @@ impl PersonPage {
                     POSTER_SCALE,
                     self.cursor.is_selected(works_section, index),
                     index,
-                    &self.add_to_playlist,
+                    &self.add_slot,
                     s,
                     cx,
                 )
@@ -660,7 +712,7 @@ fn poster_card(
     card_scale: f32,
     selected: bool,
     index: usize,
-    add_to_playlist: &Arc<Mutex<Option<String>>>,
+    add_slot: &AddToPlaylistSlot,
     s: &State,
     cx: &mut Cx<State>,
 ) -> El {
@@ -672,7 +724,7 @@ fn poster_card(
     let anchor = format!("person-work-{index}");
     let menu_item = item.clone();
     let menu_anchor = anchor.clone();
-    let menu_add = add_to_playlist.clone();
+    let menu_add = add_slot.clone();
     el().key(anchor)
         .focusable(false)
         .on_hover(move |st: &mut State| {
@@ -686,21 +738,14 @@ fn poster_card(
 }
 
 /// A card's context menu, hung from its anchor: built from the item menu's rules, and carried
-/// out by the services except *Add to playlist…*, which is handed back for the page to record
-/// (TODO(dialogs), see the page's `add_to_playlist` field).
-fn open_item_menu(
-    st: &mut State,
-    item: &BaseItemDto,
-    anchor_key: &str,
-    tokens: Tokens,
-    add_to_playlist: &Arc<Mutex<Option<String>>>,
-) {
+/// out by the services, with *Add to playlist…* opening the page's dialog (see the field).
+fn open_item_menu(st: &mut State, item: &BaseItemDto, anchor_key: &str, tokens: Tokens, add_slot: &AddToPlaylistSlot) {
     let queue = st.services().queueing();
     let Some((entries, actions)) = item_menu_entries(item, &st.services().downloads, queue, &tokens) else {
         return;
     };
     let pick_item = item.clone();
-    let pick_add = add_to_playlist.clone();
+    let pick_add = add_slot.clone();
     st.open_menu(
         anchor_key.to_owned(),
         entries,
@@ -713,14 +758,15 @@ fn open_item_menu(
             let Some(action) = actions.get(index).copied() else {
                 return;
             };
-            let add = matches!(action, MenuAction::AddToPlaylist);
-            if let Some((_, services, _)) = s.top_page_mut() {
-                // carry_out hands AddToPlaylist back for the page to open its dialog; the page
-                // records it in `add_to_playlist` until that dialog is ported (see the field).
+            if matches!(action, MenuAction::AddToPlaylist) {
+                let client = s.services().session.client.clone();
+                let wake = s.wake();
+                let dialog = AddToPlaylist::new(&pick_item, client, &wake);
+                if let Ok(mut slot) = pick_add.lock() {
+                    *slot = Some(dialog);
+                }
+            } else if let Some((_, services, _)) = s.top_page_mut() {
                 let _ = services.carry_out(action, &pick_item);
-            }
-            if add {
-                *pick_add.lock().expect("playlist placeholder") = Some(pick_item.id.clone());
             }
         },
     );

@@ -18,7 +18,7 @@ use crate::services::Services;
 use crate::task::{Task, Wake};
 use crate::toasts::Toast;
 use crate::widgets::button::State as ButtonState;
-use crate::widgets::{dialog, field, label, surface};
+use crate::widgets::{dialog, field, label, surface, toggle};
 
 /// A dialog's width.
 const WIDTH: f32 = 460.;
@@ -601,6 +601,461 @@ impl AddToPlaylist {
             move |_st: &mut State| {
                 if let Ok(mut guard) = scrim_slot.lock()
                     && !guard.as_ref().is_some_and(AddToPlaylist::busy)
+                {
+                    *guard = None;
+                }
+            },
+            s,
+            cx,
+        )
+    }
+}
+
+/// Where an open *Edit playlist* dialog lives: the item page keeps the slot in its shared
+/// state (next to its subtitle dialogs), so its buttons' press handlers — which have the app
+/// state, not the page — can reach it, and so the action dispatch that opens it needs no new
+/// plumbing through the page's other builders.
+pub type EditPlaylistSlot = Arc<Mutex<Option<EditPlaylist>>>;
+
+/// Where an open *Delete playlist* confirmation lives, as [`EditPlaylistSlot`].
+pub type DeletePlaylistSlot = Arc<Mutex<Option<DeletePlaylist>>>;
+
+/// The naming of a playlist request's failure: another user's playlist (which the server
+/// refuses a change to with a `404` or a `403`) in the dialog's words, anything else as the
+/// services word it.
+fn playlist_error(services: &mut Services, err: &jellyfin::Error) -> String {
+    match err {
+        jellyfin::Error::NotFound | jellyfin::Error::Forbidden => tr!("dialog-playlist-forbidden"),
+        err => services.handle_error(err),
+    }
+}
+
+/// The "Edit playlist" dialog: rename a playlist, and share it with everyone on the server or
+/// keep it to yourself. Down moves from the name to the sharing switch (Space, Left or Right
+/// flip it), Up goes back, and Enter saves only what changed.
+///
+/// As in [`AddToPlaylist`], the typed name is the dialog's own string drawn in a field-shaped
+/// box and the page's `overlay_key` feeds it the keys while the dialog is open: a page-owned
+/// dialog has no `TextEdit` of its own in the app state for a bound field to write to.
+pub struct EditPlaylist {
+    playlist_id: String,
+    /// The name the dialog opened with, to send it only if it changed.
+    name: String,
+    /// What's typed in the name field.
+    typed: String,
+    /// Shared with everyone on the server; read from the server when the dialog opens.
+    public: Load<bool>,
+    /// Which of the dialog's two controls the keyboard is on.
+    field: EditField,
+    busy: bool,
+    loading: Option<Task<jellyfin::Result<bool>>>,
+    /// The save request while it runs.
+    saving: Option<Task<jellyfin::Result<()>>>,
+}
+
+/// Which of the dialog's two controls the keyboard is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EditField {
+    Name,
+    Sharing,
+}
+
+impl EditPlaylist {
+    /// Opens the dialog on `playlist`: who can see it is fetched as it shows.
+    pub fn new(playlist: &BaseItemDto, client: jellyfin::Client, wake: &Wake) -> Self {
+        let playlist_id = playlist.id.clone();
+        let loading = Some(Task::spawn(wake, async move {
+            client.playlist_is_public(&playlist_id).await
+        }));
+        Self {
+            playlist_id: playlist.id.clone(),
+            name: playlist.name.clone(),
+            typed: playlist.name.clone(),
+            public: Load::Loading,
+            field: EditField::Name,
+            busy: false,
+            loading,
+            saving: None,
+        }
+    }
+
+    /// Whether the save request is running: the field, switch and buttons wait for it.
+    pub fn busy(&self) -> bool {
+        self.busy
+    }
+
+    /// Whether who can see the playlist is still being read.
+    pub fn has_loading(&self) -> bool {
+        self.loading.is_some()
+    }
+
+    /// Whether there's a name to save: something typed and nothing running.
+    fn ready(&self) -> bool {
+        !self.busy && !self.typed.trim().is_empty()
+    }
+
+    /// Saves only what changed; sharing stays as it is if it couldn't be read.
+    pub fn save(&mut self, client: jellyfin::Client, wake: &Wake) {
+        if !self.ready() {
+            return;
+        }
+        let typed = self.typed.trim().to_owned();
+        let name = (typed != self.name).then_some(typed);
+        let public = match &self.public {
+            Load::Loaded(public) => Some(*public),
+            _ => None,
+        };
+        self.busy = true;
+        let playlist_id = self.playlist_id.clone();
+        self.saving = Some(Task::spawn(wake, async move {
+            client.update_playlist(&playlist_id, name.as_deref(), public).await
+        }));
+    }
+
+    /// A key while the dialog is up, as the egui version read them itself: in the name, Down
+    /// (once sharing is known) goes to the switch and typing edits the name; on the switch, Up
+    /// goes back and Space, Left and Right flip it. Enter saves from either, as the modal did.
+    /// Esc is the page's to close on, as with [`AddToPlaylist`].
+    pub fn on_key(&mut self, press: &Press, client: jellyfin::Client, wake: &Wake) -> bool {
+        if self.busy {
+            return true;
+        }
+        match self.field {
+            EditField::Name => match &press.key {
+                Key::Enter => self.save(client, wake),
+                Key::Down if matches!(&self.public, Load::Loaded(_)) => {
+                    self.field = EditField::Sharing;
+                }
+                Key::Backspace => {
+                    self.typed.pop();
+                }
+                _ => {
+                    if let Some(c) = press.typed_char() {
+                        self.typed.push(c);
+                    }
+                }
+            },
+            EditField::Sharing => match &press.key {
+                Key::Enter => self.save(client, wake),
+                Key::Up => self.field = EditField::Name,
+                Key::Left => self.set_public(false),
+                Key::Right => self.set_public(true),
+                Key::Text(text) if text.as_str() == " " => self.flip_public(),
+                _ => {}
+            },
+        }
+        true
+    }
+
+    /// Sets sharing directly (Left and Right on the switch).
+    fn set_public(&mut self, public: bool) {
+        if let Load::Loaded(current) = &mut self.public {
+            *current = public;
+        }
+    }
+
+    /// Flips sharing (Space on the switch, or pressing it).
+    fn flip_public(&mut self) {
+        if let Load::Loaded(current) = &mut self.public {
+            *current = !*current;
+        }
+    }
+
+    /// Polls the sharing read and the save: `false` once the dialog should be dropped
+    /// (saved). A refusal is a toast and the dialog stays, so the name can be fixed.
+    pub fn poll(&mut self, services: &mut Services) -> bool {
+        if let Some(result) = self.loading.as_mut().and_then(Task::poll) {
+            self.loading = None;
+            self.public = match result {
+                Ok(public) => Load::Loaded(public),
+                Err(err) => Load::Failed(playlist_error(services, &err)),
+            };
+        }
+        if let Some(result) = self.saving.as_mut().and_then(Task::poll) {
+            self.saving = None;
+            self.busy = false;
+            match result {
+                Ok(()) => {
+                    // The playlist's page and library grid show the new name.
+                    services.user_data += 1;
+                    return false;
+                }
+                Err(err) => {
+                    let message = playlist_error(services, &err);
+                    services.toast(Toast::error(message));
+                }
+            }
+        }
+        true
+    }
+
+    /// Draws the dialog over the page. `slot` is where the dialog lives, for its field's,
+    /// switch's and buttons' presses and the scrim's to reach it.
+    pub fn view(&self, slot: &EditPlaylistSlot, s: &State, cx: &mut Cx<State>) -> El {
+        let tokens = s.tokens(cx);
+        let scale = s.text_scale(cx);
+        let busy = self.busy;
+        // The name field, drawn rather than bound, as [`AddToPlaylist`] draws its field: the
+        // typed name in a box like a field's, with the block cursor at its end while the
+        // keyboard is in it. A click into it takes the keyboard back from the switch.
+        let name_focused = !busy && self.field == EditField::Name;
+        let mut field_row = row()
+            .key("edit-playlist-field")
+            .w_full()
+            .center_y()
+            .fill(tokens.inset)
+            .border(
+                if name_focused { 2. } else { 1. },
+                if name_focused {
+                    tokens.brand
+                } else {
+                    tokens.surface_border
+                },
+            )
+            .radius(tokens.radius_control)
+            .py(9.)
+            .px(12.)
+            .child(
+                text(self.typed.clone())
+                    .key("edit-playlist-field-text")
+                    .font(text_style::style("base", scale))
+                    .color(tokens.ink),
+            );
+        if name_focused {
+            field_row = field_row.child(
+                text("\u{258d}".to_owned())
+                    .font(text_style::style("base", scale))
+                    .color(tokens.brand),
+            );
+        }
+        let field_slot = slot.clone();
+        field_row = field_row.on_press(move |_st: &mut State| {
+            if let Ok(mut guard) = field_slot.lock()
+                && let Some(dialog) = guard.as_mut()
+                && !dialog.busy
+            {
+                dialog.field = EditField::Name;
+            }
+        });
+        let mut contents = col()
+            .key("edit-playlist-contents")
+            .w_full()
+            .gap(0.0)
+            .child(field::label(&tr!("dialog-name"), &tokens, scale))
+            .child(field_row)
+            .child(el().key("edit-playlist-gap").h(surface::GAP_FIELD));
+        let sharing_el: El = match &self.public {
+            Load::Loading => label::muted(tr!("dialog-checking-sharing"), &tokens, scale),
+            Load::Failed(message) => label::muted(message.clone(), &tokens, scale),
+            Load::Loaded(on) => {
+                let on = *on;
+                let switch_slot = slot.clone();
+                let switch =
+                    toggle::switch(on, &tr!("dialog-sharing"), &tokens, scale).on_press(move |_st: &mut State| {
+                        if let Ok(mut guard) = switch_slot.lock()
+                            && let Some(dialog) = guard.as_mut()
+                            && !dialog.busy
+                        {
+                            dialog.field = EditField::Sharing;
+                            dialog.flip_public();
+                        }
+                    });
+                let ringed = !busy && self.field == EditField::Sharing;
+                let mut sharing_row = row()
+                    .key("edit-playlist-sharing")
+                    .w_full()
+                    .center_y()
+                    .gap(surface::GAP_ITEM)
+                    .child(
+                        text(tr!("dialog-sharing"))
+                            .font(text_style::style("base", scale))
+                            .color(tokens.ink)
+                            .grow(1.0)
+                            .shrink(),
+                    )
+                    .child(switch);
+                if ringed {
+                    sharing_row = sharing_row.border(2., tokens.brand).radius(tokens.radius_control);
+                }
+                sharing_row
+            }
+        };
+        contents = contents.child(sharing_el);
+        let state = if busy {
+            ButtonState::Loading
+        } else if self.typed.trim().is_empty() {
+            ButtonState::Disabled
+        } else {
+            ButtonState::Ready
+        };
+        let save_slot = slot.clone();
+        let main = dialog::main_button(&tr!("dialog-save"), state, &tokens, scale).on_press(move |st: &mut State| {
+            let client = st.services().session.client.clone();
+            let wake = st.wake();
+            if let Ok(mut guard) = save_slot.lock()
+                && let Some(dialog) = guard.as_mut()
+            {
+                dialog.save(client, &wake);
+            }
+        });
+        let cancel_slot = slot.clone();
+        let cancel = dialog::cancel_button(busy, &tokens, scale).on_press(move |_st: &mut State| {
+            if let Ok(mut guard) = cancel_slot.lock()
+                && !guard.as_ref().is_some_and(EditPlaylist::busy)
+            {
+                *guard = None;
+            }
+        });
+        contents = contents.child(dialog::buttons(vec![main, cancel]));
+        let scrim_slot = slot.clone();
+        dialog::dialog(
+            WIDTH,
+            &tr!("dialog-edit-playlist"),
+            None,
+            &tokens,
+            scale,
+            contents,
+            move |_st: &mut State| {
+                if let Ok(mut guard) = scrim_slot.lock()
+                    && !guard.as_ref().is_some_and(EditPlaylist::busy)
+                {
+                    *guard = None;
+                }
+            },
+            s,
+            cx,
+        )
+    }
+}
+
+/// The confirmation before deleting a playlist: its name, what deleting means, and *Delete* or
+/// *Cancel*.
+pub struct DeletePlaylist {
+    playlist_id: String,
+    name: String,
+    busy: bool,
+    /// The delete request while it runs.
+    deleting: Option<Task<jellyfin::Result<()>>>,
+    /// The delete went through: the page drops the dialog and goes back, the playlist being
+    /// gone. Read by the page's poll, which owns the nav.
+    deleted: bool,
+}
+
+impl DeletePlaylist {
+    /// Opens the confirmation on `playlist`.
+    pub fn new(playlist: &BaseItemDto) -> Self {
+        Self {
+            playlist_id: playlist.id.clone(),
+            name: playlist.name.clone(),
+            busy: false,
+            deleting: None,
+            deleted: false,
+        }
+    }
+
+    /// Whether the delete request is running: *Delete* and *Cancel* wait for it.
+    pub fn busy(&self) -> bool {
+        self.busy
+    }
+
+    /// Whether the playlist was deleted, for the page to go back on.
+    pub fn deleted(&self) -> bool {
+        self.deleted
+    }
+
+    /// Starts the delete request, unless one is already running.
+    pub fn delete(&mut self, client: jellyfin::Client, wake: &Wake) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        let playlist_id = self.playlist_id.clone();
+        self.deleting = Some(Task::spawn(wake, async move { client.delete_item(&playlist_id).await }));
+    }
+
+    /// A key while the confirmation is up: Enter is its *Delete*. Esc is the page's to close
+    /// on, as with [`AddToPlaylist`].
+    pub fn on_key(&mut self, press: &Press, client: jellyfin::Client, wake: &Wake) -> bool {
+        if press.key == Key::Enter && !self.busy {
+            self.delete(client, wake);
+        }
+        true
+    }
+
+    /// Polls the delete request: `false` once the dialog should be dropped (deleted, with
+    /// `deleted` set for the page to go back on). A refusal is a toast and the dialog stays.
+    pub fn poll(&mut self, services: &mut Services) -> bool {
+        if let Some(result) = self.deleting.as_mut().and_then(Task::poll) {
+            self.deleting = None;
+            self.busy = false;
+            match result {
+                Ok(()) => {
+                    services.toast(Toast::success(tr!("dialog-deleted", name = self.name.as_str())));
+                    services.user_data += 1;
+                    self.deleted = true;
+                    return false;
+                }
+                Err(jellyfin::Error::Forbidden) => {
+                    let message = tr!("dialog-delete-forbidden", name = self.name.as_str());
+                    services.toast(Toast::error(message));
+                }
+                Err(err) => {
+                    let message = services.handle_error(&err);
+                    services.toast(Toast::error(message));
+                }
+            }
+        }
+        true
+    }
+
+    /// Draws the confirmation over the page. `slot` is where it lives, for its buttons' presses
+    /// and the scrim's to reach it.
+    pub fn view(&self, slot: &DeletePlaylistSlot, s: &State, cx: &mut Cx<State>) -> El {
+        let tokens = s.tokens(cx);
+        let scale = s.text_scale(cx);
+        let busy = self.busy;
+        let state = if busy { ButtonState::Loading } else { ButtonState::Ready };
+        let delete_slot = slot.clone();
+        let main =
+            dialog::danger_button(&tr!("dialog-delete"), state, &tokens, scale).on_press(move |st: &mut State| {
+                let client = st.services().session.client.clone();
+                let wake = st.wake();
+                if let Ok(mut guard) = delete_slot.lock()
+                    && let Some(dialog) = guard.as_mut()
+                {
+                    dialog.delete(client, &wake);
+                }
+            });
+        let cancel_slot = slot.clone();
+        let cancel = dialog::cancel_button(busy, &tokens, scale).on_press(move |_st: &mut State| {
+            if let Ok(mut guard) = cancel_slot.lock()
+                && !guard.as_ref().is_some_and(DeletePlaylist::busy)
+            {
+                *guard = None;
+            }
+        });
+        let contents = col()
+            .key("delete-playlist-contents")
+            .w_full()
+            .gap(0.0)
+            .child(
+                text(tr!("dialog-delete-note"))
+                    .font(text_style::style("base", scale))
+                    .color(tokens.ink),
+            )
+            .child(dialog::buttons(vec![main, cancel]));
+        let title = tr!("dialog-delete-title", name = self.name.as_str());
+        let scrim_slot = slot.clone();
+        dialog::dialog(
+            WIDTH,
+            &title,
+            None,
+            &tokens,
+            scale,
+            contents,
+            move |_st: &mut State| {
+                if let Ok(mut guard) = scrim_slot.lock()
+                    && !guard.as_ref().is_some_and(DeletePlaylist::busy)
                 {
                     *guard = None;
                 }

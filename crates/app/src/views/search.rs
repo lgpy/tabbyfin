@@ -24,15 +24,13 @@
 //! a new search is a keystroke away.
 //!
 //! A card's context menu is the same item menu the library builds, hung from the card on a
-//! secondary press, except *Add to playlist…*, which is recorded in `add_to_playlist` for the
-//! dialog being ported by the item-page thread (see the field). Clearing the field to empty is
-//! noticed from the shell edit as the page draws (the shell only forwards non-empty terms), and
-//! a recent term run from the keyboard cursor cannot rewrite the shell edit (no `State` reaches
-//! `activate`); the next typed change resyncs it.
+//! secondary press, with *Add to playlist…* opening the page's dialog (see the field). Clearing
+//! the field to empty is noticed from the shell edit as the page draws (the shell only forwards
+//! non-empty terms), and a recent term run from the keyboard cursor cannot rewrite the shell
+//! edit (no `State` reaches `activate`); the next typed change resyncs it.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use jellyfin::ItemsQuery;
@@ -52,6 +50,7 @@ use crate::services::Services;
 use crate::task::{Deadline, Task, Wake};
 use crate::theme::{SPACE, Tokens};
 use crate::views::Page;
+use crate::views::dialogs::{AddToPlaylist, AddToPlaylistSlot};
 use crate::widgets::menu::MenuAction;
 use crate::widgets::popup::{Entry, MenuOptions, Opened};
 use crate::widgets::shelf;
@@ -179,13 +178,8 @@ pub struct SearchPage {
     /// The page's width from the last frame, which the groups' column counts come from: the
     /// keys use the layout the page last showed.
     width: Cell<f32>,
-    /// *Add to playlist…* from a card's menu, while it's open: the item's id. TODO(dialogs):
-    /// `views/dialogs.rs` ports its *Add to playlist* dialog with the item page (in parallel);
-    /// this field is where the page will own it (the egui page held the dialog itself). Until
-    /// then the pick is recorded here and opens nothing, exactly as the library page stubs it.
-    /// TODO(dialogs): replace with the ported AddToPlaylist dialog when it lands. An
-    /// Arc<Mutex<..>> because the menu pick closure that fills it must be Send.
-    add_to_playlist: Arc<Mutex<Option<String>>>,
+    /// *Add to playlist…* from a card's menu, while it's open.
+    add_slot: AddToPlaylistSlot,
     /// Laid out as Spotlight's page last frame (everything but a phone).
     spotlight: Cell<bool>,
     /// The kind pill chosen.
@@ -228,7 +222,7 @@ impl Default for SearchPage {
             results: Load::Loading,
             cursor: Cursor::default(),
             width: Cell::new(0.),
-            add_to_playlist: Arc::new(Mutex::new(None)),
+            add_slot: std::sync::Arc::new(std::sync::Mutex::new(None)),
             spotlight: Cell::new(true),
             kind: Kind::All,
             recent: Config::load().recent_searches,
@@ -543,6 +537,43 @@ impl Page for SearchPage {
         self.cursor.hide();
     }
 
+    fn overlay_key(
+        &mut self,
+        press: &crate::keys::Press,
+        services: &mut Services,
+        _nav: &mut Vec<NavRequest>,
+        _tx: &mut Tx,
+    ) -> bool {
+        // The *Add to playlist* dialog's keys, before the page's bound scope.
+        if let Ok(mut guard) = self.add_slot.lock()
+            && let Some(dialog) = guard.as_mut()
+        {
+            let wake = self.wake_now().unwrap_or_else(crate::task::noop_wake);
+            match press.key {
+                rune::Key::Escape => {
+                    if !dialog.busy() {
+                        *guard = None;
+                    }
+                }
+                rune::Key::Enter => {
+                    let index = dialog.highlighted();
+                    let client = services.session.client.clone();
+                    dialog.choose(index, client, &wake);
+                }
+                rune::Key::Up => dialog.move_highlight(-1),
+                rune::Key::Down => dialog.move_highlight(1),
+                rune::Key::Backspace => dialog.backspace(),
+                _ => {
+                    if let Some(c) = press.typed_char() {
+                        dialog.type_char(c);
+                    }
+                }
+            }
+            return true;
+        }
+        false
+    }
+
     fn page_scroll(&self) -> Option<PageScroll> {
         let current = PageScroll::note(self.prev_scroll.get(), self.scroll_offset.get(), self.scroll_max.get());
         self.prev_scroll.set(current);
@@ -631,56 +662,64 @@ impl Page for SearchPage {
         let tokens = s.tokens(cx);
         let scale = s.text_scale(cx);
         let animated = s.animations(cx);
-        if self.term.is_empty() {
-            return self.scroll_el(
+        let content = if self.term.is_empty() {
+            self.scroll_el(
                 match spotlight {
                     true => self.spotlight_empty(s, cx),
                     false => self.phone_empty(tokens, scale, animated, s, cx),
                 },
                 s,
                 cx,
-            );
-        }
-        match &self.results {
-            Load::Loading => col()
-                .key("search-loading")
-                .w_full()
-                .h_full()
-                .child(el().key("search-top-room").h(layout::bar_room(size) + FIELD_TOP))
-                .child(state::spinner(&tokens, scale, animated)),
-            Load::Failed(message) => {
-                let message = message.clone();
-                let retry = self.retry.clone();
-                col()
-                    .key("search-failed")
+            )
+        } else {
+            match &self.results {
+                Load::Loading => col()
+                    .key("search-loading")
                     .w_full()
                     .h_full()
                     .child(el().key("search-top-room").h(layout::bar_room(size) + FIELD_TOP))
-                    .child(state::error(
-                        &message,
-                        &tokens,
-                        scale,
-                        animated,
-                        move |_st: &mut State| {
-                            retry.set(true);
-                        },
-                    ))
+                    .child(state::spinner(&tokens, scale, animated)),
+                Load::Failed(message) => {
+                    let message = message.clone();
+                    let retry = self.retry.clone();
+                    col()
+                        .key("search-failed")
+                        .w_full()
+                        .h_full()
+                        .child(el().key("search-top-room").h(layout::bar_room(size) + FIELD_TOP))
+                        .child(state::error(
+                            &message,
+                            &tokens,
+                            scale,
+                            animated,
+                            move |_st: &mut State| {
+                                retry.set(true);
+                            },
+                        ))
+                }
+                Load::Loaded(found) if Kind::All.count(found) == 0 => col()
+                    .key("search-empty")
+                    .w_full()
+                    .h_full()
+                    .child(el().key("search-top-room").h(layout::bar_room(size) + FIELD_TOP))
+                    .child(state::empty(&tr!("search-no-results"), &tokens, scale, animated)),
+                Load::Loaded(_) => self.scroll_el(
+                    match spotlight {
+                        true => self.spotlight_results(tokens, scale, s, cx),
+                        false => self.phone_results(tokens, scale, s, cx),
+                    },
+                    s,
+                    cx,
+                ),
             }
-            Load::Loaded(found) if Kind::All.count(found) == 0 => col()
-                .key("search-empty")
-                .w_full()
-                .h_full()
-                .child(el().key("search-top-room").h(layout::bar_room(size) + FIELD_TOP))
-                .child(state::empty(&tr!("search-no-results"), &tokens, scale, animated)),
-            Load::Loaded(_) => self.scroll_el(
-                match spotlight {
-                    true => self.spotlight_results(tokens, scale, s, cx),
-                    false => self.phone_results(tokens, scale, s, cx),
-                },
-                s,
-                cx,
-            ),
+        };
+        let mut root = el().key("search-root").w_full().h_full().child(content);
+        if let Ok(guard) = self.add_slot.lock()
+            && let Some(dialog) = guard.as_ref()
+        {
+            root = root.child(dialog.view(&self.add_slot, s, cx).absolute(0., 0.));
         }
+        root
     }
 
     fn poll(&mut self, services: &mut Services, _nav: &mut Vec<NavRequest>, tx: &mut Tx) -> bool {
@@ -732,6 +771,20 @@ impl Page for SearchPage {
                 tx.scroll_into_view_in("search-scroll", self.reveal_key(position));
             }
             changed = true;
+        }
+        // The *Add to playlist* dialog's request.
+        {
+            let mut guard = match self.add_slot.lock() {
+                Ok(guard) => guard,
+                Err(_) => return changed,
+            };
+            if let Some(dialog) = guard.as_mut() {
+                let was_busy = dialog.busy() || dialog.has_loading();
+                if !dialog.poll(services) {
+                    *guard = None;
+                }
+                changed |= was_busy;
+            }
         }
         changed
     }
@@ -1200,7 +1253,7 @@ impl SearchPage {
             .child(inner);
         if item.kind != BaseItemKind::Person {
             let menu_item = item.clone();
-            let menu_add = self.add_to_playlist.clone();
+            let menu_add = self.add_slot.clone();
             let menu_tokens = *tokens;
             wrap = wrap.on_secondary_press(move |st: &mut State, _press: PointerPress, _tx: &mut Tx| {
                 open_item_menu(st, &menu_item, &anchor, menu_tokens, &menu_add);
@@ -1231,21 +1284,14 @@ fn person_of(item: &BaseItemDto) -> BaseItemPerson {
 }
 
 /// A card's context menu, hung from its anchor: built from the item menu's rules, and carried
-/// out by the services except *Add to playlist…*, which is handed back for the page to record
-/// (TODO(dialogs), see the page's `add_to_playlist` field).
-fn open_item_menu(
-    st: &mut State,
-    item: &BaseItemDto,
-    anchor_key: &str,
-    tokens: Tokens,
-    add_to_playlist: &Arc<Mutex<Option<String>>>,
-) {
+/// out by the services, with *Add to playlist…* opening the page's dialog (see the field).
+fn open_item_menu(st: &mut State, item: &BaseItemDto, anchor_key: &str, tokens: Tokens, add_slot: &AddToPlaylistSlot) {
     let queue = st.services().queueing();
     let Some((entries, actions)) = item_menu_entries(item, &st.services().downloads, queue, &tokens) else {
         return;
     };
     let pick_item = item.clone();
-    let pick_add = add_to_playlist.clone();
+    let pick_add = add_slot.clone();
     st.open_menu(
         anchor_key.to_owned(),
         entries,
@@ -1258,14 +1304,15 @@ fn open_item_menu(
             let Some(action) = actions.get(index).copied() else {
                 return;
             };
-            let add = matches!(action, MenuAction::AddToPlaylist);
-            if let Some((_, services, _)) = s.top_page_mut() {
-                // carry_out hands AddToPlaylist back for the page to open its dialog; the page
-                // records it in `add_to_playlist` until that dialog is ported (see the field).
+            if matches!(action, MenuAction::AddToPlaylist) {
+                let client = s.services().session.client.clone();
+                let wake = s.wake();
+                let dialog = AddToPlaylist::new(&pick_item, client, &wake);
+                if let Ok(mut slot) = pick_add.lock() {
+                    *slot = Some(dialog);
+                }
+            } else if let Some((_, services, _)) = s.top_page_mut() {
                 let _ = services.carry_out(action, &pick_item);
-            }
-            if add {
-                *pick_add.lock().expect("playlist placeholder") = Some(pick_item.id.clone());
             }
         },
     );

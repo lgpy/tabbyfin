@@ -66,6 +66,7 @@ use crate::services::Services;
 use crate::task::{Task, Wake};
 use crate::theme::{Tokens, text as text_style};
 use crate::views::Page;
+use crate::views::dialogs::{AddToPlaylist, AddToPlaylistSlot};
 use crate::views::value_filters::{self, ValueFilters};
 use crate::widgets::focus;
 use crate::widgets::menu::MenuAction;
@@ -403,12 +404,8 @@ pub struct LibraryPage {
     /// The library's year keys, offered after "Any year".
     years: Vec<String>,
     value_filters: ValueFilters,
-    /// *Add to playlist…* from a card's menu, while it's open: the item's id. TODO(dialogs):
-    /// `views/dialogs.rs` ports its *Add to playlist* dialog with the shell's dialogs; this
-    /// field is where the page will own it (the egui page held the dialog itself). Until then
-    /// the pick is recorded here and opens nothing.
-    // TODO(dialogs): replace with the ported AddToPlaylist dialog when it lands.
-    add_to_playlist: Option<String>,
+    /// *Add to playlist…* from a card's menu, while it's open.
+    add_slot: AddToPlaylistSlot,
 }
 
 impl LibraryPage {
@@ -541,7 +538,7 @@ impl LibraryPage {
             values,
             years,
             value_filters: ValueFilters::default(),
-            add_to_playlist: None,
+            add_slot: std::sync::Arc::new(std::sync::Mutex::new(None)),
         };
         this.apply_view();
         this
@@ -1685,7 +1682,7 @@ impl Page for LibraryPage {
         let animated = s.animations(cx);
 
         let mut page = col().key("library-page").w_full().h_full().gap(0.0);
-        if scrolls_header {
+        let mut root = if scrolls_header {
             let total = self.total.unwrap_or(0);
             let rows = total.div_ceil(columns);
             let top_room = layout::bar_room(size);
@@ -1812,7 +1809,13 @@ impl Page for LibraryPage {
                 }
                 Some(_) => page,
             }
+        };
+        if let Ok(guard) = self.add_slot.lock()
+            && let Some(dialog) = guard.as_ref()
+        {
+            root = root.child(dialog.view(&self.add_slot, s, cx).absolute(0., 0.));
         }
+        root
     }
 
     fn poll(&mut self, services: &mut Services, _nav: &mut Vec<NavRequest>, tx: &mut Tx) -> bool {
@@ -1884,6 +1887,20 @@ impl Page for LibraryPage {
             // The loading mascot animates by the wall clock: keep frames coming for it.
             tx.wake_after(ANIM_STEP);
         }
+        // The *Add to playlist* dialog's request.
+        {
+            let mut guard = match self.add_slot.lock() {
+                Ok(guard) => guard,
+                Err(_) => return changed,
+            };
+            if let Some(dialog) = guard.as_mut() {
+                let was_busy = dialog.busy() || dialog.has_loading();
+                if !dialog.poll(services) {
+                    *guard = None;
+                }
+                changed |= was_busy;
+            }
+        }
         changed
     }
 
@@ -1938,10 +1955,37 @@ impl Page for LibraryPage {
     fn overlay_key(
         &mut self,
         press: &Press,
-        _services: &mut Services,
+        services: &mut Services,
         _nav: &mut Vec<NavRequest>,
         _tx: &mut Tx,
     ) -> bool {
+        // The *Add to playlist* dialog's keys, before the popover's and the page's bound scope.
+        if let Ok(mut guard) = self.add_slot.lock()
+            && let Some(dialog) = guard.as_mut()
+        {
+            let wake = self.wake_now().unwrap_or_else(crate::task::noop_wake);
+            match press.key {
+                rune::Key::Escape => {
+                    if !dialog.busy() {
+                        *guard = None;
+                    }
+                }
+                rune::Key::Enter => {
+                    let index = dialog.highlighted();
+                    let client = services.session.client.clone();
+                    dialog.choose(index, client, &wake);
+                }
+                rune::Key::Up => dialog.move_highlight(-1),
+                rune::Key::Down => dialog.move_highlight(1),
+                rune::Key::Backspace => dialog.backspace(),
+                _ => {
+                    if let Some(c) = press.typed_char() {
+                        dialog.type_char(c);
+                    }
+                }
+            }
+            return true;
+        }
         if !self.value_filters.is_open() || self.value_filters.search_focused() {
             return false;
         }
@@ -2076,15 +2120,17 @@ impl State {
                 let Some(item) = s.library_item(&pick_id) else {
                     return;
                 };
-                let add = matches!(action, MenuAction::AddToPlaylist);
-                if let Some((_, services, _)) = s.top_page_mut() {
-                    // TODO(dialogs): carry_out hands AddToPlaylist back for the page to open
-                    // its dialog; the page records it in `add_to_playlist` until that dialog
-                    // is ported (see the field).
+                if matches!(action, MenuAction::AddToPlaylist) {
+                    let client = s.services().session.client.clone();
+                    let wake = s.wake();
+                    let dialog = AddToPlaylist::new(&item, client, &wake);
+                    if let Some(page) = s.library_mut()
+                        && let Ok(mut slot) = page.add_slot.lock()
+                    {
+                        *slot = Some(dialog);
+                    }
+                } else if let Some((_, services, _)) = s.top_page_mut() {
                     let _ = services.carry_out(action, &item);
-                }
-                if add && let Some(page) = s.library_mut() {
-                    page.add_to_playlist = Some(item.id.clone());
                 }
             },
         );

@@ -65,7 +65,9 @@ use crate::task::{Task, Wake};
 use crate::toasts::Toast;
 use crate::tracks;
 use crate::views::Page;
-use crate::views::dialogs::{AddToPlaylist, AddToPlaylistSlot};
+use crate::views::dialogs::{
+    AddToPlaylist, AddToPlaylistSlot, DeletePlaylist, DeletePlaylistSlot, EditPlaylist, EditPlaylistSlot,
+};
 use crate::views::item::header::DownloadLook;
 use crate::views::item::media_info::{MediaInfo, MediaInfoSlot};
 use crate::widgets::episode_card;
@@ -392,6 +394,12 @@ pub(super) struct Shared {
     /// More was asked for from the keyboard: queued for a menu the app state can open (a poll
     /// has none; see the module docs).
     pub more_requested: Option<Opened>,
+    /// The *Edit playlist* dialog's slot, while it's open: kept here, with the dialogs the
+    /// action dispatch opens, so opening it needs no new plumbing through the page's builders
+    /// (its press handlers reach it through the slot, as *Add to playlist*'s do).
+    pub edit_playlist_slot: EditPlaylistSlot,
+    /// The *Delete playlist* confirmation's slot, while it's open.
+    pub delete_playlist_slot: DeletePlaylistSlot,
 }
 
 impl Default for Shared {
@@ -407,6 +415,8 @@ impl Default for Shared {
             subtitle_search: None,
             subtitle_sync: None,
             more_requested: None,
+            edit_playlist_slot: Arc::new(Mutex::new(None)),
+            delete_playlist_slot: Arc::new(Mutex::new(None)),
         }
     }
 }
@@ -495,6 +505,16 @@ impl ItemPage {
     /// still completes; the page's poll finds the result).
     fn page_wake(&self) -> Wake {
         self.wake.borrow().clone().unwrap_or_else(crate::task::noop_wake)
+    }
+
+    /// The *Edit playlist* dialog's slot, from the shared state.
+    fn edit_slot(&self) -> EditPlaylistSlot {
+        lock_shared(&self.shared).edit_playlist_slot.clone()
+    }
+
+    /// The *Delete playlist* dialog's slot, from the shared state.
+    fn delete_slot(&self) -> DeletePlaylistSlot {
+        lock_shared(&self.shared).delete_playlist_slot.clone()
     }
 
     /// Fetches the item again. What's on screen stays up until the new data arrives; a load
@@ -1383,9 +1403,11 @@ pub(super) fn run_action(
                 services, wake, &item, None,
             ));
         }
-        ItemAction::EditPlaylist | ItemAction::DeletePlaylist => {
-            // Their dialogs were scoped out of the item port: the actions stay offered, as
-            // the old page offered them, until they land.
+        ItemAction::EditPlaylist => {
+            open_edit_dialog_services(services, wake, shared, &item);
+        }
+        ItemAction::DeletePlaylist => {
+            open_delete_dialog_services(shared, &item);
         }
         ItemAction::MediaInfo => {
             if let Some(source) = spotlight::selected_source(&item, version).cloned()
@@ -1404,6 +1426,30 @@ fn open_add_dialog_services(services: &Services, wake: &Wake, slot: &AddToPlayli
     let dialog = AddToPlaylist::new(item, services.session.client.clone(), wake);
     if let Ok(mut guard) = slot.lock() {
         *guard = Some(dialog);
+    }
+}
+
+/// Opens the *Edit playlist* dialog on `item`, from a context with the services. Its slot
+/// lives in the shared state, so the dispatch needs no new plumbing.
+fn open_edit_dialog_services(services: &Services, wake: &Wake, shared: &SharedRef, item: &BaseItemDto) {
+    let slot = {
+        let guard = lock_shared(shared);
+        guard.edit_playlist_slot.clone()
+    };
+    let dialog = EditPlaylist::new(item, services.session.client.clone(), wake);
+    if let Ok(mut guard) = slot.lock() {
+        *guard = Some(dialog);
+    }
+}
+
+/// Opens the *Delete playlist* confirmation on `item`.
+fn open_delete_dialog_services(shared: &SharedRef, item: &BaseItemDto) {
+    let slot = {
+        let guard = lock_shared(shared);
+        guard.delete_playlist_slot.clone()
+    };
+    if let Ok(mut guard) = slot.lock() {
+        *guard = Some(DeletePlaylist::new(item));
     }
 }
 
@@ -1604,9 +1650,11 @@ impl Page for ItemPage {
     }
 
     fn text_focused(&self) -> bool {
-        // While the *Add to playlist* dialog is up it has the keyboard (its keys are read in
+        // While a playlist dialog is up it has the keyboard (its keys are read in
         // overlay_key): the page's bound scope stands aside behind it.
         self.add_slot.lock().map(|guard| guard.is_some()).unwrap_or(false)
+            || self.edit_slot().lock().map(|guard| guard.is_some()).unwrap_or(false)
+            || self.delete_slot().lock().map(|guard| guard.is_some()).unwrap_or(false)
     }
 
     fn overlay_key(
@@ -1650,6 +1698,42 @@ impl Page for ItemPage {
                     if let Some(c) = press.typed_char() {
                         dialog.type_char(c);
                     }
+                }
+            }
+            return true;
+        }
+        // The *Edit playlist* dialog's keys, before the page's bound scope.
+        if let Ok(mut guard) = self.edit_slot().lock()
+            && let Some(dialog) = guard.as_mut()
+        {
+            match press.key {
+                rune::Key::Escape => {
+                    if !dialog.busy() {
+                        *guard = None;
+                    }
+                }
+                _ => {
+                    let client = services.session.client.clone();
+                    let wake = self.page_wake();
+                    dialog.on_key(press, client, &wake);
+                }
+            }
+            return true;
+        }
+        // The *Delete playlist* confirmation's keys: Enter deletes, Esc closes.
+        if let Ok(mut guard) = self.delete_slot().lock()
+            && let Some(dialog) = guard.as_mut()
+        {
+            match press.key {
+                rune::Key::Escape => {
+                    if !dialog.busy() {
+                        *guard = None;
+                    }
+                }
+                _ => {
+                    let client = services.session.client.clone();
+                    let wake = self.page_wake();
+                    dialog.on_key(press, client, &wake);
                 }
             }
             return true;
@@ -1736,6 +1820,18 @@ impl Page for ItemPage {
         {
             root = root.child(dialog.view(&self.add_slot, s, cx).absolute(0., 0.));
         }
+        let edit_slot = self.edit_slot();
+        if let Ok(guard) = edit_slot.lock()
+            && let Some(dialog) = guard.as_ref()
+        {
+            root = root.child(dialog.view(&edit_slot, s, cx).absolute(0., 0.));
+        }
+        let delete_slot = self.delete_slot();
+        if let Ok(guard) = delete_slot.lock()
+            && let Some(dialog) = guard.as_ref()
+        {
+            root = root.child(dialog.view(&delete_slot, s, cx).absolute(0., 0.));
+        }
         if let Ok(guard) = self.media_slot.lock()
             && let Some(info) = guard.as_ref()
         {
@@ -1753,7 +1849,7 @@ impl Page for ItemPage {
         root
     }
 
-    fn poll(&mut self, services: &mut Services, _nav: &mut Vec<NavRequest>, tx: &mut Tx) -> bool {
+    fn poll(&mut self, services: &mut Services, nav: &mut Vec<NavRequest>, tx: &mut Tx) -> bool {
         let mut changed = false;
         if self.retry.take() {
             {
@@ -1925,6 +2021,40 @@ impl Page for ItemPage {
                 let was_busy = dialog.busy() || dialog.has_loading();
                 if !dialog.poll(services) {
                     *guard = None;
+                }
+                changed |= was_busy;
+            }
+        }
+        {
+            let slot = self.edit_slot();
+            let mut guard = match slot.lock() {
+                Ok(guard) => guard,
+                Err(_) => return changed,
+            };
+            if let Some(dialog) = guard.as_mut() {
+                let was_busy = dialog.busy() || dialog.has_loading();
+                if !dialog.poll(services) {
+                    *guard = None;
+                }
+                changed |= was_busy;
+            }
+        }
+        {
+            let slot = self.delete_slot();
+            let mut guard = match slot.lock() {
+                Ok(guard) => guard,
+                Err(_) => return changed,
+            };
+            if let Some(dialog) = guard.as_mut() {
+                let was_busy = dialog.busy();
+                let keep_open = dialog.poll(services);
+                let deleted = dialog.deleted();
+                if !keep_open {
+                    *guard = None;
+                }
+                if deleted {
+                    // Back to the page before the playlist's, which is gone.
+                    nav.push(NavRequest::Back);
                 }
                 changed |= was_busy;
             }
