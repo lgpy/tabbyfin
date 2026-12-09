@@ -3690,7 +3690,7 @@ fn menu_icon_row(icon: &str, label: &str, scale: f32, on_press: impl Fn(&mut Sta
                 .key("player-menu-icon-label")
                 .grow(1.0)
                 .shrink()
-                .truncate_fade()
+                .truncate()
                 .font(text_style::style("sm", scale))
                 .color(over_video::MENU_INK),
         )
@@ -3736,7 +3736,7 @@ fn second_subtitle_el(menu: &SettingsMenu, _tokens: &Tokens, scale: f32) -> El {
                 .key("player-second-subtitle-label")
                 .grow(1.0)
                 .shrink()
-                .truncate_fade()
+                .truncate()
                 .font(text_style::style("sm", scale))
                 .color(over_video::MENU_INK),
         )

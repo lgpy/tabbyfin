@@ -590,14 +590,21 @@ impl<'a> Hero<'a> {
         if let Some(request0) = self.item.image(ImageType::Logo) {
             // Twice the width it is drawn at most, so it stays sharp on a high-DPI screen.
             let request = request0.fill_width(2 * max_w as u32);
-            let texture = s.services().images.borrow_mut().get(&request);
+            // A pale logo on the light veil is unreadable: the name as words instead
+            // (the egui hero tinted white logos to ink; Rune has no fitted-image tint yet).
+            let white_logo = !tokens.dark && s.services().images.borrow().is_white_logo(&request) == Some(true);
+            let texture = if white_logo {
+                None
+            } else {
+                s.services().images.borrow_mut().get(&request)
+            };
             if let Some(texture) = texture {
                 let (pw, ph) = texture.pixels().size();
                 let ratio = (pw as f32 / ph.max(1) as f32).max(0.05);
                 let height = max_h.min(max_w / ratio);
                 let el = el()
                     .key("hero-logo")
-                    .size(max_w, max_h)
+                    .size(height * ratio, height)
                     .pixels_fit(texture.pixels(), SurfaceFit::Fit);
                 return (el, height);
             }
@@ -908,7 +915,7 @@ fn turn_bars<F>(
     shown: usize,
     through: Option<f32>,
     ringed: Option<usize>,
-    phone: bool,
+    _phone: bool,
     tokens: &Tokens,
     on_show: F,
 ) -> El
@@ -931,7 +938,7 @@ where
                 BAR_H,
             ))
         } else {
-            let fill = if phone && !tokens.dark {
+            let fill = if !tokens.dark {
                 tokens.ink_muted.alpha(0.5)
             } else {
                 Color {

@@ -121,7 +121,6 @@ const SHELF_GAP: f32 = 32.;
 /// The shell's top bar height, which the page's window height has already spent (the bar
 /// is in the flow here, unlike the egui version's floating one, so no room is kept for it
 /// inside the page).
-const SHELL_BAR_H: f32 = 56.;
 /// The mascot's glow on the loading, empty and failed states.
 const GLOW_RADIUS: f32 = 200.;
 const GLOW_DROP: f32 = 18.;
@@ -640,6 +639,9 @@ pub struct HomePage {
     /// *Retry* was pressed on the failed state; the next poll reloads. Shared the same
     /// way, for its handler.
     retry: Rc<Cell<bool>>,
+    /// The shelf card under the pointer, for its play disc (shown only there, as egui
+    /// drew it). Shared with the cards' hover handlers.
+    hovered_card: Rc<Cell<Option<(usize, usize)>>>,
     /// The wake the load task needs, stashed from the first view (see the module docs).
     wake: RefCell<Option<Wake>>,
     /// *Add to playlist…* from a card's menu, while it's open.
@@ -656,6 +658,7 @@ impl Default for HomePage {
             spotlight: Cell::new(true),
             hero: Rc::new(RefCell::new(HeroTurn::default())),
             retry: Rc::new(Cell::new(false)),
+            hovered_card: Rc::new(Cell::new(None)),
             wake: RefCell::new(None),
             add_slot: std::sync::Arc::new(std::sync::Mutex::new(None)),
         }
@@ -797,7 +800,7 @@ impl HomePage {
         let size_class = s.layout_size(cx);
         let heroes = hero_items(data);
         let hero_section = !heroes.is_empty();
-        let size = HeroSize::for_window(win_h - SHELL_BAR_H);
+        let size = HeroSize::for_window(win_h);
         let mut content = col()
             .key("home-page")
             .w_full()
@@ -968,29 +971,36 @@ impl HomePage {
             [only] => self.shelf_el(only, section, 0, win_w, spotlight, size_class, s, cx),
             [left, right] => {
                 let left_w = ((win_w - SPLIT_GUTTER) / 2.).max(0.);
+                // Each shelf insets by its own padding, so the row gap is the gutter less
+                // that: the right shelf's title lands SPLIT_GUTTER past the left shelf's
+                // edge, as the egui page laid it out.
+                let padding = if layout::compact(size_class) {
+                    layout::side(size_class)
+                } else if spotlight {
+                    SPOTLIGHT_PADDING
+                } else {
+                    shelf::PADDING
+                };
+                let gap = (SPLIT_GUTTER - padding).max(0.);
                 row()
                     .key(format!("home-band-{section}"))
                     .w_full()
-                    .gap(SPLIT_GUTTER)
+                    .gap(gap)
                     .child(
                         el().key("home-band-left")
                             .w(left_w)
                             .child(self.shelf_el(left, section, 0, left_w, spotlight, size_class, s, cx)),
                     )
-                    .child(
-                        el().key("home-band-right")
-                            .w(win_w - left_w - SPLIT_GUTTER)
-                            .child(self.shelf_el(
-                                right,
-                                section,
-                                left.items.len(),
-                                win_w - left_w - SPLIT_GUTTER,
-                                spotlight,
-                                size_class,
-                                s,
-                                cx,
-                            )),
-                    )
+                    .child(el().key("home-band-right").w(win_w - left_w - gap).child(self.shelf_el(
+                        right,
+                        section,
+                        left.items.len(),
+                        win_w - left_w - gap,
+                        spotlight,
+                        size_class,
+                        s,
+                        cx,
+                    )))
             }
             shelves => {
                 let mut col_el = col().key(format!("home-band-{section}")).w_full();
@@ -1038,6 +1048,7 @@ impl HomePage {
                     self.cursor.is_selected(section, global),
                     section,
                     global,
+                    &self.hovered_card,
                     s,
                     cx,
                 )
@@ -1091,6 +1102,7 @@ fn card_el(
     selected: bool,
     section: usize,
     index: usize,
+    hovered_card: &Rc<Cell<Option<(usize, usize)>>>,
     s: &State,
     cx: &mut Cx<State>,
 ) -> El {
@@ -1122,6 +1134,16 @@ fn card_el(
         .on_hover(move |st: &mut State| {
             st.services_mut().prefetch.hover(hover_route.clone());
         })
+        .on_hover_change({
+            let hovered_cell = hovered_card.clone();
+            move |_st: &mut State, is_hovered: bool, _tx: &mut Tx| {
+                if is_hovered {
+                    hovered_cell.set(Some((section, index)));
+                } else if hovered_cell.get() == Some((section, index)) {
+                    hovered_cell.set(None);
+                }
+            }
+        })
         .on_press(move |st: &mut State| st.nav.push(NavRequest::Push(press_route.clone())))
         .on_secondary_press({
             let menu_item = item.clone();
@@ -1129,7 +1151,10 @@ fn card_el(
             move |st: &mut State, _press, _tx| open_card_menu(st, menu_item.clone(), anchor.clone())
         })
         .child(inner);
-    if let Some(action) = play_action(item) {
+    // The disc shows under the pointer only, as egui drew it.
+    if hovered_card.get() == Some((section, index))
+        && let Some(action) = play_action(item)
+    {
         // The play disc in the picture's middle, as card.rs draws it: a brand disc under
         // the pointer's press, aimed by the same geometry.
         let d = (card_w.min(card_h) * PLAY_RATIO).clamp(32., 56.);

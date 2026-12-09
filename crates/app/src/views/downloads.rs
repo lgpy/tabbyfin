@@ -663,14 +663,14 @@ fn spotlight_row(
                 .child(
                     text(title)
                         .w_full()
-                        .truncate_fade()
+                        .truncate()
                         .font(text_style::style("base", scale))
                         .color(tokens.ink),
                 )
                 .child(
                     text(detail)
                         .w_full()
-                        .truncate_fade()
+                        .truncate()
                         .font(text_style::style("sm", scale))
                         .color(if failed { tokens.danger } else { tokens.ink_muted }),
                 ),
@@ -788,14 +788,14 @@ fn phone_row(
                 .child(
                     text(title)
                         .w_full()
-                        .truncate_fade()
+                        .truncate()
                         .font(text_style::style("base", scale))
                         .color(tokens.ink),
                 )
                 .child(
                     text(quality_and_size(&item, state))
                         .w_full()
-                        .truncate_fade()
+                        .truncate()
                         .font(text_style::style("sm", scale))
                         .color(tokens.ink_muted),
                 )

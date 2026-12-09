@@ -150,7 +150,7 @@ where
             .key("episode-title")
             .grow(1.0)
             .shrink()
-            .truncate_fade()
+            .truncate()
             .font(text_style::style("base", scale))
             .color(tokens.ink),
     );

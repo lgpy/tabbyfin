@@ -117,7 +117,7 @@ fn item_card(
             text(title)
                 .key("card-title")
                 .w_full()
-                .truncate_fade()
+                .truncate()
                 .font(text_style::style("sm", scale))
                 .color(tokens.ink),
         )
@@ -125,7 +125,7 @@ fn item_card(
             text(subtitle)
                 .key("card-subtitle")
                 .w_full()
-                .truncate_fade()
+                .truncate()
                 .font(text_style::style("xs", scale))
                 .color(tokens.ink_muted),
         )
@@ -160,7 +160,7 @@ pub fn chapter(
             text(name)
                 .key("card-title")
                 .w_full()
-                .truncate_fade()
+                .truncate()
                 .font(text_style::style("sm", scale))
                 .color(tokens.ink),
         )
@@ -168,7 +168,7 @@ pub fn chapter(
             text(timestamp(chapter.start_position_ticks.into()))
                 .key("card-subtitle")
                 .w_full()
-                .truncate_fade()
+                .truncate()
                 .font(text_style::style("xs", scale))
                 .color(tokens.ink_muted),
         );
@@ -223,14 +223,14 @@ pub fn chapter_without_image(index: usize, chapter: &ChapterInfo, selected: bool
                 .child(
                     text(name)
                         .w_full()
-                        .truncate_fade()
+                        .truncate()
                         .font(text_style::style("sm", scale))
                         .color(tokens.ink),
                 )
                 .child(
                     text(timestamp(chapter.start_position_ticks.into()))
                         .w_full()
-                        .truncate_fade()
+                        .truncate()
                         .font(text_style::style("xs", scale))
                         .color(tokens.ink_muted),
                 ),
@@ -329,14 +329,14 @@ fn person_round_in(
             .child(
                 text(person.name.clone())
                     .w_full()
-                    .truncate_fade()
+                    .truncate()
                     .font(text_style::style("sm", scale))
                     .color(tokens.ink),
             )
             .child(
                 text(detail)
                     .w_full()
-                    .truncate_fade()
+                    .truncate()
                     .font(text_style::style("xs", scale))
                     .color(tokens.ink_muted),
             ),

@@ -283,7 +283,7 @@ impl<'a> ListRow<'a> {
                 .key("list-row-title")
                 .grow(1.0)
                 .shrink()
-                .truncate_fade()
+                .truncate()
                 .font(text_style::style(font, scale))
                 .color(tokens.ink),
         );

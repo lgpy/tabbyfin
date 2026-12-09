@@ -140,7 +140,7 @@ where
                 text(season.name.clone())
                     .key("season-name")
                     .w_full()
-                    .truncate_fade()
+                    .truncate()
                     .font(text_style::style("xs", scale))
                     .color(name_colour),
             );
@@ -156,7 +156,7 @@ where
         text(facts.name.to_owned())
             .key("season-facts-name")
             .w_full()
-            .truncate_fade()
+            .truncate()
             .font(text_style::style("2xl", scale))
             .color(tokens.ink),
     );

@@ -113,7 +113,7 @@ fn track_row(
             .key("track-row-label")
             .grow(1.0)
             .shrink()
-            .truncate_fade()
+            .truncate()
             .font(text_style::style("sm", scale))
             .color(tokens.ink),
     );

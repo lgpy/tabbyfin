@@ -2536,7 +2536,7 @@ impl Shell {
                                     text(name.clone())
                                         .font(text_style::style("sm", scale))
                                         .color(t.brand_foreground)
-                                        .truncate_fade(),
+                                        .truncate(),
                                 ),
                         );
                     } else {
@@ -2733,7 +2733,7 @@ impl Shell {
                                 .key("queue-name")
                                 .grow(1.0)
                                 .shrink()
-                                .truncate_fade()
+                                .truncate()
                                 .font(text_style::style("base", scale))
                                 .color(t.ink),
                         );
@@ -2977,7 +2977,7 @@ impl Shell {
                     text(title)
                         .font(text_style::style("base", scale))
                         .color(t.ink)
-                        .truncate_fade(),
+                        .truncate(),
                 )
                 .child(
                     text(tr!("cast-bar-on", device = device_name.as_str()))
@@ -3143,7 +3143,7 @@ impl Shell {
                             .key("cast-device-name")
                             .grow(1.0)
                             .shrink()
-                            .truncate_fade()
+                            .truncate()
                             .font(text_style::style("base", scale))
                             .color(t.ink),
                     )
@@ -3273,12 +3273,7 @@ impl Shell {
                 .grow(1.0)
                 .shrink()
                 .gap(2.)
-                .child(
-                    text(title)
-                        .font(text_style::style("sm", scale))
-                        .color(t.ink)
-                        .truncate_fade(),
-                )
+                .child(text(title).font(text_style::style("sm", scale)).color(t.ink).truncate())
                 .child(
                     row()
                         .key("now-casting-place")
@@ -3289,7 +3284,7 @@ impl Shell {
                             text(place)
                                 .font(text_style::style("xs", scale))
                                 .color(t.ink_muted)
-                                .truncate_fade(),
+                                .truncate(),
                         ),
                 ),
         );

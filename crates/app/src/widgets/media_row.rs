@@ -202,7 +202,7 @@ impl<'a> MediaRow<'a> {
         let mut words = col().key("media-row-words").grow(1.0).shrink().gap(LINE_GAP).child(
             text(self.heading.to_owned())
                 .w_full()
-                .truncate_fade()
+                .truncate()
                 .font(text_style::style("base", scale))
                 .color(tokens.ink),
         );
@@ -210,7 +210,7 @@ impl<'a> MediaRow<'a> {
             words = words.child(
                 text(self.detail.to_owned())
                     .w_full()
-                    .truncate_fade()
+                    .truncate()
                     .font(text_style::style("sm", scale))
                     .color(tokens.ink_muted),
             );
@@ -286,7 +286,7 @@ impl<'a> MediaRow<'a> {
             words = words.child(
                 text(self.detail.to_owned())
                     .w_full()
-                    .truncate_fade()
+                    .truncate()
                     .font(text_style::style("sm", scale))
                     .color(tokens.ink_muted),
             );
@@ -406,7 +406,7 @@ where
     let mut words = col().key("entry-words").grow(1.0).shrink().gap(DETAIL_GAP).child(
         text(item.name.clone())
             .w_full()
-            .truncate_fade()
+            .truncate()
             .font(text_style::style("base", scale))
             .color(tokens.ink),
     );
@@ -414,7 +414,7 @@ where
         words = words.child(
             text(detail.to_owned())
                 .w_full()
-                .truncate_fade()
+                .truncate()
                 .font(text_style::style("xs", scale))
                 .color(tokens.ink_muted),
         );
@@ -547,14 +547,14 @@ where
                 .child(
                     text(item.name.clone())
                         .w_full()
-                        .truncate_fade()
+                        .truncate()
                         .font(text_style::style("base", scale))
                         .color(tokens.ink),
                 )
                 .child(
                     text(line.to_owned())
                         .w_full()
-                        .truncate_fade()
+                        .truncate()
                         .font(text_style::style("sm", scale))
                         .color(tokens.ink_muted),
                 ),
@@ -641,14 +641,14 @@ where
                 .child(
                     text(name.to_owned())
                         .w_full()
-                        .truncate_fade()
+                        .truncate()
                         .font(text_style::style("base", scale))
                         .color(name_color),
                 )
                 .child(
                     text(start.to_owned())
                         .w_full()
-                        .truncate_fade()
+                        .truncate()
                         .font(text_style::style("sm", scale))
                         .color(colours.ink_muted),
                 ),

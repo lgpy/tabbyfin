@@ -424,7 +424,7 @@ impl PlayerPage {
                         .key("phone-version-name")
                         .grow(1.0)
                         .shrink()
-                        .truncate_fade()
+                        .truncate()
                         .font(text_style::style("sm", scale))
                         .color(if current { over_video::BRAND } else { tokens.ink }),
                 );

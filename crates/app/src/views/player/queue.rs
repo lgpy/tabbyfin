@@ -423,7 +423,7 @@ fn playing_row(name: String, tokens: &Tokens, scale: f32) -> El {
                 .key("queue-playing-name")
                 .grow(1.0)
                 .shrink()
-                .truncate_fade()
+                .truncate()
                 .font(text_style::style("sm", scale))
                 .color(tokens.ink),
         )
@@ -457,7 +457,7 @@ fn queued_row(
                 .key("queue-row-name")
                 .grow(1.0)
                 .shrink()
-                .truncate_fade()
+                .truncate()
                 .font(text_style::style("sm", scale))
                 .color(tokens.ink),
         );

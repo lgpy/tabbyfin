@@ -244,7 +244,7 @@ pub(super) fn summary(data: &ItemData, overview_open: bool, shared: &SharedRef, 
             .child(
                 text(tagline.clone())
                     .w_full()
-                    .truncate_fade()
+                    .truncate()
                     .font(text_style::style("base", scale))
                     .color(tokens.ink_muted),
             )
@@ -463,7 +463,7 @@ fn season_shelf(
                 .child(
                     text(season.name.clone())
                         .w_full()
-                        .truncate_fade()
+                        .truncate()
                         .font(text_style::style("xs", scale))
                         .color(colour),
                 ),
@@ -737,7 +737,7 @@ fn sheet_row(
                 .key("more-sheet-label")
                 .grow(1.0)
                 .shrink()
-                .truncate_fade()
+                .truncate()
                 .font(text_style::style("base", scale))
                 .color(label_colour),
         );
