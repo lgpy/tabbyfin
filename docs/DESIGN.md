@@ -1,6 +1,6 @@
 # The cozy look
 
-How Tabbyfin looks: its principles, palette, type and shapes, the shared components every screen is built from, and the layout of the main screens. The app now draws with [Rune](https://github.com/anomalyco/rune); the tokens, sizes and layout below are unchanged by the port, and the widget names are the Rune widgets in `crates/app/src/widgets/` (their signatures differ from the egui era). Colours are `theme::Tokens`, one set per theme, read directly by our own widgets. When a screen settles something new, add it here.
+How Tabbyfin looks: its principles, palette, type and shapes, the shared components every screen is built from, and the layout of the main screens. The app now draws with [Rune](https://github.com/anomalyco/rune); the tokens, sizes and layout below are unchanged by the port, and the widget names are the Rune widgets in `crates/app/src/widgets/` (their signatures differ from the egui era). Generic controls are [rune-kit](https://github.com/anomalyco/rune/tree/dev/crates/rune-kit) components behind those widget APIs, styled by `widgets/kit.rs` from the same `theme::Tokens` below; the Jellyfin-shaped pieces are drawn by hand. When a screen settles something new, add it here.
 
 ## Principles
 
