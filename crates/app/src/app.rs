@@ -154,6 +154,9 @@ pub struct State {
     pub nav: Vec<NavRequest>,
     /// The popup menu currently open, if any (widgets::popup): one at a time, app-wide.
     pub(crate) overlay_menu: Option<crate::widgets::popup::MenuState>,
+    /// rune-kit overlays (selects, menus, dialogs) mounted by this frame's views; drained
+    /// into the kit root at the end of `view` (see `widgets::kit`).
+    kit_layer: std::cell::RefCell<Vec<rune::El>>,
     toasts: Toasts,
     /// A toast button's press, carried out at the next poll.
     pending_toast_action: Option<ToastAction>,
@@ -209,6 +212,7 @@ impl State {
             parked: None,
             nav: Vec::new(),
             overlay_menu: None,
+            kit_layer: std::cell::RefCell::new(Vec::new()),
             toasts: Toasts::default(),
             pending_toast_action: None,
             zoom: theme::zoom(&config),
@@ -257,6 +261,11 @@ impl State {
 
     /// The signed-in session's services. Panics on any other screen: views that need them
     /// only draw while signed in.
+    /// The kit overlay layer this frame's views mount into (see the field).
+    pub(crate) fn kit_layer(&self) -> std::cell::RefMut<'_, Vec<rune::El>> {
+        self.kit_layer.borrow_mut()
+    }
+
     /// The config as last loaded.
     pub(crate) fn config(&self) -> &Config {
         &self.config
@@ -1257,13 +1266,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .absolute((win_w - 340.0 * scale - 16.0).max(0.0), 0.0)
         .h_full()
         .child(toasts);
-    el().key("root")
+    let body = el()
+        .key("root")
         .w_full()
         .h_full()
         .gradient(tokens.backdrop_top, tokens.backdrop_bottom)
         .child(content)
         .child(toast_layer)
-        .child(menu_layer)
+        .child(menu_layer);
+    rune_kit::root(body, std::mem::take(&mut *s.kit_layer.borrow_mut()))
 }
 
 /// The restoring screen: the mascot in the sign-in backdrop and glow, as the form will look,
