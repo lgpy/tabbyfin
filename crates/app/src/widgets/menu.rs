@@ -341,3 +341,140 @@ impl Services {
         }
     }
 }
+
+/// The glyphs of an item menu's rows (Material Symbols codepoints).
+const GLYPH_PLAY: &str = "\u{e037}";
+const GLYPH_REPLAY: &str = "\u{e042}";
+const GLYPH_PLAYLIST_PLAY: &str = "\u{e05f}";
+const GLYPH_QUEUE_NEXT: &str = "\u{e066}";
+const GLYPH_ADD_QUEUE: &str = "\u{e05c}";
+const GLYPH_CLOSE: &str = "\u{e5cd}";
+const GLYPH_CHECK_CIRCLE: &str = "\u{f0be}";
+const GLYPH_CHECK: &str = "\u{e668}";
+const GLYPH_FAVORITE: &str = "\u{e87e}";
+const GLYPH_PLAYLIST_ADD: &str = "\u{e03b}";
+const GLYPH_DOWNLOAD: &str = "\u{f090}";
+const GLYPH_DELETE: &str = "\u{e92e}";
+const GLYPH_REFRESH: &str = "\u{e5d5}";
+
+/// An item's context menu entries and what each asks for, in order: play or resume (a series or
+/// season from its next episode), play from here in a list, play next/add to queue while
+/// something plays, remove from Continue Watching, watched/favorite toggles, add to playlist,
+/// and its download offer. `queueing` is [`Services::queueing`]; `in_list` adds *Play from here*
+/// for a row of a list. `None` for kinds with none of the entries (libraries, people, and what
+/// cannot be marked while nothing plays).
+pub fn item_menu_entries(
+    item: &BaseItemDto,
+    downloads: &crate::downloads::Downloads,
+    queueing: bool,
+    tokens: &crate::theme::Tokens,
+    in_list: bool,
+) -> Option<(Vec<crate::widgets::popup::Entry>, Vec<MenuAction>)> {
+    use crate::widgets::popup::Entry;
+    use item_menu::{can_mark, can_queue, is_favorite, is_playable, is_played};
+
+    let queue = queueing && can_queue(item);
+    if !can_mark(item) && !queue {
+        return None;
+    }
+    let mut actions = Vec::new();
+    let mut entries = Vec::new();
+    if is_playable(item) {
+        match resume_point(item) {
+            Some(position) => {
+                actions.push(MenuAction::Play { start: Some(position) });
+                entries.push(
+                    Entry::new(tr!(
+                        "item-resume-from",
+                        time = crate::widgets::text::timestamp(position.into())
+                    ))
+                    .icon(GLYPH_PLAY, true),
+                );
+                actions.push(MenuAction::Play { start: None });
+                entries.push(Entry::new(tr!("item-play-from-beginning")).icon(GLYPH_REPLAY, true));
+            }
+            None => {
+                actions.push(MenuAction::Play { start: None });
+                entries.push(Entry::new(tr!("item-play")).icon(GLYPH_PLAY, true));
+            }
+        }
+    } else if matches!(
+        item.kind,
+        jellyfin::models::BaseItemKind::Series | jellyfin::models::BaseItemKind::Season
+    ) {
+        // Which episode, and whether it resumes, takes a request; the services play it.
+        actions.push(MenuAction::UpNext);
+        entries.push(Entry::new(tr!("item-play")).icon(GLYPH_PLAY, true));
+    }
+    if in_list && is_playable(item) {
+        actions.push(MenuAction::PlayFromHere);
+        entries.push(Entry::new(tr!("item-play-from-here")).icon(GLYPH_PLAYLIST_PLAY, true));
+    }
+    if queue {
+        actions.push(MenuAction::PlayNext);
+        entries.push(Entry::new(tr!("item-play-next")).icon(GLYPH_QUEUE_NEXT, true));
+        actions.push(MenuAction::AddToQueue);
+        entries.push(Entry::new(tr!("item-add-to-queue")).icon(GLYPH_ADD_QUEUE, true));
+    }
+    if resume_point(item).is_some() {
+        actions.push(MenuAction::RemoveFromContinue);
+        entries.push(
+            Entry::new(tr!("item-remove-from-continue"))
+                .icon(GLYPH_CLOSE, true)
+                .separated(),
+        );
+    }
+    if !can_mark(item) {
+        return (!entries.is_empty()).then(|| (entries, actions));
+    }
+    // Named and drawn like the item page's toggles: the icon shows whether it's on.
+    let played = is_played(item);
+    actions.push(MenuAction::Mark(Mark::Played(!played)));
+    let watched = if played {
+        Entry::new(tr!("item-watched"))
+            .icon(GLYPH_CHECK_CIRCLE, true)
+            .tint(tokens.success)
+    } else {
+        Entry::new(tr!("item-watched")).icon(GLYPH_CHECK, false)
+    };
+    entries.push(watched.toggled(played).separated());
+    let favorite = is_favorite(item);
+    actions.push(MenuAction::Mark(Mark::Favorite(!favorite)));
+    let heart = if favorite {
+        Entry::new(tr!("item-favorite"))
+            .icon(GLYPH_FAVORITE, true)
+            .tint(tokens.red)
+    } else {
+        Entry::new(tr!("item-favorite")).icon(GLYPH_FAVORITE, false)
+    };
+    entries.push(heart.toggled(favorite));
+    if item_menu::can_add_to_playlist(item) {
+        actions.push(MenuAction::AddToPlaylist);
+        entries.push(
+            Entry::new(tr!("item-add-to-playlist"))
+                .icon(GLYPH_PLAYLIST_ADD, true)
+                .separated(),
+        );
+    }
+    if let Some(offer) = downloads.offer(item) {
+        let folder = matches!(
+            item.kind,
+            jellyfin::models::BaseItemKind::Series | jellyfin::models::BaseItemKind::Season
+        );
+        let entry = match offer {
+            Offer::Download if folder => Entry::new(tr!("item-download-all-episodes")).icon(GLYPH_DOWNLOAD, true),
+            Offer::Download => Entry::new(tr!("item-download")).icon(GLYPH_DOWNLOAD, true),
+            Offer::Cancel => Entry::new(tr!("item-cancel-download")).icon(GLYPH_CLOSE, true),
+            Offer::Remove => Entry::new(tr!("item-remove-download")).icon(GLYPH_DELETE, false),
+            Offer::Retry => Entry::new(tr!("item-retry-download")).icon(GLYPH_REFRESH, true),
+        };
+        actions.push(MenuAction::Download(offer));
+        // Its own group after Add to playlist, or after Favorite where there's none.
+        entries.push(if item_menu::can_add_to_playlist(item) {
+            entry
+        } else {
+            entry.separated()
+        });
+    }
+    Some((entries, actions))
+}

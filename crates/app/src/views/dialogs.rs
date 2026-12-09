@@ -206,6 +206,478 @@ impl AuthoriseDevice {
     }
 }
 
+use std::sync::{Arc, Mutex};
+
+use jellyfin::ItemsQuery;
+use jellyfin::models::{BaseItemDto, BaseItemKind, ItemSortBy};
+use rune::{ScrollSpec, row, text};
+
+use crate::theme::text as text_style;
+use crate::widgets::list_row::{Leading, ListRow};
+use crate::widgets::text::Load;
+
+/// The gap between the playlist rows.
+const ADD_ROW_GAP: f32 = 6.;
+/// The playlist list scrolls once it's this tall.
+const ADD_LIST_MAX_H: f32 = 320.;
+/// The icons of the dialog's rows: an existing playlist, and a new one.
+const PLAYLIST_PLAY: &str = "\u{e05f}";
+const ADD_ICON: &str = "\u{e145}";
+
+/// Where an open *Add to playlist* dialog lives: a page keeps one in a slot like this, so its
+/// rows' press handlers (which have the app state, not the page) can reach it.
+pub type AddToPlaylistSlot = Arc<Mutex<Option<AddToPlaylist>>>;
+
+/// The "Add to playlist" dialog: typing filters the user's playlists, Enter (or a click) adds
+/// the item to the highlighted one, or makes a new playlist with the typed name.
+///
+/// In Rune the typed text is the dialog's own string, drawn in a field-shaped box: the page's
+/// `overlay_key` feeds it the keys (typing, Backspace, the arrows and Enter) while the dialog
+/// is open, since a page-owned dialog has no TextEdit of its own in the app state to bind a
+/// field to. Rows are [`ListRow`]s; a poll drives the requests, as [`AuthoriseDevice::poll`]
+/// does.
+pub struct AddToPlaylist {
+    item_id: String,
+    item_name: String,
+    /// A movie or episode is looked for in the playlist first, since 12.2 would add it a
+    /// second time. (A series or season adds its episodes; the server sorts those out.)
+    check_duplicate: bool,
+    playlists: Load<Vec<BaseItemDto>>,
+    /// What's in the text field: part of a playlist's name, or the name of a new one.
+    typed: String,
+    highlighted: usize,
+    /// A request is running: the field and the list wait for it.
+    busy: bool,
+    loading: Option<Task<jellyfin::Result<Vec<BaseItemDto>>>>,
+    /// The add (or create) request while it runs, and the playlist it was for.
+    working: Option<Task<(String, jellyfin::Result<AddOutcome>)>>,
+    /// The keyboard moved the highlight last, rather than the pointer: the highlighted row
+    /// gets the ring, so it's clear which one Enter picks.
+    keyboard: bool,
+}
+
+/// How adding to a playlist went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AddOutcome {
+    Added,
+    Created,
+    AlreadyThere,
+}
+
+/// A line of the list: an existing playlist, or a new one named by what's typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AddRow {
+    /// `None` for a new playlist, which is made with the typed name.
+    pub(crate) playlist_id: Option<String>,
+    pub(crate) name: String,
+    /// The playlist's entry count, when the server gave one.
+    pub(crate) entries: Option<u32>,
+}
+
+/// The list's lines for what's typed: every playlist whose name contains it, then a new
+/// playlist named by it unless one already has that name.
+pub(crate) fn add_rows(playlists: &[BaseItemDto], typed: &str) -> Vec<AddRow> {
+    let typed = typed.trim();
+    let needle = typed.to_lowercase();
+    let mut rows: Vec<AddRow> = playlists
+        .iter()
+        .filter(|playlist| playlist.name.to_lowercase().contains(&needle))
+        .map(|playlist| AddRow {
+            playlist_id: Some(playlist.id.clone()),
+            name: playlist.name.clone(),
+            entries: playlist.child_count,
+        })
+        .collect();
+    if !typed.is_empty()
+        && !playlists
+            .iter()
+            .any(|playlist| playlist.name.eq_ignore_ascii_case(typed))
+    {
+        rows.push(AddRow {
+            playlist_id: None,
+            name: typed.to_owned(),
+            entries: None,
+        });
+    }
+    rows
+}
+
+fn add_entry_count(count: u32) -> String {
+    tr!("dialog-item-count", count = count, digits = count.to_string())
+}
+
+impl AddToPlaylist {
+    /// Opens the dialog on `item`: the playlists load as it shows.
+    pub fn new(item: &BaseItemDto, client: jellyfin::Client, wake: &Wake) -> Self {
+        let loading = Some(Task::spawn(wake, async move {
+            let query = ItemsQuery {
+                include_item_types: vec![BaseItemKind::Playlist],
+                recursive: true,
+                sort_by: vec![ItemSortBy::SortName],
+                ..Default::default()
+            };
+            Ok(client.items(&query).await?.items)
+        }));
+        Self {
+            item_id: item.id.clone(),
+            item_name: item.name.clone(),
+            check_duplicate: matches!(
+                item.kind,
+                BaseItemKind::Movie | BaseItemKind::Episode | BaseItemKind::Video
+            ),
+            playlists: Load::Loading,
+            typed: String::new(),
+            highlighted: 0,
+            busy: false,
+            loading,
+            working: None,
+            keyboard: true,
+        }
+    }
+
+    /// Whether the playlists are still loading.
+    pub fn has_loading(&self) -> bool {
+        self.loading.is_some()
+    }
+
+    /// Whether an add (or create) request is running.
+    pub fn busy(&self) -> bool {
+        self.busy
+    }
+
+    /// The list's lines for what's typed, or nothing before the playlists arrived.
+    pub fn lines(&self) -> Vec<AddRow> {
+        match &self.playlists {
+            Load::Loaded(playlists) => add_rows(playlists, &self.typed),
+            _ => Vec::new(),
+        }
+    }
+
+    /// What's typed in the field, for the page's key handling to edit.
+    #[allow(dead_code)]
+    pub fn typed(&self) -> &str {
+        &self.typed
+    }
+
+    /// The highlighted line's index, clamped to the lines there are.
+    pub fn highlighted(&self) -> usize {
+        self.highlighted.min(self.lines().len().saturating_sub(1))
+    }
+
+    /// Types `c` into the field: back to the top line, as a changed filter is.
+    pub fn type_char(&mut self, c: char) {
+        if self.busy {
+            return;
+        }
+        self.typed.push(c);
+        self.highlighted = 0;
+        self.keyboard = true;
+    }
+
+    /// Deletes the field's last character, if any.
+    pub fn backspace(&mut self) {
+        if self.busy {
+            return;
+        }
+        if self.typed.pop().is_some() {
+            self.highlighted = 0;
+            self.keyboard = true;
+        }
+    }
+
+    /// Moves the highlight by `step`, wrapping round as a menu's does.
+    pub fn move_highlight(&mut self, step: i32) {
+        if self.busy {
+            return;
+        }
+        let len = self.lines().len();
+        if len == 0 {
+            return;
+        }
+        self.highlighted = crate::widgets::popup::step(Some(self.highlighted), step, len).unwrap_or(0);
+        self.keyboard = true;
+    }
+
+    /// Adds the item to the line at `index`, or makes that playlist and puts the item in it.
+    pub fn choose(&mut self, index: usize, client: jellyfin::Client, wake: &Wake) {
+        if self.busy {
+            return;
+        }
+        let Some(row) = self.lines().get(index).cloned() else {
+            return;
+        };
+        self.busy = true;
+        let item_id = self.item_id.clone();
+        let check_duplicate = self.check_duplicate;
+        self.working = Some(Task::spawn(wake, async move {
+            let name = row.name;
+            let ids = [item_id.clone()];
+            let outcome: jellyfin::Result<AddOutcome> = async {
+                let Some(playlist_id) = row.playlist_id else {
+                    client.create_playlist(&name, &ids).await?;
+                    return Ok(AddOutcome::Created);
+                };
+                if check_duplicate {
+                    let entries = client.playlist_items(&playlist_id, &[]).await?;
+                    if entries.items.iter().any(|entry| entry.id == item_id) {
+                        return Ok(AddOutcome::AlreadyThere);
+                    }
+                }
+                client.add_to_playlist(&playlist_id, &ids).await?;
+                Ok(AddOutcome::Added)
+            }
+            .await;
+            (name, outcome)
+        }));
+    }
+
+    /// Polls the loads: `false` once the dialog should be dropped (added). A refusal is a
+    /// toast and the dialog stays, so another playlist can be picked.
+    pub fn poll(&mut self, services: &mut Services) -> bool {
+        if let Some(result) = self.loading.as_mut().and_then(Task::poll) {
+            self.loading = None;
+            self.playlists = match result {
+                Ok(playlists) => Load::Loaded(playlists),
+                Err(err) => Load::Failed(services.handle_error(&err)),
+            };
+        }
+        if let Some((name, result)) = self.working.as_mut().and_then(Task::poll) {
+            self.working = None;
+            self.busy = false;
+            match result {
+                Ok(outcome) => {
+                    let toast = match outcome {
+                        AddOutcome::Added => Toast::success(tr!("dialog-added", name = name.as_str())),
+                        AddOutcome::Created => Toast::success(tr!("dialog-created", name = name.as_str())),
+                        AddOutcome::AlreadyThere => Toast::info(tr!(
+                            "dialog-already-there",
+                            item = self.item_name.as_str(),
+                            name = name.as_str()
+                        )),
+                    };
+                    services.toast(toast);
+                    // Open playlist pages reload with the new entry.
+                    services.user_data += 1;
+                    return false;
+                }
+                // Someone else's playlist, shared for viewing only.
+                Err(jellyfin::Error::Forbidden) => {
+                    let message = tr!("dialog-cant-change", name = name.as_str());
+                    services.toast(Toast::error(message));
+                }
+                Err(err) => {
+                    let message = services.handle_error(&err);
+                    services.toast(Toast::error(message));
+                }
+            }
+        }
+        true
+    }
+
+    /// Draws the dialog over the page. `slot` is where the dialog lives, for its rows' and
+    /// scrim's presses to reach it.
+    pub fn view(&self, slot: &AddToPlaylistSlot, s: &State, cx: &mut Cx<State>) -> El {
+        let tokens = s.tokens(cx);
+        let scale = s.text_scale(cx);
+        let busy = self.busy;
+        let subtitle = tr!("dialog-add-subtitle");
+        // The field, drawn rather than bound: what's typed, in a box like a field's, with the
+        // block cursor at its end while the dialog takes the keys.
+        let shown = if self.typed.is_empty() {
+            text(subtitle.clone())
+                .key("add-playlist-field-text")
+                .font(text_style::style("base", scale))
+                .color(tokens.ink_muted)
+        } else {
+            text(self.typed.clone())
+                .key("add-playlist-field-text")
+                .font(text_style::style("base", scale))
+                .color(tokens.ink)
+        };
+        let mut field_row = row()
+            .key("add-playlist-field")
+            .w_full()
+            .center_y()
+            .fill(tokens.inset)
+            .border(
+                if busy { 1. } else { 2. },
+                if busy { tokens.surface_border } else { tokens.brand },
+            )
+            .radius(tokens.radius_control)
+            .py(9.)
+            .px(12.)
+            .child(shown);
+        if !busy {
+            field_row = field_row.child(
+                text("\u{258d}".to_owned())
+                    .font(text_style::style("base", scale))
+                    .color(tokens.brand),
+            );
+        }
+        let mut contents = col()
+            .key("add-playlist-contents")
+            .w_full()
+            .gap(0.0)
+            .child(field_row)
+            .child(el().key("add-playlist-gap").h(surface::GAP_FIELD));
+        let lines = self.lines();
+        let list_el: El = match &self.playlists {
+            Load::Loading => label::muted(tr!("dialog-loading-playlists"), &tokens, scale),
+            Load::Failed(error) => label::muted(error.clone(), &tokens, scale),
+            Load::Loaded(_) if lines.is_empty() => {
+                let line = if self.typed.trim().is_empty() {
+                    tr!("dialog-no-playlists")
+                } else {
+                    tr!("dialog-no-playlist-named")
+                };
+                label::muted(line, &tokens, scale)
+            }
+            Load::Loaded(_) => {
+                let highlighted = self.highlighted();
+                let mut list = col().key("add-playlist-rows").w_full().gap(ADD_ROW_GAP);
+                for (index, row) in lines.iter().enumerate() {
+                    let is_row = row.playlist_id.is_some();
+                    let (name, glyph, colour) = if is_row {
+                        (row.name.clone(), PLAYLIST_PLAY, tokens.ink_muted)
+                    } else {
+                        (
+                            tr!("dialog-new-playlist", name = row.name.as_str()),
+                            ADD_ICON,
+                            tokens.brand,
+                        )
+                    };
+                    let detail = row.entries.map(add_entry_count);
+                    let label_text = match &detail {
+                        Some(detail) => tr!("dialog-row-label", name = name.as_str(), detail = detail.as_str()),
+                        None => name.clone(),
+                    };
+                    let press_slot = slot.clone();
+                    let hover_slot = slot.clone();
+                    let row_el = ListRow::new(&name)
+                        .sunk()
+                        .leading(Leading::Icon(glyph, colour))
+                        .detail(detail.as_deref())
+                        .highlighted(index == highlighted)
+                        .ringed(index == highlighted && self.keyboard)
+                        .no_hover()
+                        .label(&label_text)
+                        .build(
+                            move |st: &mut State| {
+                                let client = st.services().session.client.clone();
+                                let wake = st.wake();
+                                if let Ok(mut guard) = press_slot.lock() {
+                                    if let Some(dialog) = guard.as_mut() {
+                                        dialog.choose(index, client, &wake);
+                                    }
+                                }
+                            },
+                            s,
+                            cx,
+                        )
+                        .key(format!("add-playlist-row-{index}"))
+                        .on_hover_change(move |st: &mut State, hovered: bool, _tx: &mut Tx| {
+                            let _ = st;
+                            if hovered && let Ok(mut guard) = hover_slot.lock() {
+                                if let Some(dialog) = guard.as_mut()
+                                    && !dialog.busy
+                                {
+                                    dialog.highlighted = index;
+                                    dialog.keyboard = false;
+                                }
+                            }
+                        });
+                    list = list.child(row_el);
+                }
+                el().key("add-playlist-list")
+                    .w_full()
+                    .max_h(ADD_LIST_MAX_H)
+                    .scroll(ScrollSpec { stick_bottom: false })
+                    .child(list)
+            }
+        };
+        contents = contents.child(list_el);
+        let scrim_slot = slot.clone();
+        dialog::dialog(
+            WIDTH,
+            &tr!("dialog-add-to-playlist"),
+            Some(&subtitle),
+            &tokens,
+            scale,
+            contents,
+            move |_st: &mut State| {
+                if let Ok(mut guard) = scrim_slot.lock() {
+                    if !guard.as_ref().is_some_and(AddToPlaylist::busy) {
+                        *guard = None;
+                    }
+                }
+            },
+            s,
+            cx,
+        )
+    }
+}
+
+#[cfg(test)]
+mod add_playlist_tests {
+    use jellyfin::models::BaseItemDto;
+
+    use super::{AddRow, add_rows};
+
+    fn playlist(id: &str, name: &str, entries: u32) -> BaseItemDto {
+        serde_json::from_value(serde_json::json!({
+            "Id": id,
+            "Name": name,
+            "Type": "Playlist",
+            "ChildCount": entries,
+        }))
+        .expect("playlist")
+    }
+
+    fn lines(rows: &[AddRow]) -> Vec<(&str, Option<&str>, Option<u32>)> {
+        rows.iter()
+            .map(|row| (row.name.as_str(), row.playlist_id.as_deref(), row.entries))
+            .collect()
+    }
+
+    #[test]
+    fn every_playlist_until_something_is_typed() {
+        let playlists = [playlist("a", "Action", 3), playlist("b", "Best of", 1)];
+        assert_eq!(
+            lines(&add_rows(&playlists, "")),
+            [("Action", Some("a"), Some(3)), ("Best of", Some("b"), Some(1))]
+        );
+    }
+
+    #[test]
+    fn typing_filters_without_regard_to_case() {
+        let playlists = [playlist("a", "Action", 3), playlist("b", "Best of", 1)];
+        assert_eq!(
+            lines(&add_rows(&playlists, "  be ")),
+            [("Best of", Some("b"), Some(1)), ("be", None, None)],
+            "a filter that names no playlist also offers to make one"
+        );
+        assert_eq!(
+            lines(&add_rows(&playlists, "ACT")),
+            [("Action", Some("a"), Some(3)), ("ACT", None, None)]
+        );
+    }
+
+    #[test]
+    fn a_name_nobody_has_offers_a_new_playlist() {
+        let playlists = [playlist("a", "Action", 3)];
+        assert_eq!(
+            lines(&add_rows(&playlists, " Watch later ")),
+            [("Watch later", None, None)]
+        );
+    }
+
+    #[test]
+    fn a_name_a_playlist_already_has_offers_no_second_one() {
+        let playlists = [playlist("a", "Action", 3)];
+        assert_eq!(lines(&add_rows(&playlists, "action")), [("Action", Some("a"), Some(3))]);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use rune::{Key, Mods};
