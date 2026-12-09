@@ -1518,8 +1518,10 @@ pub(crate) fn open_more_menu(
         MenuOptions {
             width: Some(spotlight::MENU_W),
             title: Some(item.name.clone()),
+            kit_trigger: true,
             ..Default::default()
         },
+        None,
         move |st: &mut State, index: usize| {
             if let Some(&action) = actions.get(index) {
                 run_action_state(st, &shared2, &add2, &media2, action, None);
@@ -1528,9 +1530,10 @@ pub(crate) fn open_more_menu(
     );
 }
 
-/// An item's context menu (a card or row's secondary press), hung from `anchor` and carried
-/// out by the services, with *Add to playlist* opening the page's dialog and *Play from here*
-/// playing `from_here` (the list from the pressed entry on).
+/// An item's context menu (a card or row's secondary press), hung from `anchor` (or at
+/// `point`, where the press landed, for the kit rendering) and carried out by the services,
+/// with *Add to playlist* opening the page's dialog and *Play from here* playing
+/// `from_here` (the list from the pressed entry on).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn open_item_menu_state(
     st: &mut State,
@@ -1542,6 +1545,7 @@ pub(super) fn open_item_menu_state(
     tokens: crate::theme::Tokens,
     in_list: bool,
     from_here: Vec<BaseItemDto>,
+    point: Option<(f32, f32)>,
 ) {
     let queue = st.services().queueing();
     let Some((entries, actions)) =
@@ -1560,6 +1564,7 @@ pub(super) fn open_item_menu_state(
             title: Some(item.name.clone()),
             ..Default::default()
         },
+        point,
         move |st: &mut State, index: usize| {
             let Some(action) = actions.get(index).copied() else {
                 return;

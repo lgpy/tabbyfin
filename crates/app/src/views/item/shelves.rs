@@ -211,7 +211,7 @@ pub(super) fn similar_shelf(
                         st.services_mut().prefetch.hover(route);
                     }
                 })
-                .on_secondary_press(move |st: &mut State, _press: rune::PointerPress, _tx: &mut rune::Tx| {
+                .on_secondary_press(move |st: &mut State, press: rune::PointerPress, _tx: &mut rune::Tx| {
                     let anchor = format!("item-similar-{index}");
                     super::open_item_menu_state(
                         st,
@@ -223,6 +223,7 @@ pub(super) fn similar_shelf(
                         tokens,
                         false,
                         Vec::new(),
+                        Some((press.x, press.y)),
                     );
                 })
                 .child(card_el),

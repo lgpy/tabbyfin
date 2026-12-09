@@ -169,12 +169,12 @@ impl PlayerPage {
                     .gap(32. * shrink)
                     .center_y()
                     .child(self.cast_volume_el(view, s, volume_w, shrink, tokens, scale))
-                    .child(self.chip_row_el(view, &chips, shrink, scale, tokens)),
+                    .child(self.chip_row_el(view, s, &chips, shrink, scale, tokens)),
             );
         } else {
             block = block
                 .child(self.cast_volume_el(view, s, volume_w, shrink, tokens, scale))
-                .child(self.chip_row_el(view, &chips, shrink, scale, tokens));
+                .child(self.chip_row_el(view, s, &chips, shrink, scale, tokens));
         }
         column = column.child(block);
         // The menus hang from their chips: the settings panel from the chip of its tab (or the
@@ -203,7 +203,15 @@ impl PlayerPage {
 
     /// The chip row: each chip's press opens what it chooses (the settings on its tab, the
     /// chapters, the versions menu).
-    fn chip_row_el(&self, view: &View, chips: &[(Chip, String)], shrink: f32, scale: f32, tokens: &Tokens) -> El {
+    fn chip_row_el(
+        &self,
+        view: &View,
+        s: &State,
+        chips: &[(Chip, String)],
+        shrink: f32,
+        scale: f32,
+        tokens: &Tokens,
+    ) -> El {
         let mut chips_row = row().key("cast-chips").gap(8.).center_y();
         for (kind, value) in chips {
             let icon = kind.icon();
@@ -222,7 +230,7 @@ impl PlayerPage {
                 Chip::Version => {
                     let versions = view.versions.clone();
                     let source_id = view.source_id.clone();
-                    chip_el.on_press(move |s: &mut State| {
+                    let version_chip = chip_el.on_press(move |s: &mut State| {
                         use crate::widgets::popup::{Entry, MenuOptions, Opened};
                         let entries: Vec<Entry> = versions
                             .iter()
@@ -236,8 +244,10 @@ impl PlayerPage {
                             MenuOptions {
                                 width: Some(240.),
                                 title: Some(tr!("player-version")),
+                                kit_trigger: true,
                                 ..Default::default()
                             },
+                            None,
                             move |st: &mut State, index: usize| {
                                 if let Some(v) = owned.get(index) {
                                     st.services_mut().reload(crate::playback::PlayOptions {
@@ -247,7 +257,8 @@ impl PlayerPage {
                                 }
                             },
                         );
-                    })
+                    });
+                    crate::widgets::popup::kit_trigger(s, key, version_chip, tokens, scale)
                 }
             };
             chips_row = chips_row.child(chip_el);

@@ -12,7 +12,10 @@
 //! height every button here uses.
 
 use rune::{Color, Family, TextStyle};
-use rune_kit::{ButtonMetrics, BySize, FieldMetrics, Kit, PaletteSeed, Radius, StateColors, SwitchLook, SwitchMetrics};
+use rune_kit::{
+    ButtonMetrics, BySize, FieldMetrics, Kit, PaletteSeed, PopupRowMetrics, Radius, StateColors, SwitchLook,
+    SwitchMetrics,
+};
 
 use crate::theme::Tokens;
 use crate::widgets::button::COZY_HEIGHT;
@@ -96,12 +99,15 @@ pub fn kit(tokens: &Tokens, scale: f32) -> Kit {
         c.success = state_colours(tokens.success);
         c.warning = state_colours(tokens.warning);
         c.info = state_colours(tokens.info);
-        // The danger slots serve the deleting buttons, in the danger-action colours;
-        // error notices keep the plain error red through surface::notice.
+        // The danger slots do double duty: deleting buttons fill with
+        // `danger_action` (their label ink is forced back to
+        // `danger_action_foreground` in button::danger), while danger menu rows
+        // and notices read `fg` on a surface, where it must be the plain error
+        // red. So `fg`/`icon` are the red and the button re-inks its label.
         c.danger = StateColors {
             bg: tokens.danger_action,
-            fg: tokens.danger_action_foreground,
-            icon: tokens.danger_action_foreground,
+            fg: tokens.danger,
+            icon: tokens.danger,
             border: tokens.danger_action,
         };
         // The older ("standard" appearance) role names, mapped onto the same tokens.
@@ -173,6 +179,10 @@ pub fn kit(tokens: &Tokens, scale: f32) -> Kit {
         track_border_off: tokens.surface_border,
         track_border_on: tokens.brand,
     });
+    // Popup rows (menus and the select listbox) at our old 34pt row height.
+    let mut pr = PopupRowMetrics::kit(&k);
+    pr.height = 34.0 * scale;
+    k.metrics.popup_row = Some(pr);
     // The field box our single-line fields drew: the cozy 42 height, 12 insets, and a
     // 2pt focus outline just inside the edge.
     let mut fm = FieldMetrics::kit(&k);

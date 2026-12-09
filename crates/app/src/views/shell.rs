@@ -702,6 +702,9 @@ pub struct PendingMenu {
     pub entries: Vec<Entry>,
     pub opened: Opened,
     pub options: MenuOptions,
+    /// Where a press opened it (window points): the kit menu anchors there. The shell
+    /// queues only button menus, so this is None today.
+    pub point: Option<(f32, f32)>,
     pub pick: MenuPick,
 }
 
@@ -1893,8 +1896,10 @@ impl Shell {
                 width: Some(width),
                 hung: true,
                 align_end: true,
+                kit_trigger: true,
                 ..Default::default()
             },
+            point: None,
             pick: Box::new(move |st: &mut State, index: usize| {
                 if let Some(action) = actions.get(index).copied() {
                     st.shell_choose_account(action, accounts.clone());
@@ -1940,8 +1945,10 @@ impl Shell {
                 hung: true,
                 align_end: true,
                 title: Some(tr!("shell-more-tabs")),
+                kit_trigger: true,
                 ..Default::default()
             },
+            point: None,
             pick: Box::new(move |st: &mut State, index: usize| {
                 if let Some(&tab_index) = hidden.get(index)
                     && let Some((_, route)) = tabs.get(tab_index)
@@ -2008,7 +2015,7 @@ impl Shell {
         let bar = if compact {
             self.phone_frame(s, cx, services, &t, scale, animated, win_w, win_h)
         } else {
-            self.floating_bar(services, &t, scale, size, animated, win_w)
+            self.floating_bar(s, services, &t, scale, size, animated, win_w)
         };
 
         let mut root = el()
@@ -2089,8 +2096,10 @@ impl Shell {
     }
 
     /// The account button: the user's avatar, opening the account menu under it.
+    #[allow(clippy::too_many_arguments)]
     fn account_button(
         &self,
+        s: &State,
         services: &Services,
         t: &Tokens,
         scale: f32,
@@ -2107,7 +2116,8 @@ impl Shell {
         if self.bar_key_cell.get() == Some(BarItem::Account) {
             button = button.border(2.0, t.brand);
         }
-        button.on_press(|st: &mut State| st.shell_open_account(Opened::Pointer))
+        let button = button.on_press(|st: &mut State| st.shell_open_account(Opened::Pointer));
+        popup::kit_trigger(s, anchor, button, t, scale)
     }
 
     /// The SyncPlay button: lit while in a group, opening the panel under it.
@@ -2213,7 +2223,16 @@ impl Shell {
     /// Search, SyncPlay, the cast button and the account at the right. It takes no room from
     /// the page and slides up out of the window while the page scrolls down.
     #[allow(clippy::too_many_arguments)]
-    fn floating_bar(&self, services: &Services, t: &Tokens, scale: f32, size: Size, animated: bool, win_w: f32) -> El {
+    fn floating_bar(
+        &self,
+        s: &State,
+        services: &Services,
+        t: &Tokens,
+        scale: f32,
+        size: Size,
+        animated: bool,
+        win_w: f32,
+    ) -> El {
         let btn = if size == Size::Medium {
             layout::TARGET
         } else {
@@ -2244,7 +2263,7 @@ impl Shell {
                     cluster = cluster.child(self.cast_button(services, t, scale, btn, "bar-cast"));
                 }
             }
-            cluster = cluster.child(self.account_button(services, t, scale, btn, true, "bar-account"));
+            cluster = cluster.child(self.account_button(s, services, t, scale, btn, true, "bar-account"));
             cluster
         };
         let centre = if self.keyboard_in_bar {
@@ -2259,7 +2278,7 @@ impl Shell {
             el().key("bar-tabs-zone")
                 .grow(1.0)
                 .center()
-                .child(self.tabs_pill(t, scale, room))
+                .child(self.tabs_pill(s, t, scale, room))
         } else {
             el().key("bar-tabs-zone").grow(1.0)
         };
@@ -2280,7 +2299,7 @@ impl Shell {
 
     /// The tabs' frosted pill in the bar's middle: Home, the libraries that fit, More while
     /// some are hidden, then Favorites. The open tab is the brand pill.
-    fn tabs_pill(&self, t: &Tokens, scale: f32, room: f32) -> El {
+    fn tabs_pill(&self, s: &State, t: &Tokens, scale: f32, room: f32) -> El {
         let tabs = self.tabs();
         if tabs.is_empty() {
             return el().key("tabs-pill-empty");
@@ -2288,10 +2307,10 @@ impl Shell {
         let labels: Vec<String> = tabs.iter().map(|(name, _)| name.clone()).collect();
         let fit = fit_tabs(&labels, room, scale);
         self.tab_fit_cell.set(fit);
-        self.tabs_pill_with(&tabs, fit, t, scale)
+        self.tabs_pill_with(s, &tabs, fit, t, scale)
     }
 
-    fn tabs_pill_with(&self, tabs: &[(String, Route)], fit: TabFit, t: &Tokens, scale: f32) -> El {
+    fn tabs_pill_with(&self, s: &State, tabs: &[(String, Route)], fit: TabFit, t: &Tokens, scale: f32) -> El {
         let libs = tabs.len().saturating_sub(2);
         let open = self.open_tab();
         let keyboard = self.bar_key_cell.get();
@@ -2364,6 +2383,9 @@ impl Shell {
                     )
                     .on_press(|st: &mut State| st.shell_open_more("bar-more", Opened::Pointer)),
             };
+            if index.is_none() {
+                cell = popup::kit_trigger(s, "bar-more", cell, t, scale);
+            }
             pill = pill.child(cell);
         }
         pill
@@ -2385,7 +2407,7 @@ impl Shell {
     ) -> El {
         let top = self.phone_top_row(s, cx, services, t, scale, animated);
         let dock = if self.online && cx.keyboard_inset() <= 0. {
-            self.phone_dock(services, t, scale, win_w, win_h)
+            self.phone_dock(s, services, t, scale, win_w, win_h)
         } else {
             el().key("phone-dock-none")
         };
@@ -2471,7 +2493,7 @@ impl Shell {
                     ),
             );
         }
-        right = right.child(self.account_button(services, t, scale, PHONE_BUTTON, false, "phone-account"));
+        right = right.child(self.account_button(s, services, t, scale, PHONE_BUTTON, false, "phone-account"));
         top_row.child(el().key("phone-top-spacer").grow(1.0)).child(right)
     }
 
@@ -2479,7 +2501,7 @@ impl Shell {
     /// 60 tall, radius 30, with a soft shadow. Its tabs are the desktop bar's; the open one is
     /// a brand pill with its icon and name, the rest icons in ink_muted, sharing the width.
     /// Libraries that don't fit fold into More, which opens a menu of them.
-    fn phone_dock(&self, services: &Services, t: &Tokens, scale: f32, win_w: f32, win_h: f32) -> El {
+    fn phone_dock(&self, s: &State, services: &Services, t: &Tokens, scale: f32, win_w: f32, win_h: f32) -> El {
         let _ = services;
         let tabs = self.tabs();
         if tabs.is_empty() {
@@ -2543,7 +2565,9 @@ impl Shell {
                     pill = pill.child(tab.on_press(move |st: &mut State| st.shell_go_tab(route.clone())));
                 }
                 DockCell::More => {
-                    pill = pill.child(
+                    pill = pill.child(popup::kit_trigger(
+                        s,
+                        "dock-more",
                         el().key("dock-more")
                             .w(PHONE_TAB_W)
                             .h(PHONE_TAB_H)
@@ -2558,7 +2582,9 @@ impl Shell {
                                 true,
                             ))
                             .on_press(|st: &mut State| st.shell_open_more("dock-more", Opened::Pointer)),
-                    );
+                        t,
+                        scale,
+                    ));
                 }
             }
         }
@@ -3487,6 +3513,7 @@ impl State {
             pending.entries,
             pending.opened,
             pending.options,
+            pending.point,
             pending.pick,
         );
     }
@@ -3504,6 +3531,7 @@ impl State {
             pending.entries,
             pending.opened,
             pending.options,
+            pending.point,
             pending.pick,
         );
     }

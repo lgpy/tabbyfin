@@ -580,7 +580,7 @@ fn card_key(section: usize, index: usize) -> String {
 
 /// Opens a card's item menu hung from the card's wrapper key, carried out by the
 /// services (with *Add to playlist…* opening this page's dialog).
-fn open_card_menu(st: &mut State, item: BaseItemDto, anchor: String) {
+fn open_card_menu(st: &mut State, item: BaseItemDto, anchor: String, point: Option<(f32, f32)>) {
     let tokens = crate::theme::Tokens::of(st.config().theme == crate::config::ThemePreference::Dark);
     let Some((entries, actions)) = crate::widgets::menu::item_menu_entries(
         &item,
@@ -595,6 +595,7 @@ fn open_card_menu(st: &mut State, item: BaseItemDto, anchor: String) {
         anchor,
         entries,
         crate::widgets::popup::Opened::Pointer,
+        point,
         move |st: &mut State, index: usize| {
             let Some(action) = actions.get(index).copied() else {
                 return;
@@ -1148,7 +1149,9 @@ fn card_el(
         .on_secondary_press({
             let menu_item = item.clone();
             let anchor = card_key(section, index);
-            move |st: &mut State, _press, _tx| open_card_menu(st, menu_item.clone(), anchor.clone())
+            move |st: &mut State, press, _tx| {
+                open_card_menu(st, menu_item.clone(), anchor.clone(), Some((press.x, press.y)))
+            }
         })
         .child(inner);
     // The disc shows under the pointer only, as egui drew it.

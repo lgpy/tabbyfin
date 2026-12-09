@@ -518,15 +518,29 @@ fn card_el(
             st.services_mut().prefetch.hover(hover_route.clone());
         })
         .on_press(move |st: &mut State| st.nav.push(NavRequest::Push(press_route.clone())))
-        .on_secondary_press(move |st: &mut State, _press: PointerPress, _tx: &mut Tx| {
-            open_item_menu(st, &menu_item, &menu_anchor, tokens, &menu_add);
+        .on_secondary_press(move |st: &mut State, press: PointerPress, _tx: &mut Tx| {
+            open_item_menu(
+                st,
+                &menu_item,
+                &menu_anchor,
+                tokens,
+                &menu_add,
+                Some((press.x, press.y)),
+            );
         })
         .child(inner)
 }
 
 /// A card's context menu, hung from its anchor: built from the item menu's rules, and carried
 /// out by the services, with *Add to playlist…* opening the page's dialog (see the field).
-fn open_item_menu(st: &mut State, item: &BaseItemDto, anchor_key: &str, tokens: Tokens, add_slot: &AddToPlaylistSlot) {
+fn open_item_menu(
+    st: &mut State,
+    item: &BaseItemDto,
+    anchor_key: &str,
+    tokens: Tokens,
+    add_slot: &AddToPlaylistSlot,
+    point: Option<(f32, f32)>,
+) {
     let queue = st.services().queueing();
     let Some((entries, actions)) = item_menu_entries(item, &st.services().downloads, queue, &tokens) else {
         return;
@@ -541,6 +555,7 @@ fn open_item_menu(st: &mut State, item: &BaseItemDto, anchor_key: &str, tokens: 
             title: Some(item.name.clone()),
             ..Default::default()
         },
+        point,
         move |s: &mut State, index: usize| {
             let Some(action) = actions.get(index).copied() else {
                 return;

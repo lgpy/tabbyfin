@@ -201,7 +201,7 @@ pub(super) fn posters(
                             st.services_mut().prefetch.hover(route);
                         }
                     })
-                    .on_secondary_press(move |st: &mut State, _press: rune::PointerPress, _tx: &mut rune::Tx| {
+                    .on_secondary_press(move |st: &mut State, press: rune::PointerPress, _tx: &mut rune::Tx| {
                         let anchor = format!("item-child-{index}");
                         super::open_item_menu_state(
                             st,
@@ -213,6 +213,7 @@ pub(super) fn posters(
                             tokens,
                             false,
                             Vec::new(),
+                            Some((press.x, press.y)),
                         );
                     })
                     .child(card_el),
@@ -378,7 +379,7 @@ fn row_el(
                 st.services_mut().prefetch.hover(route);
             }
         })
-        .on_secondary_press(move |st: &mut State, _press: rune::PointerPress, _tx: &mut rune::Tx| {
+        .on_secondary_press(move |st: &mut State, press: rune::PointerPress, _tx: &mut rune::Tx| {
             super::open_item_menu_state(
                 st,
                 &menu_shared,
@@ -389,6 +390,7 @@ fn row_el(
                 tokens_value,
                 playlist,
                 from_here.clone(),
+                Some((press.x, press.y)),
             );
         })
         .child(inner)

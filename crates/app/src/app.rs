@@ -491,6 +491,7 @@ impl State {
                     pending.entries,
                     pending.opened,
                     pending.options,
+                    pending.point,
                     pending.pick,
                 );
             }
@@ -1208,6 +1209,19 @@ pub fn on_key_capture(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     // the Escape would fall through to the shell's Back and pop the page under it.
     if s.kit_dialog_open.get() && press.key == rune::Key::Escape {
         return false;
+    }
+    // A live kit popup menu owns the keyboard through Rune's modal routing instead
+    // (arrows/Enter/Escape, focus return to its trigger): capture stands aside like
+    // the kit select's above, except Ctrl/Cmd+F, which keeps its old meaning of
+    // closing the menu and falling through to open the search box. `kit_live` is the
+    // open-time migration decision confirmed by the last view, so a migrated menu on
+    // the touch sheet path (hand-drawn) still gets the old branch below.
+    if s.overlay_menu.as_ref().is_some_and(|menu| menu.kit_live()) {
+        if press.action(Scope::Shell) == Some(Action::OpenSearch) {
+            s.close_menu();
+        } else {
+            return false;
+        }
     }
     // An open popup menu gets its keys first, like egui's modal layer did: filtering
     // hands text keys back to its field, everything else is the menu's.

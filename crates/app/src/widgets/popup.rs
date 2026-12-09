@@ -21,6 +21,12 @@
 //! the same rows with `row` and move their highlight with `step`, so they look and move like
 //! a menu.
 //!
+//! Migrated menus (opened from a press point, or with `MenuOptions::kit_trigger` and their
+//! button paired through [`kit_trigger`]) render as rune-kit's Menu instead, entries
+//! converted to its items. Filtered, stay-open and touch-sheet menus keep the drawing
+//! below. Migration is decided at open time and confirmed per view (`kit_rendered`);
+//! app key capture stands aside for a live kit menu (see `app::on_key_capture`).
+//!
 //! With touch, a menu opens as a bottom sheet instead (widgets::sheet), with its rows a
 //! finger's height and its title over them: the same open state. The top bar's (the account
 //! menu, SyncPlay) stay hung from their buttons, with the sheet's larger rows.
@@ -199,6 +205,10 @@ pub struct MenuOptions {
     pub dark: bool,
     /// Hang from the anchor's end rather than its start.
     pub align_end: bool,
+    /// Rendered by rune-kit's Menu, paired with a trigger element at the button site
+    /// (see `kit_trigger`): only set where that pairing exists. A press point passed to
+    /// `open_menu` migrates a menu without it; filtered and stay-open menus never migrate.
+    pub kit_trigger: bool,
 }
 
 /// What picking a menu entry does.
@@ -215,6 +225,16 @@ pub struct MenuState {
     filter: rune::TextEdit,
     filter_seen: String,
     pick: MenuPick,
+    /// Where the press that opened the menu landed, in window points (a card's secondary
+    /// press): the kit menu anchors there. None for a button menu.
+    point: Option<(f32, f32)>,
+    /// Decided at open time: this menu renders as a kit Menu (not filtered, not
+    /// stay-open-on-toggle, and opened from a press point or a paired trigger).
+    migrated: bool,
+    /// The last `view` actually mounted the kit menu (false on the touch sheet path,
+    /// which is the hand-drawn rendering kept for finger menus): app key capture reads
+    /// this to stand aside only for a menu the kit modal stack owns.
+    kit_rendered: std::cell::Cell<bool>,
 }
 
 impl MenuState {
@@ -246,11 +266,20 @@ impl MenuState {
             filter,
             filter_seen: String::new(),
             pick: Box::new(pick),
+            point: None,
+            migrated: false,
+            kit_rendered: std::cell::Cell::new(false),
         }
     }
 
     pub(crate) fn filtering(&self) -> bool {
         self.entries.len() > FILTER_AT
+    }
+
+    /// Whether app key capture must stand aside for this menu: it migrated at open time
+    /// and the last `view` mounted it as a kit Menu (see the `kit_rendered` field).
+    pub(crate) fn kit_live(&self) -> bool {
+        self.migrated && self.kit_rendered.get()
     }
 
     /// The entry indices the filter shows.
@@ -405,9 +434,20 @@ impl State {
         entries: Vec<Entry>,
         opened: Opened,
         options: MenuOptions,
+        point: Option<(f32, f32)>,
         pick: impl Fn(&mut State, usize) + 'static,
     ) {
-        self.overlay_menu = Some(MenuState::new(anchor_key, entries, opened, options, pick));
+        let stay_open = options.stay_open_on_toggle;
+        let paired = options.kit_trigger;
+        let filtering = entries.len() > FILTER_AT;
+        let mut menu = MenuState::new(anchor_key, entries, opened, options, pick);
+        menu.point = point;
+        // Migration is decided here, at open time, so key capture (which runs before
+        // the next view) already knows: a press point or a paired trigger, and never a
+        // filtered or stay-open menu (the kit Menu has neither a filter field nor a
+        // stay-open pick).
+        menu.migrated = !filtering && !stay_open && (point.is_some() || paired);
+        self.overlay_menu = Some(menu);
     }
 
     /// Opens a plain popup menu (the common options).
@@ -416,9 +456,10 @@ impl State {
         anchor_key: impl Into<String>,
         entries: Vec<Entry>,
         opened: Opened,
+        point: Option<(f32, f32)>,
         pick: impl Fn(&mut State, usize) + 'static,
     ) {
-        self.open_menu(anchor_key, entries, opened, MenuOptions::default(), pick)
+        self.open_menu(anchor_key, entries, opened, MenuOptions::default(), point, pick)
     }
 
     pub fn close_menu(&mut self) {
@@ -463,6 +504,12 @@ pub fn view(state: &MenuState, s: &State, cx: &mut Cx<State>) -> El {
     let shown = state.shown();
     let slot = state.entries.iter().any(Entry::has_slot);
     let on_sheet = touch && !state.options.hung;
+
+    if state.migrated && !on_sheet {
+        state.kit_rendered.set(true);
+        return kit_view(state, s, cx, &tokens, scale);
+    }
+    state.kit_rendered.set(false);
 
     let rows = {
         let mut list = col().key("menu-rows").w_full().gap(0.0);
@@ -569,6 +616,108 @@ pub fn view(state: &MenuState, s: &State, cx: &mut Cx<State>) -> El {
                     .child(rows),
             ),
         )
+}
+
+/// Pairs a button element with the kit menu hung from it: wraps `trigger` in the kit's
+/// `{anchor}-trigger` anchor row (the button's own key and press handlers stay on the
+/// inner element, so chaining `.on_press` before this call keeps working), and stamps
+/// its expanded/has-popup state from whether the open menu is this one. The button site
+/// calls this on its element; `popup::view` mounts the overlay with
+/// `Menu::new(anchor_key)` under the same anchor, pointer- or keyboard-opened alike.
+/// Do not `.key(..)` the result: that would rename the anchor row the overlay hangs from.
+pub fn kit_trigger(s: &State, anchor: &str, trigger: El, tokens: &Tokens, scale: f32) -> El {
+    let k = crate::widgets::kit::kit(tokens, scale);
+    let open = s.overlay_menu.as_ref().is_some_and(|menu| menu.anchor_key == anchor);
+    rune_kit::Menu::new(anchor)
+        .trigger(trigger)
+        .open(open)
+        .build_trigger(&k)
+}
+
+/// A migrated menu as a kit Menu mounted into the kit layer: entries converted to kit
+/// items (see the `Entry` fields), picks routed back through `State::menu_pick` so the
+/// store's close/stay semantics are the one behaviour, and dismissal (`on_close`)
+/// clearing the store. The view returns a placeholder: the overlay lives in the kit
+/// layer `app::view` drains into the kit root.
+fn kit_view(state: &MenuState, s: &State, cx: &mut Cx<State>, tokens: &Tokens, scale: f32) -> El {
+    let k = crate::widgets::kit::kit(tokens, scale);
+    let width = state.options.width.unwrap_or(WIDTH);
+    let width = if cx.touch_controls() {
+        width.max(HUNG_TOUCH_W).min(cx.window_size().0 - 2. * GAP)
+    } else {
+        width
+    };
+    let mut menu = rune_kit::Menu::new(state.anchor_key.clone())
+        .open(true)
+        .gutter(GAP)
+        .padding(PAD)
+        .placement(if state.options.align_end {
+            rune_kit::Placement::BottomEnd
+        } else {
+            rune_kit::Placement::BottomStart
+        })
+        .min_width(width)
+        .max_width(width)
+        .on_close(|st: &mut State| st.close_menu());
+    // The title is the menu's accessible name in the kit (role="menu" aria-label); the
+    // hand-drawn panel showed it only as a sheet title, never as a desktop header.
+    if let Some(title) = &state.options.title {
+        menu = menu.label(title.clone());
+    }
+    if let Some((x, y)) = state.point {
+        menu = menu.at(x, y);
+    }
+    let any_icon = state.entries.iter().any(|entry| entry.icon.is_some());
+    for (index, entry) in state.entries.iter().enumerate() {
+        if entry.separated && index > 0 {
+            menu = menu.separator();
+        }
+        let mut item = rune_kit::MenuItem::new(entry.label.clone());
+        if let Some(key) = &entry.key {
+            item = item.key(key.clone());
+        }
+        if let Some((glyph, filled)) = entry.icon {
+            // Our icon-font glyph, as the entry's lead: filled follows the toggle state
+            // exactly as the hand-drawn row drew it, in the entry's tint or the muted
+            // ink (brand while toggled on).
+            let toggled_on = entry.toggled == Some(true);
+            let colour = entry
+                .tint
+                .unwrap_or(if toggled_on { tokens.brand } else { tokens.ink_muted });
+            item = item.lead(
+                el().key("row-slot").w(SLOT_W * scale).h(18.0 * scale).center().child(
+                    text(glyph)
+                        .font(text_style::icon_at(
+                            18.0 * scale,
+                            filled && (entry.toggled.is_none() || toggled_on),
+                        ))
+                        .color(colour),
+                ),
+            );
+        } else if any_icon {
+            // Keep the labels lined up past an empty slot, as the hand-drawn rows did.
+            item = item.lead(el().key("row-slot").w(SLOT_W * scale).h(18.0 * scale));
+        }
+        // The kit check is its own trailing indicator: set it only where the entry has
+        // no icon of its own (an icon row keeps the lead above and no kit check).
+        if entry.icon.is_none()
+            && let Some(checked) = entry.checked
+        {
+            item = item.checked(checked);
+        }
+        if entry.danger {
+            item = item.danger(true);
+        }
+        if let Some(detail) = &entry.detail {
+            item = item.description(detail.clone());
+        }
+        item = item.on_select(move |st: &mut State| st.menu_pick(index));
+        menu = menu.item(item);
+    }
+    let mut layer = s.kit_layer();
+    menu.build_overlay(&k, &mut layer);
+    drop(layer);
+    el().key("menu-kit-layer")
 }
 
 /// A separator line between a menu's groups.

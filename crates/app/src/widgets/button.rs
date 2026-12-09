@@ -136,7 +136,24 @@ pub fn danger(label: &str, width: Option<f32>, state: State, focus: Focus, token
         )
         .hover(tokens.danger_action_hover);
     }
-    kit_button(label, ButtonVariant::Danger, width, state, focus, tokens, scale)
+    // The Danger variant's ink is the palette's danger red (for menu rows on a
+    // surface); on this button's danger-action fill the label takes the action
+    // foreground instead.
+    let k = crate::widgets::kit::kit(tokens, scale);
+    let fg = tokens.danger_action_foreground;
+    let owned = label.to_owned();
+    let mut b = Button::new(label)
+        .variant(ButtonVariant::Danger)
+        .control_size(ControlSize::ExtraLarge)
+        .label_with(move |font, _ink| text(owned.clone()).font(font).color(fg));
+    if state == State::Disabled {
+        b = b.disabled(true);
+    }
+    let mut el = b.build(&k);
+    if let Some(width) = width {
+        el = el.w(width);
+    }
+    ready(el, state, focus)
 }
 
 /// A cozy action that isn't the main one: outlined, on the surface, the same size as brand.

@@ -267,20 +267,26 @@ pub(super) fn action_row(
                 let shared2 = shared.clone();
                 let add2 = add_slot.clone();
                 let media2 = media_slot.clone();
-                header::frosted_round(
-                    header::GLYPH_MORE,
-                    true,
-                    &tr!("item-more"),
-                    44.,
-                    20.,
-                    None,
-                    ringed,
+                crate::widgets::popup::kit_trigger(
+                    s,
+                    "item-more",
+                    header::frosted_round(
+                        header::GLYPH_MORE,
+                        true,
+                        &tr!("item-more"),
+                        44.,
+                        20.,
+                        None,
+                        ringed,
+                        tokens,
+                    )
+                    .key("item-more")
+                    .on_press(move |st: &mut State| {
+                        super::open_more_menu(st, &shared2, &add2, &media2, crate::widgets::popup::Opened::Pointer)
+                    }),
                     tokens,
+                    scale,
                 )
-                .key("item-more")
-                .on_press(move |st: &mut State| {
-                    super::open_more_menu(st, &shared2, &add2, &media2, crate::widgets::popup::Opened::Pointer)
-                })
             }
             ItemAction::Shuffle if look.shuffle_button => header::frosted_round(
                 header::GLYPH_SHUFFLE,

@@ -1767,33 +1767,40 @@ impl PlayerPage {
                 .iter()
                 .map(|device| (device.id.clone(), device.name.clone()))
                 .collect();
-            bar = bar.child(
-                control_button(GLYPH_CAST, CONTROL, &tip, None, &Tokens::DARK, scale)
-                    .key("player-cast-button")
-                    .on_press(move |st: &mut State| {
-                        let entries: Vec<crate::widgets::popup::Entry> = devices
-                            .iter()
-                            .map(|(_, name)| crate::widgets::popup::Entry::new(name.clone()))
-                            .collect();
-                        let owned = devices.clone();
-                        st.open_menu(
-                            "player-cast-button",
-                            entries,
-                            crate::widgets::popup::Opened::Pointer,
-                            crate::widgets::popup::MenuOptions {
-                                width: Some(240.),
-                                title: Some(tr!("player-cast")),
-                                dark: true,
-                                ..Default::default()
-                            },
-                            move |st: &mut State, index: usize| {
-                                if let Some((id, _)) = owned.get(index) {
-                                    st.services_mut().start_cast(id);
-                                }
-                            },
-                        );
-                    }),
-            );
+            let cast_button = control_button(GLYPH_CAST, CONTROL, &tip, None, &Tokens::DARK, scale)
+                .key("player-cast-button")
+                .on_press(move |st: &mut State| {
+                    let entries: Vec<crate::widgets::popup::Entry> = devices
+                        .iter()
+                        .map(|(_, name)| crate::widgets::popup::Entry::new(name.clone()))
+                        .collect();
+                    let owned = devices.clone();
+                    st.open_menu(
+                        "player-cast-button",
+                        entries,
+                        crate::widgets::popup::Opened::Pointer,
+                        crate::widgets::popup::MenuOptions {
+                            width: Some(240.),
+                            title: Some(tr!("player-cast")),
+                            dark: true,
+                            kit_trigger: true,
+                            ..Default::default()
+                        },
+                        None,
+                        move |st: &mut State, index: usize| {
+                            if let Some((id, _)) = owned.get(index) {
+                                st.services_mut().start_cast(id);
+                            }
+                        },
+                    );
+                });
+            bar = bar.child(crate::widgets::popup::kit_trigger(
+                s,
+                "player-cast-button",
+                cast_button,
+                &Tokens::DARK,
+                scale,
+            ));
         }
         el().key("player-top-bar")
             .absolute(safe[0], safe[1])
@@ -1877,7 +1884,7 @@ impl PlayerPage {
             );
         }
         if let Some(name) = view.version_picker() {
-            right = right.child(self.version_picker_el(&name, view, scale));
+            right = right.child(self.version_picker_el(&name, view, s, scale));
         }
         let queue_open = self.queue_open;
         let queued = queue_open || services.playback.queued().len() > 0;
@@ -1961,11 +1968,12 @@ impl PlayerPage {
 
     /// The version picker's button: a small select box. A press opens the versions as a dark
     /// popup menu; another version restarts the stream at the current position.
-    fn version_picker_el(&self, name: &str, view: &View, scale: f32) -> El {
+    fn version_picker_el(&self, name: &str, view: &View, s: &State, scale: f32) -> El {
         let versions = view.versions.clone();
         let source_id = view.source_id.clone();
         let label = tr!("player-version");
-        el().key("player-version-picker")
+        let picker = el()
+            .key("player-version-picker")
             .role("combobox")
             .label(label.clone())
             .w(VERSION_W)
@@ -2015,8 +2023,10 @@ impl PlayerPage {
                         width: Some(240.),
                         title: Some(tr!("player-version")),
                         dark: true,
+                        kit_trigger: true,
                         ..Default::default()
                     },
+                    None,
                     move |st: &mut State, index: usize| {
                         if let Some(v) = owned.get(index) {
                             st.services_mut().reload(PlayOptions {
@@ -2026,7 +2036,8 @@ impl PlayerPage {
                         }
                     },
                 );
-            })
+            });
+        crate::widgets::popup::kit_trigger(s, "player-version-picker", picker, &Tokens::DARK, scale)
     }
 
     /// The seek bar: chapter marks, the A-B loop, and dragging to seek. The bar follows the
@@ -2527,7 +2538,6 @@ impl PlayerPage {
         s: &State,
         cx: &mut Cx<State>,
     ) -> El {
-        let _ = s;
         // The keys' hints, which a phone has no keyboard for.
         let keys = !cx.touch_controls();
         let mut body = col().key("player-settings-rows").w_full().gap(0.);
@@ -2618,7 +2628,7 @@ impl PlayerPage {
                 };
                 if primary_last {
                     if second {
-                        body = body.child(second_subtitle_el(menu, tokens, scale)).child(divider());
+                        body = body.child(second_subtitle_el(menu, s, tokens, scale)).child(divider());
                     }
                     if options {
                         body = subtitle_options(body).child(divider());
@@ -2640,13 +2650,13 @@ impl PlayerPage {
                         body = body
                             .child(divider())
                             .child(el().h(8.))
-                            .child(second_subtitle_el(menu, tokens, scale));
+                            .child(second_subtitle_el(menu, s, tokens, scale));
                     }
                 }
             }
             SettingsTab::General => {
-                let speed = speed_options_el(menu, keys, tokens, scale);
-                let aspect = menu.aspect.map(|aspect| aspect_row_el(aspect, keys, tokens, scale));
+                let speed = speed_options_el(menu, s, keys, tokens, scale);
+                let aspect = menu.aspect.map(|aspect| aspect_row_el(aspect, s, keys, tokens, scale));
                 let deinterlace = menu.deinterlace.map(|on| {
                     labelled_el(
                         &tr!("player-deinterlace"),
@@ -3712,7 +3722,7 @@ fn sync_row_el(scale: f32) -> El {
 
 /// The second subtitle's row, which names the one showing and opens the tracks as a dark popup
 /// menu beside the settings panel. Returns nothing: a pick applies at once.
-fn second_subtitle_el(menu: &SettingsMenu, _tokens: &Tokens, scale: f32) -> El {
+fn second_subtitle_el(menu: &SettingsMenu, s: &State, tokens: &Tokens, scale: f32) -> El {
     let selected = menu.secondary.unwrap_or(SUBTITLES_OFF);
     let name = menu
         .secondary_choices
@@ -3721,7 +3731,7 @@ fn second_subtitle_el(menu: &SettingsMenu, _tokens: &Tokens, scale: f32) -> El {
         .map(|choice| choice.label.clone())
         .unwrap_or_else(|| tr!("player-subtitles-off"));
     let choices = menu.secondary_choices.clone();
-    row()
+    let row_el = row()
         .key("player-second-subtitle-row")
         .role("button")
         .label(format!("{}, {}", tr!("player-second-subtitle"), name))
@@ -3757,8 +3767,10 @@ fn second_subtitle_el(menu: &SettingsMenu, _tokens: &Tokens, scale: f32) -> El {
                 crate::widgets::popup::MenuOptions {
                     width: Some(SETTINGS_W),
                     dark: true,
+                    kit_trigger: true,
                     ..Default::default()
                 },
+                None,
                 move |st: &mut State, index: usize| {
                     if let Some(choice) = owned.get(index) {
                         st.player_change_secondary_value(choice.value);
@@ -3766,12 +3778,13 @@ fn second_subtitle_el(menu: &SettingsMenu, _tokens: &Tokens, scale: f32) -> El {
                 },
             );
         })
-        .focusable(false)
+        .focusable(false);
+    crate::widgets::popup::kit_trigger(s, "player-second-subtitle-row", row_el, tokens, scale)
 }
 
 /// The General tab's speed: a row naming it that opens the speeds (or the note in a SyncPlay
 /// group).
-fn speed_options_el(menu: &SettingsMenu, keys: bool, tokens: &Tokens, scale: f32) -> El {
+fn speed_options_el(menu: &SettingsMenu, s: &State, keys: bool, tokens: &Tokens, scale: f32) -> El {
     if menu.in_group {
         return labelled_el(
             &tr!("player-speed"),
@@ -3800,6 +3813,7 @@ fn speed_options_el(menu: &SettingsMenu, keys: bool, tokens: &Tokens, scale: f32
         &tr!("player-speed"),
         keys.then_some("[  ]"),
         track_picker::opener(
+            s,
             "player-speed-box",
             &speed_text(current),
             &tr!("player-speed"),
@@ -3819,7 +3833,7 @@ fn speed_options_el(menu: &SettingsMenu, keys: bool, tokens: &Tokens, scale: f32
 }
 
 /// The General tab's aspect row.
-fn aspect_row_el(aspect: Aspect, keys: bool, tokens: &Tokens, scale: f32) -> El {
+fn aspect_row_el(aspect: Aspect, s: &State, keys: bool, tokens: &Tokens, scale: f32) -> El {
     let selected = Aspect::ALL.iter().position(|&mode| mode == aspect).unwrap_or(0);
     let choices: Vec<Choice> = Aspect::ALL
         .iter()
@@ -3833,6 +3847,7 @@ fn aspect_row_el(aspect: Aspect, keys: bool, tokens: &Tokens, scale: f32) -> El 
         &tr!("player-aspect"),
         keys.then_some("a"),
         track_picker::opener(
+            s,
             "player-aspect-box",
             &aspect_text(aspect),
             &tr!("player-aspect"),

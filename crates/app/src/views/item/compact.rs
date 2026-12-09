@@ -445,7 +445,7 @@ fn season_shelf(
                     let client = st.services().session.client.clone();
                     super::open_season_in(&press_shared, &season_press, &client, &wake);
                 })
-                .on_secondary_press(move |st: &mut State, _press: rune::PointerPress, _tx: &mut rune::Tx| {
+                .on_secondary_press(move |st: &mut State, press: rune::PointerPress, _tx: &mut rune::Tx| {
                     let anchor = format!("season-line-{index}");
                     super::open_item_menu_state(
                         st,
@@ -457,6 +457,7 @@ fn season_shelf(
                         tokens,
                         false,
                         Vec::new(),
+                        Some((press.x, press.y)),
                     );
                 })
                 .child(poster)
@@ -528,7 +529,7 @@ fn episode_shelf(
                 cards.push(
                     el().key(format!("item-episode-{index}"))
                         .focusable(false)
-                        .on_secondary_press(move |st: &mut State, _press: rune::PointerPress, _tx: &mut rune::Tx| {
+                        .on_secondary_press(move |st: &mut State, press: rune::PointerPress, _tx: &mut rune::Tx| {
                             let anchor = format!("item-episode-{index}");
                             super::open_item_menu_state(
                                 st,
@@ -540,6 +541,7 @@ fn episode_shelf(
                                 tokens,
                                 false,
                                 Vec::new(),
+                                Some((press.x, press.y)),
                             );
                         })
                         .child(card_el),

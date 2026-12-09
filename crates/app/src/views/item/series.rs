@@ -173,6 +173,9 @@ pub(super) fn body(
                         tokens,
                         false,
                         Vec::new(),
+                        // season_line's menu closure carries no press point: kept on the
+                        // anchored hand-drawn rendering.
+                        None,
                     );
                 }
             },
@@ -276,22 +279,21 @@ fn episodes_grid(
                                     st.services_mut().prefetch.hover(route);
                                 }
                             })
-                            .on_secondary_press(
-                                move |st: &mut State, _press: rune::PointerPress, _tx: &mut rune::Tx| {
-                                    let anchor = format!("item-episode-{index}");
-                                    super::open_item_menu_state(
-                                        st,
-                                        &menu_shared,
-                                        &menu_add,
-                                        &menu_media,
-                                        menu_episode.clone(),
-                                        anchor,
-                                        tokens,
-                                        false,
-                                        Vec::new(),
-                                    );
-                                },
-                            )
+                            .on_secondary_press(move |st: &mut State, press: rune::PointerPress, _tx: &mut rune::Tx| {
+                                let anchor = format!("item-episode-{index}");
+                                super::open_item_menu_state(
+                                    st,
+                                    &menu_shared,
+                                    &menu_add,
+                                    &menu_media,
+                                    menu_episode.clone(),
+                                    anchor,
+                                    tokens,
+                                    false,
+                                    Vec::new(),
+                                    Some((press.x, press.y)),
+                                );
+                            })
                             .child(card_el),
                     );
                 }

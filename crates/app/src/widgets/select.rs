@@ -84,6 +84,7 @@ pub fn pill_with(
                     title: Some(name.clone()),
                     ..Default::default()
                 },
+                None,
                 move |st: &mut State, index: usize| pick(st, index),
             );
         })
@@ -255,6 +256,7 @@ fn boxed(
                     stay_open_on_toggle,
                     ..Default::default()
                 },
+                None,
                 move |st: &mut State, index: usize| pick(st, index),
             );
         })

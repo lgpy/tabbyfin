@@ -133,6 +133,7 @@ fn track_row(
 /// `on_pick` with the track's stream index. `width` is the box's and the menu's width.
 #[allow(clippy::too_many_arguments)]
 pub fn opener(
+    state: &State,
     key: &'static str,
     current: &str,
     name: &str,
@@ -148,7 +149,8 @@ pub fn opener(
     let name = name.to_owned();
     let entries = menu_entries(choices, selected);
     let owned: Vec<Choice> = choices.to_vec();
-    el().key(key)
+    let box_el = el()
+        .key(key)
         .w(width)
         .h(30.)
         .radius(tokens.radius_control)
@@ -192,15 +194,18 @@ pub fn opener(
                     width: Some(width.max(160.)),
                     title: Some(name.clone()),
                     dark: true,
+                    kit_trigger: true,
                     ..Default::default()
                 },
+                None,
                 move |st: &mut State, index: usize| {
                     if let Some(choice) = owned.get(index) {
                         pick(st, choice.value);
                     }
                 },
             );
-        })
+        });
+    popup::kit_trigger(state, key, box_el, tokens, scale)
 }
 
 #[cfg(test)]

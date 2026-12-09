@@ -1730,8 +1730,13 @@ impl Page for LibraryPage {
                                         el().key(anchor)
                                             .on_press(move |st: &mut State| st.library_open_item(&press_id))
                                             .on_secondary_press(
-                                                move |st: &mut State, _press: PointerPress, _tx: &mut Tx| {
-                                                    st.library_item_menu(&menu_id, &menu_anchor, tokens)
+                                                move |st: &mut State, press: PointerPress, _tx: &mut Tx| {
+                                                    st.library_item_menu(
+                                                        &menu_id,
+                                                        &menu_anchor,
+                                                        tokens,
+                                                        Some((press.x, press.y)),
+                                                    )
                                                 },
                                             )
                                             .on_hover_change(move |st: &mut State, hovered: bool, _tx: &mut Tx| {
@@ -2096,7 +2101,7 @@ impl State {
     }
 
     /// A card right-clicked: its menu, hung from the card, carried out by the services.
-    pub(crate) fn library_item_menu(&mut self, id: &str, anchor_key: &str, tokens: Tokens) {
+    pub(crate) fn library_item_menu(&mut self, id: &str, anchor_key: &str, tokens: Tokens, point: Option<(f32, f32)>) {
         let Some(item) = self.library_item(id) else {
             return;
         };
@@ -2113,6 +2118,7 @@ impl State {
                 title: Some(item.name.clone()),
                 ..Default::default()
             },
+            point,
             move |s: &mut State, index: usize| {
                 let Some(action) = actions.get(index).copied() else {
                     return;
