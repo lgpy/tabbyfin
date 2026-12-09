@@ -152,7 +152,7 @@ pub fn select(
                 pick(s, index);
             }
         })
-        .build(&k, &mut *layer)
+        .build(&k, &mut layer)
         .focusable(focusable)
 }
 
