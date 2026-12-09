@@ -1378,12 +1378,14 @@ impl Shell {
                     None => false,
                 };
             }
-            // The question before joining a SyncPlay group while casting: Esc backs out,
-            // Enter stops the cast first, and it holds the keyboard meanwhile.
+            // The question before joining a SyncPlay group while casting: Enter stops the
+            // cast first, and it holds the keyboard meanwhile. Esc is the kit dialog's
+            // dismissal (its on_close clears this; capture stands aside for it).
             if inner.stop_cast_first.is_some() {
                 if press.key == Key::Escape {
-                    inner.stop_cast_first = None;
-                } else if press.key == Key::Enter {
+                    return false;
+                }
+                if press.key == Key::Enter {
                     let question = inner.stop_cast_first.take().expect("checked above");
                     let _ = inner;
                     services.stop_cast();
@@ -2047,13 +2049,7 @@ impl Shell {
             }
             if inner.stop_cast_first.is_some() {
                 let _ = inner;
-                root = root.child(
-                    el().key("stop-cast-layer")
-                        .absolute(0., 0.)
-                        .w_full()
-                        .h_full()
-                        .child(self.stop_cast_dialog(s, cx, services, &t, scale)),
-                );
+                self.stop_cast_dialog(s, cx, services, &t, scale);
             }
         }
         root
@@ -3359,10 +3355,13 @@ impl Shell {
     }
 
     /// The question before joining a SyncPlay group while casting: the cast stops first.
-    fn stop_cast_dialog(&self, s: &State, cx: &mut Cx<State>, services: &Services, t: &Tokens, scale: f32) -> El {
+    /// Mounts a modal kit dialog into the kit layer (see `widgets::dialog::mount_dialog`):
+    /// Esc, a click outside and the close button reach shell_stop_cast_cancel through
+    /// on_close.
+    fn stop_cast_dialog(&self, s: &State, cx: &mut Cx<State>, services: &Services, t: &Tokens, scale: f32) {
         let inner = self.inner.borrow();
         let Some(question) = inner.stop_cast_first.as_ref() else {
-            return el().key("stop-cast-none");
+            return;
         };
         let device = services
             .cast
@@ -3374,27 +3373,29 @@ impl Shell {
             GroupAction::Create(_) => tr!("cast-stop-create-title"),
         };
         let note = tr!("cast-stop-note", device = device.as_str());
-        let contents = col()
+        let body = col()
             .key("stop-cast-contents")
             .w_full()
             .gap(0.)
-            .child(text(note).font(text_style::style("base", scale)).color(t.ink))
-            .child(wdialog::buttons(vec![
-                wdialog::danger_button(&tr!("cast-stop"), ButtonState::Ready, t, scale)
-                    .on_press(|st: &mut State| st.shell_stop_cast_confirm()),
-                wdialog::cancel_button(false, t, scale).on_press(|st: &mut State| st.shell_stop_cast_cancel()),
-            ]));
-        wdialog::dialog(
-            460.,
-            &title,
-            None,
-            t,
-            scale,
-            contents,
-            |st: &mut State| st.shell_stop_cast_cancel(),
+            .child(text(note).font(text_style::style("base", scale)).color(t.ink));
+        let footer = wdialog::buttons(vec![
+            wdialog::danger_button(&tr!("cast-stop"), ButtonState::Ready, t, scale)
+                .on_press(|st: &mut State| st.shell_stop_cast_confirm()),
+            wdialog::cancel_button(false, t, scale).on_press(|st: &mut State| st.shell_stop_cast_cancel()),
+        ]);
+        wdialog::mount_dialog(
             s,
             cx,
-        )
+            "stop-cast",
+            title,
+            None,
+            false,
+            460.,
+            false,
+            body,
+            Some(footer),
+            |st: &mut State| st.shell_stop_cast_cancel(),
+        );
     }
 }
 
@@ -3789,7 +3790,8 @@ impl State {
         }
     }
 
-    /// Backs out of the stop-cast question (its Cancel, Esc, a click on the scrim).
+    /// Backs out of the stop-cast question (its Cancel button, Esc and a click outside,
+    /// through the kit dialog's on_close).
     pub(crate) fn shell_stop_cast_cancel(&mut self) {
         self.signed_in().shell.inner.borrow_mut().stop_cast_first = None;
     }

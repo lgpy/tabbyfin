@@ -1190,13 +1190,17 @@ impl Page for PlayerPage {
         _nav: &mut Vec<crate::nav::NavRequest>,
         tx: &mut Tx,
     ) -> bool {
-        // While a subtitle dialog is open it has the keyboard: Esc closes it (the dialog's own
-        // keys beyond that come through overlay_key; see the note there). Swallow the rest so
-        // the shell's Back can't stop playback from under the dialog.
+        // While a subtitle dialog is open it has the keyboard (its own keys come through
+        // overlay_key; Esc is the kit dialog's dismissal, through on_close and poll).
+        // Swallow the rest so the shell's Back can't stop playback from under the dialog.
         if self.subtitle_search.is_some() || self.subtitle_sync.is_some() {
             if action == Action::ExitPlayer {
-                self.subtitle_search = None;
-                self.subtitle_sync = None;
+                let busy = self.subtitle_search.as_ref().is_some_and(|d| d.busy())
+                    || self.subtitle_sync.as_ref().is_some_and(|(_, d)| d.busy());
+                if !busy {
+                    self.subtitle_search = None;
+                    self.subtitle_sync = None;
+                }
             }
             return true;
         }
@@ -1311,19 +1315,28 @@ impl Page for PlayerPage {
         _tx: &mut Tx,
     ) -> bool {
         if let Some((_, dialog)) = &mut self.subtitle_sync {
+            // Esc is the kit dialog's dismissal (its on_close sets the dialog's closed
+            // flag, refused while syncing): capture must stand aside for it, or the
+            // shell's Back stops playback from under the dialog.
+            if press.key == Key::Escape {
+                return false;
+            }
             // A modal: keys it doesn't use are swallowed here, not routed behind it.
             let _ = dialog.on_key(press, services);
             return true;
         }
         if let Some(dialog) = &mut self.subtitle_search {
+            if press.key == Key::Escape {
+                return false;
+            }
             let _ = dialog.on_key(press, services);
             return true;
         }
         if self.queue.saving.is_some() {
-            let busy = self.queue.saving.as_ref().is_some_and(|d| d.busy());
-            if press.key == Key::Escape && !busy {
-                self.queue.saving = None;
-                return true;
+            // Esc is the kit dialog's dismissal (its on_close clears this, refused while
+            // saving).
+            if press.key == Key::Escape {
+                return false;
             }
             let wake = self.wake.take().unwrap_or_else(task::noop_wake);
             let client = services.session.client.clone();
@@ -1527,13 +1540,13 @@ impl PlayerPage {
             frame = self.panels_el(frame, &view, s, cx, win_w);
         }
         if let Some(dialog) = &self.subtitle_search {
-            frame = frame.child(dialog.view(s, cx));
+            dialog.mount(s, cx);
         }
         if let Some((_, dialog)) = &self.subtitle_sync {
-            frame = frame.child(dialog.view(s, cx));
+            dialog.mount(s, cx);
         }
         if let Some(dialog) = &self.queue.saving {
-            frame = frame.child(dialog.view(s, cx));
+            dialog.mount(s, cx);
         }
         frame
     }

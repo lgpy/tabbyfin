@@ -1,11 +1,12 @@
 //! The optional LAPSE subtitle sync dialog, shared by the player and item page.
 //!
-//! In Rune the dialog is state plus a `view`, like `views/dialogs.rs`'s authorise dialog: the
-//! owner calls [`SubtitleSync::poll`] each frame for the outcome and draws
-//! [`SubtitleSync::view`] over its page, and routes keys to [`SubtitleSync::on_key`] while it
-//! is up (Up/Down walk the eligible tracks, Enter syncs the selected one, Esc closes unless a
-//! sync is running). Presses on rows, the submit button, Cancel and the scrim set shared
-//! flags the next poll carries out, a frame later than the egui version's same-frame handling.
+//! In Rune the dialog is state plus a mount into the kit layer, like `views/dialogs.rs`'s
+//! authorise dialog: the owner calls [`SubtitleSync::poll`] each frame for the outcome and
+//! [`SubtitleSync::mount`] from its view, and routes keys to [`SubtitleSync::on_key`] while
+//! it is up (Up/Down walk the eligible tracks, Enter syncs the selected one; Esc is the kit
+//! dialog's dismissal through on_close, refused while a sync is running). Presses on rows,
+//! the submit button, Cancel and the kit modal's dismissal set shared flags the next poll
+//! carries out, a frame later than the egui version's same-frame handling.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -83,7 +84,7 @@ pub struct SubtitleSync {
     picked: Rc<Cell<bool>>,
     /// The submit button was pressed.
     submit: Rc<Cell<bool>>,
-    /// Cancel, Esc or the scrim asked to close (refused while a sync runs).
+    /// Cancel or the kit dialog's dismissal asked to close (refused while a sync runs).
     closed: Rc<Cell<bool>>,
     /// Whether a sync is running, shared with the rows and the close handlers.
     busy: Rc<Cell<bool>>,
@@ -124,15 +125,12 @@ impl SubtitleSync {
         self.syncing.is_some()
     }
 
-    /// A key while the dialog is up: Esc closes (unless a sync is running), Up/Down walk the
-    /// eligible tracks, Enter syncs the selected one. Returns whether the key was used.
+    /// A key while the dialog is up: Up/Down walk the eligible tracks, Enter syncs the
+    /// selected one. Esc never reaches here: it is the kit dialog's dismissal (see mount).
+    /// Returns whether the key was used.
     pub fn on_key(&mut self, press: &Press, services: &mut Services) -> bool {
         let busy = self.busy();
         match press.key {
-            Key::Escape if !busy => {
-                self.closed.set(true);
-                true
-            }
             Key::Down if !busy => self.step_selection(1),
             Key::Up if !busy => self.step_selection(-1),
             Key::Enter if !busy && self.selected_path().is_some() => {
@@ -282,8 +280,10 @@ impl SubtitleSync {
             .and_then(|subtitle| subtitle.path.clone())
     }
 
-    /// Draws the dialog over the owner's page.
-    pub fn view(&self, s: &State, cx: &mut Cx<State>) -> El {
+    /// Mounts the dialog into the kit layer (see `widgets::dialog::mount_dialog`): Esc, a
+    /// click outside and the close button set `closed` through on_close (refused while a
+    /// sync runs, as Cancel is). The track list keeps its own scroll (max LIST_MAX_H).
+    pub fn mount(&self, s: &State, cx: &mut Cx<State>) {
         let tokens = s.tokens(cx);
         let scale = s.text_scale(cx);
         let busy = self.busy();
@@ -346,7 +346,7 @@ impl SubtitleSync {
                     .on_press(move |_st: &mut State| submit.set(true)),
             );
         }
-        // Esc and the backdrop are refused while the run is out as well: the plugin doesn't
+        // Esc and a click outside are refused while the run is out as well: the plugin doesn't
         // stop its engine when the request goes away.
         let close_on_press = self.closed.clone();
         let busy_on_press = self.busy.clone();
@@ -357,18 +357,19 @@ impl SubtitleSync {
                 }
             }),
         );
-        contents = contents.child(dialog::buttons(buttons));
-        dialog::dialog(
-            WIDTH,
-            &tr!("subtitle-sync-title"),
-            Some(&self.item_name),
-            &tokens,
-            scale,
-            contents,
-            on_close,
+        dialog::mount_dialog(
             s,
             cx,
-        )
+            "subtitle-sync",
+            tr!("subtitle-sync-title"),
+            Some(self.item_name.clone()),
+            busy,
+            WIDTH,
+            false,
+            contents,
+            Some(dialog::buttons(buttons)),
+            on_close,
+        );
     }
 
     /// The item's subtitle tracks, the selected one ticked; ineligible ones dimmed and inert.

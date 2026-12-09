@@ -3,7 +3,7 @@
 //! shell shows over whatever page is on top.
 //!
 //! The egui versions drew themselves and read the keyboard inside their show; in Rune a
-//! dialog is state plus a mount into the kit layer (a modal kit dialog, see mount_dialog),
+//! dialog is state plus a mount into the kit layer (a modal kit dialog, see `widgets::dialog::mount_dialog`),
 //! and its keys reach it two ways: the field's own submit (Enter) and buttons (press
 //! handlers on the app state), and the page's overlay_key (typing, the arrows and Enter;
 //! Escape is the kit modal's, through on_close, and the app's capture stands aside for
@@ -24,62 +24,6 @@ use crate::widgets::{dialog, field, label, surface, toggle};
 
 /// A dialog's width.
 const WIDTH: f32 = 460.;
-
-/// Mounts one of this module's dialogs into the kit layer (which the kit root in app::view
-/// drains) as a modal kit dialog: title in the kit header (description under it when
-/// given), body padded to the header's inset, footer in the kit's action band. The panel
-/// keeps the old surface's metrics (28pt inset, surface corners, the 2xl heading) under
-/// the kit chrome. While busy, close_disabled refuses Esc, outside clicks and the close
-/// button, and on_close guards again, so a request in flight is never dropped unreported.
-/// Mounting also sets the frame's kit-dialog flag, which lets Escape past the app's key
-/// capture to the modal (see app::on_key_capture).
-#[allow(clippy::too_many_arguments)]
-fn mount_dialog(
-    s: &State,
-    cx: &mut Cx<State>,
-    key: &str,
-    title: String,
-    description: Option<String>,
-    busy: bool,
-    body: El,
-    footer: Option<El>,
-    on_close: impl Fn(&mut State) + Clone + 'static,
-) {
-    let tokens = s.tokens(cx);
-    let scale = s.text_scale(cx);
-    s.kit_dialog_open.set(true);
-    let mut k = crate::widgets::kit::kit(&tokens, scale);
-    k.metrics.dialog = Some(rune_kit::DialogMetrics {
-        padding: surface::PADDING,
-        radius: tokens.radius_surface,
-        title: Some(text_style::style("2xl", scale)),
-    });
-    // The old surface capped the width to the window on touch; keep the cap so a phone
-    // sees the same panel (the kit layer's own margin would also hold it in).
-    let (win_w, _) = cx.window_size();
-    let width = if cx.touch_controls() {
-        WIDTH.min(win_w - 2. * crate::layout::side(s.layout_size(cx)))
-    } else {
-        WIDTH
-    };
-    let mut dialog = rune_kit::Dialog::new(key, title)
-        .open(true)
-        .modal(true)
-        .width(width)
-        .fit()
-        .body_padded(true)
-        .close_disabled(busy)
-        .on_close(on_close);
-    if let Some(description) = description {
-        dialog = dialog.description(description);
-    }
-    dialog = dialog.child(body);
-    if let Some(footer) = footer {
-        dialog = dialog.footer(footer);
-    }
-    let mut layer = s.kit_layer();
-    dialog.build(&k, &mut layer);
-}
 
 /// *Authorise a device…*: the Quick Connect code another device shows, typed here and approved
 /// for the signed-in user, which signs that device in as them. Enter authorises. A refusal is
@@ -246,13 +190,15 @@ impl AuthoriseDevice {
                 .on_press(|st: &mut State| st.shell_authorise_submit()),
             dialog::cancel_button(busy, &tokens, scale).on_press(|st: &mut State| st.shell_authorise_cancel()),
         ]);
-        mount_dialog(
+        dialog::mount_dialog(
             s,
             cx,
             "authorise-device",
             tr!("dialog-authorise-title"),
             Some(note),
             busy,
+            WIDTH,
+            false,
             contents,
             Some(footer),
             |st: &mut State| st.shell_authorise_cancel(),
@@ -653,13 +599,15 @@ impl AddToPlaylist {
         let close_slot = slot.clone();
         // No buttons row of its own (it never had one): the kit header's close button,
         // Esc and a click outside dismiss it, and picking a row adds and closes.
-        mount_dialog(
+        dialog::mount_dialog(
             s,
             cx,
             "add-to-playlist",
             tr!("dialog-add-to-playlist"),
             Some(subtitle),
             busy,
+            WIDTH,
+            false,
             contents,
             None,
             move |_st: &mut State| {
@@ -969,13 +917,15 @@ impl EditPlaylist {
             }
         });
         let close_slot = slot.clone();
-        mount_dialog(
+        dialog::mount_dialog(
             s,
             cx,
             "edit-playlist",
             tr!("dialog-edit-playlist"),
             None,
             busy,
+            WIDTH,
+            false,
             contents,
             Some(dialog::buttons(vec![main, cancel])),
             move |_st: &mut State| {
@@ -1102,13 +1052,15 @@ impl DeletePlaylist {
         );
         let title = tr!("dialog-delete-title", name = self.name.as_str());
         let close_slot = slot.clone();
-        mount_dialog(
+        dialog::mount_dialog(
             s,
             cx,
             "delete-playlist",
             title,
             None,
             busy,
+            WIDTH,
+            false,
             contents,
             Some(dialog::buttons(vec![main, cancel])),
             move |_st: &mut State| {

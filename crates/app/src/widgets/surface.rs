@@ -39,12 +39,6 @@ pub fn heading(title: &str, subtitle: &str, tokens: &Tokens, scale: f32) -> El {
     heading_lines(title, Some(subtitle), tokens, scale).center().w_full()
 }
 
-/// A heading against the surface's left edge, for a surface that isn't a centred form (a
-/// dialog), with the quieter line only when there's one to say.
-pub fn heading_left(title: &str, subtitle: Option<&str>, tokens: &Tokens, scale: f32) -> El {
-    heading_lines(title, subtitle, tokens, scale)
-}
-
 fn heading_lines(title: &str, subtitle: Option<&str>, tokens: &Tokens, scale: f32) -> El {
     let mut lines = col().key("heading").gap(SPACE.xs).child(
         text(title.to_owned())

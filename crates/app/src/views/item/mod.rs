@@ -1692,11 +1692,20 @@ impl Page for ItemPage {
         {
             let mut guard = lock_shared(&self.shared);
             if let Some(dialog) = &mut guard.subtitle_search {
+                // Esc is the kit dialog's dismissal (its on_close sets the dialog's closed
+                // flag, refused while downloading): capture must stand aside for it, or
+                // the shell's Back pops this page.
+                if press.key == rune::Key::Escape {
+                    return false;
+                }
                 // A modal: keys it doesn't use are swallowed here, not routed behind it.
                 let _ = dialog.on_key(press, services);
                 return true;
             }
             if let Some(dialog) = &mut guard.subtitle_sync {
+                if press.key == rune::Key::Escape {
+                    return false;
+                }
                 let _ = dialog.on_key(press, services);
                 return true;
             }
@@ -1759,7 +1768,9 @@ impl Page for ItemPage {
             return true;
         }
         if let Ok(mut guard) = self.media_slot.lock() {
-            if guard.is_some() && matches!(press.key, rune::Key::Escape | rune::Key::Enter) {
+            // Enter closes *Media info* like its Close button; Esc is the kit dialog's
+            // dismissal (its on_close clears this slot).
+            if guard.is_some() && press.key == rune::Key::Enter {
                 *guard = None;
                 return true;
             }
@@ -1855,15 +1866,15 @@ impl Page for ItemPage {
         if let Ok(guard) = self.media_slot.lock()
             && let Some(info) = guard.as_ref()
         {
-            root = root.child(info.view(&self.media_slot, s, cx).absolute(0., 0.));
+            info.mount(&self.media_slot, s, cx);
         }
         {
             let guard = lock_shared(&self.shared);
             if let Some(dialog) = &guard.subtitle_search {
-                root = root.child(dialog.view(s, cx).absolute(0., 0.));
+                dialog.mount(s, cx);
             }
             if let Some(dialog) = &guard.subtitle_sync {
-                root = root.child(dialog.view(s, cx).absolute(0., 0.));
+                dialog.mount(s, cx);
             }
         }
         root

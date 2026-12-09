@@ -8,14 +8,15 @@
 //! external subtitle shows up, and gives the item's versions to whoever opened the dialog
 //! ([`Finished::Added`]); the player loads the new one into mpv.
 //!
-//! In Rune the dialog is state plus a `view`, like `views/dialogs.rs`'s authorise dialog: the
-//! owner (the player, later) calls [`SubtitleSearch::poll`] each frame for the outcome and
-//! draws [`SubtitleSearch::view`] over its page, and routes keys to
+//! In Rune the dialog is state plus a mount into the kit layer, like `views/dialogs.rs`'s
+//! authorise dialog: the owner (the player, later) calls [`SubtitleSearch::poll`] each frame
+//! for the outcome and [`SubtitleSearch::mount`] from its view, and routes keys to
 //! [`SubtitleSearch::on_key`] while it is up (Up/Down walk the results, Enter downloads the
-//! highlighted one, Esc closes unless a download is running — while the language picker's
-//! kit listbox is open the app's capture stands aside and Rune's modal keys drive it). Presses on rows,
-//! the language picker, Cancel and the scrim set shared flags the next poll carries out, a
-//! frame later than the egui version's same-frame handling.
+//! highlighted one; Esc is the kit dialog's dismissal through on_close, refused while a
+//! download is running — while the language picker's kit listbox is open the app's capture
+//! stands aside and Rune's modal keys drive it). Presses on rows, the language picker,
+//! Cancel and the kit modal's dismissal set shared flags the next poll carries out, a frame
+//! later than the egui version's same-frame handling.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -97,7 +98,7 @@ pub struct SubtitleSearch {
     /// A language was picked in the picker: its code, for the next poll to search in it. An
     /// Arc<Mutex<..>> because the picker's pick closure must be Send + Sync.
     language_picked: Arc<Mutex<Option<String>>>,
-    /// Cancel, Esc or the scrim asked to close (refused while a download runs).
+    /// Cancel or the kit dialog's dismissal asked to close (refused while a download runs).
     closed: Rc<Cell<bool>>,
     /// Whether a download is running, shared with the rows and the close handlers.
     busy: Rc<Cell<bool>>,
@@ -166,15 +167,12 @@ impl SubtitleSearch {
         }
     }
 
-    /// A key while the dialog is up: Esc closes (unless a download is running), Up/Down walk
-    /// the results, Enter downloads the highlighted one. Returns whether the key was used.
+    /// A key while the dialog is up: Up/Down walk the results, Enter downloads the highlighted
+    /// one. Esc never reaches here: it is the kit dialog's dismissal (see mount).
+    /// Returns whether the key was used.
     pub fn on_key(&mut self, press: &Press, services: &mut Services) -> bool {
         let busy = self.busy();
         match press.key {
-            Key::Escape if !busy => {
-                self.closed.set(true);
-                true
-            }
             Key::Down if !busy && self.count() > 0 => {
                 let at = self.highlighted.get();
                 self.highlighted.set(step(Some(at), 1, self.count()).unwrap_or(0));
@@ -290,8 +288,10 @@ impl SubtitleSearch {
         Finished::Open
     }
 
-    /// Draws the dialog over the owner's page.
-    pub fn view(&self, s: &State, cx: &mut Cx<State>) -> El {
+    /// Mounts the dialog into the kit layer (see `widgets::dialog::mount_dialog`): Esc, a
+    /// click outside and the close button set `closed` through on_close (refused while a
+    /// download runs, as Cancel is). The results list keeps its own scroll (max LIST_MAX_H).
+    pub fn mount(&self, s: &State, cx: &mut Cx<State>) {
         let tokens = s.tokens(cx);
         let scale = s.text_scale(cx);
         let busy = self.busy();
@@ -319,18 +319,19 @@ impl SubtitleSearch {
                 close_on_press.set(true);
             }
         });
-        contents = contents.child(dialog::buttons(vec![cancel]));
-        dialog::dialog(
-            WIDTH,
-            &tr!("subtitle-search-title"),
-            Some(&self.item_name),
-            &tokens,
-            scale,
-            contents,
-            on_close,
+        dialog::mount_dialog(
             s,
             cx,
-        )
+            "subtitle-search",
+            tr!("subtitle-search-title"),
+            Some(self.item_name.clone()),
+            busy,
+            WIDTH,
+            false,
+            contents,
+            Some(dialog::buttons(vec![cancel])),
+            on_close,
+        );
     }
 
     /// The language picker: a box over the server's languages, the current language's code

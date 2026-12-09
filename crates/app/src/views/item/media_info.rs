@@ -3,8 +3,9 @@
 //! muted column of section names. It only shows, so it has a Close button and nothing else; Esc
 //! or a click outside closes it too.
 //!
-//! The egui version drew itself in a modal; here it is state plus a `view` over a slot like
-//! `views::dialogs::AddToPlaylist`'s, and the page's `overlay_key` closes it on Esc or Enter.
+//! The egui version drew itself in a modal; here it is state over a slot like
+//! `views::dialogs::AddToPlaylist`'s, mounted into the kit layer, and the page's
+//! `overlay_key` closes it on Enter (Esc is the kit dialog's dismissal).
 
 use std::sync::{Arc, Mutex};
 
@@ -48,9 +49,10 @@ impl MediaInfo {
         }
     }
 
-    /// Draws the dialog over the page. `slot` is where it lives, for its Close button and the
-    /// scrim to clear it.
-    pub(super) fn view(&self, slot: &MediaInfoSlot, s: &State, cx: &mut Cx<State>) -> El {
+    /// Mounts the dialog into the kit layer (see `widgets::dialog::mount_dialog`). `slot` is
+    /// where it lives, for its Close button and the kit modal's on_close to clear it. The
+    /// body scrolls as a whole: the sections have no scroll of their own.
+    pub(super) fn mount(&self, slot: &MediaInfoSlot, s: &State, cx: &mut Cx<State>) {
         let tokens = s.tokens(cx);
         let scale = s.text_scale(cx);
         let mut contents = col().key("media-info-contents").w_full().gap(0.0);
@@ -68,7 +70,7 @@ impl MediaInfo {
             contents = contents.child(section(name, lines, s, cx));
         }
         let close_slot = slot.clone();
-        contents = contents.child(dialog::buttons(vec![
+        let footer = dialog::buttons(vec![
             dialog::main_button(&tr!("player-close"), ButtonState::Ready, &tokens, scale).on_press(
                 move |_st: &mut State| {
                     if let Ok(mut guard) = close_slot.lock() {
@@ -76,23 +78,25 @@ impl MediaInfo {
                     }
                 },
             ),
-        ]));
-        let scrim_slot = slot.clone();
-        dialog::dialog(
+        ]);
+        let close_slot = slot.clone();
+        dialog::mount_dialog(
+            s,
+            cx,
+            "media-info",
+            tr!("media-info"),
+            Some(self.subtitle.clone()),
+            false,
             WIDTH,
-            &tr!("media-info"),
-            Some(&self.subtitle),
-            &tokens,
-            scale,
+            true,
             contents,
+            Some(footer),
             move |_st: &mut State| {
-                if let Ok(mut guard) = scrim_slot.lock() {
+                if let Ok(mut guard) = close_slot.lock() {
                     *guard = None;
                 }
             },
-            s,
-            cx,
-        )
+        );
     }
 }
 

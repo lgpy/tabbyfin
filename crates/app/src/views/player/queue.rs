@@ -262,8 +262,12 @@ impl State {
         }
     }
 
+    /// Closes the save dialog (its Cancel button, and the kit dialog's on_close): refused
+    /// while the create request is out, as the button is.
     pub(crate) fn player_close_save_queue(&mut self) {
-        if let Some(player) = self.player_page_mut() {
+        if let Some(player) = self.player_page_mut()
+            && !player.queue.saving.as_ref().is_some_and(|d| d.busy())
+        {
             player.queue.saving = None;
         }
     }
@@ -592,7 +596,10 @@ impl SaveQueue {
         true
     }
 
-    pub(super) fn view(&self, s: &State, cx: &mut Cx<State>) -> El {
+    /// Mounts the dialog into the kit layer (see `widgets::dialog::mount_dialog`): Esc, a
+    /// click outside and the close button reach player_close_save_queue through on_close
+    /// (refused while saving, as Cancel is).
+    pub(super) fn mount(&self, s: &State, cx: &mut Cx<State>) {
         let tokens = s.tokens(cx);
         let scale = s.text_scale(cx);
         let subtitle = tr!("dialog-save-queue-count", count = self.ids.len());
@@ -620,24 +627,25 @@ impl SaveQueue {
                 None,
                 None,
                 |st: &mut State, _tx: &mut Tx| st.player_save_queue_start(),
-            ))
-            .child(dialog::buttons(vec![
-                dialog::main_button(&tr!("dialog-save"), state, &tokens, scale)
-                    .on_press(|st: &mut State| st.player_save_queue_start()),
-                dialog::cancel_button(self.busy, &tokens, scale)
-                    .on_press(|st: &mut State| st.player_close_save_queue()),
-            ]));
-        dialog::dialog(
-            400.,
-            &tr!("dialog-save-queue"),
-            Some(&subtitle),
-            &tokens,
-            scale,
-            contents,
-            |st: &mut State| st.player_close_save_queue(),
+            ));
+        let footer = dialog::buttons(vec![
+            dialog::main_button(&tr!("dialog-save"), state, &tokens, scale)
+                .on_press(|st: &mut State| st.player_save_queue_start()),
+            dialog::cancel_button(self.busy, &tokens, scale).on_press(|st: &mut State| st.player_close_save_queue()),
+        ]);
+        dialog::mount_dialog(
             s,
             cx,
-        )
+            "save-queue",
+            tr!("dialog-save-queue"),
+            Some(subtitle),
+            self.busy,
+            400.,
+            false,
+            contents,
+            Some(footer),
+            |st: &mut State| st.player_close_save_queue(),
+        );
     }
 }
 

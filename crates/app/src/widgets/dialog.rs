@@ -1,64 +1,76 @@
-//! What the page-drawn dialogs still share (media info, stop-cast, the subtitle dialogs, the
-//! queue): the page under them dimmed with the theme's plum scrim, a surface
-//! `width` points wide centred on the window, a heading against its left edge (a dialog isn't
-//! a centred form), and the buttons in a row at the bottom right: the main one brand (or
-//! danger when it deletes something) and *Cancel* quiet. The dialogs themselves draw what's
-//! between and read their own keys through the page's overlay key hook: while a dialog is
-//! open the app's capture routes keys to it, and its buttons take no Tab focus (Focus::Skip).
-//!
-//! A tap on the scrim closes it through the caller's `on_scrim_press` (which a busy dialog
-//! turns away, as the egui modal did).
+//! Dialog chrome every dialog shares: [`mount_dialog`], which mounts a modal rune-kit
+//! dialog into the kit layer, and the buttons row at the bottom right (the main one brand,
+//! danger when it deletes something, and *Cancel* quiet; their buttons take no Tab focus,
+//! Focus::Skip). A dialog's own keys arrive through its page's overlay key hook, except
+//! Escape: that is the kit modal's dismissal, reaching the caller through `on_close`
+//! (refused, together with a click outside and the close button, while `busy`).
 
-use rune::{Cx, El, col, el, row};
+use rune::{Cx, El, row};
 
 use crate::app::State;
 use crate::i18n::tr;
 use crate::theme::Tokens;
+use crate::theme::text as text_style;
 use crate::widgets::button::{self, Focus, State as ButtonState};
 use crate::widgets::surface;
 
-/// A dialog `width` points wide (capped to the window minus margins with touch), titled
-/// `title` with `subtitle` under it, and `contents` under the heading.
+/// Mounts a dialog into the kit layer (which the kit root in app::view drains) as a modal
+/// kit dialog: title in the kit header (description under it when given), body padded to the
+/// header's inset, footer in the kit's action band. The panel keeps the old surface's metrics
+/// (surface inset, surface corners, the 2xl heading) under the kit chrome. While busy,
+/// close_disabled refuses Esc, outside clicks and the close button, and on_close guards
+/// again, so a request in flight is never dropped unreported. Mounting also sets the frame's
+/// kit-dialog flag, which lets Escape past the app's key capture to the modal (see
+/// app::on_key_capture).
 #[allow(clippy::too_many_arguments)]
-pub fn dialog<F>(
-    width: f32,
-    title: &str,
-    subtitle: Option<&str>,
-    tokens: &Tokens,
-    scale: f32,
-    contents: El,
-    on_scrim_press: F,
+pub(crate) fn mount_dialog(
     s: &State,
     cx: &mut Cx<State>,
-) -> El
-where
-    F: Fn(&mut State) + 'static,
-{
-    let t = tokens;
+    key: &str,
+    title: String,
+    description: Option<String>,
+    busy: bool,
+    width: f32,
+    body_scrollable: bool,
+    body: El,
+    footer: Option<El>,
+    on_close: impl Fn(&mut State) + Clone + 'static,
+) {
+    let tokens = s.tokens(cx);
+    let scale = s.text_scale(cx);
+    s.kit_dialog_open.set(true);
+    let mut k = crate::widgets::kit::kit(&tokens, scale);
+    k.metrics.dialog = Some(rune_kit::DialogMetrics {
+        padding: surface::PADDING,
+        radius: tokens.radius_surface,
+        title: Some(text_style::style("2xl", scale)),
+    });
+    // The old surface capped the width to the window on touch; keep the cap so a phone
+    // sees the same panel (the kit layer's own margin would also hold it in).
     let (win_w, _) = cx.window_size();
     let width = if cx.touch_controls() {
         width.min(win_w - 2. * crate::layout::side(s.layout_size(cx)))
     } else {
         width
     };
-    col()
-        .key("dialog")
-        .w_full()
-        .h_full()
-        .fill(t.scrim)
-        .center()
-        .on_press(on_scrim_press)
-        .child(
-            surface::panel(t).w(width).child(
-                col()
-                    .key("dialog-col")
-                    .w_full()
-                    .gap(0.0)
-                    .child(surface::heading_left(title, subtitle, t, scale))
-                    .child(el().h(surface::GAP_GROUP))
-                    .child(contents),
-            ),
-        )
+    let mut dialog = rune_kit::Dialog::new(key, title)
+        .open(true)
+        .modal(true)
+        .width(width)
+        .fit()
+        .body_padded(true)
+        .body_scrollable(body_scrollable)
+        .close_disabled(busy)
+        .on_close(on_close);
+    if let Some(description) = description {
+        dialog = dialog.description(description);
+    }
+    dialog = dialog.child(body);
+    if let Some(footer) = footer {
+        dialog = dialog.footer(footer);
+    }
+    let mut layer = s.kit_layer();
+    dialog.build(&k, &mut layer);
 }
 
 /// The dialog's buttons, right-aligned on a row of their own: pass them main first, then
