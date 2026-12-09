@@ -348,7 +348,7 @@ impl Slots {
 }
 
 /// A series' season opened on its page, and its episodes once loaded.
-pub(super) struct OpenSeason {
+pub(crate) struct OpenSeason {
     pub id: String,
     pub name: String,
     pub episodes: Load<Vec<BaseItemDto>>,
@@ -372,7 +372,7 @@ pub(super) enum EntryAction {
 
 /// The page state its elements' handlers share: the loaded data, the chosen version, the open
 /// season and its request, and the phone's sheet and synopsis. See the module docs.
-pub(super) struct Shared {
+pub(crate) struct Shared {
     pub data: Load<ItemData>,
     /// The chosen media source, an index into the item's versions.
     pub version: usize,
@@ -424,7 +424,7 @@ impl Default for Shared {
 /// [`Shared`] behind the lock its handlers need.
 // The dialogs inside hold Rc cells (UI-thread only by design); the Arc never crosses threads.
 #[allow(clippy::arc_with_non_send_sync)]
-pub(super) type SharedRef = Arc<Mutex<Shared>>;
+pub(crate) type SharedRef = Arc<Mutex<Shared>>;
 
 pub(super) fn lock_shared(shared: &SharedRef) -> MutexGuard<'_, Shared> {
     shared.lock().expect("the item page's shared state")
@@ -1484,7 +1484,7 @@ pub(super) fn run_action_state(
 }
 
 /// The More menu's rows, from the item's state: `more_actions` on a desktop hero.
-pub(super) fn open_more_menu(
+pub(crate) fn open_more_menu(
     st: &mut State,
     shared: &SharedRef,
     add_slot: &AddToPlaylistSlot,
@@ -1622,6 +1622,20 @@ fn more_entry(action: ItemAction, item: &BaseItemDto, download: &DownloadLook) -
     }
 }
 
+impl ItemPage {
+    /// Takes the keyboard-queued *More* menu request, for the app tick to open (the
+    /// page's handlers have no app state; see [`Shared::more_requested`]).
+    pub(crate) fn take_more_menu(&mut self) -> Option<(Opened, SharedRef, AddToPlaylistSlot, MediaInfoSlot)> {
+        let opened = lock_shared(&self.shared).more_requested.take()?;
+        Some((
+            opened,
+            self.shared.clone(),
+            self.add_slot.clone(),
+            self.media_slot.clone(),
+        ))
+    }
+}
+
 impl Page for ItemPage {
     fn title(&self) -> String {
         self.name.clone()
@@ -1629,6 +1643,10 @@ impl Page for ItemPage {
 
     fn scope(&self) -> Option<Scope> {
         Some(Scope::Browse)
+    }
+
+    fn as_item_mut(&mut self) -> Option<&mut ItemPage> {
+        Some(self)
     }
 
     fn on_key(&mut self, action: Action, services: &mut Services, nav: &mut Vec<NavRequest>, _tx: &mut Tx) -> bool {
@@ -1669,10 +1687,13 @@ impl Page for ItemPage {
         {
             let mut guard = lock_shared(&self.shared);
             if let Some(dialog) = &mut guard.subtitle_search {
-                return dialog.on_key(press, services);
+                // A modal: keys it doesn't use are swallowed here, not routed behind it.
+                let _ = dialog.on_key(press, services);
+                return true;
             }
             if let Some(dialog) = &mut guard.subtitle_sync {
-                return dialog.on_key(press, services);
+                let _ = dialog.on_key(press, services);
+                return true;
             }
         }
         // The *Add to playlist* dialog's keys, before the page's bound scope.

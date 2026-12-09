@@ -1303,12 +1303,6 @@ impl Page for PlayerPage {
     /// A key while one of the player's own dialogs or the queue panel is open, read before the
     /// page's bound scope. Returns whether the page used it.
     ///
-    /// NOTE (shell wiring needed): the shell's `capture_key` player branch currently only
-    /// calls `on_key` with the bound action; it never calls this. Delete and Alt+Up/Down in
-    /// the queue panel and the subtitle dialogs' list keys need it: `capture_key` should call
-    /// `player.overlay_key(press, services, nav, tx)` (while no popup menu is open, which the
-    /// app's capture has already handled above the shell) before `on_key`, as it does for its
-    /// own dialogs and panels.
     fn overlay_key(
         &mut self,
         press: &Press,
@@ -1316,14 +1310,13 @@ impl Page for PlayerPage {
         _nav: &mut Vec<crate::nav::NavRequest>,
         _tx: &mut Tx,
     ) -> bool {
-        if let Some((_, dialog)) = &mut self.subtitle_sync
-            && dialog.on_key(press, services)
-        {
+        if let Some((_, dialog)) = &mut self.subtitle_sync {
+            // A modal: keys it doesn't use are swallowed here, not routed behind it.
+            let _ = dialog.on_key(press, services);
             return true;
         }
-        if let Some(dialog) = &mut self.subtitle_search
-            && dialog.on_key(press, services)
-        {
+        if let Some(dialog) = &mut self.subtitle_search {
+            let _ = dialog.on_key(press, services);
             return true;
         }
         if self.queue.saving.is_some() {

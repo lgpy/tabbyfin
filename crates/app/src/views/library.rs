@@ -597,7 +597,9 @@ impl LibraryPage {
                     None => {
                         let total = result.total_record_count as usize;
                         self.total = Some(total);
-                        self.items.resize(total, None);
+                        // The server's count sizes the slot vec; cap it so a bogus count
+                        // from a broken server can't force a multi-GB allocation.
+                        self.items.resize(total.min(1_000_000), None);
                         let start = page * PAGE_SIZE;
                         for (offset, item) in result.items.into_iter().enumerate() {
                             if let Some(slot) = self.items.get_mut(start + offset) {

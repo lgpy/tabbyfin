@@ -72,12 +72,9 @@ fn a_right_click_opens_the_cards_menu_and_a_row_picks() {
 
 /// Enter on More (the keyboard walked to it) opens its menu; Tab stays in it, Esc closes it.
 ///
-/// Not ported: in the Rune port the item page's cursor walks past the actions row into the
-/// seasons, and Enter there does not open More's menu as the egui page's did — the pending
-/// menu the capture queues is never opened from that stop. More's menu is covered from the
-/// pointer (item/media-info) and the card menus above.
+/// The keyboard path queues the request in the page's shared state; the app tick drains
+/// it into the same menu the mouse path opens from More's button.
 #[test]
-#[ignore = "keyboard activation of More does not open its menu in the Rune port (see above)"]
 fn enter_on_more_opens_its_menu_for_the_keyboard() {
     let _config = ConfigDir::new("menus-more");
     let server = series_server();

@@ -154,6 +154,8 @@ fn start() {
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting tabbyfin");
 
     let config = config::Config::load();
+    // The saved language from the first frame (Settings re-applies it on change).
+    crate::i18n::apply(crate::i18n::resolve(config.language));
     #[cfg(not(target_os = "android"))]
     let placement = window::placement(&config);
     let scheme = theme::color_scheme(&config);

@@ -39,6 +39,8 @@ pub mod queue;
 pub mod settings;
 pub mod shell;
 pub mod states;
+pub mod subtitle_search;
+pub mod subtitle_sync;
 pub mod toasts;
 pub mod touch;
 

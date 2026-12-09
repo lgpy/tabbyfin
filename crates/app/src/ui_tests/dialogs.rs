@@ -1,9 +1,12 @@
 //! The *Add to playlist* dialog over a real item page: its rows, a click that adds, and an
 //! addition in flight that neither Esc nor a click outside dismisses.
 //!
-//! The delete/edit confirmations are reached from a playlist's own page in the app; driving
-//! them needs that page's menus end to end and is left unported (the dialog widgets are the
-//! same ones the add-to-playlist flow exercises).
+//! The playlist page's *Edit…* and *Delete playlist…* confirmations, and *Add to playlist…*
+//! from the Favorites and Library cards, are driven end to end in the `dialog_wiring`
+//! submodule below (its file sits beside this one).
+
+#[path = "dialog_wiring.rs"]
+pub mod dialog_wiring;
 
 use std::time::Duration;
 

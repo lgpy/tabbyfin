@@ -192,6 +192,13 @@ pub trait Page {
         None
     }
 
+    /// The page as an item page, mutably: the app tick drains its keyboard-queued *More*
+    /// menu through it (a page poll has no app state to open a menu with). Only
+    /// [`item::ItemPage`] overrides this.
+    fn as_item_mut(&mut self) -> Option<&mut item::ItemPage> {
+        None
+    }
+
     /// Takes the page's keyboard cursor off screen, for the top bar or the search box taking
     /// the keyboard: the next Down on the page shows it where it was.
     fn hide_cursor(&mut self) {}

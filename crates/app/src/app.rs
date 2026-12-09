@@ -485,6 +485,23 @@ impl State {
             }
         }
 
+        // The item page's keyboard-opened *More* menu, queued in its shared state by the
+        // key path (which has no app state): opened now, before anything draws.
+        {
+            let pending = match &mut self.screen {
+                Some(Screen::SignedIn(signed_in)) => signed_in
+                    .shell
+                    .top_mut()
+                    .and_then(|page| page.as_item_mut())
+                    .and_then(|item| item.take_more_menu()),
+                _ => None,
+            };
+            if let Some((opened, shared, add_slot, media_slot)) = pending {
+                crate::views::item::open_more_menu(self, &shared, &add_slot, &media_slot, opened);
+                changed = true;
+            }
+        }
+
         // What the OS is told about playback, and what it asks (media keys), follow the
         // signed-in session, whatever screen is up.
         #[cfg(target_os = "android")]
