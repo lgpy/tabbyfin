@@ -415,7 +415,7 @@ impl State {
             Some(Screen::Restoring { .. } | Screen::RestoringPending { .. })
         ) {
             // The restoring mascot animates while the restore runs.
-            tx.wake_after(Duration::from_millis(33));
+            tx.wake_after(Duration::from_millis(16));
             changed = true;
         }
 
@@ -447,7 +447,7 @@ impl State {
                 let event = login.tick(&wake);
                 // The mascot animates and a busy button spins on the sign-in screen:
                 // keep frames coming at the animation step.
-                tx.wake_after(Duration::from_millis(33));
+                tx.wake_after(Duration::from_millis(16));
                 changed = true;
                 event
             }

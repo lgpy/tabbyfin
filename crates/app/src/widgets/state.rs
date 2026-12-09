@@ -10,7 +10,7 @@
 //! block is centred as a whole, so going from the loader to an empty page can nudge it — the
 //! mascot's own height is the same in both, which keeps the nudge to the lines under it.
 
-use rune::{Align, El, col, el, text};
+use rune::{El, col, el, text};
 
 use crate::app::State;
 use crate::i18n::tr;
@@ -54,7 +54,7 @@ fn centred(content: El) -> El {
         .w_full()
         .grow(1.0)
         .center()
-        .child(col().key("state-block").gap(0.0).align(Align::Center).child(content))
+        .child(col().key("state-block").gap(0.0).items_center().child(content))
 }
 
 /// The state's line: `base` in `ink_muted`.
@@ -87,7 +87,7 @@ pub fn empty(message: &str, tokens: &Tokens, scale: f32, animated: bool) -> El {
         col()
             .key("state-empty")
             .gap(0.0)
-            .align(Align::Center)
+            .items_center()
             .child(glowing(mascot::confused(mascot::PAGE, animated, 1.0), tokens))
             .child(el().h(GAP))
             .child(line(message, tokens, scale)),
@@ -102,7 +102,7 @@ pub fn icon_message(glyph: &str, message: &str, tokens: &Tokens, scale: f32) -> 
         .key("state-icon-message")
         .w_full()
         .gap(0.0)
-        .align(Align::Center)
+        .items_center()
         .child(el().h(SPACE.sm))
         .child(
             el().key("state-icon-circle")
@@ -136,7 +136,7 @@ pub fn error(
             .w_full()
             .px(SPACE.lg)
             .gap(0.0)
-            .align(Align::Center)
+            .items_center()
             .child(glowing(mascot::confused(mascot::PAGE, animated, 1.0), tokens))
             .child(el().h(GAP))
             .child(

@@ -115,7 +115,7 @@ const LETTER_LINE: f32 = 12.;
 const LETTER_GAP_MAX: f32 = 16.;
 /// How often the loading mascot asks for a frame while the first page is out.
 #[allow(dead_code)]
-const ANIM_STEP: Duration = Duration::from_millis(33);
+const ANIM_STEP: Duration = Duration::from_millis(16);
 
 /// The cursor's sections: the toolbar's controls, then the grid.
 const TOOLBAR: usize = 0;
