@@ -75,7 +75,7 @@ pub struct Handles {
 /// what it removes from differs. Each button runs `on_handle` with the handle pressed.
 pub fn handles<F>(moves: Handles, remove: &str, tokens: &Tokens, scale: f32, on_handle: F) -> El
 where
-    F: Fn(&mut State, Handle) + Send + Sync + 'static,
+    F: Fn(&mut State, Handle) + 'static,
 {
     let on_handle = Arc::new(on_handle);
     let mut row_el = row().key("list-handles").gap(HANDLE_GAP).center_y();

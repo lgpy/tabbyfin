@@ -44,7 +44,7 @@ pub fn pill_with(
     options: pill::Options,
     tokens: &Tokens,
     scale: f32,
-    on_pick: impl Fn(&mut State, usize) + Send + Sync + 'static,
+    on_pick: impl Fn(&mut State, usize) + 'static,
 ) -> El {
     let width = pill::control_width(value, true, scale)
         .max(options.min_width.unwrap_or(0.))
@@ -88,7 +88,7 @@ pub fn select(
     focusable: bool,
     tokens: &Tokens,
     scale: f32,
-    on_pick: impl Fn(&mut State, usize) + Send + Sync + 'static,
+    on_pick: impl Fn(&mut State, usize) + 'static,
 ) -> El {
     let current = labels.get(selected).copied().unwrap_or_default().to_owned();
     let entries: Vec<Entry> = labels
@@ -111,7 +111,7 @@ pub fn menu(
     focusable: bool,
     tokens: &Tokens,
     scale: f32,
-    on_pick: impl Fn(&mut State, usize) + Send + Sync + 'static,
+    on_pick: impl Fn(&mut State, usize) + 'static,
 ) -> El {
     boxed(key, width, name, current, entries, focusable, false, tokens, scale, on_pick)
 }
@@ -128,7 +128,7 @@ pub fn toggling(
     focusable: bool,
     tokens: &Tokens,
     scale: f32,
-    on_pick: impl Fn(&mut State, usize) + Send + Sync + 'static,
+    on_pick: impl Fn(&mut State, usize) + 'static,
 ) -> El {
     boxed(key, width, name, current, entries, focusable, true, tokens, scale, on_pick)
 }
@@ -144,7 +144,7 @@ fn boxed(
     stay_open_on_toggle: bool,
     tokens: &Tokens,
     scale: f32,
-    on_pick: impl Fn(&mut State, usize) + Send + Sync + 'static,
+    on_pick: impl Fn(&mut State, usize) + 'static,
 ) -> El {
     let on_pick = Arc::new(on_pick);
     let name = name.to_owned();

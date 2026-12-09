@@ -385,6 +385,10 @@ pub(super) struct Shared {
     pub synced_subtitle: Option<String>,
     /// A phone's More sheet is open.
     pub more_sheet_open: bool,
+    /// The *Search for subtitles* dialog, while it's open.
+    pub subtitle_search: Option<crate::views::subtitle_search::SubtitleSearch>,
+    /// The *Sync subtitles* dialog, while it's open.
+    pub subtitle_sync: Option<crate::views::subtitle_sync::SubtitleSync>,
     /// More was asked for from the keyboard: queued for a menu the app state can open (a poll
     /// has none; see the module docs).
     pub more_requested: Option<Opened>,
@@ -400,6 +404,8 @@ impl Default for Shared {
             episodes_task: None,
             synced_subtitle: None,
             more_sheet_open: false,
+            subtitle_search: None,
+            subtitle_sync: None,
             more_requested: None,
         }
     }
@@ -1362,14 +1368,17 @@ pub(super) fn run_action(
         ItemAction::AddToPlaylist => {
             open_add_dialog_services(services, wake, add_slot, &item);
         }
-        ItemAction::SearchSubtitles
-        | ItemAction::SyncSubtitles
-        | ItemAction::EditPlaylist
-        | ItemAction::DeletePlaylist => {
-            // Their dialogs are not ported in the Rune tree yet (the subtitle search and sync
-            // pages are stubs, and the playlist edit/delete dialogs were scoped out of this
-            // port): the actions stay offered, as the old page offered them, until they land.
-            // See the port report.
+        ItemAction::SearchSubtitles => {
+            let mut guard = lock_shared(shared);
+            guard.subtitle_search = Some(crate::views::subtitle_search::SubtitleSearch::new(services, wake, &item));
+        }
+        ItemAction::SyncSubtitles => {
+            let mut guard = lock_shared(shared);
+            guard.subtitle_sync = Some(crate::views::subtitle_sync::SubtitleSync::new(services, wake, &item, None));
+        }
+        ItemAction::EditPlaylist | ItemAction::DeletePlaylist => {
+            // Their dialogs were scoped out of the item port: the actions stay offered, as
+            // the old page offered them, until they land.
         }
         ItemAction::MediaInfo => {
             if let Some(source) = spotlight::selected_source(&item, version).cloned() {
@@ -1600,6 +1609,17 @@ impl Page for ItemPage {
         _nav: &mut Vec<NavRequest>,
         _tx: &mut Tx,
     ) -> bool {
+        // The subtitle dialogs' keys, before everything else (a language select's menu
+        // is routed by the app's capture before this page is asked).
+        {
+            let mut guard = lock_shared(&self.shared);
+            if let Some(dialog) = &mut guard.subtitle_search {
+                return dialog.on_key(press, services);
+            }
+            if let Some(dialog) = &mut guard.subtitle_sync {
+                return dialog.on_key(press, services);
+            }
+        }
         // The *Add to playlist* dialog's keys, before the page's bound scope.
         if let Ok(mut guard) = self.add_slot.lock() {
             if let Some(dialog) = guard.as_mut() {
@@ -1714,6 +1734,15 @@ impl Page for ItemPage {
                 root = root.child(info.view(&self.media_slot, s, cx).absolute(0., 0.));
             }
         }
+        {
+            let guard = lock_shared(&self.shared);
+            if let Some(dialog) = &guard.subtitle_search {
+                root = root.child(dialog.view(s, cx).absolute(0., 0.));
+            }
+            if let Some(dialog) = &guard.subtitle_sync {
+                root = root.child(dialog.view(s, cx).absolute(0., 0.));
+            }
+        }
         root
     }
 
@@ -1825,6 +1854,59 @@ impl Page for ItemPage {
             }
         }
         changed |= self.take_back_refused_marks(&services.refused_marks);
+        // The subtitle dialogs' requests.
+        {
+            let mut guard = lock_shared(&self.shared);
+            if let Some(dialog) = &mut guard.subtitle_search {
+                match dialog.poll(services) {
+                    crate::views::subtitle_search::Finished::Open => changed = true,
+                    crate::views::subtitle_search::Finished::Closed => guard.subtitle_search = None,
+                    crate::views::subtitle_search::Finished::Added(_) => {
+                        guard.subtitle_search = None;
+                        services.user_data += 1;
+                    }
+                }
+            }
+            if let Some(dialog) = &mut guard.subtitle_sync {
+                match dialog.poll(services) {
+                    crate::views::subtitle_sync::Finished::Open => changed = true,
+                    crate::views::subtitle_sync::Finished::Closed => guard.subtitle_sync = None,
+                    crate::views::subtitle_sync::Finished::Unchanged => {
+                        guard.subtitle_sync = None;
+                        services.toast(Toast::info(tr!("subtitle-sync-unchanged")));
+                    }
+                    crate::views::subtitle_sync::Finished::Synced { sources, output_path } => {
+                        guard.subtitle_sync = None;
+                        let mut on_selected = false;
+                        let version = guard.version;
+                        let mut new_version = None;
+                        if let Load::Loaded(data) = &mut guard.data {
+                            let selected_id = data.item.media_sources.get(version).map(|source| source.id.clone());
+                            data.item.media_sources = sources;
+                            if let Some(id) = selected_id {
+                                new_version = data.item.media_sources.iter().position(|source| source.id == id);
+                            }
+                            on_selected = data
+                                .item
+                                .media_sources
+                                .get(new_version.unwrap_or(version))
+                                .is_some_and(|source| crate::tracks::external_subtitle(source, &output_path).is_some());
+                        }
+                        if let Some(index) = new_version {
+                            guard.version = index;
+                        }
+                        guard.synced_subtitle =
+                            crate::config::Config::load().subtitle_sync_auto_select().then_some(output_path);
+                        services.user_data += 1;
+                        services.toast(if on_selected {
+                            Toast::success(tr!("subtitle-sync-added"))
+                        } else {
+                            Toast::info(tr!("subtitle-sync-other-version"))
+                        });
+                    }
+                }
+            }
+        }
         // The dialogs' requests.
         {
             let mut guard = match self.add_slot.lock() {

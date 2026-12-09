@@ -211,7 +211,7 @@ pub struct MenuState {
     by_pointer: bool,
     filter: rune::TextEdit,
     filter_seen: String,
-    pick: Box<dyn Fn(&mut State, usize) + Send + 'static>,
+    pick: Box<dyn Fn(&mut State, usize) + 'static>,
 }
 
 impl MenuState {
@@ -220,7 +220,7 @@ impl MenuState {
         entries: Vec<Entry>,
         opened: Opened,
         options: MenuOptions,
-        pick: impl Fn(&mut State, usize) + Send + 'static,
+        pick: impl Fn(&mut State, usize) + 'static,
     ) -> Self {
         let filtering = entries.len() > FILTER_AT;
         let mut filter = rune::TextEdit::new("");
@@ -403,7 +403,7 @@ impl State {
         entries: Vec<Entry>,
         opened: Opened,
         options: MenuOptions,
-        pick: impl Fn(&mut State, usize) + Send + 'static,
+        pick: impl Fn(&mut State, usize) + 'static,
     ) {
         self.overlay_menu = Some(MenuState::new(anchor_key, entries, opened, options, pick));
     }
@@ -414,7 +414,7 @@ impl State {
         anchor_key: impl Into<String>,
         entries: Vec<Entry>,
         opened: Opened,
-        pick: impl Fn(&mut State, usize) + Send + 'static,
+        pick: impl Fn(&mut State, usize) + 'static,
     ) {
         self.open_menu(anchor_key, entries, opened, MenuOptions::default(), pick)
     }

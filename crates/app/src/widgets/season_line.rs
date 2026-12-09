@@ -72,8 +72,8 @@ pub fn show<F, G>(
     cx: &mut Cx<State>,
 ) -> El
 where
-    F: Fn(&mut State, usize) + Send + Sync + 'static,
-    G: Fn(&mut State, usize) + Send + Sync + 'static,
+    F: Fn(&mut State, usize) + 'static,
+    G: Fn(&mut State, usize) + 'static,
 {
     let tokens = s.tokens(cx);
     let scale = s.text_scale(cx);
