@@ -12,8 +12,8 @@
 //! owner (the player, later) calls [`SubtitleSearch::poll`] each frame for the outcome and
 //! draws [`SubtitleSearch::view`] over its page, and routes keys to
 //! [`SubtitleSearch::on_key`] while it is up (Up/Down walk the results, Enter downloads the
-//! highlighted one, Esc closes unless a download is running — the caller keeps the keys while
-//! the language picker's menu is open, as the shell routes menu keys first). Presses on rows,
+//! highlighted one, Esc closes unless a download is running — while the language picker's
+//! kit listbox is open the app's capture stands aside and Rune's modal keys drive it). Presses on rows,
 //! the language picker, Cancel and the scrim set shared flags the next poll carries out, a
 //! frame later than the egui version's same-frame handling.
 
@@ -304,7 +304,7 @@ impl SubtitleSearch {
             }
         };
         let mut contents = col().key("subtitle-search-contents").w_full().gap(0.0);
-        contents = contents.child(self.language_select(&tokens, scale));
+        contents = contents.child(self.language_select(s, &tokens, scale));
         contents = contents.child(el().key("subtitle-search-gap").h(surface::GAP_FIELD));
         contents = contents.child(self.list(busy, &tokens, scale, s, cx));
         if busy {
@@ -335,7 +335,7 @@ impl SubtitleSearch {
 
     /// The language picker: a box over the server's languages, the current language's code
     /// shown first while the list is not in yet (or the server does not list it).
-    fn language_select(&self, tokens: &theme::Tokens, scale: f32) -> El {
+    fn language_select(&self, s: &State, tokens: &theme::Tokens, scale: f32) -> El {
         let mut options: Vec<(String, String)> = self.languages.clone();
         if !options.iter().any(|(code, _)| *code == self.language) {
             options.insert(0, (self.language.clone(), self.language.clone()));
@@ -356,6 +356,7 @@ impl SubtitleSearch {
             .child(label::muted(name.clone(), tokens, scale))
             .child(select::select(
                 "subtitle-search-language",
+                s,
                 LANGUAGE_W,
                 &name,
                 &labels,

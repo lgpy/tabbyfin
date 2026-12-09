@@ -4,23 +4,25 @@
 //! the Settings pickers, the item page's and the player's version pickers), so they look alike
 //! and their lists walk with the keyboard like any menu.
 //!
-//! The box is an element the caller presses: a press opens the menu anchored at the box's key
-//! (the menu hangs below the box in Rune's popup, where the egui version opened over it), and
-//! a pick runs the caller's `on_pick` with the choice's index. Pages with a cursor of their
-//! own (the library, the item page, the player) keep the box out of Rune's Tab order
-//! (`focusable: false`) and step it from their own keys; Settings' pickers are Tab stops.
+//! The box is an element the caller presses: a press opens its list (the kit listbox for
+//! [`select`], the popup menu anchored at the box's key for the rest, where the egui
+//! version opened over it), and a pick runs the caller's `on_pick` with the choice's index.
+//! Pages with a cursor of their own (the library, the item page, the player) keep the pill
+//! boxes out of Rune's Tab order (`focusable: false`) and step them from their own keys;
+//! Settings' pickers are Tab stops.
 //!
-//! The trigger is rune-kit's headless Select in its trigger-only mode, with our own pill
-//! or box as the visual and on_toggle opening the popup above (the mode kit's
-//! Select::trigger exists for: an app with its own picker). The list stays the popup
-//! menu: its filter field, touch sheet and stay-open toggles have no listbox equivalent,
-//! and mounting kit's listbox in State's kit layer would need the layer at build time,
-//! which these signatures (tokens and scale only) do not carry.
+//! The boxed [`select`] is a real kit listbox (Field appearance, mounted into State's kit
+//! layer, with its open state in `State::kit_select_open`); the pills and the
+//! [`menu`]/[`toggling`] boxes stay on the headless trigger in its trigger-only mode
+//! with our own visuals and the popup menu above, because they need what a listbox
+//! cannot draw: the pill's brand-on fill and cursor ring, a menu's opaque entries, and
+//! a stay-open multi-pick (a listbox closes on choose).
 
 use std::sync::Arc;
 
-use rune::{El, el, row, text};
+use rune::{El, Tx, el, row, text};
 use rune_kit::headless::Select as KitSelect;
+use rune_kit::{Select as OverlaySelect, SelectAppearance, SelectOption};
 
 use crate::app::State;
 use crate::theme::{Tokens, text as text_style};
@@ -91,11 +93,19 @@ pub fn pill_with(
 }
 
 /// A boxed select under `key` over `labels` with `selected` chosen, `width` points wide: a
-/// press opens its menu with the chosen row checked, and a pick runs `on_pick`. `focusable`
-/// makes it a Tab stop (Settings), as the old select's was.
+/// press opens its listbox with the chosen row checked, and a pick runs `on_pick` with the
+/// choice's index. `focusable` keeps it a Tab stop when set, as the old select's was.
+///
+/// This one is a real kit listbox (Field appearance at the kit's cozy field height), not
+/// the headless trigger below: its open state is `State::kit_select_open` keyed by `key`
+/// (`state` is the view's, for that and for the kit layer the listbox mounts into, drained
+/// by the kit root in `app::view`), flipped in `on_toggle` and cleared in `on_close` and
+/// `on_choose`. Options carry their index as their id, so `on_choose` maps a pick straight
+/// back to an index and duplicate labels still pick their own row.
 #[allow(clippy::too_many_arguments)]
 pub fn select(
     key: &'static str,
+    state: &State,
     width: f32,
     name: &str,
     labels: &[&str],
@@ -105,15 +115,45 @@ pub fn select(
     scale: f32,
     on_pick: impl Fn(&mut State, usize) + 'static,
 ) -> El {
-    let current = labels.get(selected).copied().unwrap_or_default().to_owned();
-    let entries: Vec<Entry> = labels
+    let k = crate::widgets::kit::kit(tokens, scale);
+    let pick = Arc::new(on_pick);
+    let options: Vec<SelectOption> = labels
         .iter()
         .enumerate()
-        .map(|(index, label)| Entry::new(label.to_string()).checked(index == selected).check_at_end())
+        .map(|(index, label)| SelectOption::new(index.to_string(), *label))
         .collect();
-    boxed(
-        key, width, name, &current, entries, focusable, false, tokens, scale, on_pick,
-    )
+    let current = labels.get(selected).map(|_| selected.to_string());
+    let open = state.kit_select_open.as_deref() == Some(key);
+    let mut layer = state.kit_layer();
+    OverlaySelect::options(key, options)
+        .current(current.as_deref())
+        .label(name)
+        .appearance(SelectAppearance::Field)
+        .width(width)
+        .menu_width(width.max(160.))
+        .open(open)
+        .on_toggle(move |s: &mut State| {
+            if s.kit_select_open.as_deref() == Some(key) {
+                s.kit_select_open = None;
+            } else {
+                s.kit_select_open = Some(key.to_owned());
+            }
+        })
+        .on_close(move |s: &mut State| {
+            if s.kit_select_open.as_deref() == Some(key) {
+                s.kit_select_open = None;
+            }
+        })
+        .on_choose(move |s: &mut State, id: &str, _tx: &mut Tx| {
+            if s.kit_select_open.as_deref() == Some(key) {
+                s.kit_select_open = None;
+            }
+            if let Ok(index) = id.parse::<usize>() {
+                pick(s, index);
+            }
+        })
+        .build(&k, &mut *layer)
+        .focusable(focusable)
 }
 
 /// A boxed select for callers that supply their own menu entries, showing `current`; a pick

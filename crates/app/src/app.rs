@@ -157,6 +157,9 @@ pub struct State {
     /// rune-kit overlays (selects, menus, dialogs) mounted by this frame's views; drained
     /// into the kit root at the end of `view` (see `widgets::kit`).
     kit_layer: std::cell::RefCell<Vec<rune::El>>,
+    /// The kit select currently open (widgets::select), by its key: while it is some, key
+    /// capture stands aside so Rune's modal routing reaches the listbox (see on_key_capture).
+    pub(crate) kit_select_open: Option<String>,
     toasts: Toasts,
     /// A toast button's press, carried out at the next poll.
     pending_toast_action: Option<ToastAction>,
@@ -213,6 +216,7 @@ impl State {
             nav: Vec::new(),
             overlay_menu: None,
             kit_layer: std::cell::RefCell::new(Vec::new()),
+            kit_select_open: None,
             toasts: Toasts::default(),
             pending_toast_action: None,
             zoom: theme::zoom(&config),
@@ -1185,6 +1189,12 @@ pub fn on_key_capture(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
             _ => {}
         }
         return true;
+    }
+    // An open kit select's listbox owns the keyboard through Rune's modal routing (arrows,
+    // Enter, Escape): capture must not take those keys for the page or shell behind it (the
+    // zoom keys above already had their turn).
+    if s.kit_select_open.is_some() {
+        return false;
     }
     // An open popup menu gets its keys first, like egui's modal layer did: filtering
     // hands text keys back to its field, everything else is the menu's.

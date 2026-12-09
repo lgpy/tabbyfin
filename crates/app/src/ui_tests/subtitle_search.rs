@@ -5,8 +5,8 @@
 //! Ported from the egui suite's subtitle_search.rs. Two egui-only mechanics do not
 //! translate and are replaced, not copied: the dialog is no longer a standalone page the
 //! harness can host (it is drawn by the item page, which drives it here), and its language
-//! picker is not a Tab stop in Rune (widgets::select is opened by a press and stepped by
-//! the shell's menu keys), so the picker tests assert the click-and-pick path instead of
+//! picker is not a Tab stop in Rune (widgets::select is opened by a press and its kit
+//! listbox takes Rune's modal keys), so the picker tests assert the click-and-pick path instead of
 //! egui focus behaviour. The Finished::Added(sources) hand-back is likewise asserted at
 //! its item-page equivalent: the dialog closes, the page reloads and the added toast shows.
 
@@ -116,16 +116,19 @@ fn results_are_rows_with_their_details_and_exact_matches_first() {
         ]
     );
     // The language starts as the interface's, named by the server's list: the combobox is
-    // named for the field and shows the language's name as its value text (in egui the
-    // combo box's own value carried it).
+    // named for the field and carries the language's name as its accessibility value (the
+    // kit picker draws that name but hides it from assistive technology).
     assert!(h.has_role_label("combo-box", "Language"), "labels: {:?}", h.all_names());
-    h.wait_for_label("English");
+    h.step_until("English", |h| {
+        h.value_of("combo-box", "Language").as_deref() == Some("English")
+    });
 }
 
 /// Opening the language picker downloads nothing, and picking a language searches in it; a
 /// result without details is named by its name alone, not with a trailing comma. (The egui
 /// originals drove this by Tab/Enter focus, which Rune's press-opened select has no
-/// equivalent for: the shell routes menu keys while the picker's menu is up.)
+/// equivalent for: while the picker's kit listbox is open, Rune's modal keys drive it
+/// (the app's key capture stands aside).)
 #[test]
 fn picking_a_language_searches_in_it() {
     let _config = ConfigDir::new("subtitle-search-language-pick");
@@ -147,18 +150,29 @@ fn picking_a_language_searches_in_it() {
 
     // The cultures answer names the languages; until it lands the picker only
     // carries the code, so wait for the name before opening it.
-    h.wait_for_label("English");
+    h.step_until("English", |h| {
+        h.value_of("combo-box", "Language").as_deref() == Some("English")
+    });
     h.click_role_label("combo-box", "Language");
-    h.wait_for_role_label("menu-item", "Portuguese");
+    h.wait_for_label("Portuguese");
     assert_eq!(
         server.requests("POST", DOWNLOAD_EXACT),
         0,
         "opening the picker didn't download a result"
     );
-    h.click_role_label("menu-item", "Portuguese");
+    // The kit listbox's rows carry their names for assistive tech, not as tree labels to
+    // click, so the choice is made the keyboard way: Downs move the roving highlight to
+    // Portuguese (clamped at the last row), Enter picks it.
+    h.down();
+    h.down();
+    h.enter();
     h.step_until("the Portuguese search", |h| h.has_label("Bare.Result"));
     assert_eq!(server.requests("GET", SEARCH_POR), 1);
-    assert!(h.has_label("Portuguese"), "the picker shows the new language");
+    assert_eq!(
+        h.value_of("combo-box", "Language").as_deref(),
+        Some("Portuguese"),
+        "the picker shows the new language"
+    );
 }
 
 /// A search that finds nothing says so in the language searched, and hints at the server
