@@ -160,6 +160,11 @@ pub struct State {
     /// The kit select currently open (widgets::select), by its key: while it is some, key
     /// capture stands aside so Rune's modal routing reaches the listbox (see on_key_capture).
     pub(crate) kit_select_open: Option<String>,
+    /// A kit dialog was mounted by this frame's views (views::dialogs::mount_dialog):
+    /// while set, key capture stands aside for Escape only, so Rune's modal dismissal
+    /// reaches the dialog instead of the shell's Back (see on_key_capture). Reset at
+    /// the start of every view.
+    pub(crate) kit_dialog_open: std::cell::Cell<bool>,
     toasts: Toasts,
     /// A toast button's press, carried out at the next poll.
     pending_toast_action: Option<ToastAction>,
@@ -217,6 +222,7 @@ impl State {
             overlay_menu: None,
             kit_layer: std::cell::RefCell::new(Vec::new()),
             kit_select_open: None,
+            kit_dialog_open: std::cell::Cell::new(false),
             toasts: Toasts::default(),
             pending_toast_action: None,
             zoom: theme::zoom(&config),
@@ -1196,6 +1202,13 @@ pub fn on_key_capture(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     if s.kit_select_open.is_some() {
         return false;
     }
+    // An open kit dialog owns Escape through Rune's modal dismissal (its on_close
+    // clears the dialog's slot): every other key still comes here, so the page's
+    // overlay_key keeps feeding the dialog's field, arrows and Enter. Without this
+    // the Escape would fall through to the shell's Back and pop the page under it.
+    if s.kit_dialog_open.get() && press.key == rune::Key::Escape {
+        return false;
+    }
     // An open popup menu gets its keys first, like egui's modal layer did: filtering
     // hands text keys back to its field, everything else is the menu's.
     if s.overlay_menu.is_some() {
@@ -1245,6 +1258,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.zoom(s.zoom);
     let animated = s.animations(cx);
     cx.reduced_motion(!animated);
+    // Dialogs mounted by the content below set this (see the field); Escape reads it.
+    s.kit_dialog_open.set(false);
     let content = match s.screen.as_ref() {
         Some(Screen::SignedIn(signed_in)) => signed_in.shell.view(s, cx),
         Some(Screen::SignIn(login)) => login.view(s, cx),
@@ -1266,24 +1281,19 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(content);
     let tokens = s.tokens(cx);
     let scale = s.text_scale(cx);
-    let (win_w, _win_h) = cx.window_size();
+    // The kit toast region pins itself to the bottom-right corner of the root.
     let toasts = s.toasts.view(&tokens, scale, animated);
     let menu_layer = match &s.overlay_menu {
         Some(menu) => crate::widgets::popup::view(menu, s, cx),
         None => el().key("menu-layer-none"),
     };
-    let toast_layer = el()
-        .key("toast-layer")
-        .absolute((win_w - 340.0 * scale - 16.0).max(0.0), 0.0)
-        .h_full()
-        .child(toasts);
     let body = el()
         .key("root")
         .w_full()
         .h_full()
         .gradient(tokens.backdrop_top, tokens.backdrop_bottom)
         .child(content)
-        .child(toast_layer)
+        .child(toasts)
         .child(menu_layer);
     rune_kit::root(body, std::mem::take(&mut *s.kit_layer.borrow_mut()))
 }

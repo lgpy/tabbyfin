@@ -2,12 +2,14 @@
 //! (the item page's playlist dialogs are theirs to port); what lives here is what the
 //! shell shows over whatever page is on top.
 //!
-//! The egui versions drew themselves and read the keyboard inside their `show`; in Rune a
-//! dialog is state plus a `view`, and its keys reach it two ways: the field's own submit
-//! (Enter) and buttons (press handlers on the app state), and the shell's capture, which
-//! asks [`AuthoriseDevice::key_action`] what a press means while the dialog is open. The
-//! code being typed lives in the shell's bar search edit while the dialog is up (the shell
-//! swaps it in and out; see shell.rs), so this file's view takes that edit to draw.
+//! The egui versions drew themselves and read the keyboard inside their show; in Rune a
+//! dialog is state plus a mount into the kit layer (a modal kit dialog, see mount_dialog),
+//! and its keys reach it two ways: the field's own submit (Enter) and buttons (press
+//! handlers on the app state), and the page's overlay_key (typing, the arrows and Enter;
+//! Escape is the kit modal's, through on_close, and the app's capture stands aside for
+//! it). The code being typed lives in the shell's bar search edit while the authorise
+//! dialog is up (the shell swaps it in and out; see shell.rs), so its mount takes that
+//! edit to draw.
 
 use rune::{Cx, El, Key, TextEdit, Tx, col, el};
 
@@ -22,6 +24,62 @@ use crate::widgets::{dialog, field, label, surface, toggle};
 
 /// A dialog's width.
 const WIDTH: f32 = 460.;
+
+/// Mounts one of this module's dialogs into the kit layer (which the kit root in app::view
+/// drains) as a modal kit dialog: title in the kit header (description under it when
+/// given), body padded to the header's inset, footer in the kit's action band. The panel
+/// keeps the old surface's metrics (28pt inset, surface corners, the 2xl heading) under
+/// the kit chrome. While busy, close_disabled refuses Esc, outside clicks and the close
+/// button, and on_close guards again, so a request in flight is never dropped unreported.
+/// Mounting also sets the frame's kit-dialog flag, which lets Escape past the app's key
+/// capture to the modal (see app::on_key_capture).
+#[allow(clippy::too_many_arguments)]
+fn mount_dialog(
+    s: &State,
+    cx: &mut Cx<State>,
+    key: &str,
+    title: String,
+    description: Option<String>,
+    busy: bool,
+    body: El,
+    footer: Option<El>,
+    on_close: impl Fn(&mut State) + Clone + 'static,
+) {
+    let tokens = s.tokens(cx);
+    let scale = s.text_scale(cx);
+    s.kit_dialog_open.set(true);
+    let mut k = crate::widgets::kit::kit(&tokens, scale);
+    k.metrics.dialog = Some(rune_kit::DialogMetrics {
+        padding: surface::PADDING,
+        radius: tokens.radius_surface,
+        title: Some(text_style::style("2xl", scale)),
+    });
+    // The old surface capped the width to the window on touch; keep the cap so a phone
+    // sees the same panel (the kit layer's own margin would also hold it in).
+    let (win_w, _) = cx.window_size();
+    let width = if cx.touch_controls() {
+        WIDTH.min(win_w - 2. * crate::layout::side(s.layout_size(cx)))
+    } else {
+        WIDTH
+    };
+    let mut dialog = rune_kit::Dialog::new(key, title)
+        .open(true)
+        .modal(true)
+        .width(width)
+        .fit()
+        .body_padded(true)
+        .close_disabled(busy)
+        .on_close(on_close);
+    if let Some(description) = description {
+        dialog = dialog.description(description);
+    }
+    dialog = dialog.child(body);
+    if let Some(footer) = footer {
+        dialog = dialog.footer(footer);
+    }
+    let mut layer = s.kit_layer();
+    dialog.build(&k, &mut layer);
+}
 
 /// *Authorise a device…*: the Quick Connect code another device shows, typed here and approved
 /// for the signed-in user, which signs that device in as them. Enter authorises. A refusal is
@@ -143,9 +201,11 @@ impl AuthoriseDevice {
         true
     }
 
-    /// Draws the dialog over the page. `edit` is the field's edit state (the shell's, while
-    /// the dialog is up); its Enter submits through the shell's handler.
-    pub fn view(&self, s: &State, cx: &mut Cx<State>, edit: &TextEdit) -> El {
+    /// Mounts the dialog into the kit layer. `edit` is the field's edit state (the shell's,
+    /// while the dialog is up); its Enter submits through the shell's handler. Esc, a
+    /// click outside and the close button reach shell_authorise_cancel through the kit
+    /// dialog's on_close (refused while the request is out, as the button is).
+    pub fn mount(&self, s: &State, cx: &mut Cx<State>, edit: &TextEdit) {
         let tokens = s.tokens(cx);
         let scale = s.text_scale(cx);
         let busy = self.busy();
@@ -181,21 +241,21 @@ impl AuthoriseDevice {
         } else {
             ButtonState::Disabled
         };
-        contents = contents.child(dialog::buttons(vec![
+        let footer = dialog::buttons(vec![
             dialog::main_button(&tr!("dialog-authorise"), main_state, &tokens, scale)
                 .on_press(|st: &mut State| st.shell_authorise_submit()),
             dialog::cancel_button(busy, &tokens, scale).on_press(|st: &mut State| st.shell_authorise_cancel()),
-        ]));
-        dialog::dialog(
-            WIDTH,
-            &tr!("dialog-authorise-title"),
-            Some(&note),
-            &tokens,
-            scale,
-            contents,
-            |st: &mut State| st.shell_authorise_cancel(),
+        ]);
+        mount_dialog(
             s,
             cx,
+            "authorise-device",
+            tr!("dialog-authorise-title"),
+            Some(note),
+            busy,
+            contents,
+            Some(footer),
+            |st: &mut State| st.shell_authorise_cancel(),
         )
     }
 }
@@ -468,9 +528,9 @@ impl AddToPlaylist {
         true
     }
 
-    /// Draws the dialog over the page. `slot` is where the dialog lives, for its rows' and
-    /// scrim's presses to reach it.
-    pub fn view(&self, slot: &AddToPlaylistSlot, s: &State, cx: &mut Cx<State>) -> El {
+    /// Mounts the dialog into the kit layer. `slot` is where the dialog lives, for its
+    /// rows' presses and the on_close dismissal to reach it.
+    pub fn mount(&self, slot: &AddToPlaylistSlot, s: &State, cx: &mut Cx<State>) {
         let tokens = s.tokens(cx);
         let scale = s.text_scale(cx);
         let busy = self.busy;
@@ -590,23 +650,25 @@ impl AddToPlaylist {
             }
         };
         contents = contents.child(list_el);
-        let scrim_slot = slot.clone();
-        dialog::dialog(
-            WIDTH,
-            &tr!("dialog-add-to-playlist"),
-            Some(&subtitle),
-            &tokens,
-            scale,
+        let close_slot = slot.clone();
+        // No buttons row of its own (it never had one): the kit header's close button,
+        // Esc and a click outside dismiss it, and picking a row adds and closes.
+        mount_dialog(
+            s,
+            cx,
+            "add-to-playlist",
+            tr!("dialog-add-to-playlist"),
+            Some(subtitle),
+            busy,
             contents,
+            None,
             move |_st: &mut State| {
-                if let Ok(mut guard) = scrim_slot.lock()
+                if let Ok(mut guard) = close_slot.lock()
                     && !guard.as_ref().is_some_and(AddToPlaylist::busy)
                 {
                     *guard = None;
                 }
             },
-            s,
-            cx,
         )
     }
 }
@@ -715,7 +777,7 @@ impl EditPlaylist {
     /// A key while the dialog is up, as the egui version read them itself: in the name, Down
     /// (once sharing is known) goes to the switch and typing edits the name; on the switch, Up
     /// goes back and Space, Left and Right flip it. Enter saves from either, as the modal did.
-    /// Esc is the page's to close on, as with [`AddToPlaylist`].
+    /// Esc never reaches here: it is the kit dialog's dismissal (see mount_dialog).
     pub fn on_key(&mut self, press: &Press, client: jellyfin::Client, wake: &Wake) -> bool {
         if self.busy {
             return true;
@@ -789,9 +851,9 @@ impl EditPlaylist {
         true
     }
 
-    /// Draws the dialog over the page. `slot` is where the dialog lives, for its field's,
-    /// switch's and buttons' presses and the scrim's to reach it.
-    pub fn view(&self, slot: &EditPlaylistSlot, s: &State, cx: &mut Cx<State>) -> El {
+    /// Mounts the dialog into the kit layer. `slot` is where the dialog lives, for its
+    /// field's, switch's and buttons' presses and the on_close dismissal to reach it.
+    pub fn mount(&self, slot: &EditPlaylistSlot, s: &State, cx: &mut Cx<State>) {
         let tokens = s.tokens(cx);
         let scale = s.text_scale(cx);
         let busy = self.busy;
@@ -906,24 +968,23 @@ impl EditPlaylist {
                 *guard = None;
             }
         });
-        contents = contents.child(dialog::buttons(vec![main, cancel]));
-        let scrim_slot = slot.clone();
-        dialog::dialog(
-            WIDTH,
-            &tr!("dialog-edit-playlist"),
+        let close_slot = slot.clone();
+        mount_dialog(
+            s,
+            cx,
+            "edit-playlist",
+            tr!("dialog-edit-playlist"),
             None,
-            &tokens,
-            scale,
+            busy,
             contents,
+            Some(dialog::buttons(vec![main, cancel])),
             move |_st: &mut State| {
-                if let Ok(mut guard) = scrim_slot.lock()
+                if let Ok(mut guard) = close_slot.lock()
                     && !guard.as_ref().is_some_and(EditPlaylist::busy)
                 {
                     *guard = None;
                 }
             },
-            s,
-            cx,
         )
     }
 }
@@ -973,8 +1034,8 @@ impl DeletePlaylist {
         self.deleting = Some(Task::spawn(wake, async move { client.delete_item(&playlist_id).await }));
     }
 
-    /// A key while the confirmation is up: Enter is its *Delete*. Esc is the page's to close
-    /// on, as with [`AddToPlaylist`].
+    /// A key while the confirmation is up: Enter is its *Delete*. Esc never reaches here:
+    /// it is the kit dialog's dismissal (see mount_dialog).
     pub fn on_key(&mut self, press: &Press, client: jellyfin::Client, wake: &Wake) -> bool {
         if press.key == Key::Enter && !self.busy {
             self.delete(client, wake);
@@ -1008,9 +1069,9 @@ impl DeletePlaylist {
         true
     }
 
-    /// Draws the confirmation over the page. `slot` is where it lives, for its buttons' presses
-    /// and the scrim's to reach it.
-    pub fn view(&self, slot: &DeletePlaylistSlot, s: &State, cx: &mut Cx<State>) -> El {
+    /// Mounts the confirmation into the kit layer. `slot` is where it lives, for its
+    /// buttons' presses and the on_close dismissal to reach it.
+    pub fn mount(&self, slot: &DeletePlaylistSlot, s: &State, cx: &mut Cx<State>) {
         let tokens = s.tokens(cx);
         let scale = s.text_scale(cx);
         let busy = self.busy;
@@ -1034,34 +1095,29 @@ impl DeletePlaylist {
                 *guard = None;
             }
         });
-        let contents = col()
-            .key("delete-playlist-contents")
-            .w_full()
-            .gap(0.0)
-            .child(
-                text(tr!("dialog-delete-note"))
-                    .font(text_style::style("base", scale))
-                    .color(tokens.ink),
-            )
-            .child(dialog::buttons(vec![main, cancel]));
+        let contents = col().key("delete-playlist-contents").w_full().gap(0.0).child(
+            text(tr!("dialog-delete-note"))
+                .font(text_style::style("base", scale))
+                .color(tokens.ink),
+        );
         let title = tr!("dialog-delete-title", name = self.name.as_str());
-        let scrim_slot = slot.clone();
-        dialog::dialog(
-            WIDTH,
-            &title,
+        let close_slot = slot.clone();
+        mount_dialog(
+            s,
+            cx,
+            "delete-playlist",
+            title,
             None,
-            &tokens,
-            scale,
+            busy,
             contents,
+            Some(dialog::buttons(vec![main, cancel])),
             move |_st: &mut State| {
-                if let Ok(mut guard) = scrim_slot.lock()
+                if let Ok(mut guard) = close_slot.lock()
                     && !guard.as_ref().is_some_and(DeletePlaylist::busy)
                 {
                     *guard = None;
                 }
             },
-            s,
-            cx,
         )
     }
 }

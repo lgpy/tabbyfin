@@ -7,6 +7,7 @@
 //! the video the caller gives its own colours (Colours).
 
 use rune::{Color, El, el, text};
+use rune_kit::{IconButton, IconButtonVariant};
 
 use crate::theme::{Tokens, text as text_style};
 use crate::widgets::avatar;
@@ -48,30 +49,34 @@ pub fn icon_button(
     tokens: &Tokens,
     scale: f32,
 ) -> El {
-    let _ = scale;
     let (circle, ink, ink_hover, on_color) = match colours {
         Some(c) => (c.circle, c.ink, c.ink_hover, c.on),
         None => (tokens.inset_hover, tokens.ink_muted, tokens.ink, tokens.brand),
     };
+    let _ = ink_hover;
     let toggled = on == Some(true);
-    let mut button = el()
-        .key("round-button")
+    // The glyph's ink is this, not the kit-resolved ink the closure is handed: the kit's comes
+    // from the tokens, and over the video (or frosted, or toggled on) the caller's colours win.
+    let glyph_color = if toggled { on_color } else { ink };
+    let icon = icon.to_owned();
+    let k = crate::widgets::kit::kit(tokens, scale);
+    let mut button = IconButton::from_el_with(move |_ink| glyph(&icon, icon_size, glyph_color, true))
+        .variant(IconButtonVariant::GhostMuted)
+        .label(label.to_owned())
+        .disabled(!enabled)
+        .build(&k);
+    // Laid over the kit build, as button.rs lays its width and focus rules over it: our box
+    // sizes are the caller's own, scaled and shrunk between callers — past the kit's table — the
+    // circle is a full disc rather than the kit's hover wash, and `round-button` is the key
+    // callers re-key when they need an anchor. Disabled needs no extra dim here: the kit
+    // layer-dims it, and a second opacity would multiply onto that.
+    button = button
         .size(size, size)
         .radius(size / 2.)
-        .center()
-        .role("button")
-        .label(label.to_owned());
+        .key("round-button")
+        .hover(circle);
     if toggled || framed {
         button = button.fill(circle);
-    }
-    let icon_color = if toggled { on_color } else { ink };
-    button = button.child(glyph(icon, icon_size, icon_color, true));
-    button = button.hover(circle);
-    let _ = ink_hover;
-    if !enabled {
-        button = button.opacity(0.55).focusable(false);
-    } else {
-        button = button.focusable(true);
     }
     button
 }
@@ -85,15 +90,14 @@ pub fn bar_icon(icon: &str, label: &str, tokens: &Tokens, scale: f32) -> El {
 /// A round button showing `name`'s avatar, 4 points inside so its hover circle shows round
 /// it (or filling it with `filled`).
 pub fn avatar_button(name: &str, label: &str, size: f32, filled: bool, tokens: &Tokens, scale: f32) -> El {
-    let _ = scale;
     let inset = if filled { 0. } else { 4. };
-    el().key("round-avatar")
+    let k = crate::widgets::kit::kit(tokens, scale);
+    IconButton::from_el(avatar::circle(name, (size - inset * 2.) / 2., tokens))
+        .variant(IconButtonVariant::Ghost)
+        .label(label.to_owned())
+        .build(&k)
         .size(size, size)
         .radius(size / 2.)
-        .center()
-        .role("button")
-        .label(label.to_owned())
-        .focusable(true)
+        .key("round-avatar")
         .hover(tokens.inset_hover)
-        .child(avatar::circle(name, (size - inset * 2.) / 2., tokens))
 }

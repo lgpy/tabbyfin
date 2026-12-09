@@ -254,11 +254,9 @@ impl Page for FavoritesPage {
         {
             let wake = self.wake.borrow().clone().unwrap_or_else(crate::task::noop_wake);
             match press.key {
-                rune::Key::Escape => {
-                    if !dialog.busy() {
-                        *guard = None;
-                    }
-                }
+                // Esc is the kit dialog's dismissal (its on_close clears this slot):
+                // capture must stand aside for it, or the shell's Back pops this page.
+                rune::Key::Escape => return false,
                 rune::Key::Enter => {
                     let index = dialog.highlighted();
                     let client = services.session.client.clone();
@@ -325,11 +323,11 @@ impl Page for FavoritesPage {
                 .child(state::empty(&tr!("favorites-empty"), &tokens, scale, animated)),
             Load::Loaded(favorites) => self.show_shelves(favorites, s, cx),
         };
-        let mut root = el().key("favorites-root").w_full().h_full().child(content);
+        let root = el().key("favorites-root").w_full().h_full().child(content);
         if let Ok(guard) = self.add_slot.lock()
             && let Some(dialog) = guard.as_ref()
         {
-            root = root.child(dialog.view(&self.add_slot, s, cx).absolute(0., 0.));
+            dialog.mount(&self.add_slot, s, cx);
         }
         root
     }

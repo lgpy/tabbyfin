@@ -2033,13 +2033,10 @@ impl Shell {
         {
             let inner = self.inner.borrow();
             if let Some(dialog) = inner.authorise.as_ref() {
-                root = root.child(
-                    el().key("authorise-layer")
-                        .absolute(0., 0.)
-                        .w_full()
-                        .h_full()
-                        .child(dialog.view(s, cx, &self.search)),
-                );
+                // A modal kit dialog in the kit layer: Escape, a click outside and
+                // the close button reach shell_authorise_cancel through its on_close
+                // (the app's capture stands aside for Escape; see app::on_key_capture).
+                dialog.mount(s, cx, &self.search);
             }
             if inner.stop_cast_first.is_some() {
                 let _ = inner;

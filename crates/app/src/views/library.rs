@@ -1684,7 +1684,7 @@ impl Page for LibraryPage {
         let animated = s.animations(cx);
 
         let mut page = col().key("library-page").w_full().h_full().gap(0.0);
-        let mut root = if scrolls_header {
+        let root = if scrolls_header {
             let total = self.total.unwrap_or(0);
             let rows = total.div_ceil(columns);
             let top_room = layout::bar_room(size);
@@ -1815,7 +1815,7 @@ impl Page for LibraryPage {
         if let Ok(guard) = self.add_slot.lock()
             && let Some(dialog) = guard.as_ref()
         {
-            root = root.child(dialog.view(&self.add_slot, s, cx).absolute(0., 0.));
+            dialog.mount(&self.add_slot, s, cx);
         }
         root
     }
@@ -1967,11 +1967,9 @@ impl Page for LibraryPage {
         {
             let wake = self.wake_now().unwrap_or_else(crate::task::noop_wake);
             match press.key {
-                rune::Key::Escape => {
-                    if !dialog.busy() {
-                        *guard = None;
-                    }
-                }
+                // Esc is the kit dialog's dismissal (its on_close clears this slot):
+                // capture must stand aside for it, or the shell's Back pops this page.
+                rune::Key::Escape => return false,
                 rune::Key::Enter => {
                     let index = dialog.highlighted();
                     let client = services.session.client.clone();

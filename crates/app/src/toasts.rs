@@ -13,10 +13,10 @@
 
 use std::time::{Duration, Instant};
 
-use rune::{El, col, el, row, text};
+use rune::{El, Tx, text};
+use rune_kit::{Kit, Toast as KitToast, ToastRegion};
 
 use crate::app::State;
-use crate::i18n::tr;
 use crate::motion;
 use crate::theme::{SPACE, Tokens, text as text_style};
 
@@ -31,13 +31,7 @@ const MAX_SHOWN: usize = 4;
 const WIDTH: f32 = 340.0;
 /// From the window's corner.
 const MARGIN: f32 = 16.0;
-const PAD: f32 = 14.;
-#[allow(dead_code)]
-const GAP: f32 = 8.;
 const ICON: f32 = 20.;
-const ICON_GAP: f32 = 10.;
-const CLOSE: f32 = 28.;
-const BUTTON_H: f32 = 30.;
 
 /// Frames while a toast is sliding in or out, so its motion reads smooth.
 const ANIM_FRAME: Duration = Duration::from_millis(16);
@@ -246,87 +240,55 @@ impl Toasts {
         self.shown.is_empty()
     }
 
-    /// The toasts over everything, newest nearest the corner. The root view layers this over
-    /// the page; the buttons record their press on the app state.
+    /// The toasts over everything, newest nearest the corner, as a kit toast region
+    /// pinned to the window's bottom-right corner (the root view layers it over the
+    /// page; the buttons record their press on the app state). Expiry, hover and
+    /// dismissal stay this module's (tick/dismiss); the kit draws each toast, and the
+    /// slide/fade below still carries a leaving toast out.
     pub fn view(&self, tokens: &Tokens, scale: f32, animated: bool) -> El {
+        let k = crate::widgets::kit::kit(tokens, scale);
         let now = Instant::now();
-        let mut stack = col()
-            .key("toasts")
-            .align(rune::Align::End)
-            .gap(SPACE.sm)
-            .padding(MARGIN);
+        let mut region = ToastRegion::new()
+            .pin(None, None, Some(MARGIN), Some(MARGIN))
+            .gap(SPACE.sm);
         for shown in self.shown.iter().rev() {
-            stack = stack.child(draw(shown, now, tokens, scale, animated));
+            region = region.toast(draw(shown, now, &k, tokens, scale, animated));
         }
-        // Anchored to the bottom-right by the root view's overlay alignment; the column
-        // itself just stacks them.
-        stack
+        region.build(&k).key("toast-layer")
     }
 }
 
-fn draw(shown: &Shown, now: Instant, tokens: &Tokens, scale: f32, animated: bool) -> El {
-    let t = tokens;
+fn draw(shown: &Shown, now: Instant, k: &Kit, tokens: &Tokens, scale: f32, animated: bool) -> El {
     let (opacity, slide) = way(shown, now, animated);
-    let (glyph, color) = icon(shown.toast.kind, t);
-
-    let mut words = col().key("words").grow(1.0).shrink().gap(SPACE.xxs);
-    if let Some(title) = &shown.toast.title {
-        words = words.child(text(title.clone()).font(text_style::style("sm", scale)).color(t.ink));
-    }
-    words = words.child(
-        text(shown.toast.text.clone())
-            .font(text_style::style("sm", scale))
-            .color(t.ink_muted),
-    );
-
+    let (glyph, color) = icon(shown.toast.kind, tokens);
+    // The kit toast carries a title and an optional description: a toast with a title
+    // of its own keeps its text as the description; the rest show their text as the title.
+    let (title, description) = match &shown.toast.title {
+        Some(title) => (title.clone(), Some(shown.toast.text.clone())),
+        None => (shown.toast.text.clone(), None),
+    };
     let id = shown.id;
-    let icon_el = text(glyph)
-        .key("icon")
-        .font(text_style::icon_at(ICON * scale, true))
-        .color(color);
-    // The close button: a hoverable round target with the close glyph.
-    let close = el()
-        .key("close")
-        .size(CLOSE, CLOSE)
-        .radius(CLOSE / 2.)
-        .center()
-        .child(
-            text("\u{e5cd}")
-                .font(text_style::icon_at(ICON * scale, true))
-                .color(t.ink_muted),
-        )
-        .on_press(move |s: &mut State| s.toast_close(id));
-
-    let mut card = row()
-        .key(format!("toast:{id}"))
-        .role("status")
-        .label(kind_label(shown.toast.kind))
-        .w(WIDTH * scale)
-        .padding(PAD)
-        .gap(ICON_GAP)
-        .radius(t.radius_lg)
-        .fill(t.surface)
-        .border(1.0, t.surface_border)
-        .shadow(8.0, 24.0, t.surface_shadow)
-        .on_hover_change(move |s: &mut State, hovered: bool, _tx| s.toast_hovered(id, hovered))
-        .child(icon_el)
-        .child(words);
-
+    let mut toast = KitToast::new(format!("toast:{id}"), title)
+        .wrap_title(true)
+        .width(WIDTH * scale)
+        .role(if shown.toast.kind == Kind::Error {
+            "alert"
+        } else {
+            "status"
+        })
+        .lead(text(glyph).font(text_style::icon_at(ICON * scale, true)).color(color))
+        .on_close(move |s: &mut State| s.toast_close(id))
+        .on_hover_change(move |s: &mut State, hovered: bool, _tx: &mut Tx| s.toast_hovered(id, hovered));
+    if let Some(description) = description {
+        toast = toast.description(description);
+    }
     if let Some((label, _)) = &shown.toast.action {
         let action_id = id;
-        card = card.child(
-            el().key("action")
-                .h(BUTTON_H * scale)
-                .px(SPACE.sm)
-                .radius(BUTTON_H / 2.)
-                .center()
-                .fill(t.inset)
-                .child(text(label.clone()).font(text_style::style("sm", scale)).color(t.ink))
-                .on_press(move |s: &mut State| s.toast_press(action_id)),
-        );
+        toast = toast.action(k, label, false, move |s: &mut State, _tx: &mut Tx| {
+            s.toast_press(action_id)
+        });
     }
-    card = card.child(close);
-
+    let mut card = toast.build(k);
     if animated {
         card = card.opacity(opacity).offset(slide, 0.0);
     }
@@ -354,15 +316,6 @@ fn icon(kind: Kind, tokens: &Tokens) -> (&'static str, rune::Color) {
         Kind::Success => ("\u{f0be}", tokens.success),
         Kind::Error => ("\u{f8b6}", tokens.danger),
         Kind::Info => ("\u{e88e}", tokens.info),
-    }
-}
-
-/// The kind's name, for the screen reader's status announcement.
-fn kind_label(kind: Kind) -> String {
-    match kind {
-        Kind::Success => tr!("shell-toast-success"),
-        Kind::Error => tr!("shell-toast-error"),
-        Kind::Info => tr!("shell-toast-information"),
     }
 }
 

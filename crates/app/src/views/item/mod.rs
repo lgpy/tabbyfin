@@ -1701,11 +1701,9 @@ impl Page for ItemPage {
             && let Some(dialog) = guard.as_mut()
         {
             match press.key {
-                rune::Key::Escape => {
-                    if !dialog.busy() {
-                        *guard = None;
-                    }
-                }
+                // Esc is the kit dialog's dismissal (its on_close clears this slot):
+                // capture must stand aside for it, or the shell's Back pops this page.
+                rune::Key::Escape => return false,
                 rune::Key::Enter => {
                     let index = dialog.highlighted();
                     let client = services.session.client.clone();
@@ -1728,11 +1726,9 @@ impl Page for ItemPage {
             && let Some(dialog) = guard.as_mut()
         {
             match press.key {
-                rune::Key::Escape => {
-                    if !dialog.busy() {
-                        *guard = None;
-                    }
-                }
+                // Esc is the kit dialog's dismissal (its on_close clears this slot):
+                // capture must stand aside for it, or the shell's Back pops this page.
+                rune::Key::Escape => return false,
                 _ => {
                     let client = services.session.client.clone();
                     let wake = self.page_wake();
@@ -1746,11 +1742,9 @@ impl Page for ItemPage {
             && let Some(dialog) = guard.as_mut()
         {
             match press.key {
-                rune::Key::Escape => {
-                    if !dialog.busy() {
-                        *guard = None;
-                    }
-                }
+                // Esc is the kit dialog's dismissal (its on_close clears this slot):
+                // capture must stand aside for it, or the shell's Back pops this page.
+                rune::Key::Escape => return false,
                 _ => {
                     let client = services.session.client.clone();
                     let wake = self.page_wake();
@@ -1839,19 +1833,19 @@ impl Page for ItemPage {
         if let Ok(guard) = self.add_slot.lock()
             && let Some(dialog) = guard.as_ref()
         {
-            root = root.child(dialog.view(&self.add_slot, s, cx).absolute(0., 0.));
+            dialog.mount(&self.add_slot, s, cx);
         }
         let edit_slot = self.edit_slot();
         if let Ok(guard) = edit_slot.lock()
             && let Some(dialog) = guard.as_ref()
         {
-            root = root.child(dialog.view(&edit_slot, s, cx).absolute(0., 0.));
+            dialog.mount(&edit_slot, s, cx);
         }
         let delete_slot = self.delete_slot();
         if let Ok(guard) = delete_slot.lock()
             && let Some(dialog) = guard.as_ref()
         {
-            root = root.child(dialog.view(&delete_slot, s, cx).absolute(0., 0.));
+            dialog.mount(&delete_slot, s, cx);
         }
         if let Ok(guard) = self.media_slot.lock()
             && let Some(info) = guard.as_ref()

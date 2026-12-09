@@ -1,4 +1,5 @@
-//! What every dialog shares: the page under it dimmed with the theme's plum scrim, a surface
+//! What the page-drawn dialogs still share (media info, stop-cast, the subtitle dialogs, the
+//! queue): the page under them dimmed with the theme's plum scrim, a surface
 //! `width` points wide centred on the window, a heading against its left edge (a dialog isn't
 //! a centred form), and the buttons in a row at the bottom right: the main one brand (or
 //! danger when it deletes something) and *Cancel* quiet. The dialogs themselves draw what's
