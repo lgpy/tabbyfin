@@ -1356,6 +1356,9 @@ impl Shell {
     /// (false) so Rune's focus handling keeps them.
     pub fn capture_key(&mut self, services: &mut Services, nav: &mut Vec<NavRequest>, press: &Press, tx: &mut Tx) -> bool {
         if let Some(player) = self.player.as_mut() {
+            if player.overlay_key(press, services, nav, tx) {
+                return true;
+            }
             if press
                 .action(Scope::Player)
                 .is_some_and(|action| player.on_key(action, services, nav, tx))
@@ -1985,12 +1988,13 @@ impl Shell {
         self.scale_cell.set(scale);
         let animated = s.animations(cx);
         if let Some(player) = &self.player {
-            return col()
-                .key("player-page")
-                .w_full()
-                .h_full()
-                .fill(crate::theme::over_video::BACKDROP)
-                .child(player.view(s, cx));
+            // Android's player draws its own surface under the window: leave the frame
+            // transparent over the video's rectangle, or the fill would cover it.
+            let mut frame = col().key("player-page").w_full().h_full().child(player.view(s, cx));
+            if !player.video_draws_itself() {
+                frame = frame.fill(crate::theme::over_video::BACKDROP);
+            }
+            return frame;
         }
         let services = s.services();
         let compact = layout::compact(size);

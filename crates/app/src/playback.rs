@@ -833,7 +833,7 @@ impl PlaybackManager {
             adjustments,
             seek_step: Self::seek_step_of(config.seek_step),
             adjusted_item: None,
-            video_import: VideoImport::Pixels,
+            video_import: crate::widgets::video::import(),
             sleep: None,
         }
     }

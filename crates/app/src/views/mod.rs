@@ -5,7 +5,6 @@
 //! tokio runtime, polled from Page::poll; their input arrives as key actions (keys.rs) and as
 //! handlers on the elements they build, which mutate the app state between frames.
 
-pub mod casting;
 pub mod dialogs;
 pub mod downloads;
 pub mod favorites;
