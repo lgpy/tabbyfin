@@ -81,7 +81,9 @@ fn kit_button(
     scale: f32,
 ) -> El {
     let k = crate::widgets::kit::kit(tokens, scale);
-    let mut b = Button::new(label).variant(variant).control_size(ControlSize::ExtraLarge);
+    let mut b = Button::new(label)
+        .variant(variant)
+        .control_size(ControlSize::ExtraLarge);
     if state == State::Disabled {
         b = b.disabled(true);
     }
@@ -99,7 +101,15 @@ pub fn brand(label: &str, width: Option<f32>, state: State, focus: Focus, tokens
         // Loading keeps the label where it was, with its spinner: the cozy drawing, not
         // the kit's Loading variant (a different, quieter look).
         return ready(
-            cozy(label, width, tokens.brand, tokens.brand_foreground, tokens, scale, state),
+            cozy(
+                label,
+                width,
+                tokens.brand,
+                tokens.brand_foreground,
+                tokens,
+                scale,
+                state,
+            ),
             state,
             focus,
         )

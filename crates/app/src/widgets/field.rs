@@ -1,10 +1,13 @@
-//! The app's text fields: a muted label above a roomy single-line field, sunk into the surface
-//! (the fill and outline come from the theme tokens). The edit state lives in the caller's
-//! state; `mutate` picks it out of the app state for the field's on_edit, and `edit` is the
-//! same field read for drawing.
+//! The app's text fields: a muted label above a roomy single-line field. The field itself is
+//! rune-kit's `TextInput` on the foundation `Kit` (fill, radius and the brand focus ring come
+//! through the token mapping in `kit.rs`); the edit state lives in the caller's state,
+//! `mutate` picks it out for the field's on_edit, and `edit` is the same field read for
+//! drawing. `label` stays hand-rolled: kit's `Field` draws its label in the ink at the UI
+//! size inside its own group/help scaffolding, where this is the muted small label callers
+//! stack above a field they draw themselves.
 
-use rune::tok::type_;
-use rune::{Color, El, TextEdit, Tx, row, text, text_input};
+use rune::{El, TextEdit, Tx, text};
+use rune_kit::TextInput;
 
 use crate::app::State;
 use crate::keyboard::Kind;
@@ -21,9 +24,9 @@ pub fn label(line: &str, tokens: &Tokens, scale: f32) -> El {
 #[allow(dead_code)]
 pub const TRAILING: f32 = 36.;
 
-/// A single-line field over the width it's given: sunk into the surface, its text in the
-/// body's larger size with room around it. `hint` shows only while the field is empty.
-/// `leading`/`trailing` are icon elements drawn inside the field's ends (a search magnifier,
+/// A single-line field filling the width it's given: the kit input at the body's larger
+/// size with room around it. `hint` shows only while the field is empty and unfocused.
+/// `leading`/`trailing` are elements drawn inside the field's ends (a search magnifier,
 /// a password's eye); `on_submit` runs on Enter.
 #[allow(clippy::too_many_arguments)]
 pub fn single_line<F, S>(
@@ -44,43 +47,26 @@ where
     S: Fn(&mut State, &mut Tx) + 'static,
 {
     let focused = edit.focused;
-    // Secure masking is the caller's doing (field::password clones the edit and sets it);
-    // this clone is only the display copy for that.
-    let shown = edit.clone();
-    let mut input = text_input(&shown, text_style::style("base", scale))
-        .key(key)
+    let k = crate::widgets::kit::kit(tokens, scale);
+    // The key goes on the kit's outer box: presses and focus-by-key there route to the
+    // single editor inside it, which carries the label's name itself.
+    let mut input = TextInput::new(edit)
         .label(label.to_owned())
-        .grow(1.0)
-        .shrink()
-        .color(tokens.ink)
-        .fill(Color::TRANSPARENT)
+        .width(None)
+        .text_style(text_style::style("base", scale))
         .input_mode(kind.input_mode())
-        .single_line()
         .on_edit(mutate)
         .on_submit(on_submit);
     if !hint.is_empty() && !focused {
-        input = input.placeholder(hint.to_owned(), tokens.ink_muted);
+        input = input.placeholder(hint.to_owned());
     }
-    let _ = type_::BODY;
-    let outline = if focused { tokens.brand } else { tokens.surface_border };
-    let mut outer = row()
-        .key(format!("{key}-box"))
-        .w_full()
-        .center_y()
-        .fill(tokens.inset)
-        .border(if focused { 2.0 } else { 1.0 }, outline)
-        .radius(tokens.radius_control)
-        .py(9.0)
-        .pl(12.0)
-        .pr(12.0);
     if let Some(leading) = leading {
-        outer = outer.child(leading);
+        input = input.leading(leading);
     }
-    outer = outer.child(input);
     if let Some(trailing) = trailing {
-        outer = outer.child(trailing);
+        input = input.trailing(trailing);
     }
-    outer
+    input.build(&k).key(key)
 }
 
 /// A password field: the single-line field masked unless `show` (the caller owns the eye

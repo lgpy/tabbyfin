@@ -2,6 +2,13 @@
 //! painter for the card's bar over a picture, the hero's and season line's, and the downloads
 //! page's, so they share their geometry (the ends are round, the radius half the bar's height)
 //! and differ only in the two colours the caller picks.
+//!
+//! Hand-rolled, not kit's Progress: `bar` takes no `Tokens` or scale, so the foundation's
+//! `kit()` cannot be built here, and the kit builder has no per-instance colour or height
+//! setters — track and fill come from palette slots and the height from `metrics.progress`
+//! (unset by the foundation, 8pt with a rim by default). Callers need both colours per bar
+//! (a translucent picture track, the over-video brand) and heights of 4 to 6pt, and a kit bar
+//! would also put a `progressbar` role and value on every card thumbnail's decorative fill.
 
 use rune::{Color, El, el, row};
 

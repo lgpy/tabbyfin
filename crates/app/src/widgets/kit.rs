@@ -12,12 +12,17 @@
 //! height every button here uses.
 
 use rune::{Color, Family, TextStyle};
-use rune_kit::{ButtonMetrics, BySize, Kit, PaletteSeed, Radius, StateColors};
+use rune_kit::{ButtonMetrics, BySize, FieldMetrics, Kit, PaletteSeed, Radius, StateColors, SwitchLook, SwitchMetrics};
 
 use crate::theme::Tokens;
 use crate::widgets::button::COZY_HEIGHT;
 
-const WHITE: Color = Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
+const WHITE: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 1.0,
+};
 
 /// A state banner's colours (danger/warning/...): the token as ink, washed into its
 /// ground and border so a tinted surface reads at either theme.
@@ -86,8 +91,8 @@ pub fn kit(tokens: &Tokens, scale: f32) -> Kit {
         c.contrast_hover = tokens.backdrop_top.alpha(0.10);
         c.contrast_pressed = tokens.backdrop_top.alpha(0.18);
         c.scrim = tokens.scrim;
-        c.knob = WHITE;
-        c.knob_on = WHITE;
+        c.knob = tokens.ink_muted;
+        c.knob_on = tokens.brand_foreground;
         c.success = state_colours(tokens.success);
         c.warning = state_colours(tokens.warning);
         c.info = state_colours(tokens.info);
@@ -150,6 +155,33 @@ pub fn kit(tokens: &Tokens, scale: f32) -> Kit {
         radius: tokens.radius_control,
         icon: 20.0,
     };
+    // The switch track Settings' rows draw: 44x24 with an 18pt round knob, flat-filled
+    // with a 1pt outline (surface_border off, brand on).
+    let mut small_switch = SwitchMetrics::NS_SWITCH;
+    small_switch.small = SwitchMetrics {
+        track_width: 44.0,
+        track_height: 24.0,
+        knob_width: 18.0,
+        knob_height: 18.0,
+        inset: 3.0,
+    };
+    k.metrics.switch = Some(small_switch);
+    k.metrics.switch_look = Some(SwitchLook {
+        sheen: false,
+        knob_depth: false,
+        track_border: 1.0,
+        track_border_off: tokens.surface_border,
+        track_border_on: tokens.brand,
+    });
+    // The field box our single-line fields drew: the cozy 42 height, 12 insets, and a
+    // 2pt focus outline just inside the edge.
+    let mut fm = FieldMetrics::kit(&k);
+    fm.height = COZY_HEIGHT;
+    fm.large_height = COZY_HEIGHT;
+    fm.padding_x = 12.0;
+    fm.focus_width = 2.0;
+    fm.focus_offset = -2.0;
+    k.metrics.field = Some(fm);
     k.metrics.button = Some(BySize {
         mini: m(),
         small: m(),

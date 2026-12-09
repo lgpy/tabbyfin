@@ -1,5 +1,10 @@
 //! The small marks that say something about what they sit on: a status dot beside a row's
 //! subtitle, a tick on a watched card, and a label in the player's bars.
+//!
+//! All hand-rolled: `check` and `dot` have no kit equivalent, and `label` cannot be kit's
+//! `Badge` — it takes no `Tokens` (so the foundation's `kit()` cannot be built here), the
+//! kit badge has no per-instance fill or ink setters (variant colours only, for the player's
+//! over-video label), and the kit badge is a near-square tag where this label is a full pill.
 
 use rune::{Color, El, el, text};
 

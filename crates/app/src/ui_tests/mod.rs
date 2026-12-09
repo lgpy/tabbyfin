@@ -979,19 +979,23 @@ impl AppHarness {
 
     /// The text a keyed text field shows, if it is drawn.
     pub fn element_text(&self, key: &str) -> Option<String> {
+        // The keyed node, or the text node inside it: kit fields key the outer box with
+        // `key` and their editor inside it, so match by path segment as well.
         self.rt
             .elements()
             .into_iter()
-            .find(|element| element.key.as_deref() == Some(key))
+            .find(|element| {
+                element.text.is_some()
+                    && (element.key.as_deref() == Some(key) || element.path.split('/').any(|seg| seg == key))
+            })
             .and_then(|element| element.text)
     }
 
     /// Whether the element keyed 'key' holds the keyboard focus.
     pub fn element_focused(&self, key: &str) -> bool {
-        self.rt
-            .elements()
-            .iter()
-            .any(|element| element.focused && element.key.as_deref() == Some(key))
+        self.rt.elements().iter().any(|element| {
+            element.focused && (element.key.as_deref() == Some(key) || element.path.split('/').any(|seg| seg == key))
+        })
     }
 
     /// The presented rect '[x, y, w, h]' of the element keyed 'key'.

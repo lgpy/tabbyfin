@@ -262,6 +262,7 @@ impl State {
     /// The signed-in session's services. Panics on any other screen: views that need them
     /// only draw while signed in.
     /// The kit overlay layer this frame's views mount into (see the field).
+    #[allow(dead_code)] // until the select/menu migrations mount into it
     pub(crate) fn kit_layer(&self) -> std::cell::RefMut<'_, Vec<rune::El>> {
         self.kit_layer.borrow_mut()
     }

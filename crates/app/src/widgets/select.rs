@@ -9,10 +9,18 @@
 //! a pick runs the caller's `on_pick` with the choice's index. Pages with a cursor of their
 //! own (the library, the item page, the player) keep the box out of Rune's Tab order
 //! (`focusable: false`) and step it from their own keys; Settings' pickers are Tab stops.
+//!
+//! The trigger is rune-kit's headless Select in its trigger-only mode, with our own pill
+//! or box as the visual and on_toggle opening the popup above (the mode kit's
+//! Select::trigger exists for: an app with its own picker). The list stays the popup
+//! menu: its filter field, touch sheet and stay-open toggles have no listbox equivalent,
+//! and mounting kit's listbox in State's kit layer would need the layer at build time,
+//! which these signatures (tokens and scale only) do not carry.
 
 use std::sync::Arc;
 
 use rune::{El, el, row, text};
+use rune_kit::headless::Select as KitSelect;
 
 use crate::app::State;
 use crate::theme::{Tokens, text as text_style};
@@ -52,9 +60,13 @@ pub fn pill_with(
     let on_pick = Arc::new(on_pick);
     let labels: Vec<String> = labels.iter().map(|label| label.to_string()).collect();
     let name = name.to_owned();
-    pill::control_with(value, &name, Some(value), on, true, ringed, options, tokens, scale)
-        .key(key)
-        .on_press(move |s: &mut State| {
+    let visual = pill::control_with(value, &name, Some(value), on, true, ringed, options, tokens, scale);
+    KitSelect::new(key)
+        .label(name.clone())
+        .disabled(options.disabled)
+        .has_popup(false)
+        .trigger(visual)
+        .on_toggle(move |s: &mut State| {
             let entries: Vec<Entry> = labels
                 .iter()
                 .enumerate()
@@ -73,6 +85,9 @@ pub fn pill_with(
                 move |st: &mut State, index: usize| pick(st, index),
             );
         })
+        .build_trigger()
+        .key(key)
+        .focusable(options.focusable && !options.disabled)
 }
 
 /// A boxed select under `key` over `labels` with `selected` chosen, `width` points wide: a
@@ -154,16 +169,13 @@ fn boxed(
 ) -> El {
     let on_pick = Arc::new(on_pick);
     let name = name.to_owned();
-    el().key(key)
+    let visual = el()
         .w(width)
         .h(BOX_H)
         .radius(tokens.radius_control)
         .fill(tokens.inset)
         .border(1.0, tokens.surface_border)
         .hover_border(tokens.ink_muted)
-        .role("combobox")
-        .label(name.clone())
-        .focusable(focusable)
         .center()
         .child(
             row()
@@ -186,8 +198,12 @@ fn boxed(
                         .font(text_style::icon_at(text_style::BASE * scale, true))
                         .color(tokens.ink_muted),
                 ),
-        )
-        .on_press(move |s: &mut State| {
+        );
+    KitSelect::new(key)
+        .label(name.clone())
+        .has_popup(false)
+        .trigger(visual)
+        .on_toggle(move |s: &mut State| {
             let pick = on_pick.clone();
             s.open_menu(
                 key,
@@ -202,4 +218,7 @@ fn boxed(
                 move |st: &mut State, index: usize| pick(st, index),
             );
         })
+        .build_trigger()
+        .key(key)
+        .focusable(focusable)
 }

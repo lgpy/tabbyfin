@@ -1,5 +1,12 @@
 //! One choice out of a few short ones, side by side on a sunk track, the chosen one a pill on it.
 //! The player's on/off rows are one. Its colours are the caller's, since it may sit over the video.
+//!
+//! Hand-rolled, not kit's SegmentedControl: `show` takes no `Tokens`, so the foundation's
+//! `kit()` cannot be built here, and the kit builder has no per-instance colour setters — its
+//! track, chosen pill and inks come from the palette alone, which cannot give the player's
+//! over-video brand pill. Its metrics (a 28pt box, palette radius, no inset or gap, larger
+//! labels) and its focusable, roving-focus segments would also change this click-only row.
+//! Revisit only if the kit gains per-instance colours and segmented metrics for this pill.
 
 use std::sync::Arc;
 
