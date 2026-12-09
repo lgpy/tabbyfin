@@ -742,7 +742,7 @@ pub struct Shell {
     /// Never empty: Home is at the bottom, or Downloads offline.
     stack: Vec<StackEntry>,
     /// The player page, shown instead of the stack while something plays.
-    player: Option<Box<dyn Page>>,
+    player: Option<PlayerPage>,
     /// The keyboard is in the top bar's search field.
     pub keyboard_in_bar: bool,
     /// The top bar's search field (borrowed by the authorise dialog while it is up).
@@ -844,6 +844,15 @@ impl Shell {
         self.player.is_some()
     }
 
+    /// The player page, for its handlers (they only ever get &mut State).
+    pub(crate) fn player(&self) -> Option<&PlayerPage> {
+        self.player.as_ref()
+    }
+
+    pub(crate) fn player_mut(&mut self) -> Option<&mut PlayerPage> {
+        self.player.as_mut()
+    }
+
     pub(crate) fn top(&self) -> Option<&(dyn Page + '_)> {
         self.stack.last().map(|entry| entry.page.as_ref())
     }
@@ -882,7 +891,7 @@ impl Shell {
     /// A playback session started: the player takes the window (or a new session replaces the
     /// one showing), and the bar's keyboard and panels leave with the bar.
     pub fn player_started(&mut self) {
-        self.player = Some(Box::new(PlayerPage::new()));
+        self.player = Some(PlayerPage::new());
         self.bar_key_cell.set(None);
         self.syncplay_open.set(false);
         self.cast_open.set(false);
@@ -1202,7 +1211,7 @@ impl Shell {
             changed |= self.hiding.hidden != was_hidden;
         }
 
-        if let Some(player) = self.player.as_deref_mut() {
+        if let Some(player) = self.player.as_mut() {
             changed |= player.poll(services, nav, tx);
         } else if let Some(page) = self.top_mut() {
             changed |= page.poll(services, nav, tx);
@@ -1346,7 +1355,7 @@ impl Shell {
     /// the bar, as the old shell did. Keys a dialog's or panel's field owns are left alone
     /// (false) so Rune's focus handling keeps them.
     pub fn capture_key(&mut self, services: &mut Services, nav: &mut Vec<NavRequest>, press: &Press, tx: &mut Tx) -> bool {
-        if let Some(player) = self.player.as_deref_mut() {
+        if let Some(player) = self.player.as_mut() {
             if press
                 .action(Scope::Player)
                 .is_some_and(|action| player.on_key(action, services, nav, tx))
