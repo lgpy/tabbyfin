@@ -60,6 +60,7 @@ use crate::task::{Task, Wake};
 use crate::theme::text as text_style;
 use crate::views::Page;
 use crate::widgets::hero::{self, Hero};
+use crate::views::dialogs::{AddToPlaylist, AddToPlaylistSlot};
 use crate::widgets::menu::MenuAction;
 use crate::widgets::text::Load;
 use crate::widgets::{backdrop, button, card, mascot, shelf, surface};
@@ -579,6 +580,46 @@ fn card_key(section: usize, index: usize) -> String {
     format!("home-card-{section}-{index}")
 }
 
+/// Opens a card's item menu hung from the card's wrapper key, carried out by the
+/// services (with *Add to playlist…* opening this page's dialog).
+fn open_card_menu(st: &mut State, item: BaseItemDto, anchor: String) {
+    let tokens = crate::theme::Tokens::of(st.config().theme == crate::config::ThemePreference::Dark);
+    let Some((entries, actions)) = crate::widgets::menu::item_menu_entries(
+        &item,
+        &st.services().downloads,
+        st.services().queueing(),
+        &tokens,
+        false,
+    ) else {
+        return;
+    };
+    st.open_popup_menu(anchor, entries, crate::widgets::popup::Opened::Pointer, move |st: &mut State, index: usize| {
+        let Some(action) = actions.get(index).copied() else {
+            return;
+        };
+        if matches!(action, MenuAction::AddToPlaylist) {
+            st.home_open_add_playlist(item.clone());
+        } else {
+            st.signed_in_mut().services.carry_out(action, &item);
+        }
+    });
+}
+
+impl State {
+    /// Opens the *Add to playlist* dialog on the home page, from a menu pick.
+    fn home_open_add_playlist(&mut self, item: BaseItemDto) {
+        let client = self.services().session.client.clone();
+        let wake = self.wake();
+        let dialog = AddToPlaylist::new(&item, client, &wake);
+        if let Some((page, _, _)) = self.top_page_mut()
+            && let Some(home) = page.as_home_mut()
+            && let Ok(mut slot) = home.add_slot.lock()
+        {
+            *slot = Some(dialog);
+        }
+    }
+}
+
 pub struct HomePage {
     data: Load<HomeData>,
     loading: Option<Task<jellyfin::Result<HomeData>>>,
@@ -597,6 +638,8 @@ pub struct HomePage {
     retry: Rc<Cell<bool>>,
     /// The wake the load task needs, stashed from the first view (see the module docs).
     wake: RefCell<Option<Wake>>,
+    /// *Add to playlist…* from a card's menu, while it's open.
+    add_slot: AddToPlaylistSlot,
 }
 
 impl Default for HomePage {
@@ -610,6 +653,7 @@ impl Default for HomePage {
             hero: Rc::new(RefCell::new(HeroTurn::default())),
             retry: Rc::new(Cell::new(false)),
             wake: RefCell::new(None),
+            add_slot: std::sync::Arc::new(std::sync::Mutex::new(None)),
         }
     }
 }
@@ -1072,6 +1116,11 @@ fn card_el(
             st.services_mut().prefetch.hover(hover_route.clone());
         })
         .on_press(move |st: &mut State| st.nav.push(NavRequest::Push(press_route.clone())))
+        .on_secondary_press({
+            let menu_item = item.clone();
+            let anchor = card_key(section, index);
+            move |st: &mut State, _press, _tx| open_card_menu(st, menu_item.clone(), anchor.clone())
+        })
         .child(inner);
     if let Some(action) = play_action(item) {
         // The play disc in the picture's middle, as card.rs draws it: a brand disc under
@@ -1142,6 +1191,51 @@ impl Page for HomePage {
         self.cursor.hide();
     }
 
+    fn as_home(&self) -> Option<&HomePage> {
+        Some(self)
+    }
+
+    fn as_home_mut(&mut self) -> Option<&mut HomePage> {
+        Some(self)
+    }
+
+    fn overlay_key(
+        &mut self,
+        press: &crate::keys::Press,
+        services: &mut Services,
+        _nav: &mut Vec<NavRequest>,
+        _tx: &mut Tx,
+    ) -> bool {
+        // The *Add to playlist* dialog's keys, before the page's bound scope.
+        if let Ok(mut guard) = self.add_slot.lock() {
+            if let Some(dialog) = guard.as_mut() {
+                let wake = self.wake.borrow().clone().unwrap_or_else(crate::task::noop_wake);
+                match press.key {
+                    rune::Key::Escape => {
+                        if !dialog.busy() {
+                            *guard = None;
+                        }
+                    }
+                    rune::Key::Enter => {
+                        let index = dialog.highlighted();
+                        let client = services.session.client.clone();
+                        dialog.choose(index, client, &wake);
+                    }
+                    rune::Key::Up => dialog.move_highlight(-1),
+                    rune::Key::Down => dialog.move_highlight(1),
+                    rune::Key::Backspace => dialog.backspace(),
+                    _ => {
+                        if let Some(c) = press.typed_char() {
+                            dialog.type_char(c);
+                        }
+                    }
+                }
+                return true;
+            }
+        }
+        false
+    }
+
     fn view(&self, s: &State, cx: &mut Cx<State>) -> El {
         if self.wake.borrow().is_none() {
             *self.wake.borrow_mut() = Some(s.wake());
@@ -1150,7 +1244,7 @@ impl Page for HomePage {
         self.spotlight.set(spotlight);
         let tokens = s.tokens(cx);
         let scale = s.text_scale(cx);
-        match &self.data {
+        let content = match &self.data {
             Load::Loading => self.view_loading(s, cx, &tokens, scale),
             Load::Failed(message) => self.view_failed(message, s, cx, &tokens, scale),
             // The same line shows whenever there's nothing to draw: the server has no
@@ -1159,7 +1253,14 @@ impl Page for HomePage {
                 self.view_empty(s, cx, &tokens, scale)
             }
             Load::Loaded(data) => self.show_page(data, spotlight, s, cx),
+        };
+        let mut root = el().key("home-root").w_full().h_full().child(content);
+        if let Ok(guard) = self.add_slot.lock() {
+            if let Some(dialog) = guard.as_ref() {
+                root = root.child(dialog.view(&self.add_slot, s, cx).absolute(0., 0.));
+            }
         }
+        root
     }
 
     fn poll(&mut self, services: &mut Services, _nav: &mut Vec<NavRequest>, tx: &mut Tx) -> bool {
@@ -1193,6 +1294,20 @@ impl Page for HomePage {
                 tx.scroll_into_view(key);
             }
             changed = true;
+        }
+        // The *Add to playlist* dialog's request.
+        {
+            let mut guard = match self.add_slot.lock() {
+                Ok(guard) => guard,
+                Err(_) => return changed,
+            };
+            if let Some(dialog) = guard.as_mut() {
+                let was_busy = dialog.busy() || dialog.has_loading();
+                if !dialog.poll(services) {
+                    *guard = None;
+                }
+                changed |= was_busy;
+            }
         }
         changed
     }

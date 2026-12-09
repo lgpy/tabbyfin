@@ -254,6 +254,11 @@ impl State {
 
     /// The signed-in session's services. Panics on any other screen: views that need them
     /// only draw while signed in.
+    /// The config as last loaded.
+    pub(crate) fn config(&self) -> &Config {
+        &self.config
+    }
+
     pub fn services(&self) -> &Services {
         &self.signed_in().services
     }
@@ -596,6 +601,55 @@ impl State {
         let can_cancel = self.parked.is_some();
         let login = Login::new(self.device_id.clone(), accounts, can_cancel, prefill);
         self.screen = Some(Screen::SignIn(Box::new(login)));
+    }
+
+    /// Test harness only: a signed-in state built as `show_signed_in` builds it (services
+    /// and shell over `session`), without a restore round-trip through the credential store.
+    /// The services and shell hold the noop wake `State::new` starts with; the runtime's
+    /// setup hook replaces the state's own wake, and the harness steps frames by hand, so
+    /// work they spawned is still polled each frame.
+    #[cfg(test)]
+    pub(crate) fn for_test_signed_in(
+        session: Session,
+        config: Config,
+        hwnd_slot: Arc<Mutex<Option<usize>>>,
+        online: bool,
+    ) -> Self {
+        let mut state = Self::new(config, hwnd_slot);
+        let wake = noop_wake();
+        let services = if online {
+            Services::new(session, &wake)
+        } else {
+            Services::offline(session, &wake)
+        };
+        let shell = Shell::new(online, &wake, services.session.client.clone());
+        state.screen = Some(Screen::SignedIn(Box::new(SignedIn {
+            services,
+            shell,
+            reconnect: None,
+        })));
+        state
+    }
+
+    /// Test harness only: whether the signed-in screen is up.
+    #[cfg(test)]
+    pub(crate) fn screen_is_signed_in(&self) -> bool {
+        matches!(self.screen, Some(Screen::SignedIn(_)))
+    }
+
+    /// Test harness only: whether the sign-in form is up.
+    #[cfg(test)]
+    pub(crate) fn screen_is_sign_in(&self) -> bool {
+        matches!(self.screen, Some(Screen::SignIn(_)))
+    }
+
+    /// Test harness only: whether the restoring screen is up.
+    #[cfg(test)]
+    pub(crate) fn screen_is_restoring(&self) -> bool {
+        matches!(
+            self.screen,
+            Some(Screen::Restoring { .. } | Screen::RestoringPending { .. })
+        )
     }
 
     fn show_signed_in(&mut self, session: Session, online: bool) {
@@ -1111,6 +1165,20 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         Some(Screen::SignIn(login)) => login.view(s, cx),
         Some(Screen::Restoring { .. } | Screen::RestoringPending { .. }) | None => restoring_view(s, cx),
     };
+    // The host's insets (Android's Rune host reports the system bars and cutout as the safe
+    // area, and the soft keyboard separately): the screens lay out inside them, while the
+    // backdrop under everything still fills the window. Zero on the desktop.
+    let [top, right, bottom, left] = cx.safe_area();
+    let bottom = bottom.max(cx.keyboard_inset());
+    let content = el()
+        .key("safe-area")
+        .w_full()
+        .h_full()
+        .pt(top)
+        .pr(right)
+        .pb(bottom)
+        .pl(left)
+        .child(content);
     let tokens = s.tokens(cx);
     let scale = s.text_scale(cx);
     let (win_w, _win_h) = cx.window_size();

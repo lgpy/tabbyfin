@@ -389,6 +389,10 @@ pub struct LibraryPage {
     /// Where the grid scroll is, from its scroll-offset observer: the letter bar's
     /// current letter reads it a frame late.
     scroll_live: Live<f32>,
+    /// The grid scroll's range, from the same observer, for `page_scroll`.
+    scroll_max_live: Live<f32>,
+    /// The last `page_scroll` reading, for its delta.
+    scroll_prev: std::cell::Cell<crate::layout::PageScroll>,
     sort_index: usize,
     filter_index: usize,
     rating_index: usize,
@@ -526,6 +530,8 @@ impl LibraryPage {
             touch: Cell::new(false),
             reveal_now: Cell::new(false),
             scroll_live: Live::new(0.0),
+            scroll_max_live: Live::new(0.0),
+            scroll_prev: std::cell::Cell::default(),
             sort_index,
             filter_index,
             rating_index,
@@ -1579,6 +1585,16 @@ impl Page for LibraryPage {
         Some(Scope::Browse)
     }
 
+    fn page_scroll(&self) -> Option<crate::layout::PageScroll> {
+        let note = crate::layout::PageScroll::note(
+            self.scroll_prev.get(),
+            self.scroll_live.get(),
+            self.scroll_max_live.get(),
+        );
+        self.scroll_prev.set(note);
+        Some(note)
+    }
+
     fn as_library(&self) -> Option<&LibraryPage> {
         Some(self)
     }
@@ -1719,6 +1735,7 @@ impl Page for LibraryPage {
                 .child(grid)
                 .child(el().h(if compact { layout::PHONE_DOCK_ROOM } else { 0. }));
             let scroll_live = self.scroll_live.clone();
+            let scroll_max_live = self.scroll_max_live.clone();
             let scroll = el()
                 .key("library-scroll")
                 .w_full()
@@ -1727,6 +1744,7 @@ impl Page for LibraryPage {
                 .scroll(ScrollSpec { stick_bottom: false })
                 .on_scroll_offset(move |at: rune::ScrollPos| {
                     scroll_live.set(at.offset[1]);
+                    scroll_max_live.set(at.max[1]);
                 })
                 .child(content);
             page = page.child(scroll);

@@ -176,6 +176,17 @@ pub trait Page {
         None
     }
 
+    /// The page as a home page, for its element handlers (the same reason as
+    /// [`Page::as_library`]). Only [`home::HomePage`] overrides these.
+    fn as_home(&self) -> Option<&home::HomePage> {
+        None
+    }
+
+    /// [`Page::as_home`], mutably, for the same handlers.
+    fn as_home_mut(&mut self) -> Option<&mut home::HomePage> {
+        None
+    }
+
     /// The page as a settings page, for its own element handlers (the same reason as
     /// [`Page::as_library`]). Only [`settings::SettingsPage`] overrides these.
     fn as_settings(&self) -> Option<&settings::SettingsPage> {
