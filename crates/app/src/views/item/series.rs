@@ -202,6 +202,7 @@ pub(super) fn body(
 }
 
 /// The open season's episodes as a grid of episode cards.
+#[allow(clippy::too_many_arguments)]
 fn episodes_grid(
     data: &ItemData,
     episodes: &Episodes<'_>,

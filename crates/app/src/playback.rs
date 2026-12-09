@@ -59,6 +59,7 @@ pub const SEEK_STEPS: [u32; 4] = [5, 10, 15, 30];
 pub const DEFAULT_SEEK_STEP: u32 = 10;
 /// How long quitting the app waits for a running session to report its stop. The next launch
 /// reports it instead if this runs out (`report_unfinished`).
+#[allow(dead_code)]
 const EXIT_WAIT: Duration = Duration::from_secs(3);
 /// How long after a frame step the pause and seek it causes go unreported.
 const FRAME_STEP_QUIET: Duration = Duration::from_millis(600);
@@ -1055,6 +1056,7 @@ impl PlaybackManager {
 
     /// Whether the current session's stop was noted, for the cast tests.
     #[cfg(test)]
+    #[allow(dead_code)]
     pub fn stop_noted_for_test(&self) -> bool {
         self.was_stopped(self.generation)
     }
@@ -1063,6 +1065,7 @@ impl PlaybackManager {
     /// [`Services::end_loading_for_test`] says so. After [`Self::start_for_test`] it belongs to
     /// that session; alone it's a new one, still loading.
     #[cfg(test)]
+    #[allow(dead_code)]
     pub fn start_loading_for_test(&mut self, item: BaseItemDto) {
         let (_updates_tx, updates) = task::channel(&self.wake);
         let (commands, _received) = mpsc::unbounded_channel();
@@ -1524,17 +1527,20 @@ impl Services {
     /// The running session playing to its end, as the session reports it, for tests of what
     /// follows. Returns the item a new session was started for, if one was.
     #[cfg(test)]
+    #[allow(dead_code)]
     pub fn end_for_test(&mut self) -> Option<String> {
         self.end_with_for_test(PlayOptions::default())
     }
 
     /// As [`Services::end_for_test`], for a session that was started with `options`.
     #[cfg(test)]
+    #[allow(dead_code)]
     pub fn end_with_for_test(&mut self, options: PlayOptions) -> Option<String> {
         self.end_session_for_test(Ok(Ended::Finished), options)
     }
 
     #[cfg(test)]
+    #[allow(dead_code)]
     fn end_session_for_test(&mut self, result: Result<Ended, String>, options: PlayOptions) -> Option<String> {
         let state = self.playback.now_playing()?;
         let generation = self.playback.generation;
@@ -1563,6 +1569,7 @@ impl Services {
 
     /// The running session's stream dropping, which waits to reconnect.
     #[cfg(test)]
+    #[allow(dead_code)]
     pub fn lose_for_test(&mut self) {
         let lost = Ended::Lost {
             position: Ticks::from(Duration::from_secs(60)),
@@ -1574,6 +1581,7 @@ impl Services {
 
     /// An event from the running session's player, as the session forwards it.
     #[cfg(test)]
+    #[allow(dead_code)]
     pub fn player_event_for_test(&mut self, event: PlayerEvent) {
         let generation = self.playback.generation;
         self.on_session_update(generation, SessionUpdate::Player(event));
@@ -1581,12 +1589,14 @@ impl Services {
 
     /// A reconnect is waiting to start.
     #[cfg(test)]
+    #[allow(dead_code)]
     pub fn reconnect_pending_for_test(&self) -> bool {
         self.playback.reconnect.is_some()
     }
 
     /// What the waiting reconnect starts with.
     #[cfg(test)]
+    #[allow(dead_code)]
     pub fn reconnect_options_for_test(&self) -> Option<PlayOptions> {
         self.playback
             .reconnect
@@ -1596,6 +1606,7 @@ impl Services {
 
     /// The item the last session was started for, and what it was started with.
     #[cfg(test)]
+    #[allow(dead_code)]
     pub fn last_started_for_test(&self) -> (Option<String>, Option<PlayOptions>) {
         (
             self.playback.started.as_ref().map(|item| item.id.clone()),
@@ -2248,6 +2259,7 @@ impl Services {
 
     /// The end of the session [`PlaybackManager::start_loading_for_test`] started, as a stop.
     #[cfg(test)]
+    #[allow(dead_code)]
     pub fn end_loading_for_test(&mut self) {
         let current = self.playback.generation;
         if let Some(index) = self.playback.sessions.iter().position(|s| s.generation == current) {

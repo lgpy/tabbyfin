@@ -54,6 +54,7 @@ pub struct ValueFilters {
     highlighted: Option<usize>,
 }
 
+#[allow(dead_code)]
 impl ValueFilters {
     pub fn new() -> Self {
         Self::default()
@@ -135,10 +136,7 @@ impl ValueFilters {
 
     /// Puts the highlight on `kind`'s `value` in the shown pills, as a click on it does.
     pub(crate) fn highlight(&mut self, kind: ValueKind, value: &str, values: &FilterValues) {
-        self.highlighted = self
-            .shown(values)
-            .iter()
-            .position(|(k, v)| *k == kind && v == value);
+        self.highlighted = self.shown(values).iter().position(|(k, v)| *k == kind && v == value);
         self.search_changed = false;
         self.last_search = self.search.text.clone();
     }
@@ -168,9 +166,7 @@ impl ValueFilters {
                 self.step_highlight(1, self.shown(values).len());
                 None
             }
-            Key::Enter => self
-                .highlighted_entry(values)
-                .map(|(kind, value)| (kind, value, false)),
+            Key::Enter => self.highlighted_entry(values).map(|(kind, value)| (kind, value, false)),
             Key::Escape => {
                 self.close();
                 None
@@ -182,6 +178,7 @@ impl ValueFilters {
     /// The popover hung from the pill keyed `anchor_key` while it's open (a sheet with touch):
     /// `values` is what the library offers and `view` what's chosen. A pill press applies the
     /// cycle to the top library page's view and reloads its grid (see the module doc).
+    #[allow(clippy::too_many_arguments)]
     pub fn view(
         &self,
         anchor_key: &str,
@@ -218,8 +215,12 @@ impl ValueFilters {
     fn contents(&self, values: &FilterValues, view: &LibraryView, tokens: &Tokens, scale: f32, touch: bool) -> El {
         let shown = self.shown(values);
         let highlighted = self.shown_highlight(shown.len());
-        let mut contents = col().key("library-values").w_full().gap(0.0).padding(PAD).child(
-            field::single_line(
+        let mut contents = col()
+            .key("library-values")
+            .w_full()
+            .gap(0.0)
+            .padding(PAD)
+            .child(field::single_line(
                 "library-values-search",
                 &tr!("library-values-find"),
                 &self.search,
@@ -231,8 +232,7 @@ impl ValueFilters {
                 Some(round_button::glyph(GLYPH_SEARCH, 18.0 * scale, tokens.ink_muted, true)),
                 None,
                 |st: &mut State, _tx: &mut Tx| st.value_filters_submit(),
-            ),
-        );
+            ));
 
         let chosen = chosen(view);
         if !chosen.is_empty() {
@@ -249,13 +249,11 @@ impl ValueFilters {
 
         contents = contents.child(el().h(12.0));
         if shown.is_empty() {
-            contents = contents.child(
-                el().key("library-values-list").child(label::muted(
-                    tr!("library-values-none-match", search = self.search.text.trim()),
-                    tokens,
-                    scale,
-                )),
-            );
+            contents = contents.child(el().key("library-values-list").child(label::muted(
+                tr!("library-values-none-match", search = self.search.text.trim()),
+                tokens,
+                scale,
+            )));
         } else {
             let mut list = col().key("library-values-groups").w_full().gap(0.0);
             let mut index = 0;
@@ -292,8 +290,7 @@ impl ValueFilters {
                 list = list.child(row_els);
             }
             contents = contents.child(
-                el()
-                    .key("library-values-scroll")
+                el().key("library-values-scroll")
                     .w_full()
                     .max_h(LIST_MAX_H)
                     .scroll(ScrollSpec { stick_bottom: false })

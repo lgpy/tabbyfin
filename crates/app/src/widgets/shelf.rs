@@ -42,6 +42,7 @@ const EDGE_FADE: f32 = 24.;
 
 /// Which page arrows to draw: none when the cards fit, and each one greyed out at its end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
 pub struct Arrows {
     pub shown: bool,
     pub at_start: bool,
@@ -51,6 +52,7 @@ pub struct Arrows {
 impl Arrows {
     /// The arrows for a row scrolled `offset` points into `content` shown `viewport` wide.
     /// Half a point of slack: scroll offsets are fractional.
+    #[allow(dead_code)]
     pub fn of(offset: f32, content: f32, viewport: f32) -> Self {
         Self {
             shown: content > viewport + 0.5,
@@ -113,6 +115,7 @@ pub fn row(key: &str, gap: f32, padding: f32, cards: Vec<El>) -> El {
 /// A titled row of cards, with the space between its cards and under its title given (Home's
 /// shelves are wider apart than the item pages'), inset `padding` from the page's edges.
 /// `arrows` says the row overflows its shelf and wants the page arrows (hidden under touch).
+#[allow(clippy::too_many_arguments)]
 pub fn shelf(
     key: &str,
     title: &str,
@@ -129,6 +132,7 @@ pub fn shelf(
 
 /// [`shelf`] with a title that is a link: `on_title` runs when it's pressed, for a row that is
 /// a page's front (Home's "Latest Movies" leads to the library).
+#[allow(clippy::too_many_arguments)]
 pub fn shelf_linked<F>(
     key: &str,
     title: &str,

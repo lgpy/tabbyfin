@@ -313,23 +313,24 @@ impl SearchPage {
     /// Returns whether a load was started or finished.
     fn load_latest(&mut self, services: &Services) -> bool {
         let mut started = false;
-        if self.latest_task.is_none() && matches!(self.latest, Load::Loading) {
-            if let Some(wake) = self.wake_now() {
-                let client = services.session.client.clone();
-                let query = ItemsQuery {
-                    include_item_types: vec![BaseItemKind::Movie, BaseItemKind::Series],
-                    recursive: true,
-                    sort_by: vec![ItemSortBy::DateCreated],
-                    sort_order: Some(jellyfin::SortOrder::Descending),
-                    fields: vec![ItemField::PrimaryImageAspectRatio, ItemField::CanDownload],
-                    limit: Some(LATEST_LIMIT),
-                    ..Default::default()
-                };
-                self.latest_task = Some(Task::spawn(&wake, async move {
-                    client.items(&query).await.map(|result| result.items)
-                }));
-                started = true;
-            }
+        if self.latest_task.is_none()
+            && matches!(self.latest, Load::Loading)
+            && let Some(wake) = self.wake_now()
+        {
+            let client = services.session.client.clone();
+            let query = ItemsQuery {
+                include_item_types: vec![BaseItemKind::Movie, BaseItemKind::Series],
+                recursive: true,
+                sort_by: vec![ItemSortBy::DateCreated],
+                sort_order: Some(jellyfin::SortOrder::Descending),
+                fields: vec![ItemField::PrimaryImageAspectRatio, ItemField::CanDownload],
+                limit: Some(LATEST_LIMIT),
+                ..Default::default()
+            };
+            self.latest_task = Some(Task::spawn(&wake, async move {
+                client.items(&query).await.map(|result| result.items)
+            }));
+            started = true;
         }
         if let Some(result) = self.latest_task.as_mut().and_then(Task::poll) {
             self.latest_task = None;
@@ -634,7 +635,7 @@ impl Page for SearchPage {
             return self.scroll_el(
                 match spotlight {
                     true => self.spotlight_empty(s, cx),
-                    false => self.phone_empty(tokens.clone(), scale, animated, s, cx),
+                    false => self.phone_empty(tokens, scale, animated, s, cx),
                 },
                 s,
                 cx,
@@ -673,8 +674,8 @@ impl Page for SearchPage {
                 .child(state::empty(&tr!("search-no-results"), &tokens, scale, animated)),
             Load::Loaded(_) => self.scroll_el(
                 match spotlight {
-                    true => self.spotlight_results(tokens.clone(), scale, s, cx),
-                    false => self.phone_results(tokens.clone(), scale, s, cx),
+                    true => self.spotlight_results(tokens, scale, s, cx),
+                    false => self.phone_results(tokens, scale, s, cx),
                 },
                 s,
                 cx,
@@ -693,12 +694,12 @@ impl Page for SearchPage {
         if let Some(term) = pending {
             changed |= self.apply_term(&term);
         }
-        if let Some(kind) = self.kind_pick.take() {
-            if kind != self.kind {
-                self.kind = kind;
-                self.cursor.hide();
-                changed = true;
-            }
+        if let Some(kind) = self.kind_pick.take()
+            && kind != self.kind
+        {
+            self.kind = kind;
+            self.cursor.hide();
+            changed = true;
         }
         if self.clear_recent_flag.take() {
             self.clear_recent();
@@ -889,6 +890,7 @@ impl SearchPage {
 
     /// `cards` of a kind as rows of cards as wide as the window holds, in cursor section
     /// `section` (Spotlight).
+    #[allow(clippy::too_many_arguments)]
     fn card_rows(
         &self,
         kind: Kind,
@@ -1167,6 +1169,7 @@ impl SearchPage {
     /// One result's card, wrapped: press opens its page (a person's for a person, remembering
     /// the term first), hover prefetches it, and a secondary press opens its menu — people
     /// have none. The wrapper carries the card's key.
+    #[allow(clippy::too_many_arguments)]
     fn result_card(
         &self,
         item: &BaseItemDto,
@@ -1319,7 +1322,7 @@ fn item_menu_entries(
         );
     }
     if !item_menu::can_mark(item) {
-        return (!entries.is_empty()).then(|| (entries, actions));
+        return (!entries.is_empty()).then_some((entries, actions));
     }
     let played = item_menu::is_played(item);
     actions.push(MenuAction::Mark(item_menu::Mark::Played(!played)));
@@ -1415,7 +1418,7 @@ impl Browse for SearchPage {
             Block::Results(kind) => {
                 let found_item = self.cards_of(kind).get(position.index).cloned();
                 if let Some(item) = found_item {
-                    let route = route_of(&item);
+                    let route = route_of(item);
                     let term = self.term.clone();
                     self.remember(&term);
                     nav.push(NavRequest::Push(route));
@@ -1496,6 +1499,7 @@ mod tests {
     /// With a term and results, the blocks a cursor walks are the kind pills, then each kind
     /// that has anything — in the order the results_blocks draw them.
     #[test]
+    #[allow(clippy::field_reassign_with_default)]
     fn the_blocks_follow_the_kinds_that_have_results() {
         let mut page = SearchPage::default();
         page.term = "x".to_owned();
@@ -1529,6 +1533,7 @@ mod tests {
     /// With the field empty, the blocks are the recent searches (with their *Clear* stop) and
     /// *Recently added*.
     #[test]
+    #[allow(clippy::field_reassign_with_default)]
     fn the_empty_field_blocks_are_recent_then_latest() {
         let mut page = SearchPage::default();
         page.recent = vec!["one".to_owned(), "two".to_owned()];

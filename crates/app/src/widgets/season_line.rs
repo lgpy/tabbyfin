@@ -60,6 +60,7 @@ pub struct Facts<'a> {
 
 /// A show's seasons as one line: the rail and the open season's facts, `width` wide. `on_press`
 /// and `on_menu` run with the pressed poster's index (the second for a secondary press).
+#[allow(clippy::too_many_arguments)]
 pub fn show<F, G>(
     seasons: &[BaseItemDto],
     open: Option<&str>,

@@ -67,7 +67,12 @@ fn pause_resume_and_delete_do_what_they_say() {
     let _config = ConfigDir::new("downloads-pause");
     let server = FixtureServer::start();
     // The resumed transfer's answer is slow, so the queued state is there to read.
-    server.status_after("POST", "/Items/going-1/PlaybackInfo", 500, std::time::Duration::from_secs(3));
+    server.status_after(
+        "POST",
+        "/Items/going-1/PlaybackInfo",
+        500,
+        std::time::Duration::from_secs(3),
+    );
     let mut h = page(&server);
 
     h.click_role_label("button", "Pause");
@@ -81,7 +86,10 @@ fn pause_resume_and_delete_do_what_they_say() {
     // Queued now; the transfer itself then fails against the mock (no file served), which
     // is not this test's concern.
     assert!(
-        matches!(h.services().downloads.state("going-1"), Some(DownloadState::Queued | DownloadState::Downloading { .. })),
+        matches!(
+            h.services().downloads.state("going-1"),
+            Some(DownloadState::Queued | DownloadState::Downloading { .. })
+        ),
         "resumed: {:?}",
         h.services().downloads.state("going-1")
     );
@@ -98,7 +106,12 @@ fn a_failed_download_keeps_retry_and_remove() {
     let _config = ConfigDir::new("downloads-failed");
     let server = FixtureServer::start();
     // The retried transfer's answer is slow, so the queued state is there to read.
-    server.status_after("POST", "/Items/bad-1/PlaybackInfo", 500, std::time::Duration::from_secs(3));
+    server.status_after(
+        "POST",
+        "/Items/bad-1/PlaybackInfo",
+        500,
+        std::time::Duration::from_secs(3),
+    );
     let mut h = AppHarness::signed_in(&server);
     h.services_mut()
         .downloads
@@ -109,7 +122,10 @@ fn a_failed_download_keeps_retry_and_remove() {
     h.click_label("Retry download");
     h.frame();
     assert!(
-        matches!(h.services().downloads.state("bad-1"), Some(DownloadState::Queued | DownloadState::Downloading { .. })),
+        matches!(
+            h.services().downloads.state("bad-1"),
+            Some(DownloadState::Queued | DownloadState::Downloading { .. })
+        ),
         "retried: {:?}",
         h.services().downloads.state("bad-1")
     );
@@ -120,7 +136,12 @@ fn a_failed_download_keeps_retry_and_remove() {
 fn a_phone_row_resumes_a_paused_download() {
     let _config = ConfigDir::new("downloads-phone-paused");
     let server = FixtureServer::start();
-    server.status_after("POST", "/Items/paused-1/PlaybackInfo", 500, std::time::Duration::from_secs(3));
+    server.status_after(
+        "POST",
+        "/Items/paused-1/PlaybackInfo",
+        500,
+        std::time::Duration::from_secs(3),
+    );
     let mut h = AppHarness::phone(&server);
     h.services_mut()
         .downloads

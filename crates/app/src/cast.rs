@@ -61,6 +61,7 @@ fn follow_media_after() -> Duration {
     }
 }
 /// How long quitting waits for the TV to hear that we're leaving.
+#[allow(dead_code)]
 const EXIT_WAIT: Duration = Duration::from_secs(2);
 
 /// How a dropped connection is retried: `GET_STATUS`, and if the receiver still runs, `CONNECT`
@@ -465,6 +466,7 @@ impl Cast {
 
     /// Adds a device as if it had been found, for tests against the fake device.
     #[cfg(test)]
+    #[allow(dead_code)]
     pub(crate) fn add_device(&mut self, device: Device) {
         let _ = self.found_from.send(DiscoveryEvent::Found(device));
     }

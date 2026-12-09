@@ -37,8 +37,7 @@ pub struct Quiet {
 /// isn't the main one. The caller chains its press handler.
 pub fn quiet(label: &str, colours: Quiet, scale: f32) -> El {
     let width = pill::text_width(label, text_style::BASE * scale) + 2. * QUIET_PAD;
-    el()
-        .key("prompt-quiet")
+    el().key("prompt-quiet")
         .role("button")
         .label(label.to_owned())
         .w(width)
@@ -101,11 +100,7 @@ pub fn note(
 }
 
 fn action(icon: &str, label: &str, colours: Note, scale: f32) -> El {
-    let width = ACTION_PAD[0]
-        + ICON
-        + ICON_GAP
-        + pill::text_width(label, text_style::BASE * scale)
-        + ACTION_PAD[1];
+    let width = ACTION_PAD[0] + ICON + ICON_GAP + pill::text_width(label, text_style::BASE * scale) + ACTION_PAD[1];
     row()
         .key("prompt-action")
         .role("button")

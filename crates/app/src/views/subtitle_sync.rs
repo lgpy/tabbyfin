@@ -135,14 +135,10 @@ impl SubtitleSync {
             }
             Key::Down if !busy => self.step_selection(1),
             Key::Up if !busy => self.step_selection(-1),
-            Key::Enter if !busy => {
-                if self.selected_path().is_some() {
-                    self.submit.set(true);
-                    let _ = services;
-                    true
-                } else {
-                    false
-                }
+            Key::Enter if !busy && self.selected_path().is_some() => {
+                self.submit.set(true);
+                let _ = services;
+                true
             }
             _ => false,
         }

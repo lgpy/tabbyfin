@@ -566,7 +566,7 @@ fn item_menu_entries(
         );
     }
     if !item_menu::can_mark(item) {
-        return (!entries.is_empty()).then(|| (entries, actions));
+        return (!entries.is_empty()).then_some((entries, actions));
     }
     let played = item_menu::is_played(item);
     actions.push(MenuAction::Mark(item_menu::Mark::Played(!played)));
@@ -687,6 +687,7 @@ mod tests {
     /// Kinds with nothing marked have no shelf, and the cursor skips them: a shelf is *See
     /// all* plus its cards.
     #[test]
+    #[allow(clippy::field_reassign_with_default)]
     fn an_empty_kind_has_no_shelf() {
         let loaded = favorites(2, 0, 1);
         let shelves = loaded.shelves();

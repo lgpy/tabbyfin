@@ -20,12 +20,14 @@ use jellyfin::models::BaseItemDto;
 pub const RADIUS: f32 = 12.;
 
 /// A black wash of `alpha` over a `width` by `height` rounded rect: the dim under the pointer.
+#[allow(dead_code)]
 pub fn dim(width: f32, height: f32, radius: f32, alpha: f32) -> El {
-    el()
-        .key("dim")
-        .size(width, height)
-        .radius(radius)
-        .fill(Color { r: 0.0, g: 0.0, b: 0.0, a: alpha })
+    el().key("dim").size(width, height).radius(radius).fill(Color {
+        r: 0.0,
+        g: 0.0,
+        b: 0.0,
+        a: alpha,
+    })
 }
 
 /// Draws `request` filling `width` by `height`: cover-cropped, with `radius` rounded corners
@@ -115,8 +117,7 @@ fn framed(width: f32, height: f32, radius: f32, under: Color, shown: Option<rune
         .fill(under);
     if let Some(image) = &shown {
         frame = frame.child(
-            el()
-                .key("image-pic")
+            el().key("image-pic")
                 .size(width, height)
                 .pixels_fit(image.pixels(), SurfaceFit::Fill),
         );

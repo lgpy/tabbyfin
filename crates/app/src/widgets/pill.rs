@@ -51,6 +51,7 @@ pub fn text_width(label: &str, size: f32) -> f32 {
 
 /// How wide [`tag`] draws `name`, so a wrapping row can start a new line before a pill that
 /// wouldn't fit.
+#[allow(dead_code)]
 pub fn tag_width(name: &str, scale: f32) -> f32 {
     text_width(name, text_style::XS * scale) + 2. * TAG_PAD_X
 }
@@ -61,9 +62,9 @@ pub fn tag_height(scale: f32) -> f32 {
 }
 
 /// A tag: `inset`, a 1 pt `surface_border` outline, its text `xs` in `ink_muted`.
+#[allow(dead_code)]
 pub fn tag(name: &str, tokens: &Tokens, scale: f32) -> El {
-    el()
-        .key("pill-tag")
+    el().key("pill-tag")
         .h(tag_height(scale))
         .radius(tag_height(scale) / 2.)
         .fill(tokens.inset)
@@ -80,8 +81,7 @@ pub fn tag(name: &str, tokens: &Tokens, scale: f32) -> El {
 /// [`tag`] with an icon before its name, for a tag that says what kind of thing it names.
 pub fn icon_tag(glyph: &str, name: &str, tokens: &Tokens, scale: f32) -> El {
     let icon_size = text_style::XS * scale + 2.;
-    el()
-        .key("pill-icon-tag")
+    el().key("pill-icon-tag")
         .h(tag_height(scale))
         .radius(tag_height(scale) / 2.)
         .fill(tokens.inset)
@@ -127,7 +127,12 @@ pub fn filter(label: &str, mark: Mark, highlighted: bool, tokens: &Tokens, scale
         Mark::Excluded => tr!("widget-excluded", label = label),
     };
     let (fill, stroke, color, hover) = match mark {
-        Mark::Off => (tokens.inset, Some(tokens.surface_border), tokens.ink, tokens.inset_hover),
+        Mark::Off => (
+            tokens.inset,
+            Some(tokens.surface_border),
+            tokens.ink,
+            tokens.inset_hover,
+        ),
         Mark::Included => (tokens.brand, None, tokens.brand_foreground, tokens.brand_hover),
         Mark::Excluded => (tokens.inset, Some(tokens.danger), tokens.danger, tokens.inset_hover),
     };
@@ -185,9 +190,7 @@ const CONTROL_CARET_ROOM: f32 = 36.;
 
 /// How wide [`control`] draws `label` (estimated; see [`text_width`]).
 pub fn control_width(label: &str, caret: bool, scale: f32) -> f32 {
-    text_width(label, text_style::SM * scale)
-        + CONTROL_PAD
-        + if caret { CONTROL_CARET_ROOM } else { CONTROL_PAD }
+    text_width(label, text_style::SM * scale) + CONTROL_PAD + if caret { CONTROL_CARET_ROOM } else { CONTROL_PAD }
 }
 
 /// How a control pill differs from the library's: whether Rune's focus can rest on it (Tab, and
@@ -212,6 +215,7 @@ pub fn control(label: &str, on: bool, caret: bool, ringed: bool, tokens: &Tokens
 
 /// [`control`] named `name` for accessibility; with a `value` it's a combo box showing it (the
 /// menu a select opens), otherwise a button.
+#[allow(clippy::too_many_arguments)]
 pub fn control_as(
     label: &str,
     name: &str,
@@ -226,6 +230,7 @@ pub fn control_as(
 }
 
 /// [`control_as`] with [`Options`].
+#[allow(clippy::too_many_arguments)]
 pub fn control_with(
     label: &str,
     name: &str,

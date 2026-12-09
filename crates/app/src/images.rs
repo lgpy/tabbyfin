@@ -28,10 +28,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
-use rune::Image as Texture;
 use futures_util::FutureExt as _;
 use jellyfin::models::ImageType;
 use jellyfin::{Client, ImageRequest};
+use rune::Image as Texture;
 
 use crate::runtime;
 use crate::task::{self, Deadline, Receiver, Sender};
@@ -47,6 +47,7 @@ pub struct DecodedImage {
 
 impl DecodedImage {
     /// A solid image of `size` (tests).
+    #[cfg(test)]
     pub fn filled(size: [usize; 2]) -> Self {
         Self {
             size,
@@ -125,7 +126,7 @@ fn retry_after(failures: u32) -> Duration {
 /// under it, and so does a photo, which has few bright pixels that are also grey.
 fn mostly_white(image: &DecodedImage) -> bool {
     let (mut opaque, mut white) = (0u32, 0u32);
-    for chunk in image.pixels.chunks_exact(4) {
+    for chunk in image.pixels.as_chunks::<4>().0 {
         let (r, g, b, a) = (chunk[0], chunk[1], chunk[2], chunk[3]);
         if a <= 128 {
             continue;
@@ -208,8 +209,10 @@ impl ImageCache {
         if let Some(preview) = self.placeholders.get(hash) {
             return preview.clone();
         }
-        let preview = decode_blurhash(hash)
-            .map(|image| self.textures.rgba(image.size[0] as u32, image.size[1] as u32, image.pixels));
+        let preview = decode_blurhash(hash).map(|image| {
+            self.textures
+                .rgba(image.size[0] as u32, image.size[1] as u32, image.pixels)
+        });
         let size = preview.as_ref().map_or(0, texture_size);
         // What this evicts drops here, and its textures go with it.
         self.placeholders.insert(hash.to_owned(), preview.clone(), size);
@@ -234,6 +237,7 @@ impl ImageCache {
     /// Whether the logo at `req` is white, as measured when it loaded: mostly bright, nearly
     /// grey pixels. `None` until it has (or if it failed). The hero draws a white logo in the
     /// light theme's ink, where white art would be lost on the pale backdrop.
+    #[allow(dead_code)]
     pub fn is_white_logo(&self, req: &ImageRequest) -> Option<bool> {
         self.white_logos.get(&Key::Server(req.clone())).copied()
     }
@@ -419,7 +423,9 @@ fn next_load<K: Hash + Eq + Clone>(queue: &mut HashMap<K, Instant>, newest: Inst
 
 /// Bytes of decoded pixels, for the placeholder budget.
 fn texture_size(texture: &Texture) -> usize {
-    texture.size().map_or(0, |[width, height]| width as usize * height as usize * 4)
+    texture
+        .size()
+        .map_or(0, |[width, height]| width as usize * height as usize * 4)
 }
 
 fn decode_blurhash(hash: &str) -> Option<DecodedImage> {

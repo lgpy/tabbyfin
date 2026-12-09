@@ -28,6 +28,7 @@ pub struct Trickplay {
     sheets: HashMap<u32, Sheet>,
     /// Sheet indexes, least recently used first.
     order: Vec<u32>,
+    #[allow(dead_code)]
     wake: crate::task::Wake,
     textures: rune::ImageCache,
     /// Cropped sheets, for [`Trickplay::poll`] to upload as textures.
@@ -88,8 +89,7 @@ impl Trickplay {
                 Ok(images) => Sheet::Ready(
                     images
                         .into_iter()
-                        .enumerate()
-                        .map(|(_slot, image)| {
+                        .map(|image| {
                             self.textures
                                 .rgba(image.size[0] as u32, image.size[1] as u32, image.pixels)
                         })

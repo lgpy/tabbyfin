@@ -126,10 +126,26 @@ pub struct ModsSpec {
     pub primary: bool,
 }
 
-const NONE: ModsSpec = ModsSpec { shift: false, alt: false, primary: false };
-const SHIFT: ModsSpec = ModsSpec { shift: true, alt: false, primary: false };
-const ALT: ModsSpec = ModsSpec { shift: false, alt: true, primary: false };
-const PRIMARY: ModsSpec = ModsSpec { shift: false, alt: false, primary: true };
+const NONE: ModsSpec = ModsSpec {
+    shift: false,
+    alt: false,
+    primary: false,
+};
+const SHIFT: ModsSpec = ModsSpec {
+    shift: true,
+    alt: false,
+    primary: false,
+};
+const ALT: ModsSpec = ModsSpec {
+    shift: false,
+    alt: true,
+    primary: false,
+};
+const PRIMARY: ModsSpec = ModsSpec {
+    shift: false,
+    alt: false,
+    primary: true,
+};
 
 pub struct Binding {
     pub scope: Scope,
@@ -238,13 +254,8 @@ impl Press {
         let want = binding.modifiers;
         // Modifiers must match exactly (Alt+Left is Back, Left alone moves the cursor), except
         // on punctuation, which some layouts only type with Shift or AltGr.
-        let logical = matches!(
-            binding.key,
-            KeySpec::Char('[' | ']' | '+' | '-' | '=')
-        );
-        self.mods.alt == want.alt
-            && self.mods.cmd == want.primary
-            && (logical || self.mods.shift == want.shift)
+        let logical = matches!(binding.key, KeySpec::Char('[' | ']' | '+' | '-' | '='));
+        self.mods.alt == want.alt && self.mods.cmd == want.primary && (logical || self.mods.shift == want.shift)
     }
 
     fn key_matches(&self, binding: &Binding) -> bool {
@@ -328,13 +339,27 @@ mod tests {
         Key::Text(c.to_string())
     }
 
-    const NONE: Mods = Mods { shift: false, alt: false, ctrl: false, cmd: false, logo: false };
+    const NONE: Mods = Mods {
+        shift: false,
+        alt: false,
+        ctrl: false,
+        cmd: false,
+        logo: false,
+    };
     const ALT: Mods = Mods { alt: true, ..NONE };
     const SHIFT: Mods = Mods { shift: true, ..NONE };
     /// Ctrl off macOS, as Rune reports it: `cmd` repeated alongside `ctrl`.
-    const CTRL: Mods = Mods { ctrl: true, cmd: true, ..NONE };
+    const CTRL: Mods = Mods {
+        ctrl: true,
+        cmd: true,
+        ..NONE
+    };
     /// Cmd on macOS, as Rune reports it: `cmd` with `logo`.
-    const CMD: Mods = Mods { logo: true, cmd: true, ..NONE };
+    const CMD: Mods = Mods {
+        logo: true,
+        cmd: true,
+        ..NONE
+    };
 
     #[test]
     fn modifiers_tell_bindings_apart() {
@@ -354,7 +379,10 @@ mod tests {
     #[test]
     fn ctrl_f_is_search_where_ctrl_is_command() {
         for mods in [CTRL, CMD] {
-            assert_eq!(press(Key::Command('f'), mods).action(Scope::Shell), Some(Action::OpenSearch));
+            assert_eq!(
+                press(Key::Command('f'), mods).action(Scope::Shell),
+                Some(Action::OpenSearch)
+            );
             assert_eq!(press(text('f'), NONE).action(Scope::Shell), None);
         }
     }
@@ -365,23 +393,14 @@ mod tests {
             press(text('w'), NONE).action(Scope::Browse),
             Some(Action::ToggleWatched)
         );
-        assert_eq!(
-            press(Key::Up, ALT).action(Scope::Browse),
-            Some(Action::MoveEntryUp)
-        );
-        assert_eq!(
-            press(Key::Down, ALT).action(Scope::Browse),
-            Some(Action::MoveEntryDown)
-        );
+        assert_eq!(press(Key::Up, ALT).action(Scope::Browse), Some(Action::MoveEntryUp));
+        assert_eq!(press(Key::Down, ALT).action(Scope::Browse), Some(Action::MoveEntryDown));
         assert_eq!(
             press(Key::Delete, NONE).action(Scope::Browse),
             Some(Action::RemoveEntry)
         );
         // Plain Up stays the cursor's, and Alt+Up isn't Up.
-        assert_eq!(
-            press(Key::Up, NONE).action(Scope::Browse),
-            Some(Action::Move(Move::Up))
-        );
+        assert_eq!(press(Key::Up, NONE).action(Scope::Browse), Some(Action::Move(Move::Up)));
         // The rows' keys are the browsing pages' alone.
         assert_eq!(press(text('w'), NONE).action(Scope::Player), None);
         assert_eq!(press(Key::Delete, NONE).action(Scope::Shell), None);
@@ -390,29 +409,20 @@ mod tests {
 
     #[test]
     fn q_opens_the_queue_in_the_player_alone() {
-        assert_eq!(
-            press(text('q'), NONE).action(Scope::Player),
-            Some(Action::ToggleQueue)
-        );
+        assert_eq!(press(text('q'), NONE).action(Scope::Player), Some(Action::ToggleQueue));
         assert_eq!(press(text('q'), NONE).action(Scope::Browse), None);
         assert_eq!(press(text('q'), NONE).action(Scope::Shell), None);
     }
 
     #[test]
     fn shift_n_is_the_next_episode() {
-        assert_eq!(
-            press(text('N'), SHIFT).action(Scope::Player),
-            Some(Action::NextEpisode)
-        );
+        assert_eq!(press(text('N'), SHIFT).action(Scope::Player), Some(Action::NextEpisode));
         assert_eq!(press(text('n'), NONE).action(Scope::Player), None);
     }
 
     #[test]
     fn punctuation_ignores_the_shift_a_layout_needs() {
-        assert_eq!(
-            press(text(']'), SHIFT).action(Scope::Player),
-            Some(Action::SpeedUp)
-        );
+        assert_eq!(press(text(']'), SHIFT).action(Scope::Player), Some(Action::SpeedUp));
     }
 
     #[test]
@@ -421,9 +431,18 @@ mod tests {
             assert_eq!(press(Key::Command('='), mods).action(Scope::App), Some(Action::ZoomIn));
             // The same key shifted (`+`) zooms in too, whichever spelling arrives.
             let shifted = Mods { shift: true, ..mods };
-            assert_eq!(press(Key::Command('+'), shifted).action(Scope::App), Some(Action::ZoomIn));
-            assert_eq!(press(Key::Command('='), shifted).action(Scope::App), Some(Action::ZoomIn));
-            assert_eq!(press(Key::Command('0'), mods).action(Scope::App), Some(Action::ResetZoom));
+            assert_eq!(
+                press(Key::Command('+'), shifted).action(Scope::App),
+                Some(Action::ZoomIn)
+            );
+            assert_eq!(
+                press(Key::Command('='), shifted).action(Scope::App),
+                Some(Action::ZoomIn)
+            );
+            assert_eq!(
+                press(Key::Command('0'), mods).action(Scope::App),
+                Some(Action::ResetZoom)
+            );
             assert_eq!(press(Key::Command('-'), mods).action(Scope::App), Some(Action::ZoomOut));
         }
         // No modifier, no zoom: `=` and `-` are ordinary keys elsewhere.

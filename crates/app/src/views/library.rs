@@ -113,6 +113,7 @@ const SCRUB_BUBBLE_GAP: f32 = 24.;
 const LETTER_LINE: f32 = 12.;
 const LETTER_GAP_MAX: f32 = 16.;
 /// How often the loading mascot asks for a frame while the first page is out.
+#[allow(dead_code)]
 const ANIM_STEP: Duration = Duration::from_millis(33);
 
 /// The cursor's sections: the toolbar's controls, then the grid.
@@ -286,7 +287,7 @@ struct FilterScope {
 
 /// The toolbar's controls, left to right, as the keyboard cursor sees them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Tool {
+pub(crate) enum Tool {
     Show,
     Rating,
     /// Opens the genres and tags popover.
@@ -1256,16 +1257,14 @@ impl LibraryPage {
         if let Some(total) = total {
             // On the title's baseline, as a line of type would set it, not at its middle:
             // estimated from the two sizes (34 against `sm`).
-            let drop = ((34. - text_style::SM * scale) * 0.75).max(0.);
-            title_row = title_row
-                .child(el().w(12.0))
-                .child(
-                    col()
-                        .key("library-count")
-                        .gap(0.0)
-                        .child(el().h(drop))
-                        .child(label::muted(item_count(total), tokens, scale)),
-                );
+            let drop: f32 = ((34.0 - text_style::SM * scale) * 0.75).max(0.0);
+            title_row = title_row.child(el().w(12.0)).child(
+                col()
+                    .key("library-count")
+                    .gap(0.0)
+                    .child(el().h(drop))
+                    .child(label::muted(item_count(total), tokens, scale)),
+            );
         }
         let split = tools.iter().position(|tool| *tool == Tool::Sort).unwrap_or(tools.len());
         let mut left: Vec<El> = Vec::new();
@@ -1340,16 +1339,14 @@ impl LibraryPage {
             .align(rune::Align::Start)
             .child(label::page_title(self.title.clone(), tokens));
         if let Some(total) = self.total {
-            let drop = ((34. - text_style::SM * scale) * 0.75).max(0.);
-            title_row = title_row
-                .child(el().w(12.0))
-                .child(
-                    col()
-                        .key("library-count")
-                        .gap(0.0)
-                        .child(el().h(drop))
-                        .child(label::muted(item_count(total), tokens, scale)),
-                );
+            let drop: f32 = ((34.0 - text_style::SM * scale) * 0.75).max(0.0);
+            title_row = title_row.child(el().w(12.0)).child(
+                col()
+                    .key("library-count")
+                    .gap(0.0)
+                    .child(el().h(drop))
+                    .child(label::muted(item_count(total), tokens, scale)),
+            );
         }
         col()
             .key("library-header")
@@ -1385,8 +1382,13 @@ impl LibraryPage {
             }
             Tool::Show => {
                 let labels: Vec<String> = FILTERS.iter().map(|(_, label, ..)| label()).collect();
-                let pill = Pill::new("library_show", tr!("library-filter-progress"), labels, self.filter_index)
-                    .filtering(self.filter_index > 0);
+                let pill = Pill::new(
+                    "library_show",
+                    tr!("library-filter-progress"),
+                    labels,
+                    self.filter_index,
+                )
+                .filtering(self.filter_index > 0);
                 pill.show(selected, tokens, scale, move |s: &mut State, index: usize| {
                     s.library_tool_pick(Tool::Show, index)
                 })
@@ -1394,8 +1396,13 @@ impl LibraryPage {
             Tool::Rating => {
                 let mut labels = vec![tr!("library-any-rating")];
                 labels.extend(self.values.ratings.iter().cloned());
-                let pill = Pill::new("library_rating", tr!("library-filter-rating"), labels, self.rating_index)
-                    .filtering(view.rating.is_some());
+                let pill = Pill::new(
+                    "library_rating",
+                    tr!("library-filter-rating"),
+                    labels,
+                    self.rating_index,
+                )
+                .filtering(view.rating.is_some());
                 pill.show(selected, tokens, scale, move |s: &mut State, index: usize| {
                     s.library_tool_pick(Tool::Rating, index)
                 })
@@ -1451,24 +1458,30 @@ impl LibraryPage {
             Tool::Clear => {
                 let label = tr!("library-filter-clear");
                 let width = pill::text_width(&label, text_style::SM * scale) + 8.;
-                let mut wrap = el()
-                    .key("library-clear")
-                    .h(pill::CONTROL_H)
-                    .center()
-                    .child(
-                        button::text_button(&label, self.filtered(), tokens, scale)
-                            .on_press(|s: &mut State| s.library_clear_filters()),
-                    );
+                let mut wrap = el().key("library-clear").h(pill::CONTROL_H).center().child(
+                    button::text_button(&label, self.filtered(), tokens, scale)
+                        .on_press(|s: &mut State| s.library_clear_filters()),
+                );
                 if selected {
                     wrap = wrap.child(
-                        focus::ring_el(width, pill::CONTROL_H, pill::CONTROL_H / 2., focus::Place::Outside, tokens)
-                            .absolute(-focus::GAP, -focus::GAP),
+                        focus::ring_el(
+                            width,
+                            pill::CONTROL_H,
+                            pill::CONTROL_H / 2.,
+                            focus::Place::Outside,
+                            tokens,
+                        )
+                        .absolute(-focus::GAP, -focus::GAP),
                     );
                 }
                 (wrap, width)
             }
             Tool::Order => {
-                let icon = if self.view.descending { GLYPH_ARROW_DOWN } else { GLYPH_ARROW_UP };
+                let icon = if self.view.descending {
+                    GLYPH_ARROW_DOWN
+                } else {
+                    GLYPH_ARROW_UP
+                };
                 let tooltip = if self.view.sort == "random" {
                     tr!("library-shuffle-again")
                 } else if self.view.descending {
@@ -1482,14 +1495,29 @@ impl LibraryPage {
                     .center()
                     .child(
                         round_button::icon_button(
-                            icon, &tooltip, ORDER_BUTTON, 20., None, false, true, None, tokens, scale,
+                            icon,
+                            &tooltip,
+                            ORDER_BUTTON,
+                            20.,
+                            None,
+                            false,
+                            true,
+                            None,
+                            tokens,
+                            scale,
                         )
                         .on_press(|s: &mut State| s.library_toggle_order()),
                     );
                 if selected {
                     wrap = wrap.child(
-                        focus::ring_el(ORDER_BUTTON, ORDER_BUTTON, ORDER_BUTTON / 2., focus::Place::Outside, tokens)
-                            .absolute(-focus::GAP, -focus::GAP),
+                        focus::ring_el(
+                            ORDER_BUTTON,
+                            ORDER_BUTTON,
+                            ORDER_BUTTON / 2.,
+                            focus::Place::Outside,
+                            tokens,
+                        )
+                        .absolute(-focus::GAP, -focus::GAP),
                     );
                 }
                 (wrap, ORDER_BUTTON)
@@ -1503,7 +1531,13 @@ impl LibraryPage {
     fn letter_bar(&self, tokens: &Tokens, current: Option<char>, win_w: f32, win_h: f32) -> El {
         let compact = self.compact.get();
         let bar_w = if compact { COMPACT_LETTERS_ROOM } else { LETTER_BAR_W };
-        let x = win_w - bar_w - if compact { 0. } else { SPOTLIGHT_LETTERS_EDGE + SCROLL_ROOM };
+        let x = win_w
+            - bar_w
+            - if compact {
+                0.
+            } else {
+                SPOTLIGHT_LETTERS_EDGE + SCROLL_ROOM
+            };
         let (room_top, avail_h, gap) = self.letter_metrics(win_h);
         let mut bar = col()
             .key("library-letters")
@@ -1515,14 +1549,15 @@ impl LibraryPage {
             if index > 0 {
                 bar = bar.child(el().h(gap));
             }
-            let is_current = self.scrubbing.map_or(current == Some(letter), |scrubbed| scrubbed == letter);
+            let is_current = self
+                .scrubbing
+                .map_or(current == Some(letter), |scrubbed| scrubbed == letter);
             let (color, size) = match is_current {
                 true => (tokens.brand, if compact { 11. } else { 13. }),
                 false => (tokens.ink_muted, if compact { 10. } else { 11. }),
             };
             bar = bar.child(
-                el()
-                    .key(format!("library-letter-{letter}"))
+                el().key(format!("library-letter-{letter}"))
                     .w_full()
                     .h(LETTER_LINE)
                     .radius(LETTER_LINE / 2.)
@@ -1555,14 +1590,19 @@ impl LibraryPage {
         };
         let compact = self.compact.get();
         let bar_w = if compact { COMPACT_LETTERS_ROOM } else { LETTER_BAR_W };
-        let bar_x = win_w - bar_w - if compact { 0. } else { SPOTLIGHT_LETTERS_EDGE + SCROLL_ROOM };
+        let bar_x = win_w
+            - bar_w
+            - if compact {
+                0.
+            } else {
+                SPOTLIGHT_LETTERS_EDGE + SCROLL_ROOM
+            };
         let (room_top, avail_h, gap) = self.letter_metrics(win_h);
         let index = LETTERS.chars().position(|l| l == letter).unwrap_or(0) as f32;
         let radius = SCRUB_BUBBLE / 2.;
         let center_y = (room_top + index * (LETTER_LINE + gap) + LETTER_LINE / 2.)
             .clamp(room_top + radius, room_top + avail_h - radius);
-        el()
-            .key("library-scrub-bubble")
+        el().key("library-scrub-bubble")
             .absolute(bar_x - SCRUB_BUBBLE_GAP - SCRUB_BUBBLE, center_y - radius)
             .size(SCRUB_BUBBLE, SCRUB_BUBBLE)
             .radius(radius)
@@ -1671,11 +1711,7 @@ impl Page for LibraryPage {
                     move |s: &State, row_idx: usize| {
                         let start = row_idx * columns;
                         let end = (start + columns).min(total);
-                        let mut row_el = row()
-                            .key("library-row")
-                            .w_full()
-                            .gap(gap)
-                            .px(padding);
+                        let mut row_el = row().key("library-row").w_full().gap(gap).px(padding);
                         let Some(page) = s.signed_in().shell.top().and_then(|page| page.as_library()) else {
                             return row_el;
                         };
@@ -1692,21 +1728,18 @@ impl Page for LibraryPage {
                                     let poster = card::poster(item, card_scale, selected, false, s, &mut cx);
                                     drop(cx);
                                     row_el = row_el.child(
-                                        el()
-                                            .key(anchor)
+                                        el().key(anchor)
                                             .on_press(move |st: &mut State| st.library_open_item(&press_id))
                                             .on_secondary_press(
                                                 move |st: &mut State, _press: PointerPress, _tx: &mut Tx| {
                                                     st.library_item_menu(&menu_id, &menu_anchor, tokens)
                                                 },
                                             )
-                                            .on_hover_change(
-                                                move |st: &mut State, hovered: bool, _tx: &mut Tx| {
-                                                    if hovered {
-                                                        st.library_hover_item(&hover_id);
-                                                    }
-                                                },
-                                            )
+                                            .on_hover_change(move |st: &mut State, hovered: bool, _tx: &mut Tx| {
+                                                if hovered {
+                                                    st.library_hover_item(&hover_id);
+                                                }
+                                            })
                                             .child(poster),
                                     );
                                 }
@@ -1785,36 +1818,36 @@ impl Page for LibraryPage {
     fn poll(&mut self, services: &mut Services, _nav: &mut Vec<NavRequest>, tx: &mut Tx) -> bool {
         let mut changed = false;
         // Deferred spawns, once a wake is stashed (see the module doc).
-        if self.pending_load || self.pending_values || self.pending_refresh || self.pending_jump.is_some() {
-            if let Some(wake) = self.wake_now() {
-                self.note_wake(&wake);
-                if std::mem::take(&mut self.pending_values) {
-                    self.load_filter_values(&wake);
-                    changed = true;
-                }
-                if let Some((letter, highlight)) = self.pending_jump.take() {
-                    self.jump_to(letter, highlight, Some(&wake));
-                }
-                if std::mem::take(&mut self.pending_refresh) {
-                    self.refresh(&wake);
-                    changed = true;
-                }
-                if std::mem::take(&mut self.pending_load) {
-                    if self.order.is_some() {
-                        let mut pages: Vec<usize> = self.pages_requested.drain().collect();
-                        if pages.is_empty() {
-                            pages.push(0);
-                        }
-                        for page in pages {
-                            self.request_page(page, &wake);
-                        }
-                    } else if self.ordered() {
-                        self.request_order(&wake);
-                    } else {
-                        self.request_page(0, &wake);
+        if (self.pending_load || self.pending_values || self.pending_refresh || self.pending_jump.is_some())
+            && let Some(wake) = self.wake_now()
+        {
+            self.note_wake(&wake);
+            if std::mem::take(&mut self.pending_values) {
+                self.load_filter_values(&wake);
+                changed = true;
+            }
+            if let Some((letter, highlight)) = self.pending_jump.take() {
+                self.jump_to(letter, highlight, Some(&wake));
+            }
+            if std::mem::take(&mut self.pending_refresh) {
+                self.refresh(&wake);
+                changed = true;
+            }
+            if std::mem::take(&mut self.pending_load) {
+                if self.order.is_some() {
+                    let mut pages: Vec<usize> = self.pages_requested.drain().collect();
+                    if pages.is_empty() {
+                        pages.push(0);
                     }
-                    changed = true;
+                    for page in pages {
+                        self.request_page(page, &wake);
+                    }
+                } else if self.ordered() {
+                    self.request_order(&wake);
+                } else {
+                    self.request_page(0, &wake);
                 }
+                changed = true;
             }
         }
         // A key moved the cursor: the grid's reveal rides the view's `reveal_selected`; up
@@ -1822,7 +1855,10 @@ impl Page for LibraryPage {
         if self.cursor.take_reveal() {
             self.reveal_now.set(true);
             if !self.compact.get()
-                && self.cursor.selected().is_some_and(|position| position.section == TOOLBAR)
+                && self
+                    .cursor
+                    .selected()
+                    .is_some_and(|position| position.section == TOOLBAR)
             {
                 tx.scroll_to_instant("library-scroll", 0., 0.);
             }
@@ -1899,7 +1935,13 @@ impl Page for LibraryPage {
     /// The genres/tags popover's keys, while it is up and its search box does not own the
     /// keyboard (a focused box keeps Enter for its submit, above). Up/Down walk its pills,
     /// Enter cycles the highlighted one, Esc closes it.
-    fn overlay_key(&mut self, press: &Press, _services: &mut Services, _nav: &mut Vec<NavRequest>, _tx: &mut Tx) -> bool {
+    fn overlay_key(
+        &mut self,
+        press: &Press,
+        _services: &mut Services,
+        _nav: &mut Vec<NavRequest>,
+        _tx: &mut Tx,
+    ) -> bool {
         if !self.value_filters.is_open() || self.value_filters.search_focused() {
             return false;
         }
@@ -2150,8 +2192,11 @@ fn item_menu_entries(
             Some(position) => {
                 actions.push(MenuAction::Play { start: Some(position) });
                 entries.push(
-                    Entry::new(tr!("item-resume-from", time = crate::widgets::text::timestamp(position.into())))
-                        .icon(GLYPH_PLAY, true),
+                    Entry::new(tr!(
+                        "item-resume-from",
+                        time = crate::widgets::text::timestamp(position.into())
+                    ))
+                    .icon(GLYPH_PLAY, true),
                 );
                 actions.push(MenuAction::Play { start: None });
                 entries.push(Entry::new(tr!("item-play-from-beginning")).icon(GLYPH_REPLAY, true));
@@ -2175,16 +2220,22 @@ fn item_menu_entries(
     }
     if item_menu::resume_point(item).is_some() {
         actions.push(MenuAction::RemoveFromContinue);
-        entries.push(Entry::new(tr!("item-remove-from-continue")).icon(GLYPH_CLOSE, true).separated());
+        entries.push(
+            Entry::new(tr!("item-remove-from-continue"))
+                .icon(GLYPH_CLOSE, true)
+                .separated(),
+        );
     }
     if !item_menu::can_mark(item) {
-        return (!entries.is_empty()).then(|| (entries, actions));
+        return (!entries.is_empty()).then_some((entries, actions));
     }
     // Named and drawn like the item page's toggles: the icon shows whether it's on.
     let played = item_menu::is_played(item);
     actions.push(MenuAction::Mark(item_menu::Mark::Played(!played)));
     let watched = if played {
-        Entry::new(tr!("item-watched")).icon(GLYPH_CHECK_CIRCLE, true).tint(tokens.success)
+        Entry::new(tr!("item-watched"))
+            .icon(GLYPH_CHECK_CIRCLE, true)
+            .tint(tokens.success)
     } else {
         Entry::new(tr!("item-watched")).icon(GLYPH_CHECK, false)
     };
@@ -2192,14 +2243,20 @@ fn item_menu_entries(
     let favorite = item_menu::is_favorite(item);
     actions.push(MenuAction::Mark(item_menu::Mark::Favorite(!favorite)));
     let heart = if favorite {
-        Entry::new(tr!("item-favorite")).icon(GLYPH_FAVORITE, true).tint(tokens.red)
+        Entry::new(tr!("item-favorite"))
+            .icon(GLYPH_FAVORITE, true)
+            .tint(tokens.red)
     } else {
         Entry::new(tr!("item-favorite")).icon(GLYPH_FAVORITE, false)
     };
     entries.push(heart.toggled(favorite));
     if item_menu::can_add_to_playlist(item) {
         actions.push(MenuAction::AddToPlaylist);
-        entries.push(Entry::new(tr!("item-add-to-playlist")).icon(GLYPH_PLAYLIST_ADD, true).separated());
+        entries.push(
+            Entry::new(tr!("item-add-to-playlist"))
+                .icon(GLYPH_PLAYLIST_ADD, true)
+                .separated(),
+        );
     }
     if let Some(offer) = downloads.offer(item) {
         let folder = matches!(item.kind, BaseItemKind::Series | BaseItemKind::Season);
@@ -2410,7 +2467,9 @@ fn item_count(total: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Jump, chosen, item_count, jump_target, letter_of, spotlight_columns, touch_columns, year_choices, years_of};
+    use super::{
+        Jump, chosen, item_count, jump_target, letter_of, spotlight_columns, touch_columns, year_choices, years_of,
+    };
 
     #[test]
     fn a_phone_fills_its_rows_with_three_cards() {

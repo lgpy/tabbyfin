@@ -157,52 +157,50 @@ impl PlayerPage {
                 let moved = (drag.x - drag.start_x, drag.y - drag.start_y);
                 let mut seeking_began = false;
                 {
-                let Some(kind) = &mut self.touch.drag else { return };
-                if matches!(kind, DragKind::Undecided) && (moved.0 * moved.0 + moved.1 * moved.1).sqrt() >= DECIDE {
-                    *kind = decide(rect, drag.start_x, moved, view_position, view_duration, view_volume);
-                    seeking_began = matches!(kind, DragKind::Seek { .. });
-                }
-                match kind {
-                    DragKind::Seek { from, duration } => {
-                        let by = f64::from(moved.0 / rect[2].max(1.)) * SEEK_ACROSS;
-                        let to = (from.as_secs_f64() + by).clamp(0., duration.as_secs_f64());
-                        self.scrub = Some(Duration::from_secs_f64(to.max(0.)));
+                    let Some(kind) = &mut self.touch.drag else { return };
+                    if matches!(kind, DragKind::Undecided) && (moved.0 * moved.0 + moved.1 * moved.1).sqrt() >= DECIDE {
+                        *kind = decide(rect, drag.start_x, moved, view_position, view_duration, view_volume);
+                        seeking_began = matches!(kind, DragKind::Seek { .. });
                     }
-                    DragKind::Volume { from, value } => {
-                        let to = (*from + f64::from(-moved.1 / (rect[3].max(1.) * LEVEL_ACROSS)) * 100.)
-                            .clamp(0., 100.)
-                            .round();
-                        if to != *value {
-                            *value = to;
-                            services.control(UiCommand::SetVolume(to));
+                    match kind {
+                        DragKind::Seek { from, duration } => {
+                            let by = f64::from(moved.0 / rect[2].max(1.)) * SEEK_ACROSS;
+                            let to = (from.as_secs_f64() + by).clamp(0., duration.as_secs_f64());
+                            self.scrub = Some(Duration::from_secs_f64(to.max(0.)));
                         }
-                    }
-                    DragKind::Brightness { from, value } => {
-                        let to = (*from - moved.1 / (rect[3].max(1.) * LEVEL_ACROSS)).clamp(0.01, 1.);
-                        if (to - *value).abs() >= 0.005 {
-                            *value = to;
-                            set_brightness(to);
+                        DragKind::Volume { from, value } => {
+                            let to = (*from + f64::from(-moved.1 / (rect[3].max(1.) * LEVEL_ACROSS)) * 100.)
+                                .clamp(0., 100.)
+                                .round();
+                            if to != *value {
+                                *value = to;
+                                services.control(UiCommand::SetVolume(to));
+                            }
                         }
+                        DragKind::Brightness { from, value } => {
+                            let to = (*from - moved.1 / (rect[3].max(1.) * LEVEL_ACROSS)).clamp(0.01, 1.);
+                            if (to - *value).abs() >= 0.005 {
+                                *value = to;
+                                set_brightness(to);
+                            }
+                        }
+                        DragKind::Undecided | DragKind::Ignored => {}
                     }
-                    DragKind::Undecided | DragKind::Ignored => {}
-                }
                 }
                 if seeking_began {
                     self.show_controls();
                 }
             }
-            Phase::Up => {
-                match self.touch.drag.take() {
-                    Some(DragKind::Seek { .. }) => {
-                        if let Some(time) = self.scrub.take() {
-                            services.control(UiCommand::SeekTo(time));
-                        }
-                        self.show_controls();
+            Phase::Up => match self.touch.drag.take() {
+                Some(DragKind::Seek { .. }) => {
+                    if let Some(time) = self.scrub.take() {
+                        services.control(UiCommand::SeekTo(time));
                     }
-                    Some(DragKind::Volume { value, .. }) => services.control(UiCommand::SetVolume(value)),
-                    _ => {}
+                    self.show_controls();
                 }
-            }
+                Some(DragKind::Volume { value, .. }) => services.control(UiCommand::SetVolume(value)),
+                _ => {}
+            },
         }
     }
 
@@ -249,7 +247,11 @@ impl PlayerPage {
                 frame = frame.child(seek_label(rect, *from, to, preview, scale));
             }
             Some(DragKind::Volume { value, .. }) => {
-                let icon = if *value == 0. { GLYPH_VOLUME_OFF } else { GLYPH_VOLUME_UP };
+                let icon = if *value == 0. {
+                    GLYPH_VOLUME_OFF
+                } else {
+                    GLYPH_VOLUME_UP
+                };
                 frame = frame.child(level(rect, icon, (*value / 100.) as f32, scale));
             }
             Some(DragKind::Brightness { value, .. }) => {
@@ -313,16 +315,15 @@ fn decide(
 
 /// The round bubble on the skipping side: the arrows over the seconds skipped, fading out.
 fn skip_bubble(rect: Rect, streak: &Streak, age: Duration, step: f64, scale: f32) -> rune::El {
-    use rune::{el, text};
     use crate::theme::text as text_style;
+    use rune::{el, text};
     let fade = ((STREAK - age).as_secs_f32() / (STREAK.as_secs_f32() * 0.25)).clamp(0., 1.);
     let (x, icon, sign) = match streak.side {
         Side::Back => (rect[0] + rect[2] / 6., GLYPH_FAST_REWIND, "-"),
         Side::Forward => (rect[0] + rect[2] * 5. / 6., GLYPH_FAST_FORWARD, "+"),
     };
     let seconds = f64::from(streak.skips) * step;
-    el()
-        .key("touch-skip-bubble")
+    el().key("touch-skip-bubble")
         .absolute(x - BUBBLE / 2., rect[1] + rect[3] / 2. - BUBBLE / 2.)
         .size(BUBBLE, BUBBLE)
         .radius(BUBBLE / 2.)
@@ -342,19 +343,13 @@ fn skip_bubble(rect: Rect, streak: &Streak, age: Duration, step: f64, scale: f32
                         .color(over_video::FOREGROUND),
                 ),
         )
-        }
+}
 
 /// The time a seek drag goes to, and by how much, in the middle: under the preview when the
 /// server has one.
-fn seek_label(
-    rect: Rect,
-    from: Duration,
-    to: Duration,
-    preview: Option<(rune::Image, f32)>,
-    scale: f32,
-) -> rune::El {
-    use rune::{SurfaceFit, col, el, text};
+fn seek_label(rect: Rect, from: Duration, to: Duration, preview: Option<(rune::Image, f32)>, scale: f32) -> rune::El {
     use crate::theme::text as text_style;
+    use rune::{SurfaceFit, col, el, text};
     let by = to.as_secs_f64() - from.as_secs_f64();
     let sign = if by < 0. { "-" } else { "+" };
     let words = col()
@@ -385,8 +380,7 @@ fn seek_label(
     if let Some((image, aspect)) = preview {
         let h = PREVIEW_W / aspect.max(0.1);
         column = column.child(
-            el()
-                .key("touch-seek-preview")
+            el().key("touch-seek-preview")
                 .size(PREVIEW_W, h)
                 .radius(4.)
                 .clip_rounded(4.)
@@ -394,8 +388,7 @@ fn seek_label(
         );
     }
     column = column.child(label);
-    el()
-        .key("touch-seek")
+    el().key("touch-seek")
         .absolute(rect[0], rect[1])
         .size(rect[2], rect[3])
         .center()
@@ -405,9 +398,9 @@ fn seek_label(
 /// The volume or brightness while a drag sets it: a pill at the top middle with the icon, a
 /// bar and the percentage.
 fn level(rect: Rect, icon: &str, fraction: f32, scale: f32) -> rune::El {
-    use rune::{el, row, text};
     use crate::theme::text as text_style;
     use crate::widgets::progress;
+    use rune::{el, row, text};
     let fraction = fraction.clamp(0., 1.);
     let pill = row()
         .key("touch-level")
@@ -420,8 +413,7 @@ fn level(rect: Rect, icon: &str, fraction: f32, scale: f32) -> rune::El {
         .center_y()
         .child(round_button::glyph(icon, 22., over_video::FOREGROUND, true))
         .child(
-            el()
-                .key("touch-level-track")
+            el().key("touch-level-track")
                 .w(LEVEL_TRACK_W)
                 .h(super::TRACK_H)
                 .child(progress::bar(
@@ -498,11 +490,32 @@ mod tests {
     #[test]
     fn a_sideways_drag_seeks_and_an_up_drag_on_the_right_sets_the_volume() {
         let rect: Rect = [0., 0., 900., 400.];
-        let seek = decide(rect, 450., (40., 2.), Duration::from_secs(60), Some(Duration::from_secs(600)), 50.);
+        let seek = decide(
+            rect,
+            450.,
+            (40., 2.),
+            Duration::from_secs(60),
+            Some(Duration::from_secs(600)),
+            50.,
+        );
         assert!(matches!(seek, DragKind::Seek { .. }));
-        let volume = decide(rect, 800., (2., -40.), Duration::from_secs(60), Some(Duration::from_secs(600)), 50.);
+        let volume = decide(
+            rect,
+            800.,
+            (2., -40.),
+            Duration::from_secs(60),
+            Some(Duration::from_secs(600)),
+            50.,
+        );
         assert!(matches!(volume, DragKind::Volume { .. }));
-        let bright = decide(rect, 100., (2., -40.), Duration::from_secs(60), Some(Duration::from_secs(600)), 50.);
+        let bright = decide(
+            rect,
+            100.,
+            (2., -40.),
+            Duration::from_secs(60),
+            Some(Duration::from_secs(600)),
+            50.,
+        );
         assert!(matches!(bright, DragKind::Brightness { .. }));
         let ignored = decide(rect, 450., (40., 2.), Duration::from_secs(60), None, 50.);
         assert!(matches!(ignored, DragKind::Ignored));

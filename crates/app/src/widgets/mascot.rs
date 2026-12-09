@@ -495,6 +495,7 @@ fn smooth(points: &[P], closed: bool) -> Vec<[P; 4]> {
 /// the root not at all), and how much of the wave's phase it trails by. The swing is
 /// `sway * along^1.3`, perpendicular to the difference between each point's neighbours, and the
 /// phase trails by `along * 2.4`, so the stroke between the points swings with them.
+#[cfg(test)]
 fn wave_shift(tentacle: &Tentacle, points: &[P]) -> Vec<[f32; 3]> {
     points.iter().map(|&p| wave_shift_at(tentacle, p)).collect()
 }

@@ -131,9 +131,7 @@ impl AuthoriseDevice {
                 return false;
             }
             Authorised::Off => self.error = Some(tr!("dialog-authorise-off")),
-            Authorised::Failed(jellyfin::Error::NotFound) => {
-                self.error = Some(tr!("dialog-authorise-wrong"))
-            }
+            Authorised::Failed(jellyfin::Error::NotFound) => self.error = Some(tr!("dialog-authorise-wrong")),
             Authorised::Failed(jellyfin::Error::Status { .. }) => {
                 self.error = Some(tr!("dialog-authorise-failed"));
             }
@@ -152,10 +150,7 @@ impl AuthoriseDevice {
         let scale = s.text_scale(cx);
         let busy = self.busy();
         let ready = code_ready(&edit.text);
-        let note = tr!(
-            "dialog-authorise-note",
-            name = s.services().session.user.name.as_str()
-        );
+        let note = tr!("dialog-authorise-note", name = s.services().session.user.name.as_str());
         let mut contents = col()
             .key("authorise-contents")
             .w_full()
@@ -189,8 +184,7 @@ impl AuthoriseDevice {
         contents = contents.child(dialog::buttons(vec![
             dialog::main_button(&tr!("dialog-authorise"), main_state, &tokens, scale)
                 .on_press(|st: &mut State| st.shell_authorise_submit()),
-            dialog::cancel_button(busy, &tokens, scale)
-                .on_press(|st: &mut State| st.shell_authorise_cancel()),
+            dialog::cancel_button(busy, &tokens, scale).on_press(|st: &mut State| st.shell_authorise_cancel()),
         ]));
         dialog::dialog(
             WIDTH,
@@ -565,10 +559,10 @@ impl AddToPlaylist {
                             move |st: &mut State| {
                                 let client = st.services().session.client.clone();
                                 let wake = st.wake();
-                                if let Ok(mut guard) = press_slot.lock() {
-                                    if let Some(dialog) = guard.as_mut() {
-                                        dialog.choose(index, client, &wake);
-                                    }
+                                if let Ok(mut guard) = press_slot.lock()
+                                    && let Some(dialog) = guard.as_mut()
+                                {
+                                    dialog.choose(index, client, &wake);
                                 }
                             },
                             s,
@@ -577,13 +571,13 @@ impl AddToPlaylist {
                         .key(format!("add-playlist-row-{index}"))
                         .on_hover_change(move |st: &mut State, hovered: bool, _tx: &mut Tx| {
                             let _ = st;
-                            if hovered && let Ok(mut guard) = hover_slot.lock() {
-                                if let Some(dialog) = guard.as_mut()
-                                    && !dialog.busy
-                                {
-                                    dialog.highlighted = index;
-                                    dialog.keyboard = false;
-                                }
+                            if hovered
+                                && let Ok(mut guard) = hover_slot.lock()
+                                && let Some(dialog) = guard.as_mut()
+                                && !dialog.busy
+                            {
+                                dialog.highlighted = index;
+                                dialog.keyboard = false;
                             }
                         });
                     list = list.child(row_el);
@@ -605,10 +599,10 @@ impl AddToPlaylist {
             scale,
             contents,
             move |_st: &mut State| {
-                if let Ok(mut guard) = scrim_slot.lock() {
-                    if !guard.as_ref().is_some_and(AddToPlaylist::busy) {
-                        *guard = None;
-                    }
+                if let Ok(mut guard) = scrim_slot.lock()
+                    && !guard.as_ref().is_some_and(AddToPlaylist::busy)
+                {
+                    *guard = None;
                 }
             },
             s,
@@ -710,10 +704,24 @@ mod tests {
 
     #[test]
     fn esc_closes_and_enter_submits_only_when_they_may() {
-        assert_eq!(authorise_key(&press(Key::Escape), true, false), Some(AuthoriseKey::Close));
-        assert_eq!(authorise_key(&press(Key::Escape), true, true), None, "busy: a request is out");
-        assert_eq!(authorise_key(&press(Key::Enter), true, false), Some(AuthoriseKey::Submit));
-        assert_eq!(authorise_key(&press(Key::Enter), false, false), None, "nothing to authorise");
+        assert_eq!(
+            authorise_key(&press(Key::Escape), true, false),
+            Some(AuthoriseKey::Close)
+        );
+        assert_eq!(
+            authorise_key(&press(Key::Escape), true, true),
+            None,
+            "busy: a request is out"
+        );
+        assert_eq!(
+            authorise_key(&press(Key::Enter), true, false),
+            Some(AuthoriseKey::Submit)
+        );
+        assert_eq!(
+            authorise_key(&press(Key::Enter), false, false),
+            None,
+            "nothing to authorise"
+        );
         assert_eq!(authorise_key(&press(Key::Enter), true, true), None);
         // Typing and Backspace belong to the field.
         assert_eq!(authorise_key(&press(Key::Backspace), true, false), None);

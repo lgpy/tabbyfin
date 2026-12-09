@@ -59,14 +59,17 @@ where
         .child(text(right.to_owned()).font(mono(size_scaled(SIZE, scale))).color(t.ink))
         .child(el().grow(1.0))
         .child(
-            el()
-                .key("code-copy")
+            el().key("code-copy")
                 .size(BUTTON, BUTTON)
                 .radius(BUTTON / 2.)
                 .center()
                 .role("button")
                 .label(label)
-                .child(text(glyph).font(text_style::icon_at(ICON * scale, false)).color(t.ink_muted))
+                .child(
+                    text(glyph)
+                        .font(text_style::icon_at(ICON * scale, false))
+                        .color(t.ink_muted),
+                )
                 .on_press_tx(on_copy),
         )
         .pr(BUTTON_INSET)

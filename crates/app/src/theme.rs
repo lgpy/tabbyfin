@@ -15,8 +15,7 @@
 //! with `Cx::zoom`. The system colour scheme is Rune's to follow (`ColorScheme::System` reads
 //! the platform's, on every OS).
 
-use rune::tok::type_;
-use rune::{Color, ColorScheme, Family, Shadow, TextStyle};
+use rune::{Color, ColorScheme};
 
 use crate::config::{Config, ThemePreference};
 
@@ -143,21 +142,6 @@ pub mod text {
         style
     }
 
-    /// An icon in a line of text, in the outlined Material Symbols font, at `text_base` scaled:
-    /// the size of the text it sits in.
-    pub fn icon(scale: f32) -> TextStyle {
-        let mut style = sized(BASE, scale);
-        style.family = Family::Named("Material Symbols Rounded");
-        style
-    }
-
-    /// [`icon`] in the filled Material Symbols font.
-    pub fn icon_filled(scale: f32) -> TextStyle {
-        let mut style = sized(BASE, scale);
-        style.family = Family::Named("Material Symbols Rounded Filled");
-        style
-    }
-
     /// An icon at a fixed point size (the action icons' 24, which don't follow the text-size
     /// setting), filled or outlined by `filled`.
     pub fn icon_at(size: f32, filled: bool) -> TextStyle {
@@ -231,11 +215,36 @@ pub struct Tokens {
 /// Behind an account's initial: the mascot's lavender and periwinkle, the question mark's pink,
 /// a mint and a peach. Pastels read on both themes, so the two share them.
 const AVATARS: [Color; 5] = [
-    Color { r: 0.54572, g: 0.30499, b: 0.79910, a: 1.0 },
-    Color { r: 0.32314, g: 0.27050, b: 0.81485, a: 1.0 },
-    Color { r: 0.83880, g: 0.32314, b: 0.43415, a: 1.0 },
-    Color { r: 0.27468, g: 0.65141, b: 0.46778, a: 1.0 },
-    Color { r: 0.88792, g: 0.45641, b: 0.26225, a: 1.0 },
+    Color {
+        r: 0.54572,
+        g: 0.30499,
+        b: 0.79910,
+        a: 1.0,
+    },
+    Color {
+        r: 0.32314,
+        g: 0.27050,
+        b: 0.81485,
+        a: 1.0,
+    },
+    Color {
+        r: 0.83880,
+        g: 0.32314,
+        b: 0.43415,
+        a: 1.0,
+    },
+    Color {
+        r: 0.27468,
+        g: 0.65141,
+        b: 0.46778,
+        a: 1.0,
+    },
+    Color {
+        r: 0.88792,
+        g: 0.45641,
+        b: 0.26225,
+        a: 1.0,
+    },
 ];
 
 impl Tokens {
@@ -245,47 +254,145 @@ impl Tokens {
         if dark { Self::DARK } else { Self::LIGHT }
     }
 
-    /// A popup's shadow, in this theme's shadow colour.
-    pub fn popup_shadow(&self) -> Shadow {
-        Shadow {
-            x: 0.0,
-            y: 8.0,
-            blur: 24.0,
-            spread: 0.0,
-            color: self.surface_shadow,
-            inset: false,
-        }
-    }
-
     /// The light theme ("a pale lilac morning").
     pub const LIGHT: Self = Self {
         dark: false,
-        selection: Color { r: 0.09084, g: 0.35153, b: 0.97345, a: 1.0 },
-        danger: Color { r: 0.86316, g: 0.05781, b: 0.05781, a: 1.0 },
-        success: Color { r: 0.01600, g: 0.55834, b: 0.11193, a: 1.0 },
-        warning: Color { r: 0.82279, g: 0.45079, b: 0.00243, a: 1.0 },
-        info: Color { r: 0.00182, g: 0.46778, b: 0.65837, a: 1.0 },
-        red: Color { r: 0.71569, g: 0.01938, b: 0.01938, a: 1.0 },
+        selection: Color {
+            r: 0.09084,
+            g: 0.35153,
+            b: 0.97345,
+            a: 1.0,
+        },
+        danger: Color {
+            r: 0.86316,
+            g: 0.05781,
+            b: 0.05781,
+            a: 1.0,
+        },
+        success: Color {
+            r: 0.01600,
+            g: 0.55834,
+            b: 0.11193,
+            a: 1.0,
+        },
+        warning: Color {
+            r: 0.82279,
+            g: 0.45079,
+            b: 0.00243,
+            a: 1.0,
+        },
+        info: Color {
+            r: 0.00182,
+            g: 0.46778,
+            b: 0.65837,
+            a: 1.0,
+        },
+        red: Color {
+            r: 0.71569,
+            g: 0.01938,
+            b: 0.01938,
+            a: 1.0,
+        },
         radius_lg: 12.,
-        backdrop_top: Color { r: 0.97345, g: 0.95597, b: 1.00000, a: 1.0 },
-        backdrop_bottom: Color { r: 0.85499, g: 0.79130, b: 0.95597, a: 1.0 },
-        glow: Color { r: 0.54572, g: 0.30499, b: 0.79910, a: 0.38 },
-        surface: Color { r: 1.00000, g: 1.00000, b: 1.00000, a: 1.0 },
-        surface_border: Color { r: 0.80695, g: 0.74540, b: 0.90466, a: 1.0 },
-        surface_shadow: Color { r: 0.00518, g: 0.00000, b: 0.02956, a: 0.102 },
-        inset: Color { r: 0.93869, g: 0.91310, b: 0.97345, a: 1.0 },
-        inset_hover: Color { r: 0.87137, g: 0.82279, b: 0.94731, a: 1.0 },
-        ink: Color { r: 0.01370, g: 0.00913, b: 0.02416, a: 1.0 },
-        ink_muted: Color { r: 0.11697, g: 0.09531, b: 0.16203, a: 1.0 },
-        brand: Color { r: 0.19807, g: 0.07819, b: 0.43415, a: 1.0 },
-        brand_hover: Color { r: 0.14413, g: 0.05448, b: 0.34191, a: 1.0 },
+        backdrop_top: Color {
+            r: 0.97345,
+            g: 0.95597,
+            b: 1.00000,
+            a: 1.0,
+        },
+        backdrop_bottom: Color {
+            r: 0.85499,
+            g: 0.79130,
+            b: 0.95597,
+            a: 1.0,
+        },
+        glow: Color {
+            r: 0.54572,
+            g: 0.30499,
+            b: 0.79910,
+            a: 0.38,
+        },
+        surface: Color {
+            r: 1.00000,
+            g: 1.00000,
+            b: 1.00000,
+            a: 1.0,
+        },
+        surface_border: Color {
+            r: 0.80695,
+            g: 0.74540,
+            b: 0.90466,
+            a: 1.0,
+        },
+        surface_shadow: Color {
+            r: 0.00518,
+            g: 0.00000,
+            b: 0.02956,
+            a: 0.102,
+        },
+        inset: Color {
+            r: 0.93869,
+            g: 0.91310,
+            b: 0.97345,
+            a: 1.0,
+        },
+        inset_hover: Color {
+            r: 0.87137,
+            g: 0.82279,
+            b: 0.94731,
+            a: 1.0,
+        },
+        ink: Color {
+            r: 0.01370,
+            g: 0.00913,
+            b: 0.02416,
+            a: 1.0,
+        },
+        ink_muted: Color {
+            r: 0.11697,
+            g: 0.09531,
+            b: 0.16203,
+            a: 1.0,
+        },
+        brand: Color {
+            r: 0.19807,
+            g: 0.07819,
+            b: 0.43415,
+            a: 1.0,
+        },
+        brand_hover: Color {
+            r: 0.14413,
+            g: 0.05448,
+            b: 0.34191,
+            a: 1.0,
+        },
         brand_foreground: Color::WHITE,
-        danger_action: Color { r: 0.71569, g: 0.01938, b: 0.01938, a: 1.0 },
-        danger_action_hover: Color { r: 0.48515, g: 0.01161, b: 0.01161, a: 1.0 },
+        danger_action: Color {
+            r: 0.71569,
+            g: 0.01938,
+            b: 0.01938,
+            a: 1.0,
+        },
+        danger_action_hover: Color {
+            r: 0.48515,
+            g: 0.01161,
+            b: 0.01161,
+            a: 1.0,
+        },
         danger_action_foreground: Color::WHITE,
-        scrim: Color { r: 0.01370, g: 0.00913, b: 0.02416, a: 0.302 },
+        scrim: Color {
+            r: 0.01370,
+            g: 0.00913,
+            b: 0.02416,
+            a: 0.302,
+        },
         avatars: AVATARS,
-        avatar_foreground: Color { r: 0.01229, g: 0.00605, b: 0.02956, a: 1.0 },
+        avatar_foreground: Color {
+            r: 0.01229,
+            g: 0.00605,
+            b: 0.02956,
+            a: 1.0,
+        },
         radius_surface: 22.,
         radius_control: 12.,
     };
@@ -293,32 +400,152 @@ impl Tokens {
     /// The dark theme ("a nightlight").
     pub const DARK: Self = Self {
         dark: true,
-        selection: Color { r: 0.01229, g: 0.07619, b: 0.68669, a: 1.0 },
-        danger: Color { r: 0.93869, g: 0.16513, b: 0.16513, a: 1.0 },
-        success: Color { r: 0.06848, g: 0.73046, b: 0.21586, a: 1.0 },
-        warning: Color { r: 0.95597, g: 0.60383, b: 0.00750, a: 1.0 },
-        info: Color { r: 0.01600, g: 0.65141, b: 0.85499, a: 1.0 },
-        red: Color { r: 0.93869, g: 0.16513, b: 0.16513, a: 1.0 },
+        selection: Color {
+            r: 0.01229,
+            g: 0.07619,
+            b: 0.68669,
+            a: 1.0,
+        },
+        danger: Color {
+            r: 0.93869,
+            g: 0.16513,
+            b: 0.16513,
+            a: 1.0,
+        },
+        success: Color {
+            r: 0.06848,
+            g: 0.73046,
+            b: 0.21586,
+            a: 1.0,
+        },
+        warning: Color {
+            r: 0.95597,
+            g: 0.60383,
+            b: 0.00750,
+            a: 1.0,
+        },
+        info: Color {
+            r: 0.01600,
+            g: 0.65141,
+            b: 0.85499,
+            a: 1.0,
+        },
+        red: Color {
+            r: 0.93869,
+            g: 0.16513,
+            b: 0.16513,
+            a: 1.0,
+        },
         radius_lg: 12.,
-        backdrop_top: Color { r: 0.00439, g: 0.00335, b: 0.00802, a: 1.0 },
-        backdrop_bottom: Color { r: 0.01229, g: 0.00802, b: 0.03310, a: 1.0 },
-        glow: Color { r: 0.54572, g: 0.30499, b: 0.79910, a: 0.302 },
-        surface: Color { r: 0.01033, g: 0.00750, b: 0.01938, a: 1.0 },
-        surface_border: Color { r: 0.02519, g: 0.01764, b: 0.05127, a: 1.0 },
-        surface_shadow: Color { r: 0.00000, g: 0.00000, b: 0.00000, a: 0.431 },
-        inset: Color { r: 0.00605, g: 0.00439, b: 0.01096, a: 1.0 },
-        inset_hover: Color { r: 0.01600, g: 0.01096, b: 0.03071, a: 1.0 },
-        ink: Color { r: 0.90466, g: 0.87137, b: 0.95597, a: 1.0 },
-        ink_muted: Color { r: 0.39157, g: 0.34670, b: 0.49693, a: 1.0 },
-        brand: Color { r: 0.54572, g: 0.30499, b: 0.79910, a: 1.0 },
-        brand_hover: Color { r: 0.64448, g: 0.41789, b: 0.87137, a: 1.0 },
-        brand_foreground: Color { r: 0.01229, g: 0.00605, b: 0.02956, a: 1.0 },
-        danger_action: Color { r: 0.93869, g: 0.16513, b: 0.16513, a: 1.0 },
-        danger_action_hover: Color { r: 0.97345, g: 0.37626, b: 0.37626, a: 1.0 },
-        danger_action_foreground: Color { r: 0.01229, g: 0.00605, b: 0.02956, a: 1.0 },
-        scrim: Color { r: 0.00439, g: 0.00335, b: 0.00802, a: 0.6 },
+        backdrop_top: Color {
+            r: 0.00439,
+            g: 0.00335,
+            b: 0.00802,
+            a: 1.0,
+        },
+        backdrop_bottom: Color {
+            r: 0.01229,
+            g: 0.00802,
+            b: 0.03310,
+            a: 1.0,
+        },
+        glow: Color {
+            r: 0.54572,
+            g: 0.30499,
+            b: 0.79910,
+            a: 0.302,
+        },
+        surface: Color {
+            r: 0.01033,
+            g: 0.00750,
+            b: 0.01938,
+            a: 1.0,
+        },
+        surface_border: Color {
+            r: 0.02519,
+            g: 0.01764,
+            b: 0.05127,
+            a: 1.0,
+        },
+        surface_shadow: Color {
+            r: 0.00000,
+            g: 0.00000,
+            b: 0.00000,
+            a: 0.431,
+        },
+        inset: Color {
+            r: 0.00605,
+            g: 0.00439,
+            b: 0.01096,
+            a: 1.0,
+        },
+        inset_hover: Color {
+            r: 0.01600,
+            g: 0.01096,
+            b: 0.03071,
+            a: 1.0,
+        },
+        ink: Color {
+            r: 0.90466,
+            g: 0.87137,
+            b: 0.95597,
+            a: 1.0,
+        },
+        ink_muted: Color {
+            r: 0.39157,
+            g: 0.34670,
+            b: 0.49693,
+            a: 1.0,
+        },
+        brand: Color {
+            r: 0.54572,
+            g: 0.30499,
+            b: 0.79910,
+            a: 1.0,
+        },
+        brand_hover: Color {
+            r: 0.64448,
+            g: 0.41789,
+            b: 0.87137,
+            a: 1.0,
+        },
+        brand_foreground: Color {
+            r: 0.01229,
+            g: 0.00605,
+            b: 0.02956,
+            a: 1.0,
+        },
+        danger_action: Color {
+            r: 0.93869,
+            g: 0.16513,
+            b: 0.16513,
+            a: 1.0,
+        },
+        danger_action_hover: Color {
+            r: 0.97345,
+            g: 0.37626,
+            b: 0.37626,
+            a: 1.0,
+        },
+        danger_action_foreground: Color {
+            r: 0.01229,
+            g: 0.00605,
+            b: 0.02956,
+            a: 1.0,
+        },
+        scrim: Color {
+            r: 0.00439,
+            g: 0.00335,
+            b: 0.00802,
+            a: 0.6,
+        },
         avatars: AVATARS,
-        avatar_foreground: Color { r: 0.01229, g: 0.00605, b: 0.02956, a: 1.0 },
+        avatar_foreground: Color {
+            r: 0.01229,
+            g: 0.00605,
+            b: 0.02956,
+            a: 1.0,
+        },
         radius_surface: 22.,
         radius_control: 12.,
     };
@@ -393,7 +620,12 @@ pub mod over_video {
     pub const BRAND_HOVER: Color = Tokens::DARK.brand_hover;
 
     /// `BRAND_FOREGROUND` at 20 %: the open part of a ring on a `BRAND` fill (the skip button's).
-    pub const BRAND_TRACK: Color = Color { r: 0.01298, g: 0.00700, b: 0.03190, a: 0.2 };
+    pub const BRAND_TRACK: Color = Color {
+        r: 0.01298,
+        g: 0.00700,
+        b: 0.03190,
+        a: 0.2,
+    };
 
     /// The volume slider's fill past 100%, a warning that the sound is boosted: the dark
     /// theme's `warning` amber.
@@ -407,13 +639,20 @@ pub mod over_video {
 
     /// A round button's circle over the video, under the pointer or while its menu is open, and
     /// a quiet pill's hover: white at 16 %, a lift on dark and bright pictures alike.
-    pub const ROUND_HOVER: Color = Color { r: 1.0, g: 1.0, b: 1.0, a: 0.161 };
+    pub const ROUND_HOVER: Color = Color {
+        r: 1.0,
+        g: 1.0,
+        b: 1.0,
+        a: 0.161,
+    };
 
     /// A quiet pill's outline: white at 20 %.
-    pub const QUIET_OUTLINE: Color = Color { r: 1.0, g: 1.0, b: 1.0, a: 0.200 };
-
-    /// Under a menu or prompt surface.
-    pub const SHADOW: Color = Color { r: 0.0, g: 0.0, b: 0.0, a: 0.431 };
+    pub const QUIET_OUTLINE: Color = Color {
+        r: 1.0,
+        g: 1.0,
+        b: 1.0,
+        a: 0.200,
+    };
 
     /// Behind the picture, and its letterbox bars: black, as the film's own bars are.
     pub const BACKDROP: Color = Color::BLACK;
@@ -428,9 +667,6 @@ pub mod over_video {
     /// Over the whole picture while a phone's controls show, so the ones in the middle read on
     /// a bright frame.
     pub const VEIL: Color = night(0.251);
-    /// Behind a phone's sheet, over the picture beside it.
-    pub const SHEET_BACKDROP: Color = night(0.549);
-
     /// Cards and labels floating on the picture: the up-next card, the seek preview's time.
     pub const SURFACE: Color = night(0.800);
 
@@ -444,11 +680,21 @@ pub mod over_video {
     pub const MUTED_FOREGROUND: Color = Tokens::DARK.ink_muted;
 
     /// Chapter marks on the seek bar and the preview's outline: white at 60 %.
-    pub const MARK: Color = Color { r: 1.0, g: 1.0, b: 1.0, a: 0.600 };
+    pub const MARK: Color = Color {
+        r: 1.0,
+        g: 1.0,
+        b: 1.0,
+        a: 0.600,
+    };
 
     /// The unfilled part of the seek and volume sliders: white at 20 %, the slider bar
     /// behind its fill.
-    pub const SEEK_TRACK: Color = Color { r: 1.0, g: 1.0, b: 1.0, a: 0.200 };
+    pub const SEEK_TRACK: Color = Color {
+        r: 1.0,
+        g: 1.0,
+        b: 1.0,
+        a: 0.200,
+    };
 }
 
 #[cfg(test)]

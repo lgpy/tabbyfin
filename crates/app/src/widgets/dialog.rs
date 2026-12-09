@@ -12,12 +12,13 @@ use rune::{Cx, El, col, el, row};
 
 use crate::app::State;
 use crate::i18n::tr;
-use crate::theme::{Tokens};
+use crate::theme::Tokens;
 use crate::widgets::button::{self, Focus, State as ButtonState};
 use crate::widgets::surface;
 
 /// A dialog `width` points wide (capped to the window minus margins with touch), titled
 /// `title` with `subtitle` under it, and `contents` under the heading.
+#[allow(clippy::too_many_arguments)]
 pub fn dialog<F>(
     width: f32,
     title: &str,
@@ -47,17 +48,15 @@ where
         .center()
         .on_press(on_scrim_press)
         .child(
-            surface::panel(t)
-                .w(width)
-                .child(
-                    col()
-                        .key("dialog-col")
-                        .w_full()
-                        .gap(0.0)
-                        .child(surface::heading_left(title, subtitle, t, scale))
-                        .child(el().h(surface::GAP_GROUP))
-                        .child(contents),
-                ),
+            surface::panel(t).w(width).child(
+                col()
+                    .key("dialog-col")
+                    .w_full()
+                    .gap(0.0)
+                    .child(surface::heading_left(title, subtitle, t, scale))
+                    .child(el().h(surface::GAP_GROUP))
+                    .child(contents),
+            ),
         )
 }
 
@@ -90,6 +89,10 @@ pub fn danger_button(label: &str, state: ButtonState, tokens: &Tokens, scale: f3
 /// (the dialog's request is out, and closing would drop it unreported). The caller chains
 /// its press handler.
 pub fn cancel_button(busy: bool, tokens: &Tokens, scale: f32) -> El {
-    let state = if busy { ButtonState::Disabled } else { ButtonState::Ready };
+    let state = if busy {
+        ButtonState::Disabled
+    } else {
+        ButtonState::Ready
+    };
     button::quiet(&tr!("widget-cancel"), None, state, Focus::Skip, tokens, scale)
 }

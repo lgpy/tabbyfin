@@ -136,6 +136,7 @@ pub struct FixtureServer {
     mock: std::sync::Arc<MockServer>,
 }
 
+#[allow(dead_code)]
 impl FixtureServer {
     pub fn start() -> Self {
         Self {
@@ -422,7 +423,6 @@ pub fn session(server: &FixtureServer) -> Session {
     }
 }
 
-
 /// How long a test waits for a server answer or a page before it fails.
 pub const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -439,6 +439,7 @@ pub struct AppHarness {
     rt: Runtime<State>,
 }
 
+#[allow(dead_code)]
 impl AppHarness {
     /// A desktop window, landscape: the old desktop harness's size.
     pub const DESKTOP: (f32, f32) = (1280.0, 800.0);
@@ -674,7 +675,10 @@ impl AppHarness {
 
     /// A typed character press (the bindings read characters, not physical keys).
     pub fn press_char(&mut self, c: char) {
-        let mods = Mods { shift: c.is_uppercase(), ..Mods::default() };
+        let mods = Mods {
+            shift: c.is_uppercase(),
+            ..Mods::default()
+        };
         self.press_mods(mods, Key::Text(c.to_string()));
     }
 
@@ -685,19 +689,40 @@ impl AppHarness {
         }
     }
 
-    pub fn right(&mut self) { self.press(Key::Right); }
-    pub fn left(&mut self) { self.press(Key::Left); }
-    pub fn up(&mut self) { self.press(Key::Up); }
-    pub fn down(&mut self) { self.press(Key::Down); }
-    pub fn enter(&mut self) { self.press(Key::Enter); }
-    pub fn escape(&mut self) { self.press(Key::Escape); }
-    pub fn backspace(&mut self) { self.press(Key::Backspace); }
-    pub fn delete(&mut self) { self.press(Key::Delete); }
-    pub fn space(&mut self) { self.press(Key::Text(" ".into())); }
+    pub fn right(&mut self) {
+        self.press(Key::Right);
+    }
+    pub fn left(&mut self) {
+        self.press(Key::Left);
+    }
+    pub fn up(&mut self) {
+        self.press(Key::Up);
+    }
+    pub fn down(&mut self) {
+        self.press(Key::Down);
+    }
+    pub fn enter(&mut self) {
+        self.press(Key::Enter);
+    }
+    pub fn escape(&mut self) {
+        self.press(Key::Escape);
+    }
+    pub fn backspace(&mut self) {
+        self.press(Key::Backspace);
+    }
+    pub fn delete(&mut self) {
+        self.press(Key::Delete);
+    }
+    pub fn space(&mut self) {
+        self.press(Key::Text(" ".into()));
+    }
 
     /// Tab, with Shift when 'shift'.
     pub fn tab(&mut self, shift: bool) {
-        let mods = Mods { shift, ..Mods::default() };
+        let mods = Mods {
+            shift,
+            ..Mods::default()
+        };
         self.press_mods(mods, Key::Tab);
     }
 
@@ -792,7 +817,8 @@ impl AppHarness {
         self.rt.touch(0, TouchPhase::Started, x, y, self.rt.clock());
         for step in 1..=5 {
             let t = step as f32 / 5.0;
-            self.rt.touch(0, TouchPhase::Moved, x + dx * t, y + dy * t, self.rt.clock());
+            self.rt
+                .touch(0, TouchPhase::Moved, x + dx * t, y + dy * t, self.rt.clock());
             self.frame();
         }
         self.rt.touch(0, TouchPhase::Ended, x + dx, y + dy, self.rt.clock());
@@ -1046,5 +1072,3 @@ mod tests {
         );
     }
 }
-
-

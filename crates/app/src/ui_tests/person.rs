@@ -52,11 +52,12 @@ fn a_persons_page_has_their_born_line_biography_and_works() {
         "the born line; labels: {:?}",
         h.all_names()
     );
+    assert!(h.has_label_contains("One of the greatest actors"), "the biography");
     assert!(
-        h.has_label_contains("One of the greatest actors"),
-        "the biography"
+        h.has_label("In your library · 2"),
+        "the works heading; labels: {:?}",
+        h.all_names()
     );
-    assert!(h.has_label("In your library · 2"), "the works heading; labels: {:?}", h.all_names());
     let works = h.labels("button");
     assert!(works.iter().any(|name| name == "Test Movie (2024)"), "{works:?}");
 
@@ -64,6 +65,9 @@ fn a_persons_page_has_their_born_line_biography_and_works() {
     h.tab(false);
     h.enter();
     h.step_until("a work's page", |h| {
-        matches!(h.top_title().as_deref(), Some("Test Movie (2024)" | "Second Movie (2025)"))
+        matches!(
+            h.top_title().as_deref(),
+            Some("Test Movie (2024)" | "Second Movie (2025)")
+        )
     });
 }

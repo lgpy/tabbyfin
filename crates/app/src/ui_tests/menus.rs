@@ -52,7 +52,13 @@ fn a_right_click_opens_the_cards_menu_and_a_row_picks() {
     h.wait_for_role_label("menu-item", "Play");
     assert_eq!(
         h.labels("menu-item"),
-        ["Play", "Watched", "Favorite", "Add to playlist…", "Download all episodes"]
+        [
+            "Play",
+            "Watched",
+            "Favorite",
+            "Add to playlist…",
+            "Download all episodes"
+        ]
     );
     // Watched and Favorite are the toggles among the rows (their state is painted, not
     // exposed to AccessKit in the Rune port).
@@ -142,12 +148,7 @@ fn the_queue_entries_come_with_something_playing() {
         .iter()
         .filter_map(|episode| episode["Id"].as_str())
         .collect();
-    let queued: Vec<&str> = h
-        .services()
-        .playback
-        .queued()
-        .map(|item| item.id.as_str())
-        .collect();
+    let queued: Vec<&str> = h.services().playback.queued().map(|item| item.id.as_str()).collect();
     assert_eq!(queued, expected);
 }
 
@@ -163,6 +164,12 @@ fn the_queue_entries_wait_for_something_to_play() {
     h.wait_for_role_label("menu-item", "Play");
     assert_eq!(
         h.labels("menu-item"),
-        ["Play", "Watched", "Favorite", "Add to playlist…", "Download all episodes"]
+        [
+            "Play",
+            "Watched",
+            "Favorite",
+            "Add to playlist…",
+            "Download all episodes"
+        ]
     );
 }

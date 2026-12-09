@@ -13,8 +13,7 @@ use crate::theme::Tokens;
 pub fn circle(name: &str, radius: f32, tokens: &Tokens) -> El {
     let mut style = type_::BODY;
     style.size = radius * 0.95;
-    el()
-        .key("avatar")
+    el().key("avatar")
         .size(radius * 2., radius * 2.)
         .radius(radius)
         .fill(colour(tokens, name))

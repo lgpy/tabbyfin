@@ -25,6 +25,7 @@ fn overflows(count: usize, card_w: f32, gap: f32, available: f32) -> bool {
 
 /// The chapters shelf: their image, name and start, or short text tiles when none of them has an
 /// image. Chosen, the item plays from there with the version picked below its title.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn chapters_shelf(
     data: &ItemData,
     section: usize,

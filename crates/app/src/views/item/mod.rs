@@ -412,6 +412,8 @@ impl Default for Shared {
 }
 
 /// [`Shared`] behind the lock its handlers need.
+// The dialogs inside hold Rc cells (UI-thread only by design); the Arc never crosses threads.
+#[allow(clippy::arc_with_non_send_sync)]
 pub(super) type SharedRef = Arc<Mutex<Shared>>;
 
 pub(super) fn lock_shared(shared: &SharedRef) -> MutexGuard<'_, Shared> {
@@ -462,6 +464,7 @@ pub struct ItemPage {
 }
 
 impl ItemPage {
+    #[allow(clippy::arc_with_non_send_sync)]
     pub fn new(item_id: String, name: String) -> Self {
         Self {
             name,
@@ -1359,10 +1362,10 @@ pub(super) fn run_action(
         ItemAction::Trailer => {
             if let Some(trailer) = extras.iter().find(|extra| extra.kind == BaseItemKind::Trailer).cloned() {
                 services.play(&trailer, PlayOptions::default());
-            } else if let Some(trailer) = item.remote_trailers.first() {
-                if let Some(tx) = tx {
-                    let _ = tx.open_url(&trailer.url);
-                }
+            } else if let Some(trailer) = item.remote_trailers.first()
+                && let Some(tx) = tx
+            {
+                let _ = tx.open_url(&trailer.url);
             }
         }
         ItemAction::AddToPlaylist => {
@@ -1370,21 +1373,25 @@ pub(super) fn run_action(
         }
         ItemAction::SearchSubtitles => {
             let mut guard = lock_shared(shared);
-            guard.subtitle_search = Some(crate::views::subtitle_search::SubtitleSearch::new(services, wake, &item));
+            guard.subtitle_search = Some(crate::views::subtitle_search::SubtitleSearch::new(
+                services, wake, &item,
+            ));
         }
         ItemAction::SyncSubtitles => {
             let mut guard = lock_shared(shared);
-            guard.subtitle_sync = Some(crate::views::subtitle_sync::SubtitleSync::new(services, wake, &item, None));
+            guard.subtitle_sync = Some(crate::views::subtitle_sync::SubtitleSync::new(
+                services, wake, &item, None,
+            ));
         }
         ItemAction::EditPlaylist | ItemAction::DeletePlaylist => {
             // Their dialogs were scoped out of the item port: the actions stay offered, as
             // the old page offered them, until they land.
         }
         ItemAction::MediaInfo => {
-            if let Some(source) = spotlight::selected_source(&item, version).cloned() {
-                if let Ok(mut guard) = media_slot.lock() {
-                    *guard = Some(MediaInfo::new(&item.name, &source));
-                }
+            if let Some(source) = spotlight::selected_source(&item, version).cloned()
+                && let Ok(mut guard) = media_slot.lock()
+            {
+                *guard = Some(MediaInfo::new(&item.name, &source));
             }
         }
         // Handled above.
@@ -1621,31 +1628,31 @@ impl Page for ItemPage {
             }
         }
         // The *Add to playlist* dialog's keys, before the page's bound scope.
-        if let Ok(mut guard) = self.add_slot.lock() {
-            if let Some(dialog) = guard.as_mut() {
-                match press.key {
-                    rune::Key::Escape => {
-                        if !dialog.busy() {
-                            *guard = None;
-                        }
-                    }
-                    rune::Key::Enter => {
-                        let index = dialog.highlighted();
-                        let client = services.session.client.clone();
-                        let wake = self.page_wake();
-                        dialog.choose(index, client, &wake);
-                    }
-                    rune::Key::Up => dialog.move_highlight(-1),
-                    rune::Key::Down => dialog.move_highlight(1),
-                    rune::Key::Backspace => dialog.backspace(),
-                    _ => {
-                        if let Some(c) = press.typed_char() {
-                            dialog.type_char(c);
-                        }
+        if let Ok(mut guard) = self.add_slot.lock()
+            && let Some(dialog) = guard.as_mut()
+        {
+            match press.key {
+                rune::Key::Escape => {
+                    if !dialog.busy() {
+                        *guard = None;
                     }
                 }
-                return true;
+                rune::Key::Enter => {
+                    let index = dialog.highlighted();
+                    let client = services.session.client.clone();
+                    let wake = self.page_wake();
+                    dialog.choose(index, client, &wake);
+                }
+                rune::Key::Up => dialog.move_highlight(-1),
+                rune::Key::Down => dialog.move_highlight(1),
+                rune::Key::Backspace => dialog.backspace(),
+                _ => {
+                    if let Some(c) = press.typed_char() {
+                        dialog.type_char(c);
+                    }
+                }
             }
+            return true;
         }
         if let Ok(mut guard) = self.media_slot.lock() {
             if guard.is_some() && matches!(press.key, rune::Key::Escape | rune::Key::Enter) {
@@ -1724,15 +1731,15 @@ impl Page for ItemPage {
         if let Some(sheet) = sheet {
             root = root.child(sheet.absolute(0., 0.));
         }
-        if let Ok(guard) = self.add_slot.lock() {
-            if let Some(dialog) = guard.as_ref() {
-                root = root.child(dialog.view(&self.add_slot, s, cx).absolute(0., 0.));
-            }
+        if let Ok(guard) = self.add_slot.lock()
+            && let Some(dialog) = guard.as_ref()
+        {
+            root = root.child(dialog.view(&self.add_slot, s, cx).absolute(0., 0.));
         }
-        if let Ok(guard) = self.media_slot.lock() {
-            if let Some(info) = guard.as_ref() {
-                root = root.child(info.view(&self.media_slot, s, cx).absolute(0., 0.));
-            }
+        if let Ok(guard) = self.media_slot.lock()
+            && let Some(info) = guard.as_ref()
+        {
+            root = root.child(info.view(&self.media_slot, s, cx).absolute(0., 0.));
         }
         {
             let guard = lock_shared(&self.shared);
@@ -1895,8 +1902,9 @@ impl Page for ItemPage {
                         if let Some(index) = new_version {
                             guard.version = index;
                         }
-                        guard.synced_subtitle =
-                            crate::config::Config::load().subtitle_sync_auto_select().then_some(output_path);
+                        guard.synced_subtitle = crate::config::Config::load()
+                            .subtitle_sync_auto_select()
+                            .then_some(output_path);
                         services.user_data += 1;
                         services.toast(if on_selected {
                             Toast::success(tr!("subtitle-sync-added"))

@@ -6,7 +6,12 @@
 use rune::{Color, El, el, row};
 
 /// The frosted track on a picture: white at about 27 % (premultiplied).
-pub const PICTURE_TRACK: Color = Color { r: 1.0, g: 1.0, b: 1.0, a: 0.27 };
+pub const PICTURE_TRACK: Color = Color {
+    r: 1.0,
+    g: 1.0,
+    b: 1.0,
+    a: 0.27,
+};
 
 /// A bar `height` tall: `track` over the whole width and `fill` over the first `fraction`
 /// (clamped to 0–1) of it.
@@ -18,5 +23,10 @@ pub fn bar(fraction: f32, track: Color, fill: Color, height: f32) -> El {
         .h(height)
         .radius(height / 2.)
         .child(el().key("progress-fill").grow(fraction).h_full().fill(fill))
-        .child(el().key("progress-track").grow((1. - fraction).max(0.)).h_full().fill(track))
+        .child(
+            el().key("progress-track")
+                .grow((1. - fraction).max(0.))
+                .h_full()
+                .fill(track),
+        )
 }

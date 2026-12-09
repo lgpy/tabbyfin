@@ -318,7 +318,10 @@ mod tests {
         assert!(!deadline.fire(&wake));
         let start = Instant::now();
         while woken.load(Ordering::SeqCst) == 0 {
-            assert!(start.elapsed() < Duration::from_secs(5), "the deadline never woke the UI");
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "the deadline never woke the UI"
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(deadline.fire(&wake));

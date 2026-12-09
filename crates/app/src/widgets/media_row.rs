@@ -44,7 +44,9 @@ const IMAGE_RADIUS: f32 = 6.;
 const CHECK: &str = "\u{e668}";
 const CHECK_CIRCLE: &str = "\u{f0be}";
 /// A season row's chevron, turned up while its episodes show.
+#[allow(dead_code)]
 const EXPAND_LESS: &str = "\u{e5ce}";
+#[allow(dead_code)]
 const EXPAND_MORE: &str = "\u{e5cf}";
 
 /// What changes between a full row and a compact one.
@@ -83,6 +85,7 @@ const COMPACT: Size = Size {
 pub const EPISODE_MIN_W: f32 = 420.;
 
 /// A season row's height, and the narrowest one gets before the list takes fewer columns.
+#[allow(dead_code)]
 const SEASON_H: f32 = 84.;
 pub const SEASON_MIN_W: f32 = 300.;
 
@@ -368,6 +371,7 @@ const ENTRY_IMAGE_W: f32 = 36.;
 const ENTRY_IMAGE_H: f32 = 50.;
 /// The number's column at the row's left, and where the poster and its text begin.
 const ENTRY_NUMBER_W: f32 = 44.;
+#[allow(dead_code)]
 const ENTRY_TEXT_GAP: f32 = 14.;
 /// The room at the row's right end, the Watched toggle's size, and the gap before it.
 const ENTRY_RIGHT: f32 = 14.;
@@ -382,6 +386,7 @@ const DETAIL_GAP: f32 = 2.;
 /// beside it. No fill at rest, so a long playlist reads as a list. `on_press` is the row's
 /// press and `on_watched` the toggle's. (The up/down/remove handles arrive with
 /// `widgets::list_row`'s port.)
+#[allow(clippy::too_many_arguments)]
 pub fn entry<F, G>(
     item: &BaseItemDto,
     number: usize,
@@ -481,6 +486,8 @@ pub fn season_columns(width: f32) -> usize {
 /// `ink_muted` (how many episodes, how many are left), and a chevron at the right end. `open`
 /// says its episodes are showing: the row stays `inset_hover`, with a `brand` bar at its left
 /// and the chevron turned up in `brand`. `on_press` is the row's press.
+#[allow(clippy::too_many_arguments)]
+#[allow(dead_code)]
 pub fn season<F>(
     item: &BaseItemDto,
     poster: Option<ImageRequest>,
@@ -587,6 +594,7 @@ pub struct ChapterColours {
 /// `colours.current` with its name in `colours.ink_current`; a row under the pointer takes
 /// `colours.hover`. `on_press` is the row's press. (Distinct from
 /// `widgets::card::chapter`, the wide chapter *card* an item page shows.)
+#[allow(clippy::too_many_arguments)]
 pub fn chapter<F>(
     image: Option<&ImageRequest>,
     name: &str,

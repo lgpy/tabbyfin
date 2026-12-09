@@ -34,7 +34,12 @@ impl Subtitles {
     pub fn new(color: SubtitleColor, style: SubtitleStyle) -> Self {
         let color = match color {
             SubtitleColor::White => Color::WHITE,
-            SubtitleColor::Yellow => Color { r: 1.0, g: 0.882, b: 0.302, a: 1.0 },
+            SubtitleColor::Yellow => Color {
+                r: 1.0,
+                g: 0.882,
+                b: 0.302,
+                a: 1.0,
+            },
         };
         Self {
             color,
@@ -71,10 +76,13 @@ impl Subtitles {
                 if let Cue::Image(image) = cue {
                     let [left, top, width, height] = image.rect;
                     let w = width * fw;
-                    let h = if height > 0. { height * fh } else { w * image.height as f32 / image.width.max(1) as f32 };
+                    let h = if height > 0. {
+                        height * fh
+                    } else {
+                        w * image.height as f32 / image.width.max(1) as f32
+                    };
                     frame = frame.child(
-                        el()
-                            .key("subtitle-picture")
+                        el().key("subtitle-picture")
                             .absolute(left * fw, top * fh - lift)
                             .size(w, h)
                             .pixels_fit(pixels, SurfaceFit::Fill),
@@ -146,7 +154,13 @@ impl Subtitles {
                 block = block.child(centered(line(Color::BLACK)).absolute(dx, dy));
             }
             block = block.child(
-                centered(line(Color { r: 0.0, g: 0.0, b: 0.0, a: 0.5 })).absolute(outline * 1.5, outline * 1.5),
+                centered(line(Color {
+                    r: 0.0,
+                    g: 0.0,
+                    b: 0.0,
+                    a: 0.5,
+                }))
+                .absolute(outline * 1.5, outline * 1.5),
             );
         }
         let mut anchored = rune::col()
@@ -166,7 +180,12 @@ impl Subtitles {
             let back = el()
                 .key("subtitle-box")
                 .radius(4.)
-                .fill(Color { r: 0., g: 0., b: 0., a: 0.69 })
+                .fill(Color {
+                    r: 0.,
+                    g: 0.,
+                    b: 0.,
+                    a: 0.69,
+                })
                 .px(pad_x)
                 .py(pad_y)
                 .child(centered(line(self.color)));
@@ -191,7 +210,11 @@ fn fit(rect: [f32; 4], aspect: f32) -> [f32; 4] {
     if aspect <= 0. || h <= 0. {
         return rect;
     }
-    let (fw, fh) = if w > h * aspect { (h * aspect, h) } else { (w, w / aspect) };
+    let (fw, fh) = if w > h * aspect {
+        (h * aspect, h)
+    } else {
+        (w, w / aspect)
+    };
     [x + (w - fw) / 2., y + (h - fh) / 2., fw, fh]
 }
 

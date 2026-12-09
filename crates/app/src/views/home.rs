@@ -59,8 +59,8 @@ use crate::services::Services;
 use crate::task::{Task, Wake};
 use crate::theme::text as text_style;
 use crate::views::Page;
-use crate::widgets::hero::{self, Hero};
 use crate::views::dialogs::{AddToPlaylist, AddToPlaylistSlot};
+use crate::widgets::hero::{self, Hero};
 use crate::widgets::menu::MenuAction;
 use crate::widgets::text::Load;
 use crate::widgets::{backdrop, button, card, mascot, shelf, surface};
@@ -90,8 +90,6 @@ const ACTIONS_ABOVE_FLOW: f32 = 80.;
 /// How many items the hero takes turns with, and how long each one's turn is, in seconds.
 const HERO_ITEMS: usize = 5;
 const HERO_TURN: f64 = 10.;
-/// The glyph size on the hero's round Details button, as on an item page's round toggles.
-const HERO_GLYPH: f32 = 20.;
 /// Spotlight's cards: the Continue Watching row's are 214 x 120, 18 apart, so four of them
 /// sit beside the hero; the rest of the page keeps Home's bigger cards.
 const CONTINUE_SCALE: f32 = 214. / crate::widgets::text::LANDSCAPE_W;
@@ -113,6 +111,7 @@ const SPOTLIGHT_TITLE_GAP: f32 = 4.;
 /// Between the Latest band's two rows, where each fades out over [`SPLIT_FADE`] (the
 /// shelf's own edge fade now).
 const SPLIT_GUTTER: f32 = 48.;
+#[allow(dead_code)]
 const SPLIT_FADE: f32 = 72.;
 /// Home's cards start closer under their shelf's title than the other pages' (8 px).
 const TITLE_GAP: f32 = 8.;
@@ -593,16 +592,21 @@ fn open_card_menu(st: &mut State, item: BaseItemDto, anchor: String) {
     ) else {
         return;
     };
-    st.open_popup_menu(anchor, entries, crate::widgets::popup::Opened::Pointer, move |st: &mut State, index: usize| {
-        let Some(action) = actions.get(index).copied() else {
-            return;
-        };
-        if matches!(action, MenuAction::AddToPlaylist) {
-            st.home_open_add_playlist(item.clone());
-        } else {
-            st.signed_in_mut().services.carry_out(action, &item);
-        }
-    });
+    st.open_popup_menu(
+        anchor,
+        entries,
+        crate::widgets::popup::Opened::Pointer,
+        move |st: &mut State, index: usize| {
+            let Some(action) = actions.get(index).copied() else {
+                return;
+            };
+            if matches!(action, MenuAction::AddToPlaylist) {
+                st.home_open_add_playlist(item.clone());
+            } else {
+                st.signed_in_mut().services.carry_out(action, &item);
+            }
+        },
+    );
 }
 
 impl State {
@@ -949,6 +953,7 @@ impl HomePage {
     /// One band: a shelf across the page, or (Spotlight's Latest) two side by side with a
     /// gutter between them. Each shelf is inset by its own padding, so its row scrolls to
     /// the page's edge and fades at the gutter while it has more.
+    #[allow(clippy::too_many_arguments)]
     fn band_el(
         &self,
         band: &Band<'_>,
@@ -999,6 +1004,7 @@ impl HomePage {
 
     /// One shelf of a band, its cards in the cursor's section from `offset` on (a band's
     /// second shelf goes on from its first).
+    #[allow(clippy::too_many_arguments)]
     fn shelf_el(
         &self,
         shelf: &Shelf<'_>,
@@ -1077,6 +1083,7 @@ const PLAY_RATIO: f32 = 0.32;
 /// One shelf's card, wrapped: a play disc over the picture (playing the item, as the menu's
 /// *Play* does) where the item has one, and hover prefetching its page. The wrapper carries
 /// the card's unique key for the cursor's reveal; press opens the item.
+#[allow(clippy::too_many_arguments)]
 fn card_el(
     item: &BaseItemDto,
     kind: Cards,
@@ -1191,10 +1198,6 @@ impl Page for HomePage {
         self.cursor.hide();
     }
 
-    fn as_home(&self) -> Option<&HomePage> {
-        Some(self)
-    }
-
     fn as_home_mut(&mut self) -> Option<&mut HomePage> {
         Some(self)
     }
@@ -1207,31 +1210,31 @@ impl Page for HomePage {
         _tx: &mut Tx,
     ) -> bool {
         // The *Add to playlist* dialog's keys, before the page's bound scope.
-        if let Ok(mut guard) = self.add_slot.lock() {
-            if let Some(dialog) = guard.as_mut() {
-                let wake = self.wake.borrow().clone().unwrap_or_else(crate::task::noop_wake);
-                match press.key {
-                    rune::Key::Escape => {
-                        if !dialog.busy() {
-                            *guard = None;
-                        }
-                    }
-                    rune::Key::Enter => {
-                        let index = dialog.highlighted();
-                        let client = services.session.client.clone();
-                        dialog.choose(index, client, &wake);
-                    }
-                    rune::Key::Up => dialog.move_highlight(-1),
-                    rune::Key::Down => dialog.move_highlight(1),
-                    rune::Key::Backspace => dialog.backspace(),
-                    _ => {
-                        if let Some(c) = press.typed_char() {
-                            dialog.type_char(c);
-                        }
+        if let Ok(mut guard) = self.add_slot.lock()
+            && let Some(dialog) = guard.as_mut()
+        {
+            let wake = self.wake.borrow().clone().unwrap_or_else(crate::task::noop_wake);
+            match press.key {
+                rune::Key::Escape => {
+                    if !dialog.busy() {
+                        *guard = None;
                     }
                 }
-                return true;
+                rune::Key::Enter => {
+                    let index = dialog.highlighted();
+                    let client = services.session.client.clone();
+                    dialog.choose(index, client, &wake);
+                }
+                rune::Key::Up => dialog.move_highlight(-1),
+                rune::Key::Down => dialog.move_highlight(1),
+                rune::Key::Backspace => dialog.backspace(),
+                _ => {
+                    if let Some(c) = press.typed_char() {
+                        dialog.type_char(c);
+                    }
+                }
             }
+            return true;
         }
         false
     }
@@ -1255,10 +1258,10 @@ impl Page for HomePage {
             Load::Loaded(data) => self.show_page(data, spotlight, s, cx),
         };
         let mut root = el().key("home-root").w_full().h_full().child(content);
-        if let Ok(guard) = self.add_slot.lock() {
-            if let Some(dialog) = guard.as_ref() {
-                root = root.child(dialog.view(&self.add_slot, s, cx).absolute(0., 0.));
-            }
+        if let Ok(guard) = self.add_slot.lock()
+            && let Some(dialog) = guard.as_ref()
+        {
+            root = root.child(dialog.view(&self.add_slot, s, cx).absolute(0., 0.));
         }
         root
     }

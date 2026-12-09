@@ -26,7 +26,7 @@ use crate::theme::{Tokens, text as text_style};
 use crate::views::Page;
 use crate::widgets::menu::MenuAction;
 use crate::widgets::round_button;
-use crate::widgets::{badge, image, label, progress};
+use crate::widgets::{image, label, progress};
 
 /// The round buttons at a row's right end.
 const BUTTON: f32 = 36.;
@@ -40,7 +40,6 @@ const PHONE_ROW_H: f32 = 100.;
 const PHONE_ROW_GAP: f32 = 12.;
 const PHONE_PAD: f32 = 12.;
 const PHONE_TEXT_GAP: f32 = 14.;
-const PHONE_LINES: [f32; 3] = [14., 38., 62.];
 const PHONE_BUTTON: f32 = 40.;
 const PHONE_BUTTON_GAP: f32 = layout::TARGET - PHONE_BUTTON;
 /// The tick or the mark before a state's words.
@@ -104,7 +103,10 @@ impl DownloadsPage {
     /// How long a running transfer has left at the pace seen since it was first noted.
     fn time_left(&self, item_id: &str, state: &DownloadState) -> Option<Duration> {
         let (done, total) = match state {
-            DownloadState::Downloading { done, total: Some(total) } if *total > *done => (*done, *total),
+            DownloadState::Downloading {
+                done,
+                total: Some(total),
+            } if *total > *done => (*done, *total),
             _ => return None,
         };
         let (since, first) = self.seen.get(item_id)?;
@@ -187,45 +189,33 @@ impl DownloadsPage {
         let column_w = win_w.min(SPOT_COLUMN);
         let side = ((win_w - column_w) / 2.).max(0.);
 
-        let mut column = col()
-            .key("downloads-column")
-            .w(column_w)
-            .gap(0.0)
-            .child(
-                row()
-                    .key("downloads-head")
-                    .w_full()
-                    .px(40.0)
-                    .gap(12.0)
-                    .child(
-                        col()
-                            .key("downloads-title-block")
-                            .gap(3.0)
-                            .child(label::page_title(tr!("downloads-title"), &tokens))
-                            .child(if self.shown.is_empty() {
-                                el().key("downloads-no-summary")
-                            } else {
-                                label::muted(space_summary(self.shown.len(), taken, free), &tokens, scale)
-                            }),
-                    ),
-            );
+        let mut column = col().key("downloads-column").w(column_w).gap(0.0).child(
+            row().key("downloads-head").w_full().px(40.0).gap(12.0).child(
+                col()
+                    .key("downloads-title-block")
+                    .gap(3.0)
+                    .child(label::page_title(tr!("downloads-title"), &tokens))
+                    .child(if self.shown.is_empty() {
+                        el().key("downloads-no-summary")
+                    } else {
+                        label::muted(space_summary(self.shown.len(), taken, free), &tokens, scale)
+                    }),
+            ),
+        );
         if self.shown.is_empty() {
-            column = column
-                .child(el().h(24.0))
-                .child(empty_state(s, cx, &tokens, scale));
+            column = column.child(el().h(24.0)).child(empty_state(s, cx, &tokens, scale));
         } else {
             if let Some(free) = free {
                 let share = taken as f32 / (taken + free).max(1) as f32;
                 let sliver = if taken > 0 { 6. / (column_w - 40.).max(1.) } else { 0. };
                 column = column
                     .child(el().h(14.0))
-                    .child(
-                        row()
-                            .key("downloads-space-row")
-                            .w_full()
-                            .px(40.0)
-                            .child(progress::bar(share.max(sliver), tokens.surface_border, tokens.brand, SPOT_TRACK_H)),
-                    );
+                    .child(row().key("downloads-space-row").w_full().px(40.0).child(progress::bar(
+                        share.max(sliver),
+                        tokens.surface_border,
+                        tokens.brand,
+                        SPOT_TRACK_H,
+                    )));
             }
             column = column.child(el().h(22.0));
             for (item, state) in &self.shown {
@@ -242,8 +232,7 @@ impl DownloadsPage {
         }
 
         let room = layout::bar_room(size);
-        el()
-            .key("downloads-scroll")
+        el().key("downloads-scroll")
             .w_full()
             .h_full()
             .scroll(ScrollSpec { stick_bottom: false })
@@ -279,15 +268,20 @@ impl DownloadsPage {
         if self.shown.is_empty() {
             column = column.child(el().h(24.0)).child(empty_state(s, cx, &tokens, scale));
         } else {
-            column = column
-                .child(el().h(3.0))
-                .child(label::muted(space_summary(self.shown.len(), taken, free), &tokens, scale));
+            column = column.child(el().h(3.0)).child(label::muted(
+                space_summary(self.shown.len(), taken, free),
+                &tokens,
+                scale,
+            ));
             if let Some(free) = free {
                 let share = taken as f32 / (taken + free).max(1) as f32;
                 let sliver = if taken > 0 { 6. / (win_h).max(1.) } else { 0. };
-                column = column
-                    .child(el().h(10.0))
-                    .child(progress::bar(share.max(sliver), tokens.surface_border, tokens.brand, SPOT_TRACK_H));
+                column = column.child(el().h(10.0)).child(progress::bar(
+                    share.max(sliver),
+                    tokens.surface_border,
+                    tokens.brand,
+                    SPOT_TRACK_H,
+                ));
             }
             column = column.child(el().h(22.0));
             for (item, state) in &self.shown {
@@ -297,8 +291,7 @@ impl DownloadsPage {
             }
         }
 
-        el()
-            .key("downloads-scroll")
+        el().key("downloads-scroll")
             .w_full()
             .h_full()
             .scroll(ScrollSpec { stick_bottom: false })
@@ -324,8 +317,16 @@ fn empty_state(s: &State, cx: &mut Cx<State>, tokens: &Tokens, scale: f32) -> El
         .w_full()
         .center()
         .gap(12.0)
-        .child(text("\u{f090}").font(text_style::icon_at(48. * scale, false)).color(tokens.ink_muted))
-        .child(text(tr!("downloads-empty")).font(text_style::style("base", scale)).color(tokens.ink_muted))
+        .child(
+            text("\u{f090}")
+                .font(text_style::icon_at(48. * scale, false))
+                .color(tokens.ink_muted),
+        )
+        .child(
+            text(tr!("downloads-empty"))
+                .font(text_style::style("base", scale))
+                .color(tokens.ink_muted),
+        )
 }
 
 /// Where a download stands, for the line under its title, and how far along its bar is.
@@ -440,19 +441,39 @@ fn spotlight_actions(state: &DownloadState) -> Vec<(&'static str, String, Option
     match state {
         DownloadState::Done { .. } => vec![
             ("\u{e037}", tr!("downloads-action-play"), Some(RowAction::Play)),
-            ("\u{e92e}", tr!("downloads-delete"), Some(RowAction::Offer(Offer::Remove))),
+            (
+                "\u{e92e}",
+                tr!("downloads-delete"),
+                Some(RowAction::Offer(Offer::Remove)),
+            ),
         ],
         DownloadState::Failed(_) => vec![
-            ("\u{e5d5}", tr!("downloads-action-retry"), Some(RowAction::Offer(Offer::Retry))),
-            ("\u{e5cd}", tr!("downloads-action-remove-queued"), Some(RowAction::Offer(Offer::Cancel))),
+            (
+                "\u{e5d5}",
+                tr!("downloads-action-retry"),
+                Some(RowAction::Offer(Offer::Retry)),
+            ),
+            (
+                "\u{e5cd}",
+                tr!("downloads-action-remove-queued"),
+                Some(RowAction::Offer(Offer::Cancel)),
+            ),
         ],
         DownloadState::Paused => vec![
             ("\u{e037}", tr!("downloads-resume"), Some(RowAction::Resume)),
-            ("\u{e5cd}", tr!("downloads-action-cancel"), Some(RowAction::Offer(Offer::Cancel))),
+            (
+                "\u{e5cd}",
+                tr!("downloads-action-cancel"),
+                Some(RowAction::Offer(Offer::Cancel)),
+            ),
         ],
         DownloadState::Queued | DownloadState::Downloading { .. } => vec![
             ("\u{e034}", tr!("downloads-pause"), Some(RowAction::Pause)),
-            ("\u{e5cd}", tr!("downloads-action-cancel"), Some(RowAction::Offer(Offer::Cancel))),
+            (
+                "\u{e5cd}",
+                tr!("downloads-action-cancel"),
+                Some(RowAction::Offer(Offer::Cancel)),
+            ),
         ],
     }
 }
@@ -477,7 +498,11 @@ fn row_picture(
             .radius(6.0)
             .clip_rounded(6.0)
             .fill(s.tokens(cx).inset_hover)
-            .child(el().key("download-poster-img").size(w, h).pixels_fit(picture.pixels(), rune::SurfaceFit::Fill));
+            .child(
+                el().key("download-poster-img")
+                    .size(w, h)
+                    .pixels_fit(picture.pixels(), rune::SurfaceFit::Fill),
+            );
     }
     let request = item.primary_image().map(|req| req.fill_width((2. * w) as u32));
     image::show_item(request.as_ref(), item, w, h, 6., s, cx)
@@ -497,17 +522,28 @@ fn row_buttons(
         let item = item.clone();
         let name = name.clone();
         buttons = buttons.child(
-            round_button::icon_button(glyph, &name, size, BUTTON_ICON * scale, None, framed, true, None, tokens, scale)
-                .on_press(move |st: &mut State| {
-                    let _ = name;
-                    match action {
-                        Some(RowAction::Play) => st.download_play(&item),
-                        Some(RowAction::Offer(offer)) => st.download_offer(offer, &item),
-                        Some(RowAction::Pause) => st.download_pause(&item.id),
-                        Some(RowAction::Resume) => st.download_resume(&item.id),
-                        None => {}
-                    }
-                }),
+            round_button::icon_button(
+                glyph,
+                &name,
+                size,
+                BUTTON_ICON * scale,
+                None,
+                framed,
+                true,
+                None,
+                tokens,
+                scale,
+            )
+            .on_press(move |st: &mut State| {
+                let _ = name;
+                match action {
+                    Some(RowAction::Play) => st.download_play(&item),
+                    Some(RowAction::Offer(offer)) => st.download_offer(offer, &item),
+                    Some(RowAction::Pause) => st.download_pause(&item.id),
+                    Some(RowAction::Resume) => st.download_resume(&item.id),
+                    None => {}
+                }
+            }),
         );
     }
     buttons
@@ -547,8 +583,16 @@ fn spotlight_row(
     match state {
         DownloadState::Done { .. } => {
             right_side = right_side
-                .child(text("\u{f091}").font(text_style::icon_at(20. * scale, false)).color(tokens.success))
-                .child(text(tr!("downloads-on-device")).font(text_style::style("sm", scale)).color(tokens.ink_muted));
+                .child(
+                    text("\u{f091}")
+                        .font(text_style::icon_at(20. * scale, false))
+                        .color(tokens.success),
+                )
+                .child(
+                    text(tr!("downloads-on-device"))
+                        .font(text_style::style("sm", scale))
+                        .color(tokens.ink_muted),
+                );
         }
         DownloadState::Downloading { done, total } => {
             let share = total
@@ -564,7 +608,12 @@ fn spotlight_row(
                 (None, _) => tr!("downloads-status-so-far", done = downloads::bytes(*done)),
             };
             right_side = right_side
-                .child(progress::bar(share.unwrap_or(0.), tokens.surface_border, tokens.brand, 4.))
+                .child(progress::bar(
+                    share.unwrap_or(0.),
+                    tokens.surface_border,
+                    tokens.brand,
+                    4.,
+                ))
                 .child(text(line).font(text_style::style("sm", scale)).color(tokens.ink_muted));
             right_side = right_side.w(SPOT_BAR_W + 120.);
         }
@@ -585,7 +634,11 @@ fn spotlight_row(
         );
     }
 
-    let gap = if cx.touch_controls() { TOUCH_BUTTON_GAP } else { BUTTON_GAP };
+    let gap = if cx.touch_controls() {
+        TOUCH_BUTTON_GAP
+    } else {
+        BUTTON_GAP
+    };
     let open_item = item.clone();
     row()
         .key("download-row")
@@ -647,14 +700,30 @@ fn phone_row(
             .key("download-state")
             .center_y()
             .gap(6.0)
-            .child(text("\u{f0be}").font(text_style::icon_at(PHONE_MARK * scale, true)).color(tokens.success))
-            .child(text(tr!("downloads-on-device")).font(text_style::style("sm", scale)).color(tokens.success)),
+            .child(
+                text("\u{f0be}")
+                    .font(text_style::icon_at(PHONE_MARK * scale, true))
+                    .color(tokens.success),
+            )
+            .child(
+                text(tr!("downloads-on-device"))
+                    .font(text_style::style("sm", scale))
+                    .color(tokens.success),
+            ),
         DownloadState::Failed(_) => row()
             .key("download-state")
             .center_y()
             .gap(6.0)
-            .child(text("\u{f8b6}").font(text_style::icon_at(PHONE_MARK * scale, true)).color(tokens.danger))
-            .child(text(tr!("downloads-failed-short")).font(text_style::style("sm", scale)).color(tokens.danger)),
+            .child(
+                text("\u{f8b6}")
+                    .font(text_style::icon_at(PHONE_MARK * scale, true))
+                    .color(tokens.danger),
+            )
+            .child(
+                text(tr!("downloads-failed-short"))
+                    .font(text_style::style("sm", scale))
+                    .color(tokens.danger),
+            ),
         DownloadState::Downloading { done, total } => {
             let share = total
                 .filter(|total| *total > 0)
@@ -672,16 +741,19 @@ fn phone_row(
                 .key("download-state")
                 .center_y()
                 .gap(8.0)
-                .child(
-                    el()
-                        .grow(1.0)
-                        .child(progress::bar(share.unwrap_or(0.), tokens.surface_border, tokens.brand, 4.)),
-                )
+                .child(el().grow(1.0).child(progress::bar(
+                    share.unwrap_or(0.),
+                    tokens.surface_border,
+                    tokens.brand,
+                    4.,
+                )))
                 .child(text(note).font(text_style::style("xs", scale)).color(tokens.ink_muted))
         }
-        DownloadState::Queued | DownloadState::Paused => row()
-            .key("download-state")
-            .child(text(status(state, wifi).0).font(text_style::style("sm", scale)).color(tokens.ink_muted)),
+        DownloadState::Queued | DownloadState::Paused => row().key("download-state").child(
+            text(status(state, wifi).0)
+                .font(text_style::style("sm", scale))
+                .color(tokens.ink_muted),
+        ),
     };
 
     let open_item = item.clone();
@@ -699,7 +771,14 @@ fn phone_row(
         .gap(PHONE_TEXT_GAP)
         .center_y()
         .on_press(move |st: &mut State| st.download_open(&open_item))
-        .child(row_picture(&item, poster.as_deref(), SPOT_POSTER.0, SPOT_POSTER.1, s, cx))
+        .child(row_picture(
+            &item,
+            poster.as_deref(),
+            SPOT_POSTER.0,
+            SPOT_POSTER.1,
+            s,
+            cx,
+        ))
         .child(
             col()
                 .key("download-words")
@@ -722,7 +801,15 @@ fn phone_row(
                 )
                 .child(state_line),
         )
-        .child(row_buttons(&item, state, PHONE_BUTTON * scale, PHONE_BUTTON_GAP, true, &tokens, scale))
+        .child(row_buttons(
+            &item,
+            state,
+            PHONE_BUTTON * scale,
+            PHONE_BUTTON_GAP,
+            true,
+            &tokens,
+            scale,
+        ))
 }
 
 impl State {
@@ -758,7 +845,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::{left_text, quality_and_size, space_summary, status, taken};
-    use crate::downloads::{DownloadState};
+    use crate::downloads::DownloadState;
     use jellyfin::models::BaseItemDto;
     use std::time::Duration;
 
@@ -784,7 +871,10 @@ mod tests {
     #[test]
     fn taken_counts_finished_in_full_and_running_as_far_as_they_came() {
         let done = DownloadState::Done { size: 10 };
-        let running = DownloadState::Downloading { done: 3, total: Some(9) };
+        let running = DownloadState::Downloading {
+            done: 3,
+            total: Some(9),
+        };
         let entries = vec![
             (BaseItemDto::default(), done),
             (BaseItemDto::default(), DownloadState::Queued),

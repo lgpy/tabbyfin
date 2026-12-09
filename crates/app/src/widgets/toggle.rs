@@ -27,8 +27,7 @@ pub fn switch_sized(on: bool, name: &str, size: (f32, f32), tokens: &Tokens, _sc
         (tokens.inset, tokens.surface_border)
     };
     let knob_fill = if on { tokens.brand_foreground } else { tokens.ink_muted };
-    el()
-        .key("switch")
+    el().key("switch")
         .w(w)
         .h(h)
         .radius(h / 2.)
@@ -40,8 +39,7 @@ pub fn switch_sized(on: bool, name: &str, size: (f32, f32), tokens: &Tokens, _sc
         .focusable(true)
         .hover(if on { tokens.brand_hover } else { tokens.inset_hover })
         .child(
-            el()
-                .key("switch-knob")
+            el().key("switch-knob")
                 .w(knob)
                 .h(knob)
                 .radius(knob / 2.)

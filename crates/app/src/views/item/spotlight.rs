@@ -105,21 +105,18 @@ pub(super) fn top(
                 .tagline()
                 .tail(hero::genres(item, 3));
             match &item.series_name {
-                Some(series) => {
-                    let open = match &item.series_id {
-                        Some(id) => {
-                            let route = Route::Item {
-                                id: id.clone(),
-                                name: series.clone(),
-                            };
-                            build.overline_link(series.clone(), move |st: &mut State| {
-                                st.nav.push(NavRequest::Push(route.clone()));
-                            })
-                        }
-                        None => build,
-                    };
-                    open
-                }
+                Some(series) => match &item.series_id {
+                    Some(id) => {
+                        let route = Route::Item {
+                            id: id.clone(),
+                            name: series.clone(),
+                        };
+                        build.overline_link(series.clone(), move |st: &mut State| {
+                            st.nav.push(NavRequest::Push(route.clone()));
+                        })
+                    }
+                    None => build,
+                },
                 None => build,
             }
         }

@@ -134,11 +134,8 @@ impl Video {
             return false;
         }
         self.frame_seq = self.frame_seq.wrapping_add(1);
-        let texture = rune::native_surface::windows::SharedTexture::named(
-            frame.name.to_string(),
-            frame.width,
-            frame.height,
-        );
+        let texture =
+            rune::native_surface::windows::SharedTexture::named(frame.name.to_string(), frame.width, frame.height);
         match self.surface.push_shared(texture, self.frame_seq) {
             Ok(()) => {
                 self.mode = Mode::Shared;
@@ -229,10 +226,7 @@ impl Video {
             // widget's view takes &self, so placement happens in poll_from_view below via
             // the caller — kept simple: place from here (the Android sink dedups itself).
             self.output.place(place[0], place[1], place[2], place[3]);
-            return el()
-                .key("video-surface")
-                .size(w, h)
-                .fill(rune::Color::TRANSPARENT);
+            return el().key("video-surface").size(w, h).fill(rune::Color::TRANSPARENT);
         }
         self.output
             .set_target_size(((w * scale).round() as u32).max(2), ((h * scale).round() as u32).max(2));
@@ -247,11 +241,7 @@ impl Video {
                 .pixels_fit(&self.pixels, SurfaceFit::Fit),
             Mode::None => el().key("video-empty").size(w, h),
         };
-        el()
-            .key("video")
-            .size(w, h)
-            .fill(over_video::BACKDROP)
-            .child(picture)
+        el().key("video").size(w, h).fill(over_video::BACKDROP).child(picture)
     }
 }
 

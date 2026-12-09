@@ -33,11 +33,7 @@ impl Playing {
     }
 
     fn now_playing_mut(&mut self) -> &mut crate::playback::NowPlaying {
-        self.h
-            .services_mut()
-            .playback
-            .now_playing_mut()
-            .expect("the session")
+        self.h.services_mut().playback.now_playing_mut().expect("the session")
     }
 
     fn volumes(&mut self) -> Vec<f64> {
@@ -56,9 +52,8 @@ impl Playing {
 fn desktop_player(server: &FixtureServer) -> Playing {
     let mut h = AppHarness::signed_in_sized(server, DESKTOP);
     let episodes: serde_json::Value = fixture_json("episodes");
-    let item = |index: usize| -> BaseItemDto {
-        serde_json::from_value(episodes["Items"][index].clone()).expect("an episode")
-    };
+    let item =
+        |index: usize| -> BaseItemDto { serde_json::from_value(episodes["Items"][index].clone()).expect("an episode") };
     let movie: BaseItemDto = fixture_json("item_movie");
     let source = movie.media_sources[0].clone();
     let sent = h.services_mut().playback.start_for_test(item(1), source);
@@ -345,7 +340,13 @@ fn shift_n_plays_the_next_episode() {
     let mut p = desktop_player(&server);
     p.commands();
 
-    p.h.press_mods(Mods { shift: true, ..Mods::default() }, Key::Text("N".into()));
+    p.h.press_mods(
+        Mods {
+            shift: true,
+            ..Mods::default()
+        },
+        Key::Text("N".into()),
+    );
     p.h.step_until("the next episode asked for", |_| {
         server.requests("POST", &format!("/Items/{NEXT}/PlaybackInfo")) >= 1
     });

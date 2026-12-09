@@ -201,6 +201,9 @@ pub struct MenuOptions {
     pub align_end: bool,
 }
 
+/// What picking a menu entry does.
+pub(crate) type MenuPick = Box<dyn Fn(&mut State, usize) + 'static>;
+
 /// An open menu's state, in State::overlay_menu.
 pub struct MenuState {
     entries: Vec<Entry>,
@@ -211,7 +214,7 @@ pub struct MenuState {
     by_pointer: bool,
     filter: rune::TextEdit,
     filter_seen: String,
-    pick: Box<dyn Fn(&mut State, usize) + 'static>,
+    pick: MenuPick,
 }
 
 impl MenuState {
@@ -290,11 +293,11 @@ impl MenuState {
             return MenuOutcome::Search;
         }
         let shown = self.shown();
-        let at = self.highlight.and_then(|index| shown.iter().position(|&row| row == index));
+        let at = self
+            .highlight
+            .and_then(|index| shown.iter().position(|&row| row == index));
         // Sideways keys stay in the menu, so the keyboard behind can't take them.
-        if !filtering
-            && matches!(press.key, rune::Key::Left | rune::Key::Right | rune::Key::Tab)
-        {
+        if !filtering && matches!(press.key, rune::Key::Left | rune::Key::Right | rune::Key::Tab) {
             return MenuOutcome::Handled;
         }
         if filtering {
@@ -319,9 +322,8 @@ impl MenuState {
                 _ => return MenuOutcome::None,
             }
         }
-        match press.action(Scope::Shell) {
-            Some(Action::Back) => return MenuOutcome::Close,
-            _ => {}
+        if let Some(Action::Back) = press.action(Scope::Shell) {
+            return MenuOutcome::Close;
         }
         if matches!(press.key, rune::Key::Backspace) {
             return MenuOutcome::Close;
@@ -423,10 +425,6 @@ impl State {
         self.overlay_menu = None;
     }
 
-    pub fn menu_open(&self) -> bool {
-        self.overlay_menu.is_some()
-    }
-
     /// The open menu's filter field, for its on_edit handler.
     pub fn menu_filter_mut(&mut self) -> &mut rune::TextEdit {
         &mut self.overlay_menu.as_mut().expect("a menu is open").filter
@@ -443,7 +441,7 @@ impl State {
     /// Carries out a pick on the open menu: runs its pick closure, and closes the menu unless
     /// the row is a toggle that stays.
     pub fn menu_pick(&mut self, index: usize) {
-        if let Some(mut menu) = self.overlay_menu.take() {
+        if let Some(menu) = self.overlay_menu.take() {
             let stays = menu.stays_open_on(index);
             (menu.pick)(self, index);
             if stays {
@@ -489,11 +487,11 @@ pub fn view(state: &MenuState, s: &State, cx: &mut Cx<State>) -> El {
         if shown.is_empty() {
             let message = tr!("menu-no-matches", search = state.filter.text.trim());
             list = list.child(
-                el()
-                    .key("menu-no-matches")
-                    .px(ROW_INSET)
-                    .py(8.0)
-                    .child(text(message).font(text_style::style("sm", scale)).color(tokens.ink_muted)),
+                el().key("menu-no-matches").px(ROW_INSET).py(8.0).child(
+                    text(message)
+                        .font(text_style::style("sm", scale))
+                        .color(tokens.ink_muted),
+                ),
             );
         }
         list
@@ -509,7 +507,12 @@ pub fn view(state: &MenuState, s: &State, cx: &mut Cx<State>) -> El {
             crate::keyboard::Kind::Search,
             &tokens,
             scale,
-            Some(crate::widgets::round_button::glyph("\u{ef7a}", 18.0 * scale, tokens.ink_muted, true)),
+            Some(crate::widgets::round_button::glyph(
+                "\u{ef7a}",
+                18.0 * scale,
+                tokens.ink_muted,
+                true,
+            )),
             None,
             |_st: &mut State, _tx: &mut Tx| {},
         )
@@ -518,12 +521,13 @@ pub fn view(state: &MenuState, s: &State, cx: &mut Cx<State>) -> El {
     };
 
     if on_sheet {
-        let content = col()
-            .key("menu-sheet-content")
-            .w_full()
-            .gap(0.0)
-            .child(header)
-            .child(el().key("menu-scroll").w_full().max_h(cx.window_size().1 * 0.85).scroll(ScrollSpec { stick_bottom: false }).child(rows));
+        let content = col().key("menu-sheet-content").w_full().gap(0.0).child(header).child(
+            el().key("menu-scroll")
+                .w_full()
+                .max_h(cx.window_size().1 * 0.85)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(rows),
+        );
         // The sheet's inset and title: the rows' own padding is the sheet's.
         return sheet::sheet(
             state.options.title.as_deref(),
@@ -543,9 +547,12 @@ pub fn view(state: &MenuState, s: &State, cx: &mut Cx<State>) -> El {
     } else {
         width
     };
-    let align = if state.options.align_end { rune::Align::End } else { rune::Align::Start };
-    el()
-        .key("menu-panel")
+    let align = if state.options.align_end {
+        rune::Align::End
+    } else {
+        rune::Align::Start
+    };
+    el().key("menu-panel")
         .w(width)
         .radius(RADIUS)
         .fill(tokens.surface)
@@ -553,28 +560,24 @@ pub fn view(state: &MenuState, s: &State, cx: &mut Cx<State>) -> El {
         .shadow(8.0, 24.0, tokens.surface_shadow)
         .padding(PAD)
         .anchored(state.anchor_key.clone(), Side::Bottom, align, GAP)
-        .child(col().key("menu-panel-col").w_full().gap(0.0).child(header).child(
-            el()
-                .key("menu-scroll")
-                .w_full()
-                .max_h(MAX_H)
-                .scroll(ScrollSpec { stick_bottom: false })
-                .child(rows),
-        ))
+        .child(
+            col().key("menu-panel-col").w_full().gap(0.0).child(header).child(
+                el().key("menu-scroll")
+                    .w_full()
+                    .max_h(MAX_H)
+                    .scroll(ScrollSpec { stick_bottom: false })
+                    .child(rows),
+            ),
+        )
 }
 
 /// A separator line between a menu's groups.
 pub fn separator(pad: f32, color: Color) -> El {
-    el()
-        .key("menu-separator")
-        .w_full()
-        .h(1.0)
-        .fill(color)
-        .mx(pad)
-        .my(6.0)
+    el().key("menu-separator").w_full().h(1.0).fill(color).mx(pad).my(6.0)
 }
 
 /// One menu row. `index` is its entry's index (for the pick and highlight handlers).
+#[allow(clippy::too_many_arguments)]
 pub fn row_el(
     entry: &Entry,
     index: usize,
@@ -608,7 +611,10 @@ pub fn row_el(
             let icon_color = entry.tint.unwrap_or(if toggled_on { t.brand } else { t.ink_muted });
             slot_el = slot_el.child(
                 text(glyph)
-                    .font(text_style::icon_at(18.0 * scale, filled && (entry.toggled.is_none() || toggled_on)))
+                    .font(text_style::icon_at(
+                        18.0 * scale,
+                        filled && (entry.toggled.is_none() || toggled_on),
+                    ))
                     .color(icon_color),
             );
         }
@@ -658,24 +664,25 @@ pub fn row_el(
 /// the menu's frame, placement and opening look. `content` is the caller's column. Opening,
 /// closing and keys are the caller's (State::overlay_menu is for row menus; a panel's open
 /// state lives with its owner, and its keys come through the owner's overlay_key).
-pub fn panel_view(
-    anchor_key: &str,
-    width: f32,
-    align_end: bool,
-    dark: bool,
-    tokens: &Tokens,
-    content: El,
-) -> El {
+pub fn panel_view(anchor_key: &str, width: f32, align_end: bool, dark: bool, tokens: &Tokens, content: El) -> El {
     let t = if dark { &crate::theme::Tokens::DARK } else { tokens };
-    el()
-        .key("popup-panel")
+    el().key("popup-panel")
         .w(width)
         .radius(RADIUS)
         .fill(t.surface)
         .border(1.0, t.surface_border)
         .shadow(8.0, 24.0, t.surface_shadow)
         .padding(PANEL_PAD)
-        .anchored(anchor_key.to_owned(), Side::Bottom, if align_end { rune::Align::End } else { rune::Align::Start }, GAP)
+        .anchored(
+            anchor_key.to_owned(),
+            Side::Bottom,
+            if align_end {
+                rune::Align::End
+            } else {
+                rune::Align::Start
+            },
+            GAP,
+        )
         .child(content)
 }
 
@@ -690,7 +697,10 @@ mod tests {
     }
 
     fn press(key: Key) -> Press {
-        Press { key, mods: Mods::default() }
+        Press {
+            key,
+            mods: Mods::default(),
+        }
     }
 
     #[test]
@@ -716,13 +726,25 @@ mod tests {
         let list = vec![Entry::new("a"), Entry::new("b").checked(true), Entry::new("c")];
         let menu = MenuState::new("anchor", list, Opened::Keyboard, Default::default(), |_, _| {});
         assert_eq!(menu.highlight, Some(1));
-        let menu = MenuState::new("anchor", entries(&["a"]), Opened::Pointer, Default::default(), |_, _| {});
+        let menu = MenuState::new(
+            "anchor",
+            entries(&["a"]),
+            Opened::Pointer,
+            Default::default(),
+            |_, _| {},
+        );
         assert_eq!(menu.highlight, None);
     }
 
     #[test]
     fn arrows_move_and_wrap_enter_picks_escape_closes() {
-        let mut menu = MenuState::new("anchor", entries(&["a", "b"]), Opened::Keyboard, Default::default(), |_, _| {});
+        let mut menu = MenuState::new(
+            "anchor",
+            entries(&["a", "b"]),
+            Opened::Keyboard,
+            Default::default(),
+            |_, _| {},
+        );
         assert_eq!(menu.on_key(&press(Key::Down)), MenuOutcome::Handled);
         assert_eq!(menu.highlight, Some(1));
         assert_eq!(menu.on_key(&press(Key::Down)), MenuOutcome::Handled);
@@ -739,7 +761,11 @@ mod tests {
         let mut menu = MenuState::new("anchor", list, Opened::Pointer, Default::default(), |_, _| {});
         menu.filter.text = "row 1".into();
         menu.tick();
-        assert_eq!(menu.on_key(&press(Key::Text("x".into()))), MenuOutcome::None, "typing edits the filter");
+        assert_eq!(
+            menu.on_key(&press(Key::Text("x".into()))),
+            MenuOutcome::None,
+            "typing edits the filter"
+        );
         assert_eq!(menu.on_key(&press(Key::Down)), MenuOutcome::Handled);
         assert!(menu.highlight.is_some_and(|i| menu.shown().contains(&i)));
     }

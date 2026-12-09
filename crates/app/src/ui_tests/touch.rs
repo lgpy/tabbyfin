@@ -40,10 +40,17 @@ fn the_dock_opens_its_tabs_above_home() {
     h.wait_for_label("Continue Watching");
     assert!(!h.has_label("My Media"), "no libraries shelf on a phone");
     for tab in ["Home", "Collections", "More", "Favorites"] {
-        assert!(h.has_role_label("tab", tab), "a {tab} dock tab; tabs: {:?}", h.labels("tab"));
+        assert!(
+            h.has_role_label("tab", tab),
+            "a {tab} dock tab; tabs: {:?}",
+            h.labels("tab")
+        );
     }
     assert!(!h.has_role_label("tab", "Search"));
-    assert!(!h.has_role_label("button", "Settings"), "no Settings button in a phone's top row");
+    assert!(
+        !h.has_role_label("button", "Settings"),
+        "no Settings button in a phone's top row"
+    );
     assert!(h.has_role_label("button", "Search"));
 
     // A tap (touch press and release) on the Collections dock tab.
@@ -68,7 +75,11 @@ fn a_long_press_on_a_card_opens_its_menu() {
     let at = h.bounds_of("button", "Test Movie (2024)").expect("the card");
     h.long_press_at(at[0] + at[2] * 0.5, at[1] + at[3] * 0.5);
     h.wait_for_role_label("menu-item", "Watched");
-    assert_eq!(h.top_title().as_deref(), Some("Movies"), "the press didn't open the card");
+    assert_eq!(
+        h.top_title().as_deref(),
+        Some("Movies"),
+        "the press didn't open the card"
+    );
     assert!(h.has_role_label("menu-item", "Watched"), "the menu stays open");
 }
 

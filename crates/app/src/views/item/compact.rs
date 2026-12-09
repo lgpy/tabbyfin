@@ -571,6 +571,7 @@ pub(super) enum SheetEntry {
 /// More's bottom sheet: the item's actions in three groups (playing it, keeping track of it, the
 /// file), and a group of versions when it has more than one. Drawn while the sheet is open;
 /// a pick closes it.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn more_sheet(
     data: &ItemData,
     version: usize,

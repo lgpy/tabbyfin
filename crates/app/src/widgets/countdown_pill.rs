@@ -37,12 +37,8 @@ pub struct Colours {
 /// the top, clockwise), or no ring for `None`. The caller chains its press handler. `scale`
 /// is the text size factor, for the label's font and width.
 pub fn show(label: &str, icon: &str, fraction: Option<f32>, colours: Colours, scale: f32) -> El {
-    let width = PAD_LEFT
-        + pill::text_width(label, text_style::BASE * scale)
-        + GAP
-        + 2. * RING_RADIUS
-        + RING_WIDTH
-        + PAD_RIGHT;
+    let width =
+        PAD_LEFT + pill::text_width(label, text_style::BASE * scale) + GAP + 2. * RING_RADIUS + RING_WIDTH + PAD_RIGHT;
     row()
         .key("countdown-pill")
         .role("button")

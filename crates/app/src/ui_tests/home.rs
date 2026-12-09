@@ -49,10 +49,7 @@ fn home_opens_on_the_hero_and_has_no_my_media() {
         "the hero's main action; labels: {:?}",
         h.all_names()
     );
-    assert!(
-        !h.has_role_label("button", "Resume"),
-        "not the episode under way"
-    );
+    assert!(!h.has_role_label("button", "Resume"), "not the episode under way");
 }
 
 /// Details opens the hero's item.

@@ -52,10 +52,18 @@ fn a_shelf_per_kind_each_with_see_all() {
     let mut h = page(&server);
     h.wait_for_label("Films");
 
-    assert!(h.has_label_contains("2 films"), "the counts; labels: {:?}", h.all_names());
+    assert!(
+        h.has_label_contains("2 films"),
+        "the counts; labels: {:?}",
+        h.all_names()
+    );
     assert!(h.has_label("Shows"));
     assert!(!h.has_label("Episodes"), "no shelf for what's not favorited");
-    assert!(h.has_role_label("link", "See all favorite films"), "labels: {:?}", h.all_names());
+    assert!(
+        h.has_role_label("link", "See all favorite films"),
+        "labels: {:?}",
+        h.all_names()
+    );
     assert!(h.has_role_label("link", "See all favorite shows"));
     assert!(!h.has_label("See all favorite episodes"));
 

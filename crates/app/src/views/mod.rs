@@ -21,13 +21,12 @@ pub mod subtitle_search;
 pub mod subtitle_sync;
 pub mod value_filters;
 
-use rune::{Cx, El, Tx, col, text};
+use rune::{Cx, El, Tx};
 
 use crate::app::State;
 use crate::keys::{Action, Press, Scope};
-use crate::services::Services;
 use crate::nav::Route;
-use crate::theme::text as text_style;
+use crate::services::Services;
 
 /// The page for route. The shell applies the result (see shell.rs).
 pub fn open(route: Route, client: &jellyfin::Client, user_data: u64) -> Box<dyn Page> {
@@ -64,18 +63,6 @@ pub fn open(route: Route, client: &jellyfin::Client, user_data: u64) -> Box<dyn 
     }
 }
 
-/// A page shell for a screen whose real drawing hasn't been ported yet: its title, centred.
-pub fn placeholder(s: &State, cx: &mut Cx<State>, title: &str) -> El {
-    let t = s.tokens(cx);
-    let scale = s.text_scale(cx);
-    col()
-        .key("placeholder")
-        .w_full()
-        .h_full()
-        .center()
-        .child(text(title.to_owned()).font(text_style::style("lg", scale)).color(t.ink))
-}
-
 /// A browsing page's keys, its cursor, and what Enter opens. This is the old Browse trait
 /// renamed for the Rune model: handlers and polls take the whole app state, and reach the
 /// services and the nav requests through it.
@@ -99,13 +86,25 @@ pub trait Page {
 
     /// A key bound in Page::scope, after the top bar. Returns whether the page used it; the
     /// ones it didn't go on to the shell.
-    fn on_key(&mut self, _action: Action, _services: &mut Services, _nav: &mut Vec<crate::nav::NavRequest>, _tx: &mut Tx) -> bool {
+    fn on_key(
+        &mut self,
+        _action: Action,
+        _services: &mut Services,
+        _nav: &mut Vec<crate::nav::NavRequest>,
+        _tx: &mut Tx,
+    ) -> bool {
         false
     }
 
     /// Text typed while the page has the keyboard and no field owns it: the library's letter
     /// jump. Returns whether the page used it.
-    fn on_text(&mut self, _text: &str, _services: &mut Services, _nav: &mut Vec<crate::nav::NavRequest>, _tx: &mut Tx) -> bool {
+    fn on_text(
+        &mut self,
+        _text: &str,
+        _services: &mut Services,
+        _nav: &mut Vec<crate::nav::NavRequest>,
+        _tx: &mut Tx,
+    ) -> bool {
         false
     }
 
@@ -177,12 +176,7 @@ pub trait Page {
     }
 
     /// The page as a home page, for its element handlers (the same reason as
-    /// [`Page::as_library`]). Only [`home::HomePage`] overrides these.
-    fn as_home(&self) -> Option<&home::HomePage> {
-        None
-    }
-
-    /// [`Page::as_home`], mutably, for the same handlers.
+    /// [`Page::as_library`]). Only [`home::HomePage`] overrides these, mutably here.
     fn as_home_mut(&mut self) -> Option<&mut home::HomePage> {
         None
     }

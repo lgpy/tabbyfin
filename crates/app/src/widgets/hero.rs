@@ -73,10 +73,15 @@ const PHONE_WORDS_OVERLAP: f32 = 50.;
 pub const PHONE_NAME: f32 = 34.;
 /// A phone hero's bars: 10 x 5 each, 8 apart, the shown one 44 wide, each taking clicks
 /// over 24 points of height (the desktop's, in [`BAR_W`]).
+#[allow(dead_code)]
 pub const PHONE_BAR_H: f32 = 5.;
+#[allow(dead_code)]
 const PHONE_BAR_W: f32 = 10.;
+#[allow(dead_code)]
 const PHONE_BAR_SHOWN_W: f32 = 44.;
+#[allow(dead_code)]
 const PHONE_BAR_GAP: f32 = 8.;
+#[allow(dead_code)]
 const PHONE_BAR_HIT_H: f32 = 24.;
 const PHONE_LOGO_MAX_W: f32 = 260.;
 const PHONE_LOGO_H: f32 = 84.;
@@ -125,6 +130,9 @@ fn now_secs() -> f64 {
 pub const CROSSFADE_SECS: f64 = CROSSFADE;
 
 /// What a hero shows, from its item and the page it heads.
+/// A hero's overline link handler.
+pub(crate) type LinkFn = std::rc::Rc<dyn Fn(&mut State) + 'static>;
+
 pub struct Hero<'a> {
     item: &'a BaseItemDto,
     /// The item whose picture heads the hero where it isn't the hero's own: a collection
@@ -139,7 +147,7 @@ pub struct Hero<'a> {
     /// A line above the name (CONTINUE WATCHING, COLLECTION, MOVIES . 48 FILMS).
     overline: Option<String>,
     /// Whether the overline is a link (see [`Hero::overline_link`]).
-    overline_link: Option<std::rc::Rc<dyn Fn(&mut State) + 'static>>,
+    overline_link: Option<LinkFn>,
     /// The item's tagline, under the meta line, where it has one.
     tagline: bool,
     /// How many lines of the synopsis: 2 on Home, 3 on an item's page, none on a
@@ -548,7 +556,7 @@ impl<'a> Hero<'a> {
         }
         height += name_h + 10.;
         height += 14. * scale * 1.25 + 10.;
-        if self.tagline && self.item.taglines.first().is_some() {
+        if self.tagline && !self.item.taglines.is_empty() {
             height += 16. * scale * 1.25 + 8.;
         }
         let overview = self.item.overview.as_deref().unwrap_or_default();
@@ -1073,7 +1081,7 @@ pub fn meta_line(
     let mut started = false;
     let separator = |line: El, started: bool| {
         if started {
-            line.child(text(" . ").font(font.clone()).color(tokens.ink_muted))
+            line.child(text(" . ").font(font).color(tokens.ink_muted))
         } else {
             line
         }
@@ -1081,7 +1089,7 @@ pub fn meta_line(
     for part in &parts {
         line = separator(line, started);
         started = true;
-        line = line.child(text(part.clone()).font(font.clone()).color(tokens.ink_muted));
+        line = line.child(text(part.clone()).font(font).color(tokens.ink_muted));
     }
     if let Some(score) = item.community_rating {
         line = separator(line, started);
@@ -1093,12 +1101,12 @@ pub fn meta_line(
                     .font(text_style::icon_at(STAR, true))
                     .color(tokens.warning),
             )
-            .child(text(score).font(font.clone()).color(tokens.ink_muted));
+            .child(text(score).font(font).color(tokens.ink_muted));
     }
     if let Some(tail) = tail.filter(|tail| !tail.is_empty()) {
         line = separator(line, started);
         let _ = started;
-        line = line.child(text(tail.to_owned()).font(font.clone()).color(tokens.ink_muted));
+        line = line.child(text(tail.to_owned()).font(font).color(tokens.ink_muted));
     }
     line
 }

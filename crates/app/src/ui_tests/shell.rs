@@ -156,7 +156,11 @@ fn the_arrows_walk_the_bar_and_stop_at_its_ends() {
     // The bar's Search item opens the results page; Ctrl+F puts the keyboard in its box
     // (the bar-opened page's own field takes focus from there, as the shell routes it).
     h.press_mods(
-        Mods { ctrl: true, cmd: true, ..Mods::default() },
+        Mods {
+            ctrl: true,
+            cmd: true,
+            ..Mods::default()
+        },
         Key::Command('f'),
     );
     h.step_until("the search field focused", |h| h.has_focus());
@@ -218,10 +222,7 @@ fn the_account_menu_opens_downloads_and_settings() {
     open_account_menu_clicked(&mut h);
     h.click_role_label("menu-item", "Downloads");
     h.wait_for_label_contains("Nothing downloaded");
-    assert!(
-        !h.has_role_label("menu-item", "Sign out"),
-        "the menu closed"
-    );
+    assert!(!h.has_role_label("menu-item", "Sign out"), "the menu closed");
     h.click_label("Back");
     h.wait_for_role_label("button", "Details");
 
@@ -244,7 +245,10 @@ fn the_account_menu_opens_from_the_keyboard_and_lists_the_account() {
     // (The egui menu headed itself with the user's name and server; the Rune popup carries
     // only its rows, so the rows below are the menu's evidence. The account button itself
     // still says who is signed in and where.)
-    assert!(h.has_role_label("button", &account_label()), "the account button names the user and server");
+    assert!(
+        h.has_role_label("button", &account_label()),
+        "the account button names the user and server"
+    );
     let _ = (&auth.user.name, &info.server_name);
     for row in ["Downloads", "Settings", "Switch user", "Sign out"] {
         assert!(h.has_role_label("menu-item", row), "a {row} row");
@@ -279,7 +283,11 @@ fn ctrl_f_puts_the_keyboard_in_the_search_box_and_typing_searches() {
 
     // Primary (Ctrl off macOS, Cmd on it) as Rune reports the chord.
     h.press_mods(
-        Mods { ctrl: true, cmd: true, ..Mods::default() },
+        Mods {
+            ctrl: true,
+            cmd: true,
+            ..Mods::default()
+        },
         Key::Command('f'),
     );
     h.step_until("the search box focused", |h| h.has_focus());
@@ -317,8 +325,7 @@ fn the_bar_hides_on_scroll_down_and_returns_on_scroll_up() {
         h.down();
     }
     h.step_until("the bar hidden", |h| {
-        h.bounds_of("tab", "Home")
-            .is_some_and(|tab| tab[1] + tab[3] <= 0.)
+        h.bounds_of("tab", "Home").is_some_and(|tab| tab[1] + tab[3] <= 0.)
     });
 
     // Any scroll up brings it back.
@@ -326,8 +333,7 @@ fn the_bar_hides_on_scroll_down_and_returns_on_scroll_up() {
         h.up();
     }
     h.step_until("the bar back", |h| {
-        h.bounds_of("tab", "Home")
-            .is_some_and(|tab| tab[1] >= 0.)
+        h.bounds_of("tab", "Home").is_some_and(|tab| tab[1] >= 0.)
     });
 }
 

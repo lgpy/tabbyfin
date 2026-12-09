@@ -247,15 +247,8 @@ impl State {
 
     /// The save dialog's field, for its on_edit handler.
     pub(crate) fn player_save_queue_edit_mut(&mut self) -> &mut rune::TextEdit {
-        let player = self
-            .player_page_mut()
-            .expect("the save dialog is drawn by the player");
-        &mut player
-            .queue
-            .saving
-            .as_mut()
-            .expect("the save dialog is open")
-            .edit
+        let player = self.player_page_mut().expect("the save dialog is drawn by the player");
+        &mut player.queue.saving.as_mut().expect("the save dialog is open").edit
     }
 
     /// Starts the save dialog's request (its *Save* button, or Enter through the overlay key).
@@ -309,8 +302,15 @@ pub(super) fn panel_view(page: &PlayerPage, services: &Services, scale: f32) -> 
         )
         .child(el().grow(1.0));
     heading = heading.child(
-        toggle_button(repeat_icon, &repeat_tip, repeat_on, highlight == Some(Entry::Repeat), tokens, scale)
-            .on_press(|s: &mut State| s.player_queue_repeat()),
+        toggle_button(
+            repeat_icon,
+            &repeat_tip,
+            repeat_on,
+            highlight == Some(Entry::Repeat),
+            tokens,
+            scale,
+        )
+        .on_press(|s: &mut State| s.player_queue_repeat()),
     );
     let shuffle_tip = if shuffled {
         tr!("shell-queue-shuffle-on")
@@ -318,25 +318,28 @@ pub(super) fn panel_view(page: &PlayerPage, services: &Services, scale: f32) -> 
         tr!("shell-queue-shuffle-off")
     };
     heading = heading.child(
-        toggle_button(GLYPH_SHUFFLE, &shuffle_tip, shuffled, highlight == Some(Entry::Shuffle), tokens, scale)
-            .on_press(|s: &mut State| s.player_queue_shuffle()),
+        toggle_button(
+            GLYPH_SHUFFLE,
+            &shuffle_tip,
+            shuffled,
+            highlight == Some(Entry::Shuffle),
+            tokens,
+            scale,
+        )
+        .on_press(|s: &mut State| s.player_queue_shuffle()),
     );
     content = content.child(heading);
     if let Some(name) = &playing {
-        content = content.child(playing_row(tr!("shell-queue-playing", name = name.as_str()), tokens, scale));
+        content = content.child(playing_row(
+            tr!("shell-queue-playing", name = name.as_str()),
+            tokens,
+            scale,
+        ));
     }
     let last = queued.len().saturating_sub(1);
     for (at, name) in queued.iter().enumerate() {
         let highlighted = highlight == Some(Entry::Item(at));
-        content = content.child(queued_row(
-            at,
-            name,
-            at > 0,
-            at < last,
-            highlighted,
-            tokens,
-            scale,
-        ));
+        content = content.child(queued_row(at, name, at > 0, at < last, highlighted, tokens, scale));
     }
     if queued.is_empty() {
         content = content.child(
@@ -353,10 +356,8 @@ pub(super) fn panel_view(page: &PlayerPage, services: &Services, scale: f32) -> 
             hover: over_video::ROUND_HOVER,
         };
         let save_label = tr!("player-queue-save");
-        let save_w =
-            crate::widgets::pill::text_width(&save_label, text_style::BASE * scale) + 40.;
-        let mut save = prompt::quiet(&save_label, colours, scale)
-            .on_press(|s: &mut State| s.player_queue_save());
+        let save_w = crate::widgets::pill::text_width(&save_label, text_style::BASE * scale) + 40.;
+        let mut save = prompt::quiet(&save_label, colours, scale).on_press(|s: &mut State| s.player_queue_save());
         if highlight == Some(Entry::Save) {
             save = save.child(
                 focus::ring_el(save_w, prompt::HEIGHT, prompt::HEIGHT / 2., Place::Outside, tokens)
@@ -365,8 +366,7 @@ pub(super) fn panel_view(page: &PlayerPage, services: &Services, scale: f32) -> 
         }
         content = content.child(el().key("queue-save-wrap").pt(surface::GAP_ITEM).child(save));
     }
-    el()
-        .key("queue-list-scroll")
+    el().key("queue-list-scroll")
         .w_full()
         .max_h(QUEUE_MAX_H)
         .scroll(rune::ScrollSpec { stick_bottom: false })
@@ -383,11 +383,17 @@ fn toggle_button(icon: &str, tip: &str, on: bool, ringed: bool, tokens: &Tokens,
         .role("button")
         .label(tip.to_owned());
     if on {
-        button = button.fill(over_video::BRAND).child(round_button::glyph(icon, 20., over_video::BRAND_FOREGROUND, true));
+        button =
+            button
+                .fill(over_video::BRAND)
+                .child(round_button::glyph(icon, 20., over_video::BRAND_FOREGROUND, true));
     } else {
-        button = button
-            .hover(over_video::ROUND_HOVER)
-            .child(round_button::glyph(icon, 20., over_video::MUTED_FOREGROUND, true));
+        button = button.hover(over_video::ROUND_HOVER).child(round_button::glyph(
+            icon,
+            20.,
+            over_video::MUTED_FOREGROUND,
+            true,
+        ));
     }
     let _ = tokens;
     let _ = scale;
@@ -424,7 +430,15 @@ fn playing_row(name: String, tokens: &Tokens, scale: f32) -> El {
 }
 
 /// A queued entry: its number, name, and the move/remove buttons at its right end.
-fn queued_row(at: usize, name: &str, can_up: bool, can_down: bool, highlighted: bool, tokens: &Tokens, scale: f32) -> El {
+fn queued_row(
+    at: usize,
+    name: &str,
+    can_up: bool,
+    can_down: bool,
+    highlighted: bool,
+    tokens: &Tokens,
+    scale: f32,
+) -> El {
     let mut body = row()
         .key("queue-row-content")
         .w_full()
@@ -453,13 +467,17 @@ fn queued_row(at: usize, name: &str, can_up: bool, can_down: bool, highlighted: 
         }));
     }
     if can_down {
-        body = body.child(handle_button(GLYPH_DOWN, &tr!("widget-move-down"), move |s: &mut State| {
-            s.player_queue_move(at, 1)
-        }));
+        body = body.child(handle_button(
+            GLYPH_DOWN,
+            &tr!("widget-move-down"),
+            move |s: &mut State| s.player_queue_move(at, 1),
+        ));
     }
-    body = body.child(handle_button(GLYPH_REMOVE, &tr!("shell-queue-remove"), move |s: &mut State| {
-        s.player_queue_remove(at)
-    }));
+    body = body.child(handle_button(
+        GLYPH_REMOVE,
+        &tr!("shell-queue-remove"),
+        move |s: &mut State| s.player_queue_remove(at),
+    ));
     let mut row = el()
         .key("queue-row")
         .role("menuitem")
@@ -469,9 +487,9 @@ fn queued_row(at: usize, name: &str, can_up: bool, can_down: bool, highlighted: 
         .child(body)
         .on_press(move |s: &mut State| s.player_queue_jump(at));
     if highlighted {
-        row = row.fill(over_video::ROW_HOVER).child(
-            focus::ring_el(QUEUE_W, ROW_H, 10., Place::Inside, tokens).absolute(0., 0.),
-        );
+        row = row
+            .fill(over_video::ROW_HOVER)
+            .child(focus::ring_el(QUEUE_W, ROW_H, 10., Place::Inside, tokens).absolute(0., 0.));
     }
     row
 }
@@ -557,7 +575,10 @@ impl SaveQueue {
             self.busy = false;
             match result {
                 Ok(_) => {
-                    services.toast(crate::toasts::Toast::success(tr!("dialog-created", name = name.as_str())));
+                    services.toast(crate::toasts::Toast::success(tr!(
+                        "dialog-created",
+                        name = name.as_str()
+                    )));
                     // Playlist pages and libraries show the new one.
                     services.user_data += 1;
                     return false;

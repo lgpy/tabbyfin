@@ -19,8 +19,7 @@ pub fn glow(radius: f32, tokens: &Tokens) -> El {
         let falloff = (1. - at * at).powi(3);
         stops.push((at, tokens.glow.alpha(tokens.glow.a * falloff)));
     }
-    el()
-        .key("glow")
+    el().key("glow")
         .size(w, h)
         // Centre and radius are fractions of the element (see GradientGeometry::Radial).
         .radial_gradient([0.5, 0.5], (0.5, 0.5), stops.as_slice())

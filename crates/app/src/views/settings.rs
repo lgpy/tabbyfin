@@ -61,16 +61,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use jellyfin::models::{
-    BaseItemDto, CollectionType, Culture, InstalledPlugin, SubtitleMode, UserConfiguration,
-    UserConfigurationChanges,
+    BaseItemDto, CollectionType, Culture, InstalledPlugin, SubtitleMode, UserConfiguration, UserConfigurationChanges,
 };
 use jellyfin::{Error, LapseAccess};
 use rune::{Cx, El, Live, ScrollSpec, TextEdit, Tx, col, el, row, text};
 
 use crate::app::State;
 use crate::config::{
-    self, AndroidPlayer, Config, SkipAction, SkipActions, SubtitleColor, SubtitleStyle,
-    ThemePreference,
+    self, AndroidPlayer, Config, SkipAction, SkipActions, SubtitleColor, SubtitleStyle, ThemePreference,
 };
 use crate::i18n::{self, tr};
 use crate::layout::{self, PageScroll};
@@ -246,6 +244,9 @@ pub(crate) enum Section {
     Languages,
     Home,
 }
+
+/// A settings row's edit handler: applies a picked or typed value to the config.
+pub(crate) type OnEdit<T> = std::sync::Arc<dyn Fn(&mut State, Edit<T>) + Send + Sync>;
 
 impl Section {
     /// In the menu's order: the device's, the server's integrations, then the account. Not all
@@ -1109,7 +1110,7 @@ impl Search {
 
 /// A change from a device setting's control: a value picked, or back to the default.
 #[derive(Clone, Debug, PartialEq)]
-enum Edit<T> {
+pub(crate) enum Edit<T> {
     Set(T),
     Default,
 }
@@ -1831,20 +1832,23 @@ impl ServerSettings {
         let mut changed = false;
         // Not while a save is out or waiting: the server's answer would be from before it, and
         // would show the old values over the new ones.
-        if self.config.is_none() && self.load.is_none() && !self.failed && !services.config_saves.busy() {
-            if let Some(wake) = wake {
-                let client = services.session.client.clone();
-                self.load = Some(Task::spawn(wake, async move {
-                    Ok(client.current_user().await?.configuration.unwrap_or_default())
-                }));
-            }
+        if self.config.is_none()
+            && self.load.is_none()
+            && !self.failed
+            && !services.config_saves.busy()
+            && let Some(wake) = wake
+        {
+            let client = services.session.client.clone();
+            self.load = Some(Task::spawn(wake, async move {
+                Ok(client.current_user().await?.configuration.unwrap_or_default())
+            }));
         }
-        if !self.cultures_asked {
-            if let Some(wake) = wake {
-                self.cultures_asked = true;
-                let client = services.session.client.clone();
-                self.cultures = Some(Task::spawn(wake, async move { client.cultures().await }));
-            }
+        if !self.cultures_asked
+            && let Some(wake) = wake
+        {
+            self.cultures_asked = true;
+            let client = services.session.client.clone();
+            self.cultures = Some(Task::spawn(wake, async move { client.cultures().await }));
         }
 
         if let Some(loaded) = self.load.as_mut().and_then(Task::poll) {
@@ -1917,10 +1921,10 @@ fn with_settings<F>(st: &mut State, f: F)
 where
     F: FnOnce(&mut SettingsPage, &mut Services, &mut Vec<NavRequest>),
 {
-    if let Some((page, services, nav)) = st.top_page_mut() {
-        if let Some(page) = page.as_settings_mut() {
-            f(page, services, nav);
-        }
+    if let Some((page, services, nav)) = st.top_page_mut()
+        && let Some(page) = page.as_settings_mut()
+    {
+        f(page, services, nav);
     }
 }
 
@@ -1985,15 +1989,12 @@ struct RowCtx<'a> {
 /// egui version's tooltip: reset-to-default with the default's name). It sits left of the
 /// control, as it drew there; Rune's Tab order is the element order, so it tabs before the
 /// control rather than after it.
-fn reset_button(
-    tokens: &Tokens,
-    scale: f32,
-    default_label: &str,
-    on_press: impl Fn(&mut State) + 'static,
-) -> El {
+fn reset_button(tokens: &Tokens, scale: f32, default_label: &str, on_press: impl Fn(&mut State) + 'static) -> El {
     let name = tr!("settings-reset-default-tooltip", default = default_label);
-    round_button::icon_button(ICON_UNDO, &name, RESET_W, RESET_ICON, None, false, true, None, tokens, scale)
-        .on_press(on_press)
+    round_button::icon_button(
+        ICON_UNDO, &name, RESET_W, RESET_ICON, None, false, true, None, tokens, scale,
+    )
+    .on_press(on_press)
 }
 
 impl SettingsPage {
@@ -2002,6 +2003,7 @@ impl SettingsPage {
     /// under it. `control_w` is the control's width, for keeping the text clear of it: beside
     /// the words where they fit, under them where they don't (a narrow tablet column, a wide
     /// control on a phone). `key` names the row in the page (`settings-row-<key>`).
+    #[allow(clippy::too_many_arguments)]
     fn row_shell(
         &self,
         ctx: RowCtx,
@@ -2087,7 +2089,7 @@ impl SettingsPage {
         current: bool,
         default: Option<bool>,
         key: &str,
-        on_edit: Arc<dyn Fn(&mut State, Edit<bool>) + Send + Sync>,
+        on_edit: OnEdit<bool>,
     ) -> Option<El> {
         if !ctx.search.shows(&meta) {
             return None;
@@ -2124,7 +2126,7 @@ impl SettingsPage {
         labels: Vec<String>,
         current: T,
         default: Option<T>,
-        on_edit: Arc<dyn Fn(&mut State, Edit<T>) + Send + Sync>,
+        on_edit: OnEdit<T>,
     ) -> Option<El> {
         if !ctx.search.shows(&meta) {
             return None;
@@ -2186,21 +2188,14 @@ impl SettingsPage {
         } else {
             INFO_W
         };
-        let control = el()
-            .key("row-info")
-            .w(w)
-            .child(
-                row()
-                    .key("row-info-row")
-                    .w_full()
-                    .justify_end()
-                    .child(
-                        text(value.to_owned())
-                            .font(text_style::style("sm", ctx.scale))
-                            .color(ctx.tokens.ink_muted)
-                            .truncate(),
-                    ),
-            );
+        let control = el().key("row-info").w(w).child(
+            row().key("row-info-row").w_full().justify_end().child(
+                text(value.to_owned())
+                    .font(text_style::style("sm", ctx.scale))
+                    .color(ctx.tokens.ink_muted)
+                    .truncate(),
+            ),
+        );
         Some(self.row_shell(ctx, &meta, key, None, None, Some(control), w))
     }
 
@@ -2217,12 +2212,11 @@ impl SettingsPage {
             .py(ROW_PAD + 2.)
             .child(label::muted(meta.description.clone(), ctx.tokens, ctx.scale));
         if let Some(section) = link {
-            body = body.child(
-                button::link(&section.title(), "sm", ctx.tokens, ctx.scale)
-                    .on_press(move |st: &mut State| {
-                        with_settings(st, |page, _services, nav| page.open_section(section, nav));
-                    }),
-            );
+            body = body.child(button::link(&section.title(), "sm", ctx.tokens, ctx.scale).on_press(
+                move |st: &mut State| {
+                    with_settings(st, |page, _services, nav| page.open_section(section, nav));
+                },
+            ));
         }
         Some(
             col()
@@ -2283,35 +2277,21 @@ impl SettingsPage {
     /// mistaken for each other, and, on the first section of each group, the one thing the pill
     /// can't say ([`kept_line`], with how saving to the server is going, for the server's). Its
     /// drawn top is noted for the menu's follow (see [`SettingsPage::note_section_top`]).
-    fn heading_el(
-        &self,
-        tokens: &Tokens,
-        scale: f32,
-        section: Section,
-        explain: bool,
-        saving: bool,
-    ) -> El {
+    fn heading_el(&self, tokens: &Tokens, scale: f32, section: Section, explain: bool, saving: bool) -> El {
         let store = section.store();
-        let mut words = col()
-            .key("heading-words")
-            .grow(1.0)
-            .shrink()
-            .gap(SPACE.xxs)
-            .child(
-                row()
-                    .key("heading-title")
-                    .gap(12.)
-                    .center_y()
-                    .child(
-                        text(section.title())
-                            .font(text_style::style("2xl", scale))
-                            .color(tokens.ink),
-                    )
-                    .child(pill::icon_tag(store.glyph(), &store.title(), tokens, scale)),
-            );
-        if explain
-            && let Some(line) = kept_line(store)
-        {
+        let mut words = col().key("heading-words").grow(1.0).shrink().gap(SPACE.xxs).child(
+            row()
+                .key("heading-title")
+                .gap(12.)
+                .center_y()
+                .child(
+                    text(section.title())
+                        .font(text_style::style("2xl", scale))
+                        .color(tokens.ink),
+                )
+                .child(pill::icon_tag(store.glyph(), &store.title(), tokens, scale)),
+        );
+        if explain && let Some(line) = kept_line(store) {
             words = words.child(label::muted(line, tokens, scale));
         }
         if store == Store::Server
@@ -2324,8 +2304,7 @@ impl SettingsPage {
             .w_full()
             .gap(12.)
             .child(
-                el()
-                    .key("heading-disc")
+                el().key("heading-disc")
                     .w(DISC)
                     .h(DISC)
                     .radius(DISC / 2.)
@@ -2349,17 +2328,13 @@ impl SettingsPage {
         let rows = if search.active() { Some(all_rows()) } else { None };
         let found: Vec<Section> = Section::shown_all()
             .filter(|&section| self.only.is_none_or(|only| only == section))
-            .filter(|&section| {
-                rows.as_deref()
-                    .is_none_or(|rows| search.matches(section, rows) > 0)
-            })
+            .filter(|&section| rows.as_deref().is_none_or(|rows| search.matches(section, rows) > 0))
             .collect();
         let mut column = col().key("settings-sections").w_full().gap(0.);
         if found.is_empty() {
             let message = tr!("settings-no-match", query = self.search_edit.text.trim());
             return column.child(
-                el()
-                    .key("settings-no-match")
+                el().key("settings-no-match")
                     .py(ROW_PAD)
                     .child(label::muted(message, ctx.tokens, ctx.scale)),
             );
@@ -2367,20 +2342,16 @@ impl SettingsPage {
         let mut store = None;
         for (index, section) in found.into_iter().enumerate() {
             if index > 0 {
-                column = column.child(
-                    el()
-                        .key(format!("settings-section-gap-{index}"))
-                        .h(SPOT_SECTION_GAP),
-                );
+                column = column.child(el().key(format!("settings-section-gap-{index}")).h(SPOT_SECTION_GAP));
             }
             let first_of_store = store != Some(section.store());
             store = Some(section.store());
             column = column.child(self.heading_el(ctx.tokens, ctx.scale, section, first_of_store, saving));
-            column = column.child(
-                el()
-                    .key(format!("settings-heading-gap-{index}"))
-                    .h(if ctx.compact { PHONE_HEADING_GAP } else { SPOT_HEADING_GAP }),
-            );
+            column = column.child(el().key(format!("settings-heading-gap-{index}")).h(if ctx.compact {
+                PHONE_HEADING_GAP
+            } else {
+                SPOT_HEADING_GAP
+            }));
             column = column.child(self.section_rows(s, ctx, section));
         }
         column
@@ -2394,7 +2365,10 @@ impl SettingsPage {
         let mut column = col()
             .key(format!(
                 "settings-rows-{}",
-                Section::ALL.iter().position(|candidate| *candidate == section).unwrap_or(0)
+                Section::ALL
+                    .iter()
+                    .position(|candidate| *candidate == section)
+                    .unwrap_or(0)
             ))
             .w_full()
             .gap(0.);
@@ -2410,8 +2384,7 @@ impl SettingsPage {
         let offset = self.scroll_offset.clone();
         let max = self.scroll_max.clone();
         let viewport = self.scroll_viewport.clone();
-        el()
-            .key("settings-scroll")
+        el().key("settings-scroll")
             .w_full()
             .grow(1.)
             .scroll(ScrollSpec { stick_bottom: false })
@@ -2436,7 +2409,11 @@ impl SettingsPage {
         let tokens = s.tokens(cx);
         let scale = s.text_scale(cx);
         let (win_w, _) = cx.window_size();
-        let gap = if win_w > 24. + MENU_W + 60. + 280. + 40. { 60. } else { 24. };
+        let gap = if win_w > 24. + MENU_W + 60. + 280. + 40. {
+            60.
+        } else {
+            24.
+        };
         let col_w = (win_w - 24. - MENU_W - gap - 40.).clamp(240., COLUMN_MAX_W);
         let search = self.search();
         let ctx = RowCtx {
@@ -2487,8 +2464,7 @@ impl SettingsPage {
             .h_full()
             .pt(96.)
             .child(
-                el()
-                    .key("settings-search-box")
+                el().key("settings-search-box")
                     .w_full()
                     .h(42.)
                     .child(self.search_field_el(&tokens, scale, &hint)),
@@ -2544,7 +2520,10 @@ impl SettingsPage {
         let mut entry = el()
             .key(format!(
                 "settings-menu-entry-{}",
-                Section::ALL.iter().position(|candidate| *candidate == section).unwrap_or(0)
+                Section::ALL
+                    .iter()
+                    .position(|candidate| *candidate == section)
+                    .unwrap_or(0)
             ))
             .w_full()
             .h(MENU_ROW_H)
@@ -2588,8 +2567,7 @@ impl SettingsPage {
         entry = entry.child(inner);
         if selected {
             entry = entry.child(
-                el()
-                    .key("menu-entry-bar")
+                el().key("menu-entry-bar")
                     .w(3.)
                     .h(20.)
                     .fill(tokens.brand)
@@ -2627,8 +2605,7 @@ impl SettingsPage {
                 .child(label::page_title(self.title(), &tokens))
                 .child(el().key("settings-phone-title-gap").h(16.))
                 .child(
-                    el()
-                        .key("settings-search-box")
+                    el().key("settings-search-box")
                         .w_full()
                         .h(44.)
                         .child(self.search_field_el(&tokens, scale, &hint)),
@@ -2653,8 +2630,7 @@ impl SettingsPage {
                     .child(label::page_title(self.title(), &tokens))
                     .child(el().key("settings-phone-title-gap").h(16.))
                     .child(
-                        el()
-                            .key("settings-search-box")
+                        el().key("settings-search-box")
                             .w_full()
                             .h(44.)
                             .child(self.search_field_el(&tokens, scale, &hint)),
@@ -2681,7 +2657,10 @@ impl SettingsPage {
         let entry = row()
             .key(format!(
                 "settings-phone-entry-{}",
-                Section::ALL.iter().position(|candidate| *candidate == section).unwrap_or(0)
+                Section::ALL
+                    .iter()
+                    .position(|candidate| *candidate == section)
+                    .unwrap_or(0)
             ))
             .w_full()
             .min_h(48.)
@@ -2710,24 +2689,24 @@ impl SettingsPage {
             col()
                 .key(format!(
                     "settings-phone-entry-wrap-{}",
-                    Section::ALL.iter().position(|candidate| *candidate == section).unwrap_or(0)
+                    Section::ALL
+                        .iter()
+                        .position(|candidate| *candidate == section)
+                        .unwrap_or(0)
                 ))
                 .w_full()
                 .child(entry)
-                .child(
-                    el()
-                        .key("phone-entry-rule")
-                        .w_full()
-                        .h(1.)
-                        .fill(tokens.surface_border),
-                )
+                .child(el().key("phone-entry-rule").w_full().h(1.).fill(tokens.surface_border))
         }
     }
 }
 
 /// A section heading's key in the column, for a menu click's scroll.
 fn heading_key(section: Section) -> String {
-    let index = Section::ALL.iter().position(|candidate| *candidate == section).unwrap_or(0);
+    let index = Section::ALL
+        .iter()
+        .position(|candidate| *candidate == section)
+        .unwrap_or(0);
     format!("settings-heading-{index}")
 }
 
@@ -2827,11 +2806,7 @@ impl Page for SettingsPage {
     }
 
     fn page_scroll(&self) -> Option<PageScroll> {
-        let current = PageScroll::note(
-            self.prev_scroll.get(),
-            self.scroll_offset.get(),
-            self.scroll_max.get(),
-        );
+        let current = PageScroll::note(self.prev_scroll.get(), self.scroll_offset.get(), self.scroll_max.get());
         self.prev_scroll.set(current);
         Some(current)
     }
@@ -2856,12 +2831,11 @@ impl SettingsPage {
         key: &str,
         set: fn(&mut Config, Option<bool>),
     ) -> Option<El> {
-        let on_edit: Arc<dyn Fn(&mut State, Edit<bool>) + Send + Sync> =
-            Arc::new(move |st: &mut State, edit: Edit<bool>| {
-                with_settings(st, |page, _services, _nav| {
-                    page.save(|config| set(config, edit.or_unset()));
-                });
+        let on_edit: OnEdit<bool> = Arc::new(move |st: &mut State, edit: Edit<bool>| {
+            with_settings(st, |page, _services, _nav| {
+                page.save(|config| set(config, edit.or_unset()));
             });
+        });
         self.toggle_row(ctx, meta, current, Some(default), key, on_edit)
     }
 
@@ -2875,12 +2849,11 @@ impl SettingsPage {
         key: &str,
         set: fn(&mut Config, Option<bool>),
     ) -> Option<El> {
-        let on_edit: Arc<dyn Fn(&mut State, Edit<bool>) + Send + Sync> =
-            Arc::new(move |st: &mut State, edit: Edit<bool>| {
-                with_settings(st, |page, services, _nav| {
-                    page.save_appearance(services, |config| set(config, edit.or_unset()));
-                });
+        let on_edit: OnEdit<bool> = Arc::new(move |st: &mut State, edit: Edit<bool>| {
+            with_settings(st, |page, services, _nav| {
+                page.save_appearance(services, |config| set(config, edit.or_unset()));
             });
+        });
         self.toggle_row(ctx, meta, current, Some(default), key, on_edit)
     }
 
@@ -2909,13 +2882,12 @@ impl SettingsPage {
             let choices = themes();
             let values: Vec<ThemePreference> = choices.iter().map(|(value, _)| *value).collect();
             let labels: Vec<String> = choices.iter().map(|(_, label)| label.clone()).collect();
-            let on_edit: Arc<dyn Fn(&mut State, Edit<ThemePreference>) + Send + Sync> =
-                Arc::new(|st: &mut State, edit: Edit<ThemePreference>| {
-                    let value = edit.or_unset().unwrap_or_default();
-                    with_settings(st, |page, services, _nav| {
-                        page.save_appearance(services, |config| config.theme = value);
-                    });
+            let on_edit: OnEdit<ThemePreference> = Arc::new(|st: &mut State, edit: Edit<ThemePreference>| {
+                let value = edit.or_unset().unwrap_or_default();
+                with_settings(st, |page, services, _nav| {
+                    page.save_appearance(services, |config| config.theme = value);
                 });
+            });
             if let Some(row) = self.picker_row(
                 ctx,
                 theme_row(),
@@ -2938,13 +2910,12 @@ impl SettingsPage {
                 values.push(Some(percent));
                 labels.push(format!("{percent}%"));
             }
-            let on_edit: Arc<dyn Fn(&mut State, Edit<Option<u16>>) + Send + Sync> =
-                Arc::new(|st: &mut State, edit: Edit<Option<u16>>| {
-                    let value = edit.or_unset().flatten();
-                    with_settings(st, |page, services, _nav| {
-                        page.save_appearance(services, |config| config.text_size = value);
-                    });
+            let on_edit: OnEdit<Option<u16>> = Arc::new(|st: &mut State, edit: Edit<Option<u16>>| {
+                let value = edit.or_unset().flatten();
+                with_settings(st, |page, services, _nav| {
+                    page.save_appearance(services, |config| config.text_size = value);
                 });
+            });
             if let Some(row) = self.picker_row(
                 ctx,
                 text_size_row(),
@@ -2969,14 +2940,13 @@ impl SettingsPage {
             rows.push(row);
         }
         {
-            let on_edit: Arc<dyn Fn(&mut State, Edit<bool>) + Send + Sync> =
-                Arc::new(|st: &mut State, edit: Edit<bool>| {
-                    let hide = edit.or_unset();
-                    with_settings(st, |page, services, _nav| {
-                        page.save(|config| config.hide_spoilers = hide);
-                        services.spoiler_protection = hide.unwrap_or(false);
-                    });
+            let on_edit: OnEdit<bool> = Arc::new(|st: &mut State, edit: Edit<bool>| {
+                let hide = edit.or_unset();
+                with_settings(st, |page, services, _nav| {
+                    page.save(|config| config.hide_spoilers = hide);
+                    services.spoiler_protection = hide.unwrap_or(false);
                 });
+            });
             if let Some(row) = self.toggle_row(
                 ctx,
                 spoilers_row(),
@@ -2997,7 +2967,7 @@ impl SettingsPage {
                 values.push(Some(language));
                 labels.push(language.name().to_owned());
             }
-            let on_edit: Arc<dyn Fn(&mut State, Edit<Option<i18n::Language>>) + Send + Sync> =
+            let on_edit: OnEdit<Option<i18n::Language>> =
                 Arc::new(|st: &mut State, edit: Edit<Option<i18n::Language>>| {
                     let value = edit.or_unset().flatten();
                     with_settings(st, |page, services, _nav| {
@@ -3040,14 +3010,13 @@ impl SettingsPage {
                 .seek_step
                 .filter(|step| SEEK_STEPS.contains(step))
                 .unwrap_or(DEFAULT_SEEK_STEP);
-            let on_edit: Arc<dyn Fn(&mut State, Edit<u32>) + Send + Sync> =
-                Arc::new(|st: &mut State, edit: Edit<u32>| {
-                    let seconds = edit.or_unset().filter(|&step| step != DEFAULT_SEEK_STEP);
-                    with_settings(st, |page, services, _nav| {
-                        page.save(|config| config.seek_step = seconds);
-                        services.playback.set_seek_step(seconds);
-                    });
+            let on_edit: OnEdit<u32> = Arc::new(|st: &mut State, edit: Edit<u32>| {
+                let seconds = edit.or_unset().filter(|&step| step != DEFAULT_SEEK_STEP);
+                with_settings(st, |page, services, _nav| {
+                    page.save(|config| config.seek_step = seconds);
+                    services.playback.set_seek_step(seconds);
                 });
+            });
             if let Some(row) = self.picker_row(
                 ctx,
                 seek_step_row(),
@@ -3064,14 +3033,13 @@ impl SettingsPage {
         {
             let values: Vec<f64> = Adjustments::SPEEDS.to_vec();
             let labels: Vec<String> = Adjustments::SPEEDS.iter().map(|&speed| speed_text(speed)).collect();
-            let on_edit: Arc<dyn Fn(&mut State, Edit<f64>) + Send + Sync> =
-                Arc::new(|st: &mut State, edit: Edit<f64>| {
-                    let speed = edit.or_unset().filter(|&speed| speed != 1.);
-                    with_settings(st, |page, services, _nav| {
-                        page.save(|config| config.default_speed = speed);
-                        services.playback.set_default_speed(speed.unwrap_or(1.));
-                    });
+            let on_edit: OnEdit<f64> = Arc::new(|st: &mut State, edit: Edit<f64>| {
+                let speed = edit.or_unset().filter(|&speed| speed != 1.);
+                with_settings(st, |page, services, _nav| {
+                    page.save(|config| config.default_speed = speed);
+                    services.playback.set_default_speed(speed.unwrap_or(1.));
                 });
+            });
             if let Some(row) = self.picker_row(
                 ctx,
                 default_speed_row(),
@@ -3097,20 +3065,19 @@ impl SettingsPage {
                     format!("{mbps} Mbit/s")
                 });
             }
-            let on_edit: Arc<dyn Fn(&mut State, Edit<i32>) + Send + Sync> =
-                Arc::new(|st: &mut State, edit: Edit<i32>| {
-                    with_settings(st, |page, _services, _nav| match edit {
-                        Edit::Set(mbps) => {
-                            page.save(|config| apply_bitrate(config, mbps));
-                        }
-                        Edit::Default => {
-                            page.save(|config| {
-                                config.automatic_bitrate = None;
-                                config.max_streaming_bitrate = None;
-                            });
-                        }
-                    });
+            let on_edit: OnEdit<i32> = Arc::new(|st: &mut State, edit: Edit<i32>| {
+                with_settings(st, |page, _services, _nav| match edit {
+                    Edit::Set(mbps) => {
+                        page.save(|config| apply_bitrate(config, mbps));
+                    }
+                    Edit::Default => {
+                        page.save(|config| {
+                            config.automatic_bitrate = None;
+                            config.max_streaming_bitrate = None;
+                        });
+                    }
                 });
+            });
             if let Some(row) = self.picker_row(
                 ctx,
                 bitrate_row(),
@@ -3138,18 +3105,17 @@ impl SettingsPage {
                 })
                 .collect();
             let current = self.config.cast_max_bitrate.map_or(0, |bps| (bps / 1_000_000) as i32);
-            let on_edit: Arc<dyn Fn(&mut State, Edit<i32>) + Send + Sync> =
-                Arc::new(|st: &mut State, edit: Edit<i32>| {
-                    let bitrate = match edit {
-                        Edit::Set(mbps) if mbps > 0 => Some(mbps as u64 * 1_000_000),
-                        Edit::Set(_) | Edit::Default => None,
-                    };
-                    with_settings(st, |page, services, _nav| {
-                        if page.save(|config| config.cast_max_bitrate = bitrate) {
-                            services.cast.set_max_bitrate(bitrate);
-                        }
-                    });
+            let on_edit: OnEdit<i32> = Arc::new(|st: &mut State, edit: Edit<i32>| {
+                let bitrate = match edit {
+                    Edit::Set(mbps) if mbps > 0 => Some(mbps as u64 * 1_000_000),
+                    Edit::Set(_) | Edit::Default => None,
+                };
+                with_settings(st, |page, services, _nav| {
+                    if page.save(|config| config.cast_max_bitrate = bitrate) {
+                        services.cast.set_max_bitrate(bitrate);
+                    }
                 });
+            });
             if let Some(row) = self.picker_row(
                 ctx,
                 cast_bitrate_row(),
@@ -3177,13 +3143,12 @@ impl SettingsPage {
         if cfg!(target_os = "android") {
             let values: Vec<AndroidPlayer> = PLAYERS.iter().map(|(value, _)| *value).collect();
             let labels: Vec<String> = PLAYERS.iter().map(|(_, label)| (*label).to_owned()).collect();
-            let on_edit: Arc<dyn Fn(&mut State, Edit<AndroidPlayer>) + Send + Sync> =
-                Arc::new(|st: &mut State, edit: Edit<AndroidPlayer>| {
-                    let value = edit.or_unset();
-                    with_settings(st, |page, _services, _nav| {
-                        page.save(|config| config.android_player = value);
-                    });
+            let on_edit: OnEdit<AndroidPlayer> = Arc::new(|st: &mut State, edit: Edit<AndroidPlayer>| {
+                let value = edit.or_unset();
+                with_settings(st, |page, _services, _nav| {
+                    page.save(|config| config.android_player = value);
                 });
+            });
             if let Some(row) = self.picker_row(
                 ctx,
                 player_row(),
@@ -3223,13 +3188,12 @@ impl SettingsPage {
                 values.push(Some(name.to_owned()));
                 labels.push(name.to_owned());
             }
-            let on_edit: Arc<dyn Fn(&mut State, Edit<Option<String>>) + Send + Sync> =
-                Arc::new(|st: &mut State, edit: Edit<Option<String>>| {
-                    let device = edit.or_unset().flatten();
-                    with_settings(st, |page, _services, _nav| {
-                        page.save(|config| config.audio_device = device);
-                    });
+            let on_edit: OnEdit<Option<String>> = Arc::new(|st: &mut State, edit: Edit<Option<String>>| {
+                let device = edit.or_unset().flatten();
+                with_settings(st, |page, _services, _nav| {
+                    page.save(|config| config.audio_device = device);
                 });
+            });
             if let Some(row) = self.picker_row(
                 ctx,
                 audio_device_row(),
@@ -3256,13 +3220,12 @@ impl SettingsPage {
                 "5.1".to_owned(),
                 "7.1".to_owned(),
             ];
-            let on_edit: Arc<dyn Fn(&mut State, Edit<player::Channels>) + Send + Sync> =
-                Arc::new(|st: &mut State, edit: Edit<player::Channels>| {
-                    let value = edit.or_unset();
-                    with_settings(st, |page, _services, _nav| {
-                        page.save(|config| config.audio_channels = value);
-                    });
+            let on_edit: OnEdit<player::Channels> = Arc::new(|st: &mut State, edit: Edit<player::Channels>| {
+                let value = edit.or_unset();
+                with_settings(st, |page, _services, _nav| {
+                    page.save(|config| config.audio_channels = value);
                 });
+            });
             if let Some(row) = self.picker_row(
                 ctx,
                 audio_channels_row(),
@@ -3281,43 +3244,50 @@ impl SettingsPage {
                 passthrough_ac3_row(),
                 self.config.passthrough_ac3.unwrap_or(false),
                 "passthrough_ac3",
-                (|config: &mut Config, value: Option<bool>| config.passthrough_ac3 = value) as fn(&mut Config, Option<bool>),
+                (|config: &mut Config, value: Option<bool>| config.passthrough_ac3 = value)
+                    as fn(&mut Config, Option<bool>),
             ),
             (
                 passthrough_eac3_row(),
                 self.config.passthrough_eac3.unwrap_or(false),
                 "passthrough_eac3",
-                (|config: &mut Config, value: Option<bool>| config.passthrough_eac3 = value) as fn(&mut Config, Option<bool>),
+                (|config: &mut Config, value: Option<bool>| config.passthrough_eac3 = value)
+                    as fn(&mut Config, Option<bool>),
             ),
             (
                 passthrough_dts_row(),
                 self.config.passthrough_dts.unwrap_or(false),
                 "passthrough_dts",
-                (|config: &mut Config, value: Option<bool>| config.passthrough_dts = value) as fn(&mut Config, Option<bool>),
+                (|config: &mut Config, value: Option<bool>| config.passthrough_dts = value)
+                    as fn(&mut Config, Option<bool>),
             ),
             (
                 passthrough_dts_hd_row(),
                 self.config.passthrough_dts_hd.unwrap_or(false),
                 "passthrough_dts_hd",
-                (|config: &mut Config, value: Option<bool>| config.passthrough_dts_hd = value) as fn(&mut Config, Option<bool>),
+                (|config: &mut Config, value: Option<bool>| config.passthrough_dts_hd = value)
+                    as fn(&mut Config, Option<bool>),
             ),
             (
                 passthrough_truehd_row(),
                 self.config.passthrough_truehd.unwrap_or(false),
                 "passthrough_truehd",
-                (|config: &mut Config, value: Option<bool>| config.passthrough_truehd = value) as fn(&mut Config, Option<bool>),
+                (|config: &mut Config, value: Option<bool>| config.passthrough_truehd = value)
+                    as fn(&mut Config, Option<bool>),
             ),
             (
                 audio_exclusive_row(),
                 self.config.audio_exclusive.unwrap_or(false),
                 "audio_exclusive",
-                (|config: &mut Config, value: Option<bool>| config.audio_exclusive = value) as fn(&mut Config, Option<bool>),
+                (|config: &mut Config, value: Option<bool>| config.audio_exclusive = value)
+                    as fn(&mut Config, Option<bool>),
             ),
             (
                 volume_boost_row(),
                 self.config.volume_boost.unwrap_or(false),
                 "volume_boost",
-                (|config: &mut Config, value: Option<bool>| config.volume_boost = value) as fn(&mut Config, Option<bool>),
+                (|config: &mut Config, value: Option<bool>| config.volume_boost = value)
+                    as fn(&mut Config, Option<bool>),
             ),
         ] {
             if let Some(row) = self.config_toggle(ctx, meta, current, false, key, set) {
@@ -3336,13 +3306,12 @@ impl SettingsPage {
             let choices = subtitle_colors();
             let values: Vec<SubtitleColor> = choices.iter().map(|(value, _)| *value).collect();
             let labels: Vec<String> = choices.iter().map(|(_, label)| label.clone()).collect();
-            let on_edit: Arc<dyn Fn(&mut State, Edit<SubtitleColor>) + Send + Sync> =
-                Arc::new(|st: &mut State, edit: Edit<SubtitleColor>| {
-                    let value = edit.or_unset();
-                    with_settings(st, |page, _services, _nav| {
-                        page.save(|config| config.subtitle_color = value);
-                    });
+            let on_edit: OnEdit<SubtitleColor> = Arc::new(|st: &mut State, edit: Edit<SubtitleColor>| {
+                let value = edit.or_unset();
+                with_settings(st, |page, _services, _nav| {
+                    page.save(|config| config.subtitle_color = value);
                 });
+            });
             if let Some(row) = self.picker_row(
                 ctx,
                 subtitle_color_row(),
@@ -3360,13 +3329,12 @@ impl SettingsPage {
             let choices = subtitle_styles();
             let values: Vec<SubtitleStyle> = choices.iter().map(|(value, _)| *value).collect();
             let labels: Vec<String> = choices.iter().map(|(_, label)| label.clone()).collect();
-            let on_edit: Arc<dyn Fn(&mut State, Edit<SubtitleStyle>) + Send + Sync> =
-                Arc::new(|st: &mut State, edit: Edit<SubtitleStyle>| {
-                    let value = edit.or_unset();
-                    with_settings(st, |page, _services, _nav| {
-                        page.save(|config| config.subtitle_style = value);
-                    });
+            let on_edit: OnEdit<SubtitleStyle> = Arc::new(|st: &mut State, edit: Edit<SubtitleStyle>| {
+                let value = edit.or_unset();
+                with_settings(st, |page, _services, _nav| {
+                    page.save(|config| config.subtitle_style = value);
                 });
+            });
             if let Some(row) = self.picker_row(
                 ctx,
                 subtitle_style_row(),
@@ -3385,15 +3353,14 @@ impl SettingsPage {
             let current = self.config.subtitle_scale.unwrap_or(1.);
             let values = subtitle_scales(current);
             let labels: Vec<String> = values.iter().map(|scale| format!("{:.0} %", scale * 100.)).collect();
-            let on_edit: Arc<dyn Fn(&mut State, Edit<f64>) + Send + Sync> =
-                Arc::new(|st: &mut State, edit: Edit<f64>| {
-                    let scale = edit.or_unset().unwrap_or(1.);
-                    with_settings(st, |page, services, _nav| {
-                        if page.save(|config| config.subtitle_scale = Some(scale).filter(|&scale| scale != 1.)) {
-                            services.playback.set_subtitle_scale(scale);
-                        }
-                    });
+            let on_edit: OnEdit<f64> = Arc::new(|st: &mut State, edit: Edit<f64>| {
+                let scale = edit.or_unset().unwrap_or(1.);
+                with_settings(st, |page, services, _nav| {
+                    if page.save(|config| config.subtitle_scale = Some(scale).filter(|&scale| scale != 1.)) {
+                        services.playback.set_subtitle_scale(scale);
+                    }
                 });
+            });
             if let Some(row) = self.picker_row(
                 ctx,
                 subtitle_size_row(),
@@ -3411,17 +3378,17 @@ impl SettingsPage {
             // A position set in the player that isn't one of the steps here is listed too.
             let current = self.config.subtitle_position.unwrap_or(Adjustments::BOTTOM);
             let values = subtitle_positions(current);
-            let labels: Vec<String> = values.iter().map(|&position| subtitle_position_label(position)).collect();
-            let on_edit: Arc<dyn Fn(&mut State, Edit<u8>) + Send + Sync> =
-                Arc::new(|st: &mut State, edit: Edit<u8>| {
-                    let position = edit.or_unset().unwrap_or(Adjustments::BOTTOM);
-                    with_settings(st, |page, services, _nav| {
-                        page.save(|config| {
-                            config.subtitle_position = Some(position).filter(|&p| p != Adjustments::BOTTOM)
-                        });
-                        services.playback.set_subtitle_position(position);
-                    });
+            let labels: Vec<String> = values
+                .iter()
+                .map(|&position| subtitle_position_label(position))
+                .collect();
+            let on_edit: OnEdit<u8> = Arc::new(|st: &mut State, edit: Edit<u8>| {
+                let position = edit.or_unset().unwrap_or(Adjustments::BOTTOM);
+                with_settings(st, |page, services, _nav| {
+                    page.save(|config| config.subtitle_position = Some(position).filter(|&p| p != Adjustments::BOTTOM));
+                    services.playback.set_subtitle_position(position);
                 });
+            });
             if let Some(row) = self.picker_row(
                 ctx,
                 subtitle_position_row(),
@@ -3441,15 +3408,14 @@ impl SettingsPage {
     fn downloads_rows(&self, ctx: RowCtx) -> Vec<El> {
         let mut rows = Vec::new();
         {
-            let on_edit: Arc<dyn Fn(&mut State, Edit<bool>) + Send + Sync> =
-                Arc::new(|st: &mut State, edit: Edit<bool>| {
-                    let wifi_only = edit.or_unset();
-                    with_settings(st, |page, services, _nav| {
-                        if page.save(|config| config.download_wifi_only = wifi_only) {
-                            services.downloads.set_wifi_only(wifi_only.unwrap_or(true));
-                        }
-                    });
+            let on_edit: OnEdit<bool> = Arc::new(|st: &mut State, edit: Edit<bool>| {
+                let wifi_only = edit.or_unset();
+                with_settings(st, |page, services, _nav| {
+                    if page.save(|config| config.download_wifi_only = wifi_only) {
+                        services.downloads.set_wifi_only(wifi_only.unwrap_or(true));
+                    }
                 });
+            });
             if let Some(row) = self.toggle_row(
                 ctx,
                 wifi_only_row(),
@@ -3472,28 +3438,54 @@ impl SettingsPage {
     fn storage_rows(&self, ctx: RowCtx) -> Vec<El> {
         let mut rows = Vec::new();
         let busy = self.job.is_some();
-        let state = if busy { ButtonState::Disabled } else { ButtonState::Ready };
+        let state = if busy {
+            ButtonState::Disabled
+        } else {
+            ButtonState::Ready
+        };
         {
             let meta = image_cache_row();
             if ctx.search.shows(&meta) {
                 let folder = config::cache_dir().join("images").display().to_string();
-                let clear = button::quiet(&tr!("settings-clear"), Some(ROW_BUTTON_W), state, Focus::Tab, ctx.tokens, ctx.scale)
-                    .on_press(|st: &mut State| {
-                        let wake = st.wake();
-                        with_settings(st, |page, services, _nav| page.clear_image_cache(services, &wake));
-                    });
-                rows.push(self.row_shell(ctx, &meta, "image_cache", Some(&folder), None, Some(clear), ROW_BUTTON_W));
+                let clear = button::quiet(
+                    &tr!("settings-clear"),
+                    Some(ROW_BUTTON_W),
+                    state,
+                    Focus::Tab,
+                    ctx.tokens,
+                    ctx.scale,
+                )
+                .on_press(|st: &mut State| {
+                    let wake = st.wake();
+                    with_settings(st, |page, services, _nav| page.clear_image_cache(services, &wake));
+                });
+                rows.push(self.row_shell(
+                    ctx,
+                    &meta,
+                    "image_cache",
+                    Some(&folder),
+                    None,
+                    Some(clear),
+                    ROW_BUTTON_W,
+                ));
             }
         }
         {
             let meta = logs_row();
             if ctx.search.shows(&meta) {
                 let folder = config::log_dir().display().to_string();
-                let open = button::quiet(&tr!("settings-open-folder"), Some(ROW_BUTTON_W), state, Focus::Tab, ctx.tokens, ctx.scale)
-                    .on_press(|st: &mut State| {
-                        let wake = st.wake();
-                        with_settings(st, |page, _services, _nav| page.open_logs(&wake));
-                    });
+                let open = button::quiet(
+                    &tr!("settings-open-folder"),
+                    Some(ROW_BUTTON_W),
+                    state,
+                    Focus::Tab,
+                    ctx.tokens,
+                    ctx.scale,
+                )
+                .on_press(|st: &mut State| {
+                    let wake = st.wake();
+                    with_settings(st, |page, _services, _nav| page.open_logs(&wake));
+                });
                 rows.push(self.row_shell(ctx, &meta, "logs", Some(&folder), None, Some(open), ROW_BUTTON_W));
             }
         }
@@ -3533,10 +3525,19 @@ impl SettingsPage {
             let server = session.server.server_name.clone().unwrap_or_else(|| "Jellyfin".into());
             let address = session.client.base_url().as_str().trim_end_matches('/').to_owned();
             let subtitle = format!("{server} · {address}");
-            let label = tr!("settings-signed-in-as", user = session.user.name.as_str(), server = subtitle.as_str());
+            let label = tr!(
+                "settings-signed-in-as",
+                user = session.user.name.as_str(),
+                server = subtitle.as_str()
+            );
             let names = [session.user.name.as_str()];
-            let avatar = AvatarRow::new(&names, &session.user.name, &subtitle, &label)
-                .build(ctx.tokens, ctx.scale, true, |_st: &mut State| {}, |_st: &mut State| {});
+            let avatar = AvatarRow::new(&names, &session.user.name, &subtitle, &label).build(
+                ctx.tokens,
+                ctx.scale,
+                true,
+                |_st: &mut State| {},
+                |_st: &mut State| {},
+            );
             rows.push(
                 col()
                     .key("settings-account-signed-in")
@@ -3728,13 +3729,12 @@ impl SettingsPage {
         ]) {
             let values: Vec<SkipAction> = actions.iter().map(|(value, _)| *value).collect();
             let labels: Vec<String> = actions.iter().map(|(_, label)| label.clone()).collect();
-            let on_edit: Arc<dyn Fn(&mut State, Edit<SkipAction>) + Send + Sync> =
-                Arc::new(move |st: &mut State, edit: Edit<SkipAction>| {
-                    let value = edit.or_unset();
-                    with_settings(st, |page, _services, _nav| {
-                        page.save(|config| config.skip_actions.set(kind, value));
-                    });
+            let on_edit: OnEdit<SkipAction> = Arc::new(move |st: &mut State, edit: Edit<SkipAction>| {
+                let value = edit.or_unset();
+                with_settings(st, |page, _services, _nav| {
+                    page.save(|config| config.skip_actions.set(kind, value));
                 });
+            });
             if let Some(row) = self.picker_row(
                 ctx,
                 skip_row(kind),
@@ -3782,8 +3782,7 @@ impl SettingsPage {
                         .join(", ")
                 };
                 let entries = known_language_entries(languages.iter().copied(), known, known.len());
-                let codes: Arc<Vec<String>> =
-                    Arc::new(languages.iter().map(|(code, _)| (*code).to_owned()).collect());
+                let codes: Arc<Vec<String>> = Arc::new(languages.iter().map(|(code, _)| (*code).to_owned()).collect());
                 let width = if ctx.compact { PICKER_W.min(ctx.col_w) } else { PICKER_W };
                 let control = select::toggling(
                     "settings_known_languages",
@@ -3812,7 +3811,12 @@ impl SettingsPage {
                 rows.push(self.row_shell(ctx, &meta, "known_languages", None, None, Some(control), width));
             }
         }
-        if let Some(row) = self.note_row_el(ctx, track_languages_note_row(), "track_languages_note", Some(Section::Languages)) {
+        if let Some(row) = self.note_row_el(
+            ctx,
+            track_languages_note_row(),
+            "track_languages_note",
+            Some(Section::Languages),
+        ) {
             rows.push(row);
         }
         let server_detail = self.server_track_detail();
@@ -3844,11 +3848,20 @@ impl SettingsPage {
         let off_label = tr!("settings-track-language-off");
 
         let mut audio_specs: Vec<Option<Preference>> = vec![None, Some(Preference::Original)];
-        audio_specs.extend(languages.iter().map(|&(code, _)| Some(Preference::Language(code.to_owned()))));
-        let mut subtitle_specs: Vec<Option<Preference>> =
-            vec![None, Some(Preference::Original), Some(Preference::Off)];
-        subtitle_specs.extend(languages.iter().map(|&(code, _)| Some(Preference::Language(code.to_owned()))));
-        let label_of = |spec: &Option<Preference>| track_label(spec.as_ref(), languages, &server_label, &original_label, &off_label);
+        audio_specs.extend(
+            languages
+                .iter()
+                .map(|&(code, _)| Some(Preference::Language(code.to_owned()))),
+        );
+        let mut subtitle_specs: Vec<Option<Preference>> = vec![None, Some(Preference::Original), Some(Preference::Off)];
+        subtitle_specs.extend(
+            languages
+                .iter()
+                .map(|&(code, _)| Some(Preference::Language(code.to_owned()))),
+        );
+        let label_of = |spec: &Option<Preference>| {
+            track_label(spec.as_ref(), languages, &server_label, &original_label, &off_label)
+        };
         let audio_labels: Vec<String> = audio_specs.iter().map(&label_of).collect();
         let subtitle_labels: Vec<String> = subtitle_specs.iter().map(&label_of).collect();
         let audio_refs: Vec<&str> = audio_labels.iter().map(|label| label.as_str()).collect();
@@ -3883,7 +3896,10 @@ impl SettingsPage {
             ..Default::default()
         };
         let audio_at = audio_specs.iter().position(|spec| *spec == current_audio).unwrap_or(0);
-        let subtitle_at = subtitle_specs.iter().position(|spec| *spec == current_subtitles).unwrap_or(0);
+        let subtitle_at = subtitle_specs
+            .iter()
+            .position(|spec| *spec == current_subtitles)
+            .unwrap_or(0);
         let audio_specs = Arc::new(audio_specs);
         let subtitle_specs = Arc::new(subtitle_specs);
         let pick_audio = {
@@ -3969,17 +3985,23 @@ impl SettingsPage {
                     ctx.scale,
                 ))
                 .child(
-                    button::quiet(&tr!("settings-retry"), Some(ROW_BUTTON_W), ButtonState::Ready, Focus::Tab, ctx.tokens, ctx.scale)
-                        .on_press(|st: &mut State| {
-                            with_settings(st, |page, _services, _nav| {
-                                page.server.failed = false;
-                                page.server.cultures_asked = !page.server.languages.is_empty();
-                            });
-                        }),
+                    button::quiet(
+                        &tr!("settings-retry"),
+                        Some(ROW_BUTTON_W),
+                        ButtonState::Ready,
+                        Focus::Tab,
+                        ctx.tokens,
+                        ctx.scale,
+                    )
+                    .on_press(|st: &mut State| {
+                        with_settings(st, |page, _services, _nav| {
+                            page.server.failed = false;
+                            page.server.cultures_asked = !page.server.languages.is_empty();
+                        });
+                    }),
                 )
         } else {
-            el()
-                .key("settings-server-loading")
+            el().key("settings-server-loading")
                 .w_full()
                 .py(ROW_PAD)
                 .child(surface::waiting(&tr!("settings-loading"), ctx.tokens, ctx.scale))
@@ -4003,12 +4025,11 @@ impl SettingsPage {
             key: &str,
             change: fn(bool) -> UserConfigurationChanges,
         ) -> Option<El> {
-            let on_edit: Arc<dyn Fn(&mut State, Edit<bool>) + Send + Sync> =
-                Arc::new(move |st: &mut State, edit: Edit<bool>| {
-                    if let Edit::Set(on) = edit {
-                        server_change(st, change(on));
-                    }
-                });
+            let on_edit: OnEdit<bool> = Arc::new(move |st: &mut State, edit: Edit<bool>| {
+                if let Edit::Set(on) = edit {
+                    server_change(st, change(on));
+                }
+            });
             page.toggle_row(ctx, meta, current, None, key, on_edit)
         }
         {
@@ -4016,36 +4037,54 @@ impl SettingsPage {
             let choices = self.server.language_choices(&current);
             let values: Vec<String> = choices.iter().map(|(code, _)| code.clone()).collect();
             let labels: Vec<String> = choices.iter().map(|(_, label)| label.clone()).collect();
-            let on_edit: Arc<dyn Fn(&mut State, Edit<String>) + Send + Sync> =
-                Arc::new(|st: &mut State, edit: Edit<String>| {
-                    if let Edit::Set(code) = edit {
-                        server_change(
-                            st,
-                            UserConfigurationChanges {
-                                audio_language_preference: Some(code),
-                                ..Default::default()
-                            },
-                        );
-                    }
-                });
-            if let Some(row) = self.picker_row(ctx, audio_language_row(), "settings_audio_language", values, labels, current, None, on_edit) {
+            let on_edit: OnEdit<String> = Arc::new(|st: &mut State, edit: Edit<String>| {
+                if let Edit::Set(code) = edit {
+                    server_change(
+                        st,
+                        UserConfigurationChanges {
+                            audio_language_preference: Some(code),
+                            ..Default::default()
+                        },
+                    );
+                }
+            });
+            if let Some(row) = self.picker_row(
+                ctx,
+                audio_language_row(),
+                "settings_audio_language",
+                values,
+                labels,
+                current,
+                None,
+                on_edit,
+            ) {
                 rows.push(row);
             }
         }
-        if let Some(row) = server_toggle(self, ctx, play_default_audio_row(), config.play_default_audio_track, "play_default_audio", |on| {
-            UserConfigurationChanges {
+        if let Some(row) = server_toggle(
+            self,
+            ctx,
+            play_default_audio_row(),
+            config.play_default_audio_track,
+            "play_default_audio",
+            |on| UserConfigurationChanges {
                 play_default_audio_track: Some(on),
                 ..Default::default()
-            }
-        }) {
+            },
+        ) {
             rows.push(row);
         }
-        if let Some(row) = server_toggle(self, ctx, remember_audio_row(), config.remember_audio_selections, "remember_audio", |on| {
-            UserConfigurationChanges {
+        if let Some(row) = server_toggle(
+            self,
+            ctx,
+            remember_audio_row(),
+            config.remember_audio_selections,
+            "remember_audio",
+            |on| UserConfigurationChanges {
                 remember_audio_selections: Some(on),
                 ..Default::default()
-            }
-        }) {
+            },
+        ) {
             rows.push(row);
         }
         {
@@ -4053,19 +4092,27 @@ impl SettingsPage {
             let choices = self.server.language_choices(&current);
             let values: Vec<String> = choices.iter().map(|(code, _)| code.clone()).collect();
             let labels: Vec<String> = choices.iter().map(|(_, label)| label.clone()).collect();
-            let on_edit: Arc<dyn Fn(&mut State, Edit<String>) + Send + Sync> =
-                Arc::new(|st: &mut State, edit: Edit<String>| {
-                    if let Edit::Set(code) = edit {
-                        server_change(
-                            st,
-                            UserConfigurationChanges {
-                                subtitle_language_preference: Some(code),
-                                ..Default::default()
-                            },
-                        );
-                    }
-                });
-            if let Some(row) = self.picker_row(ctx, subtitle_language_row(), "settings_subtitle_language", values, labels, current, None, on_edit) {
+            let on_edit: OnEdit<String> = Arc::new(|st: &mut State, edit: Edit<String>| {
+                if let Edit::Set(code) = edit {
+                    server_change(
+                        st,
+                        UserConfigurationChanges {
+                            subtitle_language_preference: Some(code),
+                            ..Default::default()
+                        },
+                    );
+                }
+            });
+            if let Some(row) = self.picker_row(
+                ctx,
+                subtitle_language_row(),
+                "settings_subtitle_language",
+                values,
+                labels,
+                current,
+                None,
+                on_edit,
+            ) {
                 rows.push(row);
             }
         }
@@ -4073,28 +4120,41 @@ impl SettingsPage {
             let choices = subtitle_modes();
             let values: Vec<SubtitleMode> = choices.iter().map(|(value, _)| *value).collect();
             let labels: Vec<String> = choices.iter().map(|(_, label)| label.clone()).collect();
-            let on_edit: Arc<dyn Fn(&mut State, Edit<SubtitleMode>) + Send + Sync> =
-                Arc::new(|st: &mut State, edit: Edit<SubtitleMode>| {
-                    if let Edit::Set(mode) = edit {
-                        server_change(
-                            st,
-                            UserConfigurationChanges {
-                                subtitle_mode: Some(mode),
-                                ..Default::default()
-                            },
-                        );
-                    }
-                });
-            if let Some(row) = self.picker_row(ctx, subtitle_mode_row(), "settings_subtitle_mode", values, labels, config.subtitle_mode, None, on_edit) {
+            let on_edit: OnEdit<SubtitleMode> = Arc::new(|st: &mut State, edit: Edit<SubtitleMode>| {
+                if let Edit::Set(mode) = edit {
+                    server_change(
+                        st,
+                        UserConfigurationChanges {
+                            subtitle_mode: Some(mode),
+                            ..Default::default()
+                        },
+                    );
+                }
+            });
+            if let Some(row) = self.picker_row(
+                ctx,
+                subtitle_mode_row(),
+                "settings_subtitle_mode",
+                values,
+                labels,
+                config.subtitle_mode,
+                None,
+                on_edit,
+            ) {
                 rows.push(row);
             }
         }
-        if let Some(row) = server_toggle(self, ctx, remember_subtitles_row(), config.remember_subtitle_selections, "remember_subtitles", |on| {
-            UserConfigurationChanges {
+        if let Some(row) = server_toggle(
+            self,
+            ctx,
+            remember_subtitles_row(),
+            config.remember_subtitle_selections,
+            "remember_subtitles",
+            |on| UserConfigurationChanges {
                 remember_subtitle_selections: Some(on),
                 ..Default::default()
-            }
-        }) {
+            },
+        ) {
             rows.push(row);
         }
         rows
@@ -4107,15 +4167,14 @@ impl SettingsPage {
         }
         {
             // A change bumps `user_data`, so Home loads again with it when it's back on top.
-            let on_edit: Arc<dyn Fn(&mut State, Edit<bool>) + Send + Sync> =
-                Arc::new(|st: &mut State, edit: Edit<bool>| {
-                    let hide = edit.or_unset();
-                    with_settings(st, |page, services, _nav| {
-                        if page.save(|config| config.home.hide_watched_in_latest = hide) {
-                            services.user_data += 1;
-                        }
-                    });
+            let on_edit: OnEdit<bool> = Arc::new(|st: &mut State, edit: Edit<bool>| {
+                let hide = edit.or_unset();
+                with_settings(st, |page, services, _nav| {
+                    if page.save(|config| config.home.hide_watched_in_latest = hide) {
+                        services.user_data += 1;
+                    }
                 });
+            });
             if let Some(row) = self.toggle_row(
                 ctx,
                 hide_watched_in_latest_row(),
@@ -4129,7 +4188,7 @@ impl SettingsPage {
         }
         for library in self.libraries.items.clone() {
             let shown = !self.config.home.latest_hidden.contains(&library.id);
-            let on_edit: Arc<dyn Fn(&mut State, Edit<bool>) + Send + Sync> = {
+            let on_edit: OnEdit<bool> = {
                 let id = library.id.clone();
                 Arc::new(move |st: &mut State, edit: Edit<bool>| {
                     let show = edit.or_unset().unwrap_or(true);
@@ -4148,7 +4207,8 @@ impl SettingsPage {
                 })
             };
             let key = format!("latest_library_{}", library.id);
-            if let Some(row) = self.toggle_row(ctx, latest_library_row(&library.name), shown, Some(true), &key, on_edit) {
+            if let Some(row) = self.toggle_row(ctx, latest_library_row(&library.name), shown, Some(true), &key, on_edit)
+            {
                 rows.push(row);
             }
         }

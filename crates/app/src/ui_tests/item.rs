@@ -48,10 +48,7 @@ fn the_film_pages_facts_are_in_the_meta_line() {
     server.json_value("GET", "/Items/d265861eae31cee1d44b13adac305eac", &movie);
     let name = movie["Name"].as_str().unwrap_or_default().to_owned();
     let mut h = AppHarness::signed_in(&server);
-    h.push(Route::Item {
-        id: MOVIE.into(),
-        name,
-    });
+    h.push(Route::Item { id: MOVIE.into(), name });
     h.wait_for_label_contains("A quiet film about tests.");
 
     assert!(
@@ -76,19 +73,13 @@ fn more_opens_the_media_info() {
     server.json_value("GET", "/Items/d265861eae31cee1d44b13adac305eac", &movie);
     let name = movie["Name"].as_str().unwrap_or_default().to_owned();
     let mut h = AppHarness::signed_in(&server);
-    h.push(Route::Item {
-        id: MOVIE.into(),
-        name,
-    });
+    h.push(Route::Item { id: MOVIE.into(), name });
     h.wait_for_role_label("button", "More");
     h.click_role_label("button", "More");
     h.wait_for_role_label("menu-item", "Media info");
     h.click_role_label("menu-item", "Media info");
     h.wait_for_label_contains("Japanese · mono");
-    assert!(
-        h.has_label_contains("English · mono"),
-        "each audio track has its line"
-    );
+    assert!(h.has_label_contains("English · mono"), "each audio track has its line");
 }
 
 /// Spotlight's cast: a face opens its person's page.
@@ -100,10 +91,7 @@ fn a_cast_face_opens_their_person() {
     server.json_value("GET", "/Items/d265861eae31cee1d44b13adac305eac", &movie);
     let name = movie["Name"].as_str().unwrap_or_default().to_owned();
     let mut h = AppHarness::signed_in_sized(&server, (1000.0, 1600.0));
-    h.push(Route::Item {
-        id: MOVIE.into(),
-        name,
-    });
+    h.push(Route::Item { id: MOVIE.into(), name });
     h.wait_for_label_contains("Ada Lovelace");
 
     h.click_role_label("button", "Ada Lovelace");
@@ -124,16 +112,17 @@ fn the_actions_name_themselves_and_the_toggles_say_their_state() {
     server.status("DELETE", "/UserPlayedItems/d265861eae31cee1d44b13adac305eac", 204);
     let name = movie["Name"].as_str().unwrap_or_default().to_owned();
     let mut h = AppHarness::signed_in(&server);
-    h.push(Route::Item {
-        id: MOVIE.into(),
-        name,
-    });
+    h.push(Route::Item { id: MOVIE.into(), name });
     h.wait_for_role_label("button", "More");
 
     // The toggles' on/off state is painted (a filled glyph), not exposed to AccessKit in
     // the Rune port, so the server round-trip below is the evidence.
     for action in ["Watched", "Favorite"] {
-        assert!(h.has_role_label("button", action), "the {action} action: {:?}", h.all_names());
+        assert!(
+            h.has_role_label("button", action),
+            "the {action} action: {:?}",
+            h.all_names()
+        );
     }
 
     h.click_role_label("button", "Watched");

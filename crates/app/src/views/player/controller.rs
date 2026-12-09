@@ -17,9 +17,7 @@
 
 use rune::{Cx, El, Tx, col, el, row, text};
 
-use super::{
-    CastView, PlayerPage, SettingsTab, View, control_button, seek_icons,
-};
+use super::{CastView, PlayerPage, SettingsTab, View, control_button, seek_icons};
 use crate::app::State;
 use crate::i18n::tr;
 use crate::playback::UiCommand;
@@ -82,6 +80,7 @@ impl PlayerPage {
     }
 
     /// The desktop's controller: one column in the middle, the TV named at the top.
+    #[allow(clippy::too_many_arguments)]
     fn cast_desktop(
         &self,
         view: &View,
@@ -107,12 +106,19 @@ impl PlayerPage {
             .center()
             .gap(0.);
         column = column.child(
-            el()
-                .key("cast-card")
+            el().key("cast-card")
                 .size(card_w, card_h)
                 .radius(tokens.radius_surface)
                 .shadow(10. * shrink, 36. * shrink, tokens.surface_shadow)
-                .child(image::show(cast.backdrop.as_ref(), cast.item.as_ref(), card_w, card_h, tokens.radius_surface, s, cx)),
+                .child(image::show(
+                    cast.backdrop.as_ref(),
+                    cast.item.as_ref(),
+                    card_w,
+                    card_h,
+                    tokens.radius_surface,
+                    s,
+                    cx,
+                )),
         );
         if view.loading {
             column = column.child(loader_el(card_w, scale, animated));
@@ -127,20 +133,26 @@ impl PlayerPage {
         );
         let meta = cast_meta(&cast);
         if !meta.is_empty() {
-            column = column
-                .child(el().h(4. * shrink))
-                .child(
-                    text(meta)
-                        .key("cast-meta")
-                        .font(text_style::style("sm", scale))
-                        .color(tokens.ink_muted)
-                        .truncate(),
-                );
+            column = column.child(el().h(4. * shrink)).child(
+                text(meta)
+                    .key("cast-meta")
+                    .font(text_style::style("sm", scale))
+                    .color(tokens.ink_muted)
+                    .truncate(),
+            );
         }
         column = column.child(el().h(28. * shrink));
         column = column.child(self.cast_seek_el(view, s, column_w, SEEK_ROW_H * shrink, cast.can_seek, tokens, scale));
         column = column.child(el().h(32. * shrink));
-        column = column.child(cast_transport_el(view, column_w, 68. * shrink, (68., 26.), cast.can_seek, tokens, scale));
+        column = column.child(cast_transport_el(
+            view,
+            column_w,
+            68. * shrink,
+            (68., 26.),
+            cast.can_seek,
+            tokens,
+            scale,
+        ));
         column = column.child(el().h(24. * shrink));
         // The volume and the chips: on one row when they fit, the chips under the volume when
         // they don't.
@@ -172,12 +184,11 @@ impl PlayerPage {
             .absolute(bx, by)
             .w(bw)
             .h(bh)
-            .child(
-                backdrop::glow(420., tokens).absolute(bx + bw / 2. - 420., by + 200. - 357.),
-            )
+            .child(backdrop::glow(420., tokens).absolute(bx + bw / 2. - 420., by + 200. - 357.))
             .child(self.cast_top_el(view, bounds, false, tokens, scale))
             .child(column);
-        if !phone && self.settings_open
+        if !phone
+            && self.settings_open
             && let Some(menu) = &view.settings
             && let Some(anchor) = self.cast_settings_anchor(view)
         {
@@ -222,7 +233,11 @@ impl PlayerPage {
                             key,
                             entries,
                             Opened::Pointer,
-                            MenuOptions { width: Some(240.), title: Some(tr!("player-version")), ..Default::default() },
+                            MenuOptions {
+                                width: Some(240.),
+                                title: Some(tr!("player-version")),
+                                ..Default::default()
+                            },
                             move |st: &mut State, index: usize| {
                                 if let Some(v) = owned.get(index) {
                                     st.services_mut().reload(crate::playback::PlayOptions {
@@ -254,6 +269,7 @@ impl PlayerPage {
 
     /// The phone's controller: the backdrop across the top, fading into a sheet with everything
     /// else, laid out for a thumb. Track rows open the sheets; Stop casting sits at the bottom.
+    #[allow(clippy::too_many_arguments)]
     fn cast_phone(
         &self,
         view: &View,
@@ -270,7 +286,7 @@ impl PlayerPage {
         let sheet_top = by + bh * SHEET_SHARE;
         let side = 16.;
         let inner_w = (bw - 2. * side).max(0.);
-        let shrink = (((bh - sheet_top) - STOP_H - ROW_H * 3.) / PHONE_H).min(1.).max(0.5);
+        let shrink = (((bh - sheet_top) - STOP_H - ROW_H * 3.) / PHONE_H).clamp(0.5, 1.);
         let mut sheet_col = col()
             .key("cast-phone-sheet-col")
             .absolute(bx + side, sheet_top)
@@ -286,20 +302,27 @@ impl PlayerPage {
         );
         let meta = cast_meta(&cast);
         if !meta.is_empty() {
-            sheet_col = sheet_col
-                .child(el().h(2. * shrink))
-                .child(
-                    text(meta)
-                        .key("cast-phone-meta")
-                        .font(text_style::style("sm", scale))
-                        .color(tokens.ink_muted)
-                        .truncate(),
-                );
+            sheet_col = sheet_col.child(el().h(2. * shrink)).child(
+                text(meta)
+                    .key("cast-phone-meta")
+                    .font(text_style::style("sm", scale))
+                    .color(tokens.ink_muted)
+                    .truncate(),
+            );
         }
         sheet_col = sheet_col.child(el().h(24. * shrink));
-        sheet_col = sheet_col.child(self.cast_seek_el(view, s, inner_w, SEEK_ROW_H * shrink, cast.can_seek, tokens, scale));
+        sheet_col =
+            sheet_col.child(self.cast_seek_el(view, s, inner_w, SEEK_ROW_H * shrink, cast.can_seek, tokens, scale));
         sheet_col = sheet_col.child(el().h(16. * shrink));
-        sheet_col = sheet_col.child(cast_transport_el(view, inner_w, 76. * shrink, (76., 6.), cast.can_seek, tokens, scale));
+        sheet_col = sheet_col.child(cast_transport_el(
+            view,
+            inner_w,
+            76. * shrink,
+            (76., 6.),
+            cast.can_seek,
+            tokens,
+            scale,
+        ));
         sheet_col = sheet_col.child(el().h(16. * shrink));
         sheet_col = sheet_col.child(self.cast_volume_el(view, s, inner_w, shrink, tokens, scale));
         sheet_col = sheet_col.child(el().h(24. * shrink));
@@ -309,16 +332,26 @@ impl PlayerPage {
             rows.push((Chip::Audio, tr!("player-audio"), cast.audio.clone().unwrap_or_default()));
         }
         if view.subtitles_button {
-            rows.push((Chip::Subtitles, tr!("player-subtitles"), cast.subtitle.clone().unwrap_or_default()));
+            rows.push((
+                Chip::Subtitles,
+                tr!("player-subtitles"),
+                cast.subtitle.clone().unwrap_or_default(),
+            ));
         }
         if view.chapter_count >= 2 {
-            rows.push((Chip::Chapters, tr!("player-chapters"), cast.chapter.clone().unwrap_or_else(|| tr!("player-chapters"))));
+            rows.push((
+                Chip::Chapters,
+                tr!("player-chapters"),
+                cast.chapter.clone().unwrap_or_else(|| tr!("player-chapters")),
+            ));
         }
         for (kind, name, value) in rows {
             let mut row_el = cast_row_el(kind.icon(), &name, &value, ROW_H * shrink, scale, tokens);
             row_el = match kind {
                 Chip::Audio => row_el.on_press(|st: &mut State| st.player_open_sheet_settings(SettingsTab::Audio)),
-                Chip::Subtitles => row_el.on_press(|st: &mut State| st.player_open_sheet_settings(SettingsTab::Subtitles)),
+                Chip::Subtitles => {
+                    row_el.on_press(|st: &mut State| st.player_open_sheet_settings(SettingsTab::Subtitles))
+                }
                 Chip::Chapters => row_el.on_press(|st: &mut State| st.player_open_sheet_chapters()),
                 Chip::Version => row_el,
             };
@@ -329,18 +362,24 @@ impl PlayerPage {
             .absolute(bx, by)
             .w(bw)
             .h(bh)
-            .child(image::banner(cast.backdrop.as_ref(), cast.item.as_ref(), 960, bw, hero_h, s, cx))
+            .child(image::banner(
+                cast.backdrop.as_ref(),
+                cast.item.as_ref(),
+                960,
+                bw,
+                hero_h,
+                s,
+                cx,
+            ))
             .child(
-                el()
-                    .key("cast-phone-fade")
+                el().key("cast-phone-fade")
                     .absolute(bx, by + hero_h * 0.44)
                     .w(bw)
                     .h(hero_h * 0.56)
                     .gradient(tokens.backdrop_bottom.alpha(0.), tokens.backdrop_bottom),
             )
             .child(
-                el()
-                    .key("cast-phone-sheet")
+                el().key("cast-phone-sheet")
                     .absolute(bx, sheet_top)
                     .w(bw)
                     .h(by + bh - sheet_top + SHEET_RADIUS)
@@ -354,8 +393,7 @@ impl PlayerPage {
             frame = frame.child(loader_el(bw, scale, animated).absolute(bx + bw / 2. - 64., by + hero_h / 2. - 64.));
         }
         frame = frame.child(
-            el()
-                .key("cast-phone-stop-wrap")
+            el().key("cast-phone-stop-wrap")
                 .absolute(bx + side, by + bh - STOP_H)
                 .w(inner_w)
                 .child(cast_stop_el(inner_w, tokens, scale)),
@@ -398,8 +436,7 @@ impl PlayerPage {
             .child(el().grow(1.0));
         if !phone {
             bar = bar.child(
-                el()
-                    .key("cast-stop-wrap")
+                el().key("cast-stop-wrap")
                     .w(150.)
                     .child(cast_stop_el(150., tokens, scale)),
             );
@@ -410,6 +447,7 @@ impl PlayerPage {
     /// The seek bar: the track, the elapsed and remaining times under its ends, and dragging to
     /// seek. The bar follows the pointer while it's dragged, not playback, and seeks when it's
     /// released.
+    #[allow(clippy::too_many_arguments)]
     fn cast_seek_el(
         &self,
         view: &View,
@@ -437,8 +475,7 @@ impl PlayerPage {
             .child(el().key("cast-seek-filled").grow(fraction).h_full().fill(tokens.brand))
             .child(el().key("cast-seek-rest").grow((1. - fraction).max(0.)).h_full());
         track = track.child(
-            el()
-                .key("cast-seek-thumb")
+            el().key("cast-seek-thumb")
                 .absolute(width * fraction - 7., 0.)
                 .size(14., 14.)
                 .radius(7.)
@@ -480,7 +517,11 @@ impl PlayerPage {
         } else {
             (GLYPH_VOLUME_UP, tr!("player-mute"))
         };
-        let level = if self.adjusting_volume { self.volume } else { view.volume };
+        let level = if self.adjusting_volume {
+            self.volume
+        } else {
+            view.volume
+        };
         let slider_w = (width - 32. * shrink - 4. * shrink - 40. * shrink).max(80.);
         let fraction = (level / 100.).clamp(0., 1.) as f32;
         let track_h = 4. * shrink;
@@ -506,8 +547,7 @@ impl PlayerPage {
                 }),
             )
             .child(
-                el()
-                    .key("cast-volume-slider")
+                el().key("cast-volume-slider")
                     .w(slider_w)
                     .h(24. * shrink)
                     .center()
@@ -518,7 +558,12 @@ impl PlayerPage {
                             .h(track_h)
                             .radius(track_h / 2.)
                             .fill(tokens.inset)
-                            .child(el().key("cast-volume-filled").grow(fraction).h_full().fill(tokens.brand))
+                            .child(
+                                el().key("cast-volume-filled")
+                                    .grow(fraction)
+                                    .h_full()
+                                    .fill(tokens.brand),
+                            )
                             .child(el().key("cast-volume-rest").grow((1. - fraction).max(0.)).h_full()),
                     )
                     .on_drag(move |st: &mut State, drag: &mut rune::Drag, _tx: &mut Tx| {
@@ -573,7 +618,10 @@ fn cast_chips(view: &View) -> Vec<(Chip, String)> {
         chips.push((Chip::Audio, cast.audio.unwrap_or_else(|| tr!("player-audio"))));
     }
     if view.subtitles_button {
-        chips.push((Chip::Subtitles, cast.subtitle.unwrap_or_else(|| tr!("player-subtitles"))));
+        chips.push((
+            Chip::Subtitles,
+            cast.subtitle.unwrap_or_else(|| tr!("player-subtitles")),
+        ));
     }
     if view.chapter_count >= 2 {
         chips.push((Chip::Chapters, tr!("player-chapters")));
@@ -598,14 +646,24 @@ fn cast_meta(cast: &CastView) -> String {
     };
     let line = crate::views::item::meta_line(item);
     match (&item.series_name, item.kind) {
-        (Some(series), jellyfin::models::BaseItemKind::Episode) if !series.is_empty() => format!("{series} \u{00b7} {line}"),
+        (Some(series), jellyfin::models::BaseItemKind::Episode) if !series.is_empty() => {
+            format!("{series} \u{00b7} {line}")
+        }
         _ => line,
     }
 }
 
 /// The transport: previous, back 10 s, a big play/pause, forward 10 s and next, centred in a
 /// `width` by `height` row.
-fn cast_transport_el(view: &View, width: f32, height: f32, (play, gap): (f32, f32), can_seek: bool, tokens: &Tokens, scale: f32) -> El {
+fn cast_transport_el(
+    view: &View,
+    width: f32,
+    height: f32,
+    (play, gap): (f32, f32),
+    can_seek: bool,
+    tokens: &Tokens,
+    scale: f32,
+) -> El {
     let shrink = height / 68.;
     let play = play * shrink;
     let step = play / 2. + gap * shrink + 24. * shrink;
@@ -640,35 +698,78 @@ fn cast_transport_el(view: &View, width: f32, height: f32, (play, gap): (f32, f3
     let seconds = view.seek_step;
     let (back_icon, forward_icon) = seek_icons(seconds);
     for (dx, icon, tip, by) in [
-        (-step, back_icon, tr!("player-back-seconds", seconds = seconds), -seconds),
-        (step, forward_icon, tr!("player-forward-seconds", seconds = seconds), seconds),
+        (
+            -step,
+            back_icon,
+            tr!("player-back-seconds", seconds = seconds),
+            -seconds,
+        ),
+        (
+            step,
+            forward_icon,
+            tr!("player-forward-seconds", seconds = seconds),
+            seconds,
+        ),
     ] {
         let size = 48. * shrink;
         let (x, y) = at(dx, size);
         transport = transport.child(
-            round_button::icon_button(icon, &tip, size, 30. * shrink, None, false, can_seek, None, tokens, scale)
-                .absolute(x, y)
-                .on_press(move |s: &mut State| {
-                    s.services_mut().control(UiCommand::SeekBy(by));
-                }),
+            round_button::icon_button(
+                icon,
+                &tip,
+                size,
+                30. * shrink,
+                None,
+                false,
+                can_seek,
+                None,
+                tokens,
+                scale,
+            )
+            .absolute(x, y)
+            .on_press(move |s: &mut State| {
+                s.services_mut().control(UiCommand::SeekBy(by));
+            }),
         );
     }
     if let Some(tip) = &view.previous_tip {
         let size = 44. * shrink;
         let (x, y) = at(-far, size);
         transport = transport.child(
-            round_button::icon_button(super::GLYPH_SKIP_PREVIOUS, tip, size, 28. * shrink, None, false, playing, None, tokens, scale)
-                .absolute(x, y)
-                .on_press(|s: &mut State| s.player_play_previous()),
+            round_button::icon_button(
+                super::GLYPH_SKIP_PREVIOUS,
+                tip,
+                size,
+                28. * shrink,
+                None,
+                false,
+                playing,
+                None,
+                tokens,
+                scale,
+            )
+            .absolute(x, y)
+            .on_press(|s: &mut State| s.player_play_previous()),
         );
     }
     if let Some(tip) = &view.next_tip {
         let size = 44. * shrink;
         let (x, y) = at(far, size);
         transport = transport.child(
-            round_button::icon_button(super::GLYPH_SKIP_NEXT, tip, size, 28. * shrink, None, false, playing, None, tokens, scale)
-                .absolute(x, y)
-                .on_press(|s: &mut State| s.player_play_next()),
+            round_button::icon_button(
+                super::GLYPH_SKIP_NEXT,
+                tip,
+                size,
+                28. * shrink,
+                None,
+                false,
+                playing,
+                None,
+                tokens,
+                scale,
+            )
+            .absolute(x, y)
+            .on_press(|s: &mut State| s.player_play_next()),
         );
     }
     transport
@@ -736,9 +837,16 @@ fn cast_row_el(icon: &str, name: &str, value: &str, height: f32, scale: f32, tok
 
 /// *Stop casting*, in the controller's row: `quiet_danger`, the action that leaves the TV.
 fn cast_stop_el(width: f32, tokens: &Tokens, scale: f32) -> El {
-    button::quiet_danger(&tr!("cast-stop"), Some(width), ButtonState::Ready, Focus::Skip, tokens, scale)
-        .h(STOP_H)
-        .on_press(|s: &mut State| s.services_mut().stop_cast())
+    button::quiet_danger(
+        &tr!("cast-stop"),
+        Some(width),
+        ButtonState::Ready,
+        Focus::Skip,
+        tokens,
+        scale,
+    )
+    .h(STOP_H)
+    .on_press(|s: &mut State| s.services_mut().stop_cast())
 }
 
 /// Where it plays: a `brand` cast mark and the TV's name on a pill, centred on its row. The
@@ -768,10 +876,8 @@ fn device_pill(label_text: &str, max_w: f32, tokens: &Tokens, scale: f32) -> El 
 
 /// The mascot in the middle of the video, until the first frame has loaded.
 fn loader_el(size: f32, scale: f32, animated: bool) -> El {
-    el()
-        .key("player-loader")
+    el().key("player-loader")
         .size(size, size)
         .center()
         .child(mascot::show(mascot::Face::Cute, size, animated, scale))
 }
-

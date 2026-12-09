@@ -114,12 +114,6 @@ impl Cursor {
     pub fn take_reveal(&mut self) -> bool {
         std::mem::take(&mut self.reveal)
     }
-
-    /// [`Cursor::take_reveal`] without consuming it, for a view that reads the flag the
-    /// poll hook already took into its own `reveal_now`.
-    pub fn reveal_pending(&self) -> bool {
-        self.reveal
-    }
 }
 
 /// Keeps a position valid after the sections changed (e.g. after a reload).
@@ -202,7 +196,13 @@ pub trait Browse {
 
     /// Left or Right on a control that takes them itself (a picker or a switch), instead of
     /// moving the cursor. Returns whether it did.
-    fn adjust(&mut self, _position: Position, _forward: bool, _services: &mut Services, _nav: &mut Vec<NavRequest>) -> bool {
+    fn adjust(
+        &mut self,
+        _position: Position,
+        _forward: bool,
+        _services: &mut Services,
+        _nav: &mut Vec<NavRequest>,
+    ) -> bool {
         false
     }
 }
@@ -232,12 +232,6 @@ pub fn on_key<B: Browse>(page: &mut B, action: Action, services: &mut Services, 
         Some(_) => true,
         None => page.at_edge(mv, services, nav),
     }
-}
-
-/// Hides the cursor when the pointer presses on the page, so mouse users never see it. The
-/// shell calls this from the page container's press handler.
-pub fn hide_on_click(cursor: &mut Cursor) {
-    cursor.hide();
 }
 
 #[cfg(test)]

@@ -28,6 +28,7 @@ const TITLE_GAP: f32 = 8.;
 
 /// A sheet with `title` over `content`, dimming the page behind. `on_close` runs when the
 /// dimmed page is tapped (the sheet's own rows keep their presses).
+#[allow(clippy::too_many_arguments)]
 pub fn sheet<F>(
     title: Option<&str>,
     detail: Option<&str>,
@@ -44,25 +45,15 @@ where
     let t = tokens;
     let (win_w, win_h) = cx.window_size();
     let width = win_w.min(MAX_W);
-    let mut panel_col = col()
-        .key("sheet-panel-col")
-        .w_full()
-        .gap(0.0)
-        .child(
-            row()
-                .key("sheet-handle-row")
-                .w_full()
-                .h(HANDLE_ROOM)
-                .center()
-                .child(
-                    el()
-                        .key("sheet-handle")
-                        .w(HANDLE_W)
-                        .h(HANDLE_H)
-                        .radius(HANDLE_H / 2.)
-                        .fill(t.ink_muted.alpha(0.5)),
-                ),
-        );
+    let mut panel_col = col().key("sheet-panel-col").w_full().gap(0.0).child(
+        row().key("sheet-handle-row").w_full().h(HANDLE_ROOM).center().child(
+            el().key("sheet-handle")
+                .w(HANDLE_W)
+                .h(HANDLE_H)
+                .radius(HANDLE_H / 2.)
+                .fill(t.ink_muted.alpha(0.5)),
+        ),
+    );
     if title.is_some() || detail.is_some() {
         let mut title_row = row().key("sheet-title-row").w_full().px(20.0).center_y();
         if let Some(title) = title {
@@ -91,8 +82,7 @@ where
         .align(rune::Align::Center)
         .on_press(on_close)
         .child(
-            el()
-                .key("sheet-panel")
+            el().key("sheet-panel")
                 .w(width)
                 .max_h(win_h * MAX_SHARE)
                 .radius(t.radius_surface)
@@ -104,13 +94,7 @@ where
 
 /// A separator line between a sheet's groups.
 pub fn separator(pad: f32, color: rune::Color) -> El {
-    el()
-        .key("sheet-separator")
-        .w_full()
-        .h(1.0)
-        .fill(color)
-        .mx(pad)
-        .my(6.0)
+    el().key("sheet-separator").w_full().h(1.0).fill(color).mx(pad).my(6.0)
 }
 
 /// Wires a Tx press for a sheet's close affordances that need the Tx (kept for symmetry with

@@ -208,6 +208,6 @@ mod tests {
     fn the_columns_aim_at_the_target_width() {
         assert_eq!(columns(348.), 1);
         assert_eq!(card_width(1000., 3), (1000. - 48.) / 3.);
-        assert_eq!(card_width(1000., 3) > 280., true);
+        assert!(card_width(1000., 3) > 280.);
     }
 }

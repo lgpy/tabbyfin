@@ -5,7 +5,7 @@
 //! The row is one button; the ✕ is a second one after it. Presses come back through the
 //! caller's handlers, chained onto the returned element's parts by the builder's closures.
 
-use rune::{Color, El, Tx, el, row, text};
+use rune::{Color, El, el, row, text};
 
 use crate::app::State;
 use crate::theme::{Tokens, text as text_style};
@@ -97,8 +97,7 @@ impl<'a> AvatarRow<'a> {
                 let shown = &names[..names.len().min(STACK_MAX)];
                 for name in shown {
                     avatars = avatars.child(
-                        el()
-                            .key("stack-ring")
+                        el().key("stack-ring")
                             .size((STACK_RADIUS + 2.) * 2. * scale, (STACK_RADIUS + 2.) * 2. * scale)
                             .radius((STACK_RADIUS + 2.) * scale)
                             .fill(fill)
@@ -109,12 +108,11 @@ impl<'a> AvatarRow<'a> {
                 let _ = STACK_STEP;
             }
         }
-        let mut words = rune::col()
-            .key("words")
-            .grow(1.0)
-            .shrink()
-            .gap(2.0)
-            .child(text(self.title.to_owned()).font(text_style::style("base", scale)).color(t.ink));
+        let mut words = rune::col().key("words").grow(1.0).shrink().gap(2.0).child(
+            text(self.title.to_owned())
+                .font(text_style::style("base", scale))
+                .color(t.ink),
+        );
         let mut subtitle = row().key("subtitle").center_y().gap(6.0);
         if let Some(color) = self.status {
             subtitle = subtitle.child(badge::dot(badge::DOT_SMALL * scale, color));
@@ -144,8 +142,7 @@ impl<'a> AvatarRow<'a> {
         if let Some(action) = self.action {
             let label = action.to_owned();
             row_el = row_el.child(
-                el()
-                    .key("row-action")
+                el().key("row-action")
                     .h(ACTION_H * scale)
                     .px(INSET)
                     .radius(10.0)
@@ -160,8 +157,7 @@ impl<'a> AvatarRow<'a> {
         }
         if self.remove.is_some() {
             row_el = row_el.child(
-                el()
-                    .key("row-remove")
+                el().key("row-remove")
                     .size(REMOVE_SIZE * scale, REMOVE_SIZE * scale)
                     .radius(REMOVE_SIZE * scale / 2.)
                     .center()

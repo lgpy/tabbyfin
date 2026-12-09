@@ -46,6 +46,7 @@ pub struct Colours {
 /// ("Decrease delay", from `widget-increase`/`widget-decrease`), `keys` are the keys that do
 /// the same, shown as a muted aside, and `moved` says the value has left its default (only
 /// then is the reset button there). A press runs `on_step` with the step pressed.
+#[allow(clippy::too_many_arguments)]
 pub fn row(
     label: &str,
     keys: Option<&str>,
@@ -135,17 +136,12 @@ pub fn row(
                 .on_press(move |s: &mut State| down(s, Step::Down)),
             )
             .child(
-                el()
-                    .key("stepper-value")
-                    .grow(1.0)
-                    .h_full()
-                    .center()
-                    .child(
-                        text(value.to_owned())
-                            .key("stepper-value-text")
-                            .font(text_style::style("sm", scale))
-                            .color(colours.ink),
-                    ),
+                el().key("stepper-value").grow(1.0).h_full().center().child(
+                    text(value.to_owned())
+                        .key("stepper-value-text")
+                        .font(text_style::style("sm", scale))
+                        .color(colours.ink),
+                ),
             )
             .child(
                 round_button::icon_button(

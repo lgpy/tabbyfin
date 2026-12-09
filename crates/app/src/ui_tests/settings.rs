@@ -110,7 +110,9 @@ fn the_pages_search_field_filters_the_rows() {
     for _ in 0.."subtitle".len() {
         h.backspace();
     }
-    h.step_until("every row again", |h| h.has_label("Theme") && h.has_label("Subtitle mode"));
+    h.step_until("every row again", |h| {
+        h.has_label("Theme") && h.has_label("Subtitle mode")
+    });
 }
 
 /// A searched server setting saves to the server, with the rest of the user's configuration
@@ -154,7 +156,11 @@ fn ctrl_f_focuses_the_settings_search_field() {
     let mut h = open_settings(&server);
 
     h.press_mods(
-        Mods { ctrl: true, cmd: true, ..Mods::default() },
+        Mods {
+            ctrl: true,
+            cmd: true,
+            ..Mods::default()
+        },
         Key::Command('f'),
     );
     h.step_until("the field focused", |h| h.element_focused("settings_search"));

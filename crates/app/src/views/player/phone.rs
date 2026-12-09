@@ -14,9 +14,7 @@
 
 use rune::{Cx, El, Tx, col, el, row, text};
 
-use super::{
-    GLYPH_ARROW_BACK, PlayerPage, SettingsTab, View, control_button, label_badge, seek_icons, speed_text,
-};
+use super::{GLYPH_ARROW_BACK, PlayerPage, SettingsTab, View, control_button, label_badge, seek_icons, speed_text};
 use crate::app::State;
 use crate::i18n::tr;
 use crate::playback::{PlayOptions, SubtitleChoice, UiCommand};
@@ -129,12 +127,13 @@ impl PlayerPage {
     pub(super) fn phone_controls(&self, view: &View, s: &State, cx: &mut Cx<State>, safe: [f32; 4]) -> El {
         let (win_w, win_h) = cx.window_size();
         let scale = s.text_scale(cx);
-        let frame = col()
-            .key("phone-controls")
-            .absolute(0., 0.)
-            .w(win_w)
-            .h(win_h)
-            .child(el().key("phone-veil").absolute(0., 0.).w(win_w).h(win_h).fill(over_video::VEIL));
+        let frame = col().key("phone-controls").absolute(0., 0.).w(win_w).h(win_h).child(
+            el().key("phone-veil")
+                .absolute(0., 0.)
+                .w(win_w)
+                .h(win_h)
+                .fill(over_video::VEIL),
+        );
         let top_band = el()
             .key("phone-top-band")
             .absolute(0., 0.)
@@ -162,10 +161,7 @@ impl PlayerPage {
     fn phone_top(&self, view: &View, scale: f32, safe: [f32; 4]) -> El {
         let settings_open = self.sheet == Some(Sheet::Settings);
         let settings_tip = tr!("player-sheet-settings");
-        let mut right = row()
-            .key("phone-top-right")
-            .gap(8.)
-            .center_y();
+        let mut right = row().key("phone-top-right").gap(8.).center_y();
         for name in view.badges().iter().rev() {
             right = right.child(label_badge(name, scale));
         }
@@ -175,8 +171,15 @@ impl PlayerPage {
             let shown = view.subtitle_shown;
             let default = view.subtitle_default;
             right = right.child(
-                control_button(super::GLYPH_CLOSED_CAPTION, BUTTON, &tip, Some(on), &Tokens::DARK, scale)
-                    .on_press(move |s: &mut State| s.player_toggle_subtitles(shown, default)),
+                control_button(
+                    super::GLYPH_CLOSED_CAPTION,
+                    BUTTON,
+                    &tip,
+                    Some(on),
+                    &Tokens::DARK,
+                    scale,
+                )
+                .on_press(move |s: &mut State| s.player_toggle_subtitles(shown, default)),
             );
         }
         if view.chapter_count >= 2 {
@@ -188,19 +191,23 @@ impl PlayerPage {
             );
         }
         right = right.child(
-            control_button(super::GLYPH_TUNE, BUTTON, &settings_tip, Some(settings_open), &Tokens::DARK, scale)
-                .on_press(|s: &mut State| s.player_toggle_sheet(Sheet::Settings)),
+            control_button(
+                super::GLYPH_TUNE,
+                BUTTON,
+                &settings_tip,
+                Some(settings_open),
+                &Tokens::DARK,
+                scale,
+            )
+            .on_press(|s: &mut State| s.player_toggle_sheet(Sheet::Settings)),
         );
-        let mut titles = col()
-            .key("phone-titles")
-            .gap(0.)
-            .child(
-                text(view.title.clone())
-                    .key("phone-title")
-                    .font(text_style::style("lg", scale))
-                    .color(over_video::FOREGROUND)
-                    .truncate(),
-            );
+        let mut titles = col().key("phone-titles").gap(0.).child(
+            text(view.title.clone())
+                .key("phone-title")
+                .font(text_style::style("lg", scale))
+                .color(over_video::FOREGROUND)
+                .truncate(),
+        );
         if let Some(aside) = &view.title_aside {
             titles = titles.child(
                 text(aside.clone())
@@ -259,8 +266,18 @@ impl PlayerPage {
         let seconds = view.seek_step;
         let (back_icon, forward_icon) = seek_icons(seconds);
         for (side, icon, tip, by) in [
-            (-1.0f32, back_icon, tr!("player-back-seconds", seconds = seconds), -seconds),
-            (1.0f32, forward_icon, tr!("player-forward-seconds", seconds = seconds), seconds),
+            (
+                -1.0f32,
+                back_icon,
+                tr!("player-back-seconds", seconds = seconds),
+                -seconds,
+            ),
+            (
+                1.0f32,
+                forward_icon,
+                tr!("player-forward-seconds", seconds = seconds),
+                seconds,
+            ),
         ] {
             let at = center_x + side * SKIP_DX * shrink;
             frame = frame.child(
@@ -363,9 +380,16 @@ impl PlayerPage {
             .max_h(cx.window_size().1 * 0.85)
             .scroll(rune::ScrollSpec { stick_bottom: false })
             .child(content);
-        sheet::sheet(Some(&title), None, tokens, scale, scrolled, |st: &mut State| {
-            st.player_set_sheet(None)
-        }, s, cx)
+        sheet::sheet(
+            Some(&title),
+            None,
+            tokens,
+            scale,
+            scrolled,
+            |st: &mut State| st.player_set_sheet(None),
+            s,
+            cx,
+        )
     }
 
     /// The versions under the General tab, the playing one ticked.
@@ -461,12 +485,13 @@ impl PlayerPage {
 }
 
 /// A chapter row's image request (its extracted thumbnail at twice the drawn width).
-pub(super) fn chapter_request(menu: &super::ChaptersMenu, chapter: &crate::markers::Chapter) -> Option<jellyfin::ImageRequest> {
-    chapter.image_tag.as_ref().map(|tag| {
-        jellyfin::ImageRequest {
-            index: Some(chapter.index as u32),
-            ..jellyfin::ImageRequest::new(&menu.item_id, jellyfin::models::ImageType::Chapter, Some(tag.clone()))
-                .fill_width((media_row::CHAPTER_THUMB_W * 2.) as u32)
-        }
+pub(super) fn chapter_request(
+    menu: &super::ChaptersMenu,
+    chapter: &crate::markers::Chapter,
+) -> Option<jellyfin::ImageRequest> {
+    chapter.image_tag.as_ref().map(|tag| jellyfin::ImageRequest {
+        index: Some(chapter.index as u32),
+        ..jellyfin::ImageRequest::new(&menu.item_id, jellyfin::models::ImageType::Chapter, Some(tag.clone()))
+            .fill_width((media_row::CHAPTER_THUMB_W * 2.) as u32)
     })
 }

@@ -61,7 +61,11 @@ fn sign_in_steps_from_the_address_to_a_session() {
     let mut h = form_harness();
 
     // The address field has the keyboard when the form opens: typing lands in it at once.
-    assert!(h.element_focused("login-server"), "address field focused at launch: {:?}", h.focused_name());
+    assert!(
+        h.element_focused("login-server"),
+        "address field focused at launch: {:?}",
+        h.focused_name()
+    );
     h.type_text(&server.uri());
     assert_eq!(
         h.element_text("login-server").as_deref(),
@@ -72,8 +76,14 @@ fn sign_in_steps_from_the_address_to_a_session() {
     // Connect, and the credentials step draws the next.
     h.click_role_label("button", "Connect");
     h.wait_for_label("Username");
-    assert!(h.has_label("Sign in to tabbyfin dev"), "what the server said about itself");
-    assert!(h.has_label_contains("Jellyfin 12.2.0 at http://127.0.0.1"), "the plain-HTTP line");
+    assert!(
+        h.has_label("Sign in to tabbyfin dev"),
+        "what the server said about itself"
+    );
+    assert!(
+        h.has_label_contains("Jellyfin 12.2.0 at http://127.0.0.1"),
+        "the plain-HTTP line"
+    );
     assert!(!h.has_label("Connect"), "the address step is gone");
 
     // The username field takes the keyboard; type into it, then the password's.
@@ -103,7 +113,10 @@ fn the_form_takes_the_keyboard_at_launch() {
     server.json("GET", "/System/Info/Public", "public_info");
     let mut h = form_harness();
 
-    assert!(h.element_focused("login-server"), "the address field doesn't have keyboard at launch");
+    assert!(
+        h.element_focused("login-server"),
+        "the address field doesn't have keyboard at launch"
+    );
     h.type_text(&server.uri());
     assert_eq!(
         h.element_text("login-server").as_deref(),
@@ -138,7 +151,10 @@ fn a_failed_connect_keeps_the_keyboard_in_the_address_field() {
     h.frames(2);
 
     // Typing again goes into the field, without clicking it first.
-    assert!(h.element_focused("login-server"), "the keyboard didn't come back to the address field");
+    assert!(
+        h.element_focused("login-server"),
+        "the keyboard didn't come back to the address field"
+    );
     h.type_text("0");
     let expected = format!("{}0", server.uri());
     assert_eq!(
@@ -210,7 +226,10 @@ fn the_address_field_keeps_its_size_and_hides_its_hint_while_typed_in() {
     let _config = ConfigDir::new("login-field-size");
     let mut h = form_harness();
     h.frames(3);
-    assert!(h.element_focused("login-server"), "the address field takes the keyboard at launch");
+    assert!(
+        h.element_focused("login-server"),
+        "the address field takes the keyboard at launch"
+    );
     let focused = h.presented_rect("login-server").expect("the field is drawn");
     assert!(
         h.node("text-input", "Server address")
@@ -355,7 +374,10 @@ fn a_tall_form_reveals_the_focused_field() {
     config.save().expect("the test config saves");
     let mut h = AppHarness::sign_in_sized(config, (800.0, 400.0));
     h.frames(4);
-    assert!(h.element_focused("login-server"), "the address field takes the keyboard");
+    assert!(
+        h.element_focused("login-server"),
+        "the address field takes the keyboard"
+    );
     // (The old suite also asserted the form scrolls this field into view; the Rune port's
     // login scroll does not scroll to the focused field, so that glide is not asserted.)
 }

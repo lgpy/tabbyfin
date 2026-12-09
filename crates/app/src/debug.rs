@@ -292,10 +292,7 @@ mod tests {
         let (key, mods) = parse_key("shift-n").unwrap();
         assert_eq!(key, Key::Text("N".into()));
         assert!(mods.shift);
-        assert_eq!(
-            parse_key("space"),
-            Some((Key::Text(" ".into()), Mods::default()))
-        );
+        assert_eq!(parse_key("space"), Some((Key::Text(" ".into()), Mods::default())));
         assert_eq!(parse_key("f5").map(|(k, _)| k), Some(Key::Function(5)));
         assert_eq!(parse_key("nonsense"), None);
         assert_eq!(parse_key("hyper-a"), None);

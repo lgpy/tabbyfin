@@ -19,8 +19,8 @@ use crate::theme::Tokens;
 use crate::theme::over_video;
 use crate::theme::text as text_style;
 use crate::widgets::text::{
-    CARD_TEXT_H, LANDSCAPE_H, LANDSCAPE_W, POSTER_H, POSTER_W, card_text, episode_label, landscape_image,
-    poster_image, timestamp,
+    CARD_TEXT_H, LANDSCAPE_H, LANDSCAPE_W, POSTER_H, POSTER_W, card_text, episode_label, landscape_image, poster_image,
+    timestamp,
 };
 use crate::widgets::{avatar, badge, focus, image, progress};
 
@@ -37,7 +37,16 @@ const SCRIM_H: f32 = 48.;
 /// A poster-shaped card.
 pub fn poster(item: &BaseItemDto, scale: f32, selected: bool, play: bool, s: &State, cx: &mut Cx<State>) -> El {
     let size = (POSTER_W * scale, POSTER_H * scale);
-    item_card(item, size, poster_image(item).as_ref(), selected, play, card_text(item), s, cx)
+    item_card(
+        item,
+        size,
+        poster_image(item).as_ref(),
+        selected,
+        play,
+        card_text(item),
+        s,
+        cx,
+    )
 }
 
 /// A wide card.
@@ -55,24 +64,36 @@ pub fn landscape_scaled(
     cx: &mut Cx<State>,
 ) -> El {
     let size = (LANDSCAPE_W * scale, LANDSCAPE_H * scale);
-    item_card(item, size, landscape_image(item).as_ref(), selected, play, card_text(item), s, cx)
+    item_card(
+        item,
+        size,
+        landscape_image(item).as_ref(),
+        selected,
+        play,
+        card_text(item),
+        s,
+        cx,
+    )
 }
 
 /// A wide card with how much is left under it, as Spotlight's Continue Watching row has them.
 /// (The time-left line arrives with the hero widget's port; until then this is landscape.)
-pub fn landscape_left(
-    item: &BaseItemDto,
-    scale: f32,
-    selected: bool,
-    play: bool,
-    s: &State,
-    cx: &mut Cx<State>,
-) -> El {
+pub fn landscape_left(item: &BaseItemDto, scale: f32, selected: bool, play: bool, s: &State, cx: &mut Cx<State>) -> El {
     let size = (LANDSCAPE_W * scale, LANDSCAPE_H * scale);
-    item_card(item, size, landscape_image(item).as_ref(), selected, play, left_text(item), s, cx)
+    item_card(
+        item,
+        size,
+        landscape_image(item).as_ref(),
+        selected,
+        play,
+        left_text(item),
+        s,
+        cx,
+    )
 }
 
 /// An item's card: its image, then card_text's title and subtitle under it.
+#[allow(clippy::too_many_arguments)]
 fn item_card(
     item: &BaseItemDto,
     size: (f32, f32),
@@ -155,8 +176,7 @@ pub fn chapter(
         // The crossed-out picture over the grey box (picture() already drew the grey).
         let icon_size = (size.1 * 0.3).clamp(20., 40.);
         card = card.child(
-            el()
-                .key("missing-image")
+            el().key("missing-image")
                 .absolute(size.0 / 2. - icon_size / 2., size.1 / 2. - icon_size / 2.)
                 .child(
                     text("\u{f022}")
@@ -170,13 +190,7 @@ pub fn chapter(
 
 /// A chapter with no image to show, for a shelf none of whose chapters has one: a short tile
 /// with its number, name and start, rather than a row of empty pictures.
-pub fn chapter_without_image(
-    index: usize,
-    chapter: &ChapterInfo,
-    selected: bool,
-    s: &State,
-    cx: &mut Cx<State>,
-) -> El {
+pub fn chapter_without_image(index: usize, chapter: &ChapterInfo, selected: bool, s: &State, cx: &mut Cx<State>) -> El {
     let tokens = s.tokens(cx);
     let scale = s.text_scale(cx);
     let name = chapter_name(index, chapter);
@@ -194,15 +208,11 @@ pub fn chapter_without_image(
         .gap(12.)
         .center_y()
         .child(
-            el()
-                .key("chapter-number")
-                .w(36. * scale)
-                .center()
-                .child(
-                    text((index + 1).to_string())
-                        .font(text_style::style("2xl", scale))
-                        .color(tokens.ink_muted),
-                ),
+            el().key("chapter-number").w(36. * scale).center().child(
+                text((index + 1).to_string())
+                    .font(text_style::style("2xl", scale))
+                    .color(tokens.ink_muted),
+            ),
         )
         .child(
             col()
@@ -238,24 +248,12 @@ fn chapter_name(index: usize, chapter: &ChapterInfo) -> String {
 
 /// A cast or crew member as a phone shows them: their photo in a circle `diameter` across (or
 /// their initials on their avatar's pastel), their name and role centred under it.
-pub fn person_round(
-    person: &BaseItemPerson,
-    diameter: f32,
-    selected: bool,
-    s: &State,
-    cx: &mut Cx<State>,
-) -> El {
+pub fn person_round(person: &BaseItemPerson, diameter: f32, selected: bool, s: &State, cx: &mut Cx<State>) -> El {
     person_round_in(person, diameter, false, selected, s, cx)
 }
 
 /// person_round with its face at the cell's left edge rather than in its middle.
-pub fn person_round_flush(
-    person: &BaseItemPerson,
-    diameter: f32,
-    selected: bool,
-    s: &State,
-    cx: &mut Cx<State>,
-) -> El {
+pub fn person_round_flush(person: &BaseItemPerson, diameter: f32, selected: bool, s: &State, cx: &mut Cx<State>) -> El {
     person_round_in(person, diameter, true, selected, s, cx)
 }
 
@@ -284,16 +282,19 @@ fn person_round_in(
             .take(2)
             .collect();
         let mut style = text_style::style("xl", scale);
-        el()
-            .key("person-initials")
+        el().key("person-initials")
             .size(diameter, diameter)
             .radius(diameter / 2.)
             .fill(avatar::colour(&tokens, &person.name))
             .center()
-            .child(text(initials).font({
-                style.size = diameter * 0.32;
-                style
-            }).color(tokens.avatar_foreground))
+            .child(
+                text(initials)
+                    .font({
+                        style.size = diameter * 0.32;
+                        style
+                    })
+                    .color(tokens.avatar_foreground),
+            )
     };
     let face_x = if flush { 0. } else { (width - diameter) / 2. };
     let mut cell = el()
@@ -302,8 +303,7 @@ fn person_round_in(
         .label(person.name.clone())
         .w(width)
         .child(
-            el()
-                .key("person-face")
+            el().key("person-face")
                 .w_full()
                 .h(diameter)
                 .child(face.absolute(face_x, 0.)),
@@ -351,8 +351,7 @@ pub fn placeholder_scaled(scale: f32, tokens: &Tokens) -> El {
         .w(POSTER_W * scale)
         .gap(GAP)
         .child(
-            el()
-                .key("placeholder-box")
+            el().key("placeholder-box")
                 .w(POSTER_W * scale)
                 .h(POSTER_H * scale)
                 .radius(image::RADIUS)
@@ -396,9 +395,7 @@ fn picture(
         .child(dim_overlay(w, h, image::RADIUS));
     if let Some(item) = item {
         if is_played(item) {
-            stack = stack.child(
-                badge::check(tokens.brand, tokens.brand_foreground).absolute(w - 20., 4.),
-            );
+            stack = stack.child(badge::check(tokens.brand, tokens.brand_foreground).absolute(w - 20., 4.));
         }
         if let Some(fraction) = progress(item) {
             stack = stack.child(progress_stack(w, h, fraction));
@@ -415,8 +412,7 @@ fn picture(
 
 /// The dim that comes up under the pointer (and while pressed).
 fn dim_overlay(w: f32, h: f32, radius: f32) -> El {
-    el()
-        .key("card-dim")
+    el().key("card-dim")
         .size(w, h)
         .radius(radius)
         .fill(Color::TRANSPARENT)
@@ -425,7 +421,12 @@ fn dim_overlay(w: f32, h: f32, radius: f32) -> El {
 }
 
 fn dim_color() -> Color {
-    Color { r: 0.0, g: 0.0, b: 0.0, a: 0.18 }
+    Color {
+        r: 0.0,
+        g: 0.0,
+        b: 0.0,
+        a: 0.18,
+    }
 }
 
 /// The cursor's ring, inside the element's edge so scrolling containers don't clip it, as an
@@ -441,13 +442,21 @@ fn ring_overlay(w: f32, h: f32, radius: f32, selected: bool, tokens: &Tokens) ->
 /// The play disc in the image's middle.
 fn play_disc(w: f32, h: f32, tokens: &Tokens, scale: f32) -> El {
     let d = (w.min(h) * PLAY_RATIO).clamp(32., 56.);
-    el()
-        .key("play-disc")
+    el().key("play-disc")
         .size(d, d)
         .radius(d / 2.)
         .fill(tokens.brand)
         .hover(tokens.brand_hover)
-        .shadow(4.0, 16.0, Color { r: 0.0, g: 0.0, b: 0.0, a: 90. / 255. })
+        .shadow(
+            4.0,
+            16.0,
+            Color {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 90. / 255.,
+            },
+        )
         .center()
         .child(
             text("\u{e037}")
@@ -466,12 +475,24 @@ pub(crate) fn progress(item: &BaseItemDto) -> Option<f32> {
 /// A round bar along the bottom of the image, inset clear of the rounded corners, on a frosted
 /// track over a dark wash up from the edge. The fill is the player's lavender in both themes.
 fn progress_stack(w: f32, h: f32, fraction: f32) -> El {
-    el()
-        .key("card-progress")
+    el().key("card-progress")
         .w(w)
         .h(SCRIM_H)
         .absolute(0., h - SCRIM_H)
-        .gradient(Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }, Color { r: 0.0, g: 0.0, b: 0.0, a: 110. / 255. })
+        .gradient(
+            Color {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 0.0,
+            },
+            Color {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 110. / 255.,
+            },
+        )
         .child(
             row()
                 .key("card-progress-row")
@@ -480,7 +501,12 @@ fn progress_stack(w: f32, h: f32, fraction: f32) -> El {
                 .px(BAR_INSET)
                 .pb(BAR_INSET)
                 .justify_end()
-                .child(progress::bar(fraction, progress::PICTURE_TRACK, over_video::BRAND, BAR_H)),
+                .child(progress::bar(
+                    fraction,
+                    progress::PICTURE_TRACK,
+                    over_video::BRAND,
+                    BAR_H,
+                )),
         )
 }
 

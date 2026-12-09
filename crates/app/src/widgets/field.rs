@@ -4,7 +4,7 @@
 //! same field read for drawing.
 
 use rune::tok::type_;
-use rune::{Color, El, TextEdit, Tx, el, row, text, text_input};
+use rune::{Color, El, TextEdit, Tx, row, text, text_input};
 
 use crate::app::State;
 use crate::keyboard::Kind;
@@ -18,12 +18,14 @@ pub fn label(line: &str, tokens: &Tokens, scale: f32) -> El {
 }
 
 /// The room a trailing button takes at a field's right end.
+#[allow(dead_code)]
 pub const TRAILING: f32 = 36.;
 
 /// A single-line field over the width it's given: sunk into the surface, its text in the
 /// body's larger size with room around it. `hint` shows only while the field is empty.
 /// `leading`/`trailing` are icon elements drawn inside the field's ends (a search magnifier,
 /// a password's eye); `on_submit` runs on Enter.
+#[allow(clippy::too_many_arguments)]
 pub fn single_line<F, S>(
     key: &'static str,
     label: &str,
@@ -45,11 +47,6 @@ where
     // Secure masking is the caller's doing (field::password clones the edit and sets it);
     // this clone is only the display copy for that.
     let shown = edit.clone();
-    let shown = if !hint.is_empty() && !focused {
-        shown
-    } else {
-        shown
-    };
     let mut input = text_input(&shown, text_style::style("base", scale))
         .key(key)
         .label(label.to_owned())
@@ -110,5 +107,17 @@ where
     let _ = kind;
     // Rebuild through single_line with the display edit: the mutate closure still writes the
     // stored one, whose text the clone was taken from this frame.
-    single_line(key, label, &shown, mutate, "", Kind::Password, tokens, scale, None, trailing, on_submit)
+    single_line(
+        key,
+        label,
+        &shown,
+        mutate,
+        "",
+        Kind::Password,
+        tokens,
+        scale,
+        None,
+        trailing,
+        on_submit,
+    )
 }

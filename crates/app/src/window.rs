@@ -144,8 +144,10 @@ fn placed_on_a_monitor(saved: &WindowGeometry, monitors: &[(i32, i32, u32, u32)]
         saved.y + saved.height.max(MIN_SIZE.1) * scale / 2.,
     );
     monitors.iter().any(|&(x, y, w, h)| {
-        centre.0 >= x as f32 && centre.0 < (x + w as i32) as f32
-            && centre.1 >= y as f32 && centre.1 < (y + h as i32) as f32
+        centre.0 >= x as f32
+            && centre.0 < (x + w as i32) as f32
+            && centre.1 >= y as f32
+            && centre.1 < (y + h as i32) as f32
     })
 }
 
@@ -200,6 +202,7 @@ mod tests {
     use super::*;
     use crate::config::Config;
 
+    #[allow(clippy::field_reassign_with_default)]
     fn config(x: f32, y: f32, w: f32, h: f32, maximized: bool) -> Config {
         let mut config = Config::default();
         config.window_bounds = Some(WindowGeometry {

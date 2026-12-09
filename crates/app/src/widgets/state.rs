@@ -38,23 +38,19 @@ const RETRY_WIDTH: f32 = 120.;
 
 /// The mascot in its glow: `draw` centred in a page-sized square, with the glow behind it.
 fn glowing(mascot_el: El, tokens: &Tokens) -> El {
-    el()
-        .key("state-mascot")
+    el().key("state-mascot")
         .size(mascot::PAGE, mascot::PAGE)
         .center()
-        .child(
-            backdrop::glow(GLOW_RADIUS, tokens).absolute(
-                (mascot::PAGE - GLOW_RADIUS * 2.) / 2.,
-                (mascot::PAGE - GLOW_RADIUS * 2. * 0.85) / 2. + GLOW_DROP,
-            ),
-        )
+        .child(backdrop::glow(GLOW_RADIUS, tokens).absolute(
+            (mascot::PAGE - GLOW_RADIUS * 2.) / 2.,
+            (mascot::PAGE - GLOW_RADIUS * 2. * 0.85) / 2. + GLOW_DROP,
+        ))
         .child(mascot_el)
 }
 
 /// Centres `content` in the room the element is given.
 fn centred(content: El) -> El {
-    el()
-        .key("state-centred")
+    el().key("state-centred")
         .w_full()
         .grow(1.0)
         .center()
@@ -72,7 +68,10 @@ fn line(message: &str, tokens: &Tokens, scale: f32) -> El {
 /// animation choice (the caller keeps frames coming while one shows).
 pub fn spinner(tokens: &Tokens, scale: f32, animated: bool) -> El {
     let _ = scale;
-    centred(glowing(mascot::show(mascot::Face::Cute, mascot::PAGE, animated, 1.0), tokens))
+    centred(glowing(
+        mascot::show(mascot::Face::Cute, mascot::PAGE, animated, 1.0),
+        tokens,
+    ))
 }
 
 /// A centred line of muted text, for a note that isn't an empty page: "Type in the search box
@@ -97,6 +96,7 @@ pub fn empty(message: &str, tokens: &Tokens, scale: f32, animated: bool) -> El {
 
 /// A compact empty state without the mascot, for a panel or a popover: `glyph` in an
 /// `inset_hover` circle over `message` in `label::muted`, centred.
+#[allow(dead_code)]
 pub fn icon_message(glyph: &str, message: &str, tokens: &Tokens, scale: f32) -> El {
     col()
         .key("state-icon-message")
@@ -105,8 +105,7 @@ pub fn icon_message(glyph: &str, message: &str, tokens: &Tokens, scale: f32) -> 
         .align(Align::Center)
         .child(el().h(SPACE.sm))
         .child(
-            el()
-                .key("state-icon-circle")
+            el().key("state-icon-circle")
                 .size(48.0, 48.0)
                 .radius(24.0)
                 .fill(tokens.inset_hover)
@@ -141,16 +140,22 @@ pub fn error(
             .child(glowing(mascot::confused(mascot::PAGE, animated, 1.0), tokens))
             .child(el().h(GAP))
             .child(
-                el()
-                    .key("state-error-notice")
+                el().key("state-error-notice")
                     .w_full()
                     .max_w(NOTICE_WIDTH)
                     .child(surface::notice(surface::Kind::Danger, message, tokens, scale)),
             )
             .child(el().h(surface::GAP_FIELD))
             .child(
-                button::brand(&tr!("widget-retry"), Some(RETRY_WIDTH), ButtonState::Ready, Focus::Skip, tokens, scale)
-                    .on_press(on_retry),
+                button::brand(
+                    &tr!("widget-retry"),
+                    Some(RETRY_WIDTH),
+                    ButtonState::Ready,
+                    Focus::Skip,
+                    tokens,
+                    scale,
+                )
+                .on_press(on_retry),
             ),
     )
 }

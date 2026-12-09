@@ -49,9 +49,7 @@ fn library_harness(server: &FixtureServer) -> AppHarness {
 /// Frames until the grid and the toolbar are both there: the item count comes with the first
 /// page, the year pill with the library's filter values.
 fn wait_for_page(h: &mut AppHarness) {
-    h.step_until("the library page", |h| {
-        h.has_label("2 items") && h.has_label("Year")
-    });
+    h.step_until("the library page", |h| h.has_label("2 items") && h.has_label("Year"));
 }
 
 fn saved_view() -> LibraryView {
@@ -69,12 +67,20 @@ fn the_cursor_shows_on_the_first_key_and_opens_the_card() {
     let movies = movies();
 
     h.enter();
-    assert_eq!(h.top_title().as_deref(), Some("Movies"), "Enter opened a card the cursor wasn't on");
+    assert_eq!(
+        h.top_title().as_deref(),
+        Some("Movies"),
+        "Enter opened a card the cursor wasn't on"
+    );
 
     h.right();
     h.enter();
     h.wait_for_label("Back");
-    assert_eq!(h.top_title().as_deref(), Some(movies[1].name.as_str()), "Enter on the second card");
+    assert_eq!(
+        h.top_title().as_deref(),
+        Some(movies[1].name.as_str()),
+        "Enter on the second card"
+    );
 }
 
 /// Up from the grid's first row moves to the toolbar's control in the same column, where Enter
@@ -121,11 +127,18 @@ fn a_click_puts_the_cursor_away() {
     // sort, so the card the cursor comes back on is the other film.
     h.click_role_label("button", "Sort descending");
     h.enter();
-    assert_eq!(h.top_title().as_deref(), Some("Movies"), "the click left the cursor on the card");
+    assert_eq!(
+        h.top_title().as_deref(),
+        Some("Movies"),
+        "the click left the cursor on the card"
+    );
     h.enter();
     h.wait_for_label("Back");
     assert!(
-        matches!(h.top_title().as_deref(), Some("Test Movie (2024)" | "Second Movie (2025)")),
+        matches!(
+            h.top_title().as_deref(),
+            Some("Test Movie (2024)" | "Second Movie (2025)")
+        ),
         "Enter opened a film: {:?}",
         h.top_title()
     );
@@ -201,7 +214,11 @@ fn the_toolbar_and_the_letters_name_themselves() {
     let server = fixture_server();
     let h = library_harness(&server);
 
-    assert!(h.has_role_label("combo-box", "Genres and tags"), "labels: {:?}", h.all_names());
+    assert!(
+        h.has_role_label("combo-box", "Genres and tags"),
+        "labels: {:?}",
+        h.all_names()
+    );
     // (Its choice is the child text, not a value on the combo box.)
     assert!(!h.has_label("Clear filters"), "nothing to clear yet");
     assert!(h.has_label("Sort descending"), "the order button says what it does");
@@ -233,6 +250,7 @@ fn a_filter_pill_is_on_while_its_filter_is_and_clear_resets_it() {
 
 /// A mocked library of `count` films named "Film 0", "Film 1", …, for a grid longer than the
 /// window.
+#[allow(dead_code)]
 fn many_films_server(count: usize) -> FixtureServer {
     let server = FixtureServer::start();
     server.json("GET", "/UserViews", "user_views");
@@ -305,6 +323,9 @@ fn a_letter_jump_asks_how_many_come_before_it() {
     h.enter();
     h.press_char('m');
     h.step_until("the jump asked the server", |_| {
-        server.queries("GET", "/Items").iter().any(|q| q.contains("nameLessThan=M"))
+        server
+            .queries("GET", "/Items")
+            .iter()
+            .any(|q| q.contains("nameLessThan=M"))
     });
 }

@@ -34,19 +34,6 @@ pub enum Focus {
     Skip,
 }
 
-/// An icon before a label, centred on the line's middle: a row the caller lays out.
-pub fn icon_text(icon: &str, icon_size: f32, label: &str, style: rune::TextStyle, color: Color, filled: bool) -> El {
-    let mut row = row()
-        .key("icon-text")
-        .gap(GAP)
-        .center_y()
-        .child(text(icon.to_owned()).font(text_style::icon_at(icon_size, filled)).color(color));
-    if !label.is_empty() {
-        row = row.child(text(label.to_owned()).font(style).color(color));
-    }
-    row
-}
-
 fn cozy(label: &str, width: Option<f32>, fill: Color, ink: Color, tokens: &Tokens, scale: f32, state: State) -> El {
     let mut button = el()
         .key("button")
@@ -84,14 +71,34 @@ fn ready(button: El, state: State, focus: Focus) -> El {
 /// The cozy look's main action: a brand button `width` wide (or hug-width inside padding when
 /// None), its label centred.
 pub fn brand(label: &str, width: Option<f32>, state: State, focus: Focus, tokens: &Tokens, scale: f32) -> El {
-    ready(cozy(label, width, tokens.brand, tokens.brand_foreground, tokens, scale, state), state, focus)
-        .hover(tokens.brand_hover)
+    ready(
+        cozy(
+            label,
+            width,
+            tokens.brand,
+            tokens.brand_foreground,
+            tokens,
+            scale,
+            state,
+        ),
+        state,
+        focus,
+    )
+    .hover(tokens.brand_hover)
 }
 
 /// brand for a main action that deletes something, in the danger-action colours.
 pub fn danger(label: &str, width: Option<f32>, state: State, focus: Focus, tokens: &Tokens, scale: f32) -> El {
     ready(
-        cozy(label, width, tokens.danger_action, tokens.danger_action_foreground, tokens, scale, state),
+        cozy(
+            label,
+            width,
+            tokens.danger_action,
+            tokens.danger_action_foreground,
+            tokens,
+            scale,
+            state,
+        ),
         state,
         focus,
     )
@@ -147,27 +154,25 @@ fn quiet_in(
 
 /// A link-like button in the muted ink, for an aside under a panel ("Use another server").
 pub fn subtle(label: &str, tokens: &Tokens, scale: f32) -> El {
-    el()
-        .key("subtle-button")
+    el().key("subtle-button")
         .center()
         .role("button")
         .label(label.to_owned())
-        .child(text(label.to_owned()).font(text_style::style("sm", scale)).color(tokens.ink_muted))
+        .child(
+            text(label.to_owned())
+                .font(text_style::style("sm", scale))
+                .color(tokens.ink_muted),
+        )
 }
 
 /// A link in the text it sits in: label then a ›, in the muted ink. Named by `label`, without
 /// the ›.
 pub fn link(label: &str, size: &str, tokens: &Tokens, scale: f32) -> El {
-    el()
-        .key("link")
-        .role("link")
-        .label(label.to_owned())
-        .center()
-        .child(
-            text(format!("{label} ›"))
-                .font(text_style::style(size, scale))
-                .color(tokens.ink_muted),
-        )
+    el().key("link").role("link").label(label.to_owned()).center().child(
+        text(format!("{label} ›"))
+            .font(text_style::style(size, scale))
+            .color(tokens.ink_muted),
+    )
 }
 
 /// A small action written out in brand, with no frame, for a row of controls where a button
@@ -179,7 +184,11 @@ pub fn text_button(label: &str, enabled: bool, tokens: &Tokens, scale: f32) -> E
         .role("button")
         .label(label.to_owned())
         .focusable(false)
-        .child(text(label.to_owned()).font(text_style::style("sm", scale)).color(tokens.brand));
+        .child(
+            text(label.to_owned())
+                .font(text_style::style("sm", scale))
+                .color(tokens.brand),
+        );
     if !enabled {
         button = button.opacity(0.55);
     }
@@ -188,6 +197,7 @@ pub fn text_button(label: &str, enabled: bool, tokens: &Tokens, scale: f32) -> E
 
 /// Attach a press that also gets the Tx (for clipboard and window actions), kept for symmetry
 /// with the other buttons' handlers.
+#[allow(dead_code)]
 pub fn on_press_tx(button: El, f: impl Fn(&mut crate::app::State, &mut Tx) + 'static) -> El {
     button.on_press_tx(f)
 }

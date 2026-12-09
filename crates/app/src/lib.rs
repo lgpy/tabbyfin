@@ -178,6 +178,7 @@ fn start() {
         .media_keys()
         .on_key_capture(app::on_key_capture)
         .on_placement(app::on_placement)
+        .on_close(app::on_close)
         .on_window(move |window| {
             let hwnd = window
                 .with_raw_handle(|handle| match handle.as_raw() {

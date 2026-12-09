@@ -74,6 +74,7 @@ impl Route {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum NavRequest {
     /// Opens a page on top of the stack.
     Push(Route),

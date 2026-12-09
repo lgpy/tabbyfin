@@ -25,7 +25,7 @@ use rune::{Cx, El, KeyEvent, TextEdit, Tx, Waker, col, el};
 use crate::config::{Config, SavedServer, WindowGeometry};
 use crate::downloads;
 use crate::i18n::tr;
-use crate::keys::{self, Action, Press, Scope};
+use crate::keys::{Action, Press, Scope};
 use crate::layout;
 use crate::nav::NavRequest;
 use crate::services::{AppEvent, Services};
@@ -33,8 +33,8 @@ use crate::session::{Session, client_info, describe_error};
 use crate::task::{Deadline, Task, Wake, noop_wake};
 use crate::theme::{self, Tokens};
 use crate::toasts::{Toast, ToastAction, Toasts};
-use crate::views::login::{Login, LoginEvent, Prefill};
 use crate::views::Page;
+use crate::views::login::{Login, LoginEvent, Prefill};
 use crate::views::shell::Shell;
 use crate::window;
 use crate::{credentials, runtime};
@@ -42,7 +42,7 @@ use crate::{credentials, runtime};
 /// Restoring fails with the request's error, or none when there's no stored token.
 type Restored = Result<Session, RestoreFailed>;
 
-struct RestoreFailed {
+pub(crate) struct RestoreFailed {
     error: Option<jellyfin::Error>,
     /// The client with the stored token, once it was built: an offline session keeps it, so its
     /// reports carry the token once the server is back.
@@ -115,6 +115,7 @@ impl Reconnect {
 pub(crate) enum Screen {
     /// Signing back in with the saved account's token, spawned when the waker arrives at setup.
     RestoringPending {
+        #[allow(dead_code)]
         allow_reconnect: bool,
     },
     /// Signing back in with the saved account's token. `allow_reconnect` leaves the token in
@@ -122,6 +123,7 @@ pub(crate) enum Screen {
     /// answers.
     Restoring {
         task: Task<Restored>,
+        #[allow(dead_code)]
         allow_reconnect: bool,
     },
     /// No session: the sign-in form, or the saved accounts to continue as.
@@ -176,7 +178,10 @@ pub struct State {
     debug_start: Option<crate::debug::Start>,
     /// A `TABBYFIN_ROUTE=play:…` item being fetched (debug builds).
     #[cfg(debug_assertions)]
-    debug_play: Option<(Task<jellyfin::Result<jellyfin::models::BaseItemDto>>, crate::playback::PlayOptions)>,
+    debug_play: Option<(
+        Task<jellyfin::Result<jellyfin::models::BaseItemDto>>,
+        crate::playback::PlayOptions,
+    )>,
     /// The main window's native handle, reported by Rune's on_window hook into this slot.
     hwnd_slot: Arc<Mutex<Option<usize>>>,
     /// The display kept awake, the system's media controls and the window's title while
@@ -188,9 +193,7 @@ pub struct State {
 impl State {
     pub fn new(config: Config, hwnd_slot: Arc<Mutex<Option<usize>>>) -> Self {
         let screen = match &config.server {
-            Some(_) => Screen::RestoringPending {
-                allow_reconnect: true,
-            },
+            Some(_) => Screen::RestoringPending { allow_reconnect: true },
             None => Screen::SignIn(Box::new(Login::new(
                 config.device_id.clone(),
                 config.accounts.clone(),
@@ -219,7 +222,7 @@ impl State {
             debug_start: crate::debug::Start::from_env(),
             #[cfg(debug_assertions)]
             debug_play: None,
-            restoring_face: if uuid::Uuid::new_v4().as_u128() % 2 == 0 {
+            restoring_face: if uuid::Uuid::new_v4().as_u128().is_multiple_of(2) {
                 crate::widgets::mascot::Face::Evil
             } else {
                 crate::widgets::mascot::Face::Cute
@@ -276,13 +279,7 @@ impl State {
         }
     }
 
-    pub(crate) fn signed_in_opt(&self) -> Option<&SignedIn> {
-        match self.screen.as_ref() {
-            Some(Screen::SignedIn(signed_in)) => Some(signed_in),
-            _ => None,
-        }
-    }
-
+    #[cfg(target_os = "android")]
     pub(crate) fn signed_in_mut_opt(&mut self) -> Option<&mut SignedIn> {
         match self.screen.as_mut() {
             Some(Screen::SignedIn(signed_in)) => Some(signed_in),
@@ -406,16 +403,17 @@ impl State {
 
         // A finished restore swaps the screen for the sign-in form or the shell.
         let restored = match self.screen.as_mut() {
-            Some(Screen::Restoring { task, allow_reconnect }) => {
-                task.poll().map(|result| (result, *allow_reconnect))
-            }
+            Some(Screen::Restoring { task, allow_reconnect }) => task.poll().map(|result| (result, *allow_reconnect)),
             _ => None,
         };
         if let Some((result, allow_reconnect)) = restored {
             self.finish_restore(result, allow_reconnect);
             changed = true;
         }
-        if matches!(self.screen, Some(Screen::Restoring { .. } | Screen::RestoringPending { .. })) {
+        if matches!(
+            self.screen,
+            Some(Screen::Restoring { .. } | Screen::RestoringPending { .. })
+        ) {
             // The restoring mascot animates while the restore runs.
             tx.wake_after(Duration::from_millis(33));
             changed = true;
@@ -468,7 +466,13 @@ impl State {
                 _ => None,
             };
             if let Some(pending) = pending {
-                self.open_menu(pending.anchor, pending.entries, pending.opened, pending.options, pending.pick);
+                self.open_menu(
+                    pending.anchor,
+                    pending.entries,
+                    pending.opened,
+                    pending.options,
+                    pending.pick,
+                );
             }
         }
 
@@ -668,6 +672,7 @@ impl State {
 
     /// Test harness only: whether the restoring screen is up.
     #[cfg(test)]
+    #[allow(dead_code)]
     pub(crate) fn screen_is_restoring(&self) -> bool {
         matches!(
             self.screen,
@@ -687,7 +692,7 @@ impl State {
             services,
             shell,
             reconnect: None,
-        }))); 
+        })));
     }
 
     /// An offline session's restore: back online once it answers (the offline screen goes, its
@@ -946,9 +951,7 @@ impl State {
                     .as_ref()
                     .is_some_and(|saved| saved.credential_account() == account.credential_account());
                 self.forget_account(&account);
-                if was_current
-                    && let Some(Screen::SignIn(login)) = self.screen.as_mut()
-                {
+                if was_current && let Some(Screen::SignIn(login)) = self.screen.as_mut() {
                     login.stop_resuming();
                 }
                 // Removing the account waiting behind the form leaves nothing to go back to:
@@ -993,12 +996,10 @@ impl State {
                     if let Some(Screen::SignedIn(signed_in)) = screen.as_mut() {
                         signed_in.shell.apply_nav(nav);
                         let SignedIn { services, shell, .. } = signed_in.as_mut();
-                        let focused = shell
-                            .top_mut()
-                            .is_some_and(|page| {
-                                page.set_search_term(&term, services);
-                                page.focus_search_field(services)
-                            });
+                        let focused = shell.top_mut().is_some_and(|page| {
+                            page.set_search_term(&term, services);
+                            page.focus_search_field(services)
+                        });
                         if !focused {
                             shell.keyboard_in_bar = true;
                             shell.search = rune::TextEdit::new(term);
@@ -1036,9 +1037,7 @@ impl State {
                 }
             }
         }
-        if std::env::var_os("TABBYFIN_SYNCPLAY").is_some()
-            && !self.signed_in().services.in_group()
-        {
+        if std::env::var_os("TABBYFIN_SYNCPLAY").is_some() && !self.signed_in().services.in_group() {
             return changed;
         }
         let result = self.debug_play.as_mut().and_then(|(item, _)| item.poll());
@@ -1114,6 +1113,30 @@ impl State {
         }
         true
     }
+}
+
+/// Rune's close hook: save the window's place, stop the desktop integration, and end
+/// what the sessions are doing on the server (their stops report once) before quitting.
+pub fn on_close(s: &mut State, _tx: &mut Tx) {
+    if let Some((geometry, maximized)) = s.pending_placement.take() {
+        let mut config = Config::load();
+        config.window_bounds = Some(geometry);
+        config.window_maximized = maximized;
+        if let Err(err) = config.save() {
+            tracing::warn!("couldn't save the window placement: {err}");
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    if let Some(desktop) = &mut s.desktop {
+        desktop.shut_down();
+    }
+    let State { screen, parked, .. } = s;
+    let current = match screen.as_mut() {
+        Some(Screen::SignedIn(signed_in)) => Some(&mut signed_in.services),
+        _ => None,
+    };
+    let parked = parked.as_mut().map(|parked| &mut parked.services);
+    Services::shut_down(current.into_iter().chain(parked));
 }
 
 /// Rune's poll hook: one pass over the state (see State::tick).
@@ -1217,8 +1240,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .absolute((win_w - 340.0 * scale - 16.0).max(0.0), 0.0)
         .h_full()
         .child(toasts);
-    el()
-        .key("root")
+    el().key("root")
         .w_full()
         .h_full()
         .gradient(tokens.backdrop_top, tokens.backdrop_bottom)
@@ -1238,7 +1260,12 @@ fn restoring_view(s: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .gradient(tokens.backdrop_top, tokens.backdrop_bottom)
         .center()
-        .child(crate::widgets::mascot::show(s.restoring_face, crate::widgets::mascot::PAGE * 1.6667, animated, 1.0))
+        .child(crate::widgets::mascot::show(
+            s.restoring_face,
+            crate::widgets::mascot::PAGE * 1.6667,
+            animated,
+            1.0,
+        ))
 }
 
 /// Signs back in with the stored token: reads it from the keychain, then checks it with the

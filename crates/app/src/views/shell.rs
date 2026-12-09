@@ -57,7 +57,6 @@ use crate::widgets::{badge, field, label, mascot, surface};
 
 /// The bar's buttons and their glyphs.
 const BAR_BUTTON: f32 = 40.;
-const BAR_ICON: f32 = 24.;
 /// Spotlight's bar draws its glyphs a little smaller than the full button icon.
 const BAR_GLYPH: f32 = 22.;
 /// Spotlight's floating bar: 76 points tall over the page, its contents centred, 32 from the
@@ -143,7 +142,7 @@ const ICON_CLOSE: &str = "\u{e5cd}";
 
 /// A choice in the SyncPlay panel, in the order it lists them.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum MenuEntry {
+pub(crate) enum MenuEntry {
     JoinGroup(String),
     NewGroup,
     ToggleShuffle,
@@ -257,7 +256,7 @@ fn move_target(entries: &[MenuEntry], from: usize, by: isize) -> Option<usize> {
 
 /// A choice in the cast panel, in the order it lists them.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum CastEntry {
+pub(crate) enum CastEntry {
     /// The panel's now-playing card: goes back to the player (the shell opens it).
     NowPlaying,
     /// A device on the network, by id.
@@ -287,11 +286,7 @@ fn cast_entries(cast: &crate::cast::Cast) -> Vec<CastEntry> {
 
 /// The room a page leaves under its contents while the now-casting bar shows.
 fn cast_room(compact: bool) -> f32 {
-    if compact {
-        8. + 64. + 12.
-    } else {
-        24. + 68. + 12.
-    }
+    if compact { 8. + 64. + 12. } else { 24. + 68. + 12. }
 }
 
 /// What a SyncPlay choice waits on while a cast is going: casting and SyncPlay don't mix.
@@ -463,7 +458,7 @@ fn views_retry_delay(failures: u32) -> Duration {
 
 /// What an account-menu entry does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum AccountAction {
+pub(crate) enum AccountAction {
     Downloads,
     Settings,
     AuthoriseDevice,
@@ -565,7 +560,9 @@ fn dock_cells(tabs: &[(String, Route)], open: Option<usize>, room: f32, scale: f
                 let max_open = (room * 0.6).max(PHONE_OPEN_ICON + PHONE_OPEN_NAME_ROOM + 40.);
                 (PHONE_OPEN_ICON + name_w + PHONE_OPEN_NAME_ROOM).min(max_open)
             });
-        let open_drawn = f32::from(u8::from(open.is_some_and(|index| cells.contains(&DockCell::Tab(index)))));
+        let open_drawn = f32::from(u8::from(
+            open.is_some_and(|index| cells.contains(&DockCell::Tab(index))),
+        ));
         let icons = cells.len() as f32 - open_drawn;
         let gaps = PHONE_TAB_GAP * (cells.len().saturating_sub(1)) as f32;
         let icon_w = (room - open_w - gaps) / icons.max(1.);
@@ -697,12 +694,15 @@ fn next_serial() -> u64 {
 /// A popup menu to open from a context that has no app state (the bar's keyboard): the entries,
 /// where it hangs, and what a pick does. The click paths open theirs at once; the app drains
 /// this queue with Shell::take_pending_menu and opens it (see the module docs).
+/// What picking a pending menu entry does.
+pub(crate) type MenuPick = Box<dyn Fn(&mut State, usize) + Send + 'static>;
+
 pub struct PendingMenu {
     pub anchor: String,
     pub entries: Vec<Entry>,
     pub opened: Opened,
     pub options: MenuOptions,
-    pub pick: Box<dyn Fn(&mut State, usize) + Send + 'static>,
+    pub pick: MenuPick,
 }
 
 /// The shell state press handlers (which have the app state but no shell) and the shared view
@@ -724,6 +724,7 @@ struct Inner {
     authorise_restore: bool,
     stop_cast_first: Option<StopCastFirst>,
     /// A phone's account menu: the saved accounts, read from the config when the menu opens.
+    #[allow(dead_code)]
     accounts: Vec<SavedServer>,
     /// The page that came in by a tab switch, the side it comes from, and when: it drifts in
     /// from there while it fades in.
@@ -827,19 +828,6 @@ impl Shell {
         }
     }
 
-    /// The scopes whose keys are active: the player's while it shows, the bar's (Browse) while
-    /// the keyboard is in it, else the top page's (or the bar-entry keys when the page has no
-    /// cursor of its own).
-    pub fn scope(&self) -> Scope {
-        if self.is_player() {
-            Scope::Player
-        } else if self.bar_key_cell.get().is_some() {
-            Scope::Browse
-        } else {
-            self.top().and_then(|page| page.scope()).unwrap_or(Scope::BarEntry)
-        }
-    }
-
     pub fn is_player(&self) -> bool {
         self.player.is_some()
     }
@@ -884,10 +872,6 @@ impl Shell {
 
     /// Puts the keyboard in the bar's search field, opening the results page where the page on
     /// top has no field of its own.
-    pub fn focus_search(&mut self, _nav: &mut Vec<NavRequest>) {
-        self.open_search_direct(None);
-    }
-
     /// A playback session started: the player takes the window (or a new session replaces the
     /// one showing), and the bar's keyboard and panels leave with the bar.
     pub fn player_started(&mut self) {
@@ -927,7 +911,9 @@ impl Shell {
 
     /// The results page's place on the stack, if it's there.
     fn search_page(&self) -> Option<usize> {
-        self.stack.iter().rposition(|entry| matches!(entry.route, Route::Search))
+        self.stack
+            .iter()
+            .rposition(|entry| matches!(entry.route, Route::Search))
     }
 
     fn top_is_search(&self) -> bool {
@@ -984,9 +970,8 @@ impl Shell {
     }
 
     fn tab_under(&self, people: bool) -> Option<Route> {
-        let opened = |route: &Route| {
-            matches!(route, Route::Item { .. }) || people && matches!(route, Route::Person { .. })
-        };
+        let opened =
+            |route: &Route| matches!(route, Route::Item { .. }) || people && matches!(route, Route::Person { .. });
         let top = &self.stack.last().expect("the page stack is never empty").route;
         match top {
             Route::Home => Some(Route::Home),
@@ -1034,9 +1019,8 @@ impl Shell {
         self.bar_key_cell.set(None);
         let root = self.stack[0].route.clone();
         let tabs = self.tabs();
-        let place = |route: Option<Route>| {
-            route.and_then(|route| tabs.iter().position(|(_, tab)| same_tab(tab, &route)))
-        };
+        let place =
+            |route: Option<Route>| route.and_then(|route| tabs.iter().position(|(_, tab)| same_tab(tab, &route)));
         let from = place(self.open_tab());
         let keep = if same_tab(&route, &root) {
             1
@@ -1066,18 +1050,15 @@ impl Shell {
 
     /// Puts the keyboard in the top page's own search field where it has one (Search,
     /// Settings), otherwise the bar's field over the results page.
-    fn open_search_direct(&mut self, mut services: Option<&mut Services>) {
+    fn open_search_direct(&mut self, services: Option<&mut Services>) {
         if !self.online {
             return;
         }
         self.bar_key_cell.set(None);
         self.hiding.hidden = false;
-        let own_field = self.top_mut().is_some_and(|page| {
-            page.focus_search()
-                || services
-                    .as_deref_mut()
-                    .is_some_and(|s| page.focus_search_field(s))
-        });
+        let own_field = self
+            .top_mut()
+            .is_some_and(|page| page.focus_search() || services.is_some_and(|s| page.focus_search_field(s)));
         if own_field {
             self.keyboard_in_bar = false;
             self.search.focused = false;
@@ -1098,18 +1079,15 @@ impl Shell {
 
     /// Puts the keyboard in the top page's search field, for coming back to the results and
     /// for the results page handing Up from its first row back to its field.
-    fn focus_page_search(&mut self, mut services: Option<&mut Services>) {
+    fn focus_page_search(&mut self, services: Option<&mut Services>) {
         self.bar_key_cell.set(None);
         self.hiding.hidden = false;
         if let Some(page) = self.top_mut() {
             page.hide_cursor();
         }
-        let own_field = self.top_mut().is_some_and(|page| {
-            page.focus_search()
-                || services
-                    .as_deref_mut()
-                    .is_some_and(|s| page.focus_search_field(s))
-        });
+        let own_field = self
+            .top_mut()
+            .is_some_and(|page| page.focus_search() || services.is_some_and(|s| page.focus_search_field(s)));
         if own_field {
             self.keyboard_in_bar = false;
             self.search.focused = false;
@@ -1252,10 +1230,9 @@ impl Shell {
 
     fn spawn_views(&mut self, services: &Services) {
         let client = services.session.client.clone();
-        self.views_load = Some(Task::spawn(
-            &self.wake,
-            async move { client.user_views().await.map(|views| views.items) },
-        ));
+        self.views_load = Some(Task::spawn(&self.wake, async move {
+            client.user_views().await.map(|views| views.items)
+        }));
     }
 
     /// When the update check finds a newer release, says so with a link to it.
@@ -1284,10 +1261,9 @@ impl Shell {
         if self.online && !self.quick_connect_started {
             self.quick_connect_started = true;
             let client = services.session.client.clone();
-            self.quick_connect_check = Some(Task::spawn(
-                &self.wake,
-                async move { client.quick_connect_enabled().await.unwrap_or(false) },
-            ));
+            self.quick_connect_check = Some(Task::spawn(&self.wake, async move {
+                client.quick_connect_enabled().await.unwrap_or(false)
+            }));
         }
         let Some(result) = self.quick_connect_check.as_mut().and_then(Task::poll) else {
             return false;
@@ -1354,7 +1330,13 @@ impl Shell {
     /// shell_key, the caller's next step). An Up the page leaves at its top edge moves into
     /// the bar, as the old shell did. Keys a dialog's or panel's field owns are left alone
     /// (false) so Rune's focus handling keeps them.
-    pub fn capture_key(&mut self, services: &mut Services, nav: &mut Vec<NavRequest>, press: &Press, tx: &mut Tx) -> bool {
+    pub fn capture_key(
+        &mut self,
+        services: &mut Services,
+        nav: &mut Vec<NavRequest>,
+        press: &Press,
+        tx: &mut Tx,
+    ) -> bool {
         if let Some(player) = self.player.as_mut() {
             if player.overlay_key(press, services, nav, tx) {
                 return true;
@@ -1381,12 +1363,12 @@ impl Shell {
                 let ready = crate::views::dialogs::code_ready(&self.search.text);
                 return match crate::views::dialogs::authorise_key(press, ready, busy) {
                     Some(crate::views::dialogs::AuthoriseKey::Close) => {
-                        drop(inner);
+                        let _ = inner;
                         self.close_authorise();
                         true
                     }
                     Some(crate::views::dialogs::AuthoriseKey::Submit) => {
-                        drop(inner);
+                        let _ = inner;
                         self.start_authorise(services);
                         true
                     }
@@ -1400,7 +1382,7 @@ impl Shell {
                     inner.stop_cast_first = None;
                 } else if press.key == Key::Enter {
                     let question = inner.stop_cast_first.take().expect("checked above");
-                    drop(inner);
+                    let _ = inner;
                     services.stop_cast();
                     match question.action {
                         GroupAction::Join(id) => services.syncplay.join(id),
@@ -1422,13 +1404,7 @@ impl Shell {
         if let Some(current) = self.bar_key_cell.get() {
             let tabs = self.tab_count();
             let fit = self.tab_fit(tabs);
-            let items = bar_items(
-                self.can_go_back(),
-                self.online,
-                services.cast.has_devices(),
-                tabs,
-                fit,
-            );
+            let items = bar_items(self.can_go_back(), self.online, services.cast.has_devices(), tabs, fit);
             if !items.contains(&current) {
                 self.bar_key_cell.set(None);
             }
@@ -1471,7 +1447,10 @@ impl Shell {
         }
 
         // A page dialog's own keys, before the page's bound scope.
-        if self.top_mut().is_some_and(|page| page.overlay_key(press, services, nav, tx)) {
+        if self
+            .top_mut()
+            .is_some_and(|page| page.overlay_key(press, services, nav, tx))
+        {
             return true;
         }
 
@@ -1499,7 +1478,9 @@ impl Shell {
         let Some(action) = press.action(scope) else {
             return false;
         };
-        let used = self.top_mut().is_some_and(|page| page.on_key(action, services, nav, tx));
+        let used = self
+            .top_mut()
+            .is_some_and(|page| page.on_key(action, services, nav, tx));
         if used {
             return true;
         }
@@ -1524,7 +1505,8 @@ impl Shell {
         let tabs = self.tab_count();
         let fit = self.tab_fit(tabs);
         let items = bar_items(self.can_go_back(), self.online, cast, tabs, fit);
-        self.bar_key_cell.set(bar_step(&items, self.bar_key_cell.get(), 0, tabs, fit));
+        self.bar_key_cell
+            .set(bar_step(&items, self.bar_key_cell.get(), 0, tabs, fit));
         self.hiding.hidden = false;
     }
 
@@ -1542,13 +1524,7 @@ impl Shell {
     fn bar_key_action(&mut self, action: Action, services: &mut Services, nav: &mut Vec<NavRequest>, tx: &mut Tx) {
         let tabs = self.tab_count();
         let fit = self.tab_fit(tabs);
-        let items = bar_items(
-            self.can_go_back(),
-            self.online,
-            services.cast.has_devices(),
-            tabs,
-            fit,
-        );
+        let items = bar_items(self.can_go_back(), self.online, services.cast.has_devices(), tabs, fit);
         match action {
             Action::Move(Move::Left) => {
                 self.bar_key_cell
@@ -1864,7 +1840,8 @@ impl Shell {
             return false;
         };
         let text = c.to_string();
-        self.top_mut().is_some_and(|page| page.on_text(&text, services, nav, tx))
+        self.top_mut()
+            .is_some_and(|page| page.on_text(&text, services, nav, tx))
     }
 
     // -- menus built for the popup system -----------------------------------------------
@@ -2000,14 +1977,20 @@ impl Shell {
         let compact = layout::compact(size);
         let (win_w, win_h) = cx.window_size();
 
-        let page_view = self.top().map_or_else(|| el(), |page| page.view(s, cx));
+        let page_view = self.top().map_or_else(el, |page| page.view(s, cx));
         let cast_shows = services.cast.casting().is_some_and(cast_has_item);
         let mut page_wrap = el()
             .key("page")
             .w_full()
             .h_full()
             .pb(if cast_shows { cast_room(compact) } else { 0. })
-            .child(page_view);
+            .child(page_view)
+            .on_any_press(|st: &mut State, _btn, _ev, _tx| {
+                // A press anywhere on the page hides the browse cursor, as egui did.
+                if let Some((page, _, _)) = st.top_page_mut() {
+                    page.hide_cursor();
+                }
+            });
         // A tab switch's page drifts in from its side and fades in (no leaving page is kept:
         // the switch restacks at once, as the brief allows).
         if let Some((serial, side, since)) = self.inner.borrow().tab_entry
@@ -2051,8 +2034,7 @@ impl Shell {
             let inner = self.inner.borrow();
             if let Some(dialog) = inner.authorise.as_ref() {
                 root = root.child(
-                    el()
-                        .key("authorise-layer")
+                    el().key("authorise-layer")
                         .absolute(0., 0.)
                         .w_full()
                         .h_full()
@@ -2060,10 +2042,9 @@ impl Shell {
                 );
             }
             if inner.stop_cast_first.is_some() {
-                drop(inner);
+                let _ = inner;
                 root = root.child(
-                    el()
-                        .key("stop-cast-layer")
+                    el().key("stop-cast-layer")
                         .absolute(0., 0.)
                         .w_full()
                         .h_full()
@@ -2133,7 +2114,15 @@ impl Shell {
     }
 
     /// The SyncPlay button: lit while in a group, opening the panel under it.
-    fn syncplay_button(&self, services: &Services, t: &Tokens, scale: f32, btn: f32, anchor: &'static str, compact: bool) -> El {
+    fn syncplay_button(
+        &self,
+        services: &Services,
+        t: &Tokens,
+        scale: f32,
+        btn: f32,
+        anchor: &'static str,
+        compact: bool,
+    ) -> El {
         let _ = compact;
         let on = services.in_group();
         let mut button = self
@@ -2158,7 +2147,9 @@ impl Shell {
             tr!("cast-button")
         };
         let enabled = casting || !services.in_group();
-        let mut button = self.bar_button(icon, &label, btn, Some(casting), enabled, t, scale).key(anchor);
+        let mut button = self
+            .bar_button(icon, &label, btn, Some(casting), enabled, t, scale)
+            .key(anchor);
         if self.bar_key_cell.get() == Some(BarItem::Cast) {
             button = button.border(2.0, t.brand);
         }
@@ -2211,11 +2202,12 @@ impl Shell {
                 st.nav.push(NavRequest::Back);
             })
         } else {
-            el()
-                .key("bar-logo")
-                .size(btn, btn)
-                .center()
-                .child(mascot::show(mascot::Face::Cute, FLOATING_LOGO, animated, scale))
+            el().key("bar-logo").size(btn, btn).center().child(mascot::show(
+                mascot::Face::Cute,
+                FLOATING_LOGO,
+                animated,
+                scale,
+            ))
         }
     }
 
@@ -2225,13 +2217,13 @@ impl Shell {
     /// the page and slides up out of the window while the page scrolls down.
     #[allow(clippy::too_many_arguments)]
     fn floating_bar(&self, services: &Services, t: &Tokens, scale: f32, size: Size, animated: bool, win_w: f32) -> El {
-        let btn = if size == Size::Medium { layout::TARGET } else { BAR_BUTTON };
-        let cast = services.cast.has_devices();
-        let n_right: usize = 1 + if self.online {
-            2 + usize::from(cast)
+        let btn = if size == Size::Medium {
+            layout::TARGET
         } else {
-            0
+            BAR_BUTTON
         };
+        let cast = services.cast.has_devices();
+        let n_right: usize = 1 + if self.online { 2 + usize::from(cast) } else { 0 };
         let right_w = n_right as f32 * btn + (n_right - 1) as f32 * 8.;
         let left = row()
             .key("bar-left")
@@ -2259,8 +2251,7 @@ impl Shell {
             cluster
         };
         let centre = if self.keyboard_in_bar {
-            el()
-                .key("bar-search-zone")
+            el().key("bar-search-zone")
                 .grow(1.0)
                 .center_y()
                 .child(self.search_field(t, scale))
@@ -2268,7 +2259,10 @@ impl Shell {
             // The pill is centred on the window: the mirrored left cluster keeps it there, and
             // the nearer cluster caps its room (the room between the clusters, less margins).
             let room = (win_w - 2. * FLOATING_INSET - 2. * right_w - 2. * TAB_SIDE_GAP).max(0.);
-            el().key("bar-tabs-zone").grow(1.0).center().child(self.tabs_pill(t, scale, room))
+            el().key("bar-tabs-zone")
+                .grow(1.0)
+                .center()
+                .child(self.tabs_pill(t, scale, room))
         } else {
             el().key("bar-tabs-zone").grow(1.0)
         };
@@ -2355,9 +2349,7 @@ impl Shell {
             } else if focused {
                 cell = cell.fill(t.inset_hover);
             }
-            let text_el = text(name.clone())
-                .font(text_style::style("sm", scale))
-                .color(colour);
+            let text_el = text(name.clone()).font(text_style::style("sm", scale)).color(colour);
             cell = match index {
                 Some(i) => {
                     let route = tabs[i].1.clone();
@@ -2400,8 +2392,7 @@ impl Shell {
         } else {
             el().key("phone-dock-none")
         };
-        el()
-            .key("phone-frame")
+        el().key("phone-frame")
             .absolute(0., 0.)
             .w_full()
             .h_full()
@@ -2435,8 +2426,7 @@ impl Shell {
             top_row = top_row.child(self.back_or_logo(t, scale, animated, PHONE_BUTTON));
         } else {
             top_row = top_row.child(
-                el()
-                    .key("phone-logo")
+                el().key("phone-logo")
                     .size(PHONE_BUTTON, PHONE_BUTTON)
                     .center()
                     .child(mascot::show(mascot::Face::Cute, FLOATING_LOGO, animated, scale)),
@@ -2449,8 +2439,7 @@ impl Shell {
         }
         if self.keyboard_in_bar {
             return top_row.child(
-                el()
-                    .key("phone-search-zone")
+                el().key("phone-search-zone")
                     .grow(1.0)
                     .child(self.search_field(t, scale)),
             );
@@ -2464,8 +2453,7 @@ impl Shell {
             }
         } else {
             right = right.child(
-                el()
-                    .key("offline-tag")
+                el().key("offline-tag")
                     .h(28.)
                     .px(10.)
                     .radius(14.)
@@ -2478,7 +2466,11 @@ impl Shell {
                             .gap(6.)
                             .center_y()
                             .child(round_button::glyph(ICON_CLOUD_OFF, 16. * scale, t.ink_muted, true))
-                            .child(text(tr!("shell-offline")).font(text_style::style("xs", scale)).color(t.ink_muted)),
+                            .child(
+                                text(tr!("shell-offline"))
+                                    .font(text_style::style("xs", scale))
+                                    .color(t.ink_muted),
+                            ),
                     ),
             );
         }
@@ -2534,7 +2526,12 @@ impl Shell {
                                 .key("dock-tab-open-row")
                                 .gap(8.)
                                 .center_y()
-                                .child(round_button::glyph(glyph, PHONE_TAB_ICON * scale, t.brand_foreground, true))
+                                .child(round_button::glyph(
+                                    glyph,
+                                    PHONE_TAB_ICON * scale,
+                                    t.brand_foreground,
+                                    true,
+                                ))
                                 .child(
                                     text(name.clone())
                                         .font(text_style::style("sm", scale))
@@ -2550,26 +2547,36 @@ impl Shell {
                 }
                 DockCell::More => {
                     pill = pill.child(
-                        el()
-                            .key("dock-more")
+                        el().key("dock-more")
                             .w(PHONE_TAB_W)
                             .h(PHONE_TAB_H)
                             .radius(24.)
                             .center()
                             .role("tab")
                             .label(tr!("shell-more-tabs"))
-                            .child(round_button::glyph(ICON_EXPAND_MORE, PHONE_TAB_ICON * scale, t.ink_muted, true))
+                            .child(round_button::glyph(
+                                ICON_EXPAND_MORE,
+                                PHONE_TAB_ICON * scale,
+                                t.ink_muted,
+                                true,
+                            ))
                             .on_press(|st: &mut State| st.shell_open_more("dock-more", Opened::Pointer)),
                     );
                 }
             }
         }
-        el()
-            .key("phone-dock")
+        el().key("phone-dock")
             .absolute(0., win_h - layout::PHONE_DOCK_LIFT - layout::PHONE_DOCK_H)
             .w_full()
             .px(PHONE_DOCK_SIDE)
-            .offset(0., if self.hiding.hidden { layout::PHONE_DOCK_ROOM + 24. } else { 0. })
+            .offset(
+                0.,
+                if self.hiding.hidden {
+                    layout::PHONE_DOCK_ROOM + 24.
+                } else {
+                    0.
+                },
+            )
             .motion(Spring::new(HidingBar::SLIDE, 0.))
             .child(pill)
     }
@@ -2612,12 +2619,25 @@ impl Shell {
                 content = content.child(label::overline(&watching, t, scale));
                 for name in &group.participants {
                     let names = vec![name.as_str()];
-                    let subtitle = if name == &user { tr!("shell-group-you") } else { String::new() };
-                    content = content.child(
-                        AvatarRow::new(&names, name, &subtitle, name).build(t, scale, true, |_| {}, |_| {}),
-                    );
+                    let subtitle = if name == &user {
+                        tr!("shell-group-you")
+                    } else {
+                        String::new()
+                    };
+                    content = content.child(AvatarRow::new(&names, name, &subtitle, name).build(
+                        t,
+                        scale,
+                        true,
+                        |_| {},
+                        |_| {},
+                    ));
                 }
-                if let Some(queue) = services.syncplay.queue.as_ref().filter(|queue| !queue.playlist.is_empty()) {
+                if let Some(queue) = services
+                    .syncplay
+                    .queue
+                    .as_ref()
+                    .filter(|queue| !queue.playlist.is_empty())
+                {
                     content = content.child(el().key("syncplay-gap-2").h(surface::GAP_GROUP));
                     let shuffled = queue.shuffle_mode == ShuffleMode::Shuffle;
                     let (repeat_icon, repeat_tooltip, repeat_on) = match queue.repeat_mode {
@@ -2637,11 +2657,7 @@ impl Shell {
                             .key("queue-section-row")
                             .w_full()
                             .center_y()
-                            .child(
-                                el()
-                                    .grow(1.0)
-                                    .child(label::overline(&tr!("shell-queue"), t, scale)),
-                            )
+                            .child(el().grow(1.0).child(label::overline(&tr!("shell-queue"), t, scale)))
                             .child(
                                 round_button::icon_button(
                                     repeat_icon,
@@ -2698,23 +2714,18 @@ impl Shell {
                         }
                         if playing {
                             row_el = row_el.child(
-                                el()
-                                    .key("queue-leading")
+                                el().key("queue-leading")
                                     .w(18. * scale)
                                     .center()
                                     .child(round_button::glyph(ICON_PLAY, 18. * scale, t.brand, true)),
                             );
                         } else {
                             row_el = row_el.child(
-                                el()
-                                    .key("queue-leading")
-                                    .w(18. * scale)
-                                    .center()
-                                    .child(
-                                        text((index + 1).to_string())
-                                            .font(text_style::style("xs", scale))
-                                            .color(t.ink_muted),
-                                    ),
+                                el().key("queue-leading").w(18. * scale).center().child(
+                                    text((index + 1).to_string())
+                                        .font(text_style::style("xs", scale))
+                                        .color(t.ink_muted),
+                                ),
                             );
                         }
                         row_el = row_el.child(
@@ -2782,15 +2793,13 @@ impl Shell {
                         rows = rows.child(row_el);
                     }
                     content = content.child(
-                        el()
-                            .key("queue-block")
+                        el().key("queue-block")
                             .w_full()
                             .radius(t.radius_control)
                             .fill(t.inset)
                             .padding(6.)
                             .child(
-                                el()
-                                    .key("queue-scroll")
+                                el().key("queue-scroll")
                                     .w_full()
                                     .max_h(SYNCPLAY_QUEUE_H)
                                     .scroll(ScrollSpec { stick_bottom: false })
@@ -2810,9 +2819,8 @@ impl Shell {
                 if matches!(&highlight, Some(MenuEntry::LeaveGroup)) {
                     leave = leave.border(2.0, t.brand);
                 }
-                content = content.child(
-                    leave.on_press(|st: &mut State| st.shell_choose_syncplay(MenuEntry::LeaveGroup)),
-                );
+                content =
+                    content.child(leave.on_press(|st: &mut State| st.shell_choose_syncplay(MenuEntry::LeaveGroup)));
             }
             None => {
                 content = content
@@ -2863,9 +2871,13 @@ impl Shell {
                             .status(dot)
                             .action(&tr!("shell-syncplay-join"))
                             .highlighted(highlighted)
-                            .build(t, scale, true, move |st: &mut State| {
-                                st.shell_choose_syncplay(MenuEntry::JoinGroup(id.clone()))
-                            }, |_| {}),
+                            .build(
+                                t,
+                                scale,
+                                true,
+                                move |st: &mut State| st.shell_choose_syncplay(MenuEntry::JoinGroup(id.clone())),
+                                |_| {},
+                            ),
                     );
                 }
                 content = content.child(el().key("syncplay-gap-5").h(surface::GAP_GROUP));
@@ -2892,9 +2904,8 @@ impl Shell {
                 if matches!(highlight, Some(MenuEntry::NewGroup)) {
                     new_group = new_group.border(2.0, t.brand);
                 }
-                content = content.child(
-                    new_group.on_press(|st: &mut State| st.shell_choose_syncplay(MenuEntry::NewGroup)),
-                );
+                content =
+                    content.child(new_group.on_press(|st: &mut State| st.shell_choose_syncplay(MenuEntry::NewGroup)));
             }
         }
         popup::panel_view(anchor, SYNCPLAY_PANEL_W, true, false, t, content)
@@ -2930,13 +2941,15 @@ impl Shell {
                                 Some(_) => badge::dot(badge::DOT_SMALL * scale, t.success),
                                 None => el().key("cast-panel-status-none"),
                             })
-                            .child(text(
-                                match &casting_on {
+                            .child(
+                                text(match &casting_on {
                                     Some(_) if reconnecting => reconnecting_note.clone(),
                                     Some(_) => casting_note.clone(),
                                     None => String::new(),
-                                },
-                            ).font(text_style::style("xs", scale)).color(t.ink_muted)),
+                                })
+                                .font(text_style::style("xs", scale))
+                                .color(t.ink_muted),
+                            ),
                     )
                     .child(label::muted(tr!("cast-panel-note"), t, scale)),
             )
@@ -2960,23 +2973,30 @@ impl Shell {
                 .padding(12.)
                 .radius(t.radius_control)
                 .fill(t.inset)
-                .child(text(title).font(text_style::style("base", scale)).color(t.ink).truncate_fade())
                 .child(
-                    text(tr!(
-                        "cast-bar-on",
-                        device = device_name.as_str()
-                    ))
-                    .font(text_style::style("xs", scale))
-                    .color(t.ink_muted),
+                    text(title)
+                        .font(text_style::style("base", scale))
+                        .color(t.ink)
+                        .truncate_fade(),
                 )
                 .child(
-                    el()
-                        .key("cast-card-track")
+                    text(tr!("cast-bar-on", device = device_name.as_str()))
+                        .font(text_style::style("xs", scale))
+                        .color(t.ink_muted),
+                )
+                .child(
+                    el().key("cast-card-track")
                         .w_full()
                         .h(3.)
                         .radius(2.)
                         .fill(t.inset_hover)
-                        .child(el().key("cast-card-fill").w(inner_w * frac).h(3.).radius(2.).fill(t.brand)),
+                        .child(
+                            el().key("cast-card-fill")
+                                .w(inner_w * frac)
+                                .h(3.)
+                                .radius(2.)
+                                .fill(t.brand),
+                        ),
                 )
                 .child(
                     row()
@@ -2984,13 +3004,29 @@ impl Shell {
                         .gap(8.)
                         .center_y()
                         .child(
-                            round_button::icon_button(ICON_REPLAY_10, &tr!("cast-back-10s"), 36., 20. * scale, None, false, true, None, t, scale)
-                                .on_press(|st: &mut State| st.shell_cast_seek(-10.)),
+                            round_button::icon_button(
+                                ICON_REPLAY_10,
+                                &tr!("cast-back-10s"),
+                                36.,
+                                20. * scale,
+                                None,
+                                false,
+                                true,
+                                None,
+                                t,
+                                scale,
+                            )
+                            .on_press(|st: &mut State| st.shell_cast_seek(-10.)),
                         )
                         .child(
                             round_button::icon_button(
                                 if casting.paused { ICON_PLAY } else { ICON_PAUSE },
-                                if casting.paused { tr!("cast-bar-play") } else { tr!("cast-bar-pause") }.as_str(),
+                                if casting.paused {
+                                    tr!("cast-bar-play")
+                                } else {
+                                    tr!("cast-bar-pause")
+                                }
+                                .as_str(),
                                 40.,
                                 22. * scale,
                                 None,
@@ -3003,17 +3039,50 @@ impl Shell {
                             .on_press(|st: &mut State| st.shell_cast_toggle_pause()),
                         )
                         .child(
-                            round_button::icon_button(ICON_FORWARD_10, &tr!("cast-forward-10s"), 36., 20. * scale, None, false, true, None, t, scale)
-                                .on_press(|st: &mut State| st.shell_cast_seek(10.)),
+                            round_button::icon_button(
+                                ICON_FORWARD_10,
+                                &tr!("cast-forward-10s"),
+                                36.,
+                                20. * scale,
+                                None,
+                                false,
+                                true,
+                                None,
+                                t,
+                                scale,
+                            )
+                            .on_press(|st: &mut State| st.shell_cast_seek(10.)),
                         )
                         .child(el().key("cast-card-spacer").grow(1.0))
                         .child(
-                            round_button::icon_button(ICON_VOLUME_UP, &tr!("cast-volume"), 36., 20. * scale, None, false, true, None, t, scale)
-                                .on_press(|st: &mut State| st.shell_cast_volume(-5.)),
+                            round_button::icon_button(
+                                ICON_VOLUME_UP,
+                                &tr!("cast-volume"),
+                                36.,
+                                20. * scale,
+                                None,
+                                false,
+                                true,
+                                None,
+                                t,
+                                scale,
+                            )
+                            .on_press(|st: &mut State| st.shell_cast_volume(-5.)),
                         )
                         .child(
-                            round_button::icon_button(ICON_VOLUME_UP, &tr!("cast-volume"), 36., 20. * scale, None, false, true, None, t, scale)
-                                .on_press(|st: &mut State| st.shell_cast_volume(5.)),
+                            round_button::icon_button(
+                                ICON_VOLUME_UP,
+                                &tr!("cast-volume"),
+                                36.,
+                                20. * scale,
+                                None,
+                                false,
+                                true,
+                                None,
+                                t,
+                                scale,
+                            )
+                            .on_press(|st: &mut State| st.shell_cast_volume(5.)),
                         ),
                 );
             if highlight == Some(CastEntry::NowPlaying) {
@@ -3081,9 +3150,7 @@ impl Shell {
                     .child(text(detail).font(text_style::style("xs", scale)).color(t.ink_muted));
                 if !in_use {
                     let id = device.id.clone();
-                    row_el = row_el.on_press(move |st: &mut State| {
-                        st.shell_choose_cast(CastEntry::Device(id.clone()))
-                    });
+                    row_el = row_el.on_press(move |st: &mut State| st.shell_choose_cast(CastEntry::Device(id.clone())));
                 }
                 content = content.child(row_el);
             }
@@ -3149,7 +3216,12 @@ impl Shell {
         };
         let x = ((win_w - width) / 2.).max(0.);
         let y = if compact {
-            let floor = win_h - if self.hiding.hidden { 0. } else { layout::PHONE_DOCK_ROOM };
+            let floor = win_h
+                - if self.hiding.hidden {
+                    0.
+                } else {
+                    layout::PHONE_DOCK_ROOM
+                };
             floor - 8. - height
         } else {
             win_h - 24. - height
@@ -3169,7 +3241,9 @@ impl Shell {
         let frac = casting
             .duration
             .filter(|duration| !duration.is_zero())
-            .map_or(0., |duration| (casting.position().as_secs_f32() / duration.as_secs_f32()).clamp(0., 1.));
+            .map_or(0., |duration| {
+                (casting.position().as_secs_f32() / duration.as_secs_f32()).clamp(0., 1.)
+            });
         let thumb_h = height - 20.;
         let bar = el()
             .key("now-casting-bar")
@@ -3185,8 +3259,7 @@ impl Shell {
         let mut inner_col = col().key("now-casting-col").w_full().h_full().gap(6.);
         let mut main_row = row().key("now-casting-main").w_full().grow(1.0).gap(12.).center_y();
         main_row = main_row.child(
-            el()
-                .key("now-casting-thumb")
+            el().key("now-casting-thumb")
                 .w(thumb_h * 16. / 9.)
                 .h(thumb_h)
                 .radius(8.)
@@ -3220,9 +3293,7 @@ impl Shell {
                         ),
                 ),
         );
-        if !compact
-            && let Some(duration) = casting.duration
-        {
+        if !compact && let Some(duration) = casting.duration {
             main_row = main_row.child(
                 text(format!("{} / {}", fmt_dur(casting.position()), fmt_dur(duration)))
                     .font(text_style::style("sm", scale))
@@ -3232,7 +3303,12 @@ impl Shell {
         main_row = main_row.child(
             round_button::icon_button(
                 if casting.paused { ICON_PLAY } else { ICON_PAUSE },
-                if casting.paused { tr!("cast-bar-play") } else { tr!("cast-bar-pause") }.as_str(),
+                if casting.paused {
+                    tr!("cast-bar-play")
+                } else {
+                    tr!("cast-bar-pause")
+                }
+                .as_str(),
                 40.,
                 24. * scale,
                 None,
@@ -3247,13 +3323,18 @@ impl Shell {
         inner_col = inner_col.child(main_row);
         if casting.duration.is_some_and(|duration| !duration.is_zero()) {
             inner_col = inner_col.child(
-                el()
-                    .key("now-casting-track")
+                el().key("now-casting-track")
                     .w_full()
                     .h(3.)
                     .radius(2.)
                     .fill(t.inset)
-                    .child(el().key("now-casting-fill").w(width * frac).h(3.).radius(2.).fill(t.brand)),
+                    .child(
+                        el().key("now-casting-fill")
+                            .w(width * frac)
+                            .h(3.)
+                            .radius(2.)
+                            .fill(t.brand),
+                    ),
             );
         }
         bar.child(inner_col)
@@ -3283,8 +3364,7 @@ impl Shell {
             .child(wdialog::buttons(vec![
                 wdialog::danger_button(&tr!("cast-stop"), ButtonState::Ready, t, scale)
                     .on_press(|st: &mut State| st.shell_stop_cast_confirm()),
-                wdialog::cancel_button(false, t, scale)
-                    .on_press(|st: &mut State| st.shell_stop_cast_cancel()),
+                wdialog::cancel_button(false, t, scale).on_press(|st: &mut State| st.shell_stop_cast_cancel()),
             ]));
         wdialog::dialog(
             460.,
@@ -3341,9 +3421,8 @@ impl State {
                 1
             };
             let tabs = shell.tabs();
-            let place = |route: Option<Route>| {
-                route.and_then(|route| tabs.iter().position(|(_, tab)| same_tab(tab, &route)))
-            };
+            let place =
+                |route: Option<Route>| route.and_then(|route| tabs.iter().position(|(_, tab)| same_tab(tab, &route)));
             let from = place(shell.open_tab());
             let to = place(Some(route.clone()));
             let side = match (from, to) {
@@ -3387,9 +3466,7 @@ impl State {
             inner.syncplay_highlight = None;
             inner.syncplay_scroll = open;
         }
-        if open
-            && let Some((_, services, _)) = self.top_page_mut()
-        {
+        if open && let Some((_, services, _)) = self.top_page_mut() {
             services.syncplay.refresh_groups();
         }
     }
@@ -3413,7 +3490,13 @@ impl State {
             shell.build_account_menu(self.services(), compact, opened)
         };
         self.signed_in().shell.bar_key_cell.set(None);
-        self.open_menu(pending.anchor, pending.entries, pending.opened, pending.options, pending.pick);
+        self.open_menu(
+            pending.anchor,
+            pending.entries,
+            pending.opened,
+            pending.options,
+            pending.pick,
+        );
     }
 
     /// Opens the More menu of the tabs the bar or dock folded away, from its cell.
@@ -3424,7 +3507,13 @@ impl State {
             shell.build_more_menu(anchor, opened, compact)
         };
         self.signed_in().shell.bar_key_cell.set(None);
-        self.open_menu(pending.anchor, pending.entries, pending.opened, pending.options, pending.pick);
+        self.open_menu(
+            pending.anchor,
+            pending.entries,
+            pending.opened,
+            pending.options,
+            pending.pick,
+        );
     }
 
     /// Does what an account-menu entry says. The app carries the account events out after the
@@ -3857,7 +3946,10 @@ mod tests {
 
     #[test]
     fn the_tabs_fold_into_more_when_they_do_not_fit() {
-        let labels: Vec<String> = ["Home", "Movies", "Shows", "Favorites"].iter().map(|s| s.to_string()).collect();
+        let labels: Vec<String> = ["Home", "Movies", "Shows", "Favorites"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         assert_eq!(fit_tabs(&labels, 400., 1.), TabFit { shown: 2, more: false });
         assert_eq!(fit_tabs(&labels, 330., 1.), TabFit { shown: 2, more: false });
         assert_eq!(fit_tabs(&labels, 310., 1.), TabFit { shown: 0, more: true });
@@ -3886,7 +3978,12 @@ mod tests {
 
     #[test]
     fn the_account_menu_gates_authorise_on_quick_connect() {
-        let actions = |online, quick| account_actions(online, quick).iter().map(|e| e.action).collect::<Vec<_>>();
+        let actions = |online, quick| {
+            account_actions(online, quick)
+                .iter()
+                .map(|e| e.action)
+                .collect::<Vec<_>>()
+        };
         assert_eq!(
             actions(true, Some(true)),
             vec![
@@ -3899,7 +3996,10 @@ mod tests {
         );
         assert!(!actions(true, Some(false)).contains(&AccountAction::AuthoriseDevice));
         assert!(!actions(true, None).contains(&AccountAction::AuthoriseDevice));
-        assert!(!actions(false, Some(true)).contains(&AccountAction::AuthoriseDevice), "offline has no authorise");
+        assert!(
+            !actions(false, Some(true)).contains(&AccountAction::AuthoriseDevice),
+            "offline has no authorise"
+        );
     }
 
     #[test]

@@ -26,8 +26,7 @@ pub const GAP_ITEM: f32 = SPACE.sm;
 /// A surface panel in `tokens`: fill, outline, radius, padding and shadow. The caller adds
 /// its column of content as a child.
 pub fn panel(tokens: &Tokens) -> El {
-    el()
-        .key("surface")
+    el().key("surface")
         .fill(tokens.surface)
         .border(1.0, tokens.surface_border)
         .radius(tokens.radius_surface)
@@ -47,10 +46,11 @@ pub fn heading_left(title: &str, subtitle: Option<&str>, tokens: &Tokens, scale:
 }
 
 fn heading_lines(title: &str, subtitle: Option<&str>, tokens: &Tokens, scale: f32) -> El {
-    let mut lines = col()
-        .key("heading")
-        .gap(SPACE.xs)
-        .child(text(title.to_owned()).font(text_style::style("2xl", scale)).color(tokens.ink));
+    let mut lines = col().key("heading").gap(SPACE.xs).child(
+        text(title.to_owned())
+            .font(text_style::style("2xl", scale))
+            .color(tokens.ink),
+    );
     if let Some(subtitle) = subtitle {
         lines = lines.child(
             text(subtitle.to_owned())
@@ -70,7 +70,11 @@ pub fn waiting(line: &str, tokens: &Tokens, scale: f32) -> El {
         .center()
         .gap(SPACE.sm)
         .child(spinner(14.0, tokens.ink_muted))
-        .child(text(line.to_owned()).font(text_style::style("sm", scale)).color(tokens.ink_muted))
+        .child(
+            text(line.to_owned())
+                .font(text_style::style("sm", scale))
+                .color(tokens.ink_muted),
+        )
 }
 
 /// A spinning arc of `size`, in `color`. It turns by the wall clock, so it only moves when
@@ -106,6 +110,7 @@ fn spinner_shape(size: f32, color: Color) -> rune::Shape {
 
 /// What a notice tells the user, which picks its colour and icon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum Kind {
     /// Something failed ("Wrong username or password.").
     Danger,
@@ -125,17 +130,6 @@ impl Kind {
             Self::Info => tr!("widget-information"),
             Self::Success => tr!("widget-success"),
             Self::Warning => tr!("widget-warning"),
-        }
-    }
-
-    /// Kind::spoken in English, which the UI tests look the icon up by.
-    #[cfg(test)]
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Danger => "Error",
-            Self::Info => "Information",
-            Self::Success => "Success",
-            Self::Warning => "Warning",
         }
     }
 
@@ -178,5 +172,9 @@ pub fn notice(kind: Kind, message: &str, tokens: &Tokens, scale: f32) -> El {
                 .font(text_style::icon_at(text_style::LG * scale, true))
                 .color(color),
         )
-        .child(text(message.to_owned()).font(text_style::style("base", scale)).color(tokens.ink))
+        .child(
+            text(message.to_owned())
+                .font(text_style::style("base", scale))
+                .color(tokens.ink),
+        )
 }

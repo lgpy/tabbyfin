@@ -66,12 +66,15 @@ pub fn list(
     for choice in choices {
         let picked = on_pick.clone();
         let value = choice.value;
-        rows = rows.child(track_row(choice, Some(value) == selected, tokens, scale, move |s: &mut State| {
-            picked(s, value)
-        }));
+        rows = rows.child(track_row(
+            choice,
+            Some(value) == selected,
+            tokens,
+            scale,
+            move |s: &mut State| picked(s, value),
+        ));
     }
-    el()
-        .key("track-list-scroll")
+    el().key("track-list-scroll")
         .w_full()
         .max_h(HEIGHT * ROWS as f32 * scale)
         .scroll(ScrollSpec { stick_bottom: false })
@@ -114,8 +117,7 @@ fn track_row(
             .font(text_style::style("sm", scale))
             .color(tokens.ink),
     );
-    el()
-        .key("track-row")
+    el().key("track-row")
         .role("menuitem")
         .label(choice.label.clone())
         .w_full()
@@ -146,8 +148,7 @@ pub fn opener(
     let name = name.to_owned();
     let entries = menu_entries(choices, selected);
     let owned: Vec<Choice> = choices.to_vec();
-    el()
-        .key(key)
+    el().key(key)
         .w(width)
         .h(30.)
         .radius(tokens.radius_control)
@@ -209,9 +210,18 @@ mod tests {
 
     fn choices() -> Vec<Choice> {
         vec![
-            Choice { label: "Off".into(), value: SUBTITLES_OFF },
-            Choice { label: "English".into(), value: 3 },
-            Choice { label: "Japanese".into(), value: 4 },
+            Choice {
+                label: "Off".into(),
+                value: SUBTITLES_OFF,
+            },
+            Choice {
+                label: "English".into(),
+                value: 3,
+            },
+            Choice {
+                label: "Japanese".into(),
+                value: 4,
+            },
         ]
     }
 
@@ -219,7 +229,11 @@ mod tests {
     fn the_chosen_track_is_the_selection_or_the_first_track() {
         let list = choices();
         assert_eq!(chosen(&list, Some(4)), Some(4));
-        assert_eq!(chosen(&list, Some(99)), Some(SUBTITLES_OFF), "an unknown pick falls to the first");
+        assert_eq!(
+            chosen(&list, Some(99)),
+            Some(SUBTITLES_OFF),
+            "an unknown pick falls to the first"
+        );
         assert_eq!(chosen(&list, None), Some(SUBTITLES_OFF));
         assert_eq!(chosen(&[], Some(4)), None);
     }

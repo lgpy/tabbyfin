@@ -576,7 +576,10 @@ impl PlayerPage {
     fn change_volume(&mut self, services: &mut Services, delta: f64) {
         let (volume, max) = match services.cast.casting() {
             Some(casting) => (Some(casting.volume), 100.),
-            None => (services.playback.now_playing().map(|state| state.volume), self.volume_max),
+            None => (
+                services.playback.now_playing().map(|state| state.volume),
+                self.volume_max,
+            ),
         };
         let Some(volume) = volume else {
             return;
@@ -584,7 +587,9 @@ impl PlayerPage {
         let now = Instant::now();
         let mut to = step_volume(volume, delta, max);
         if delta > 0. && volume <= 100. && to >= 100. && max > 100. {
-            let resting = self.held_at_full.is_none_or(|held| now.duration_since(held) >= BOOST_PAUSE);
+            let resting = self
+                .held_at_full
+                .is_none_or(|held| now.duration_since(held) >= BOOST_PAUSE);
             if volume < 100. || !resting {
                 to = 100.;
                 self.held_at_full = Some(now);
@@ -1158,11 +1163,7 @@ impl Page for PlayerPage {
                 // Hiding the controls would drop the drag under the user's hand.
                 self.hide_controls.set(HIDE_CONTROLS_AFTER);
             } else {
-                let paused = casting
-                    || services
-                        .playback
-                        .now_playing()
-                        .is_some_and(|state| state.paused);
+                let paused = casting || services.playback.now_playing().is_some_and(|state| state.paused);
                 if !paused && !self.menu_open {
                     self.controls_visible = false;
                 }
@@ -1174,9 +1175,7 @@ impl Page for PlayerPage {
             changed = true;
         }
         // The sleep timer's countdown text (in the settings menu) ticks once a second.
-        if self.settings_open
-            && matches!(services.playback.sleep(), Some(SleepTimer::In(_)))
-        {
+        if self.settings_open && matches!(services.playback.sleep(), Some(SleepTimer::In(_))) {
             wake_after(&wake, Duration::from_secs(1));
             changed = true;
         }
@@ -1184,7 +1183,13 @@ impl Page for PlayerPage {
         changed
     }
 
-    fn on_key(&mut self, action: Action, services: &mut Services, _nav: &mut Vec<crate::nav::NavRequest>, tx: &mut Tx) -> bool {
+    fn on_key(
+        &mut self,
+        action: Action,
+        services: &mut Services,
+        _nav: &mut Vec<crate::nav::NavRequest>,
+        tx: &mut Tx,
+    ) -> bool {
         // While a subtitle dialog is open it has the keyboard: Esc closes it (the dialog's own
         // keys beyond that come through overlay_key; see the note there). Swallow the rest so
         // the shell's Back can't stop playback from under the dialog.
@@ -1311,15 +1316,15 @@ impl Page for PlayerPage {
         _nav: &mut Vec<crate::nav::NavRequest>,
         _tx: &mut Tx,
     ) -> bool {
-        if let Some((_, dialog)) = &mut self.subtitle_sync {
-            if dialog.on_key(press, services) {
-                return true;
-            }
+        if let Some((_, dialog)) = &mut self.subtitle_sync
+            && dialog.on_key(press, services)
+        {
+            return true;
         }
-        if let Some(dialog) = &mut self.subtitle_search {
-            if dialog.on_key(press, services) {
-                return true;
-            }
+        if let Some(dialog) = &mut self.subtitle_search
+            && dialog.on_key(press, services)
+        {
+            return true;
         }
         if self.queue.saving.is_some() {
             let busy = self.queue.saving.as_ref().is_some_and(|d| d.busy());
@@ -1464,11 +1469,7 @@ impl PlayerPage {
             self.sync_video(state);
         }
         let (has_frame, _import_failed, output_path) = self.video_state();
-        let mut frame = col()
-            .key("player")
-            .w_full()
-            .h_full()
-            .fill(over_video::BACKDROP);
+        let mut frame = col().key("player").w_full().h_full().fill(over_video::BACKDROP);
         if let Some((_, video)) = &*self.video.borrow() {
             let mut video_el = video.view(s, cx, [0., 0., win_w, win_h]);
             video_el = self.video_handlers(video_el, s, cx, touch, win_w, win_h);
@@ -1479,10 +1480,13 @@ impl PlayerPage {
         {
             let subtitle_scale = state.adjustments.subtitle_scale as f32;
             let subtitle_position = state.adjustments.subtitle_position;
-            frame = frame.child(
-                self.subtitles
-                    .view(&state.cues, state.cues_changed, subtitle_scale, subtitle_position, safe),
-            );
+            frame = frame.child(self.subtitles.view(
+                &state.cues,
+                state.cues_changed,
+                subtitle_scale,
+                subtitle_position,
+                safe,
+            ));
         }
         let Some(state) = now_playing else {
             // Between sessions (a reconnect, or the next item still loading): the last frame
@@ -1492,8 +1496,7 @@ impl PlayerPage {
             return frame;
         };
         let menus = self.menus();
-        let can_search = services.session.user.can_manage_subtitles()
-            && item_menu::can_search_subtitles(&state.item);
+        let can_search = services.session.user.can_manage_subtitles() && item_menu::can_search_subtitles(&state.item);
         let seek_step = services.playback.seek_step();
         let skip = Skip::read(services);
         let mut view = View::read(state, menus, self.show_remaining, can_search, seek_step, skip);
@@ -1550,11 +1553,13 @@ impl PlayerPage {
         if touch {
             let rect: [f32; 4] = [0., 0., win_w, win_h];
             return video_el
-                .on_any_press(move |st: &mut State, button: rune::PointerButton, event: rune::PointerEvent, _tx: &mut Tx| {
-                    if button == rune::PointerButton::Primary && !event.pressing {
-                        st.player_touch_tap(event.x, event.y, rect);
-                    }
-                })
+                .on_any_press(
+                    move |st: &mut State, button: rune::PointerButton, event: rune::PointerEvent, _tx: &mut Tx| {
+                        if button == rune::PointerButton::Primary && !event.pressing {
+                            st.player_touch_tap(event.x, event.y, rect);
+                        }
+                    },
+                )
                 .on_drag(move |st: &mut State, drag: &mut rune::Drag, _tx: &mut Tx| {
                     st.player_touch_drag(drag, rect);
                 });
@@ -1586,8 +1591,7 @@ impl PlayerPage {
     /// The mascot in the middle of the video, until the first frame has loaded.
     fn loader_el(&self, s: &State, cx: &mut Cx<State>, win_w: f32, win_h: f32) -> El {
         let scale = s.text_scale(cx);
-        el()
-            .key("player-loader-anchor")
+        el().key("player-loader-anchor")
             .absolute(win_w / 2. - LOADER_SIZE / 2., win_h / 2. - LOADER_SIZE / 2.)
             .size(LOADER_SIZE, LOADER_SIZE)
             .center()
@@ -1599,8 +1603,7 @@ impl PlayerPage {
     fn reconnecting_bar(&self, s: &State, cx: &mut Cx<State>, safe: [f32; 4]) -> El {
         let scale = s.text_scale(cx);
         let tip = tr!("player-back");
-        el()
-            .key("player-reconnecting-bar")
+        el().key("player-reconnecting-bar")
             .absolute(safe[0], safe[1])
             .w(safe[2])
             .h(TOP_BAR_H)
@@ -1634,17 +1637,16 @@ impl PlayerPage {
         }
         let scale = s.text_scale(cx);
         let mut frame = frame.child(
-            el()
-                .key("player-panel-scrim")
+            el().key("player-panel-scrim")
                 .absolute(0., 0.)
                 .w_full()
                 .h_full()
                 .on_press(|st: &mut State| st.player_close_panels()),
         );
-        if self.settings_open {
-            if let Some(menu) = &view.settings {
-                frame = frame.child(self.settings_panel_el(menu, s, cx, "player-settings-gear", scale));
-            }
+        if self.settings_open
+            && let Some(menu) = &view.settings
+        {
+            frame = frame.child(self.settings_panel_el(menu, s, cx, "player-settings-gear", scale));
         }
         if self.chapters_open {
             frame = frame.child(self.chapters_panel_el(view, s, cx, "player-chapters-button", scale));
@@ -1700,10 +1702,16 @@ impl PlayerPage {
             ink: over_video::MENU_INK,
             ink_muted: over_video::MUTED_FOREGROUND,
         };
-        tabs::bar(&tab_list, self.settings_tab, colours, scale, |st: &mut State, tab: SettingsTab| {
-            st.player_set_tab(tab);
-            st.player_show_controls();
-        })
+        tabs::bar(
+            &tab_list,
+            self.settings_tab,
+            colours,
+            scale,
+            |st: &mut State, tab: SettingsTab| {
+                st.player_set_tab(tab);
+                st.player_show_controls();
+            },
+        )
     }
 
     /// The chapters panel: each chapter's image (when the server extracted them), name and
@@ -1724,20 +1732,15 @@ impl PlayerPage {
         let services = s.services();
         let scale = s.text_scale(cx);
         let back_tip = tr!("player-back");
-        let mut titles = row()
-            .key("player-titles")
-            .grow(1.0)
-            .gap(10.)
-            .center_y()
-            .child(
-                text(view.title.clone())
-                    .key("player-title")
-                    .font(text_style::style("lg", scale))
-                    .color(over_video::FOREGROUND)
-                    .grow(1.0)
-                    .shrink()
-                    .truncate(),
-            );
+        let mut titles = row().key("player-titles").grow(1.0).gap(10.).center_y().child(
+            text(view.title.clone())
+                .key("player-title")
+                .font(text_style::style("lg", scale))
+                .color(over_video::FOREGROUND)
+                .grow(1.0)
+                .shrink()
+                .truncate(),
+        );
         if let Some(aside) = &view.title_aside {
             titles = titles.child(
                 text(aside.clone())
@@ -1775,8 +1778,10 @@ impl PlayerPage {
                 control_button(GLYPH_CAST, CONTROL, &tip, None, &Tokens::DARK, scale)
                     .key("player-cast-button")
                     .on_press(move |st: &mut State| {
-                        let entries: Vec<crate::widgets::popup::Entry> =
-                            devices.iter().map(|(_, name)| crate::widgets::popup::Entry::new(name.clone())).collect();
+                        let entries: Vec<crate::widgets::popup::Entry> = devices
+                            .iter()
+                            .map(|(_, name)| crate::widgets::popup::Entry::new(name.clone()))
+                            .collect();
                         let owned = devices.clone();
                         st.open_menu(
                             "player-cast-button",
@@ -1797,8 +1802,7 @@ impl PlayerPage {
                     }),
             );
         }
-        el()
-            .key("player-top-bar")
+        el().key("player-top-bar")
             .absolute(safe[0], safe[1])
             .w(safe[2])
             .h(TOP_BAR_H)
@@ -1814,10 +1818,7 @@ impl PlayerPage {
         let top = safe[1] + safe[3] - BOTTOM_BAR_H;
         let seek = self.seek_bar_el(view, s, cx, PADDING, bar_w, 32., SEEK_H);
         let bubble = self.seek_bubble_el(view, safe, 32., bar_w);
-        let mut left = row()
-            .key("player-controls-left")
-            .gap(GAP)
-            .center_y();
+        let mut left = row().key("player-controls-left").gap(GAP).center_y();
         let (play_icon, play_tip) = if view.paused {
             (GLYPH_PLAY, tr!("player-play"))
         } else {
@@ -1890,9 +1891,16 @@ impl PlayerPage {
         if !view.group && queued {
             let tip = tr!("player-queue");
             right = right.child(
-                control_button(GLYPH_PLAYLIST_PLAY, CONTROL, &tip, Some(queue_open), &Tokens::DARK, scale)
-                    .key("player-queue-button")
-                    .on_press(|st: &mut State| st.player_toggle_queue(false)),
+                control_button(
+                    GLYPH_PLAYLIST_PLAY,
+                    CONTROL,
+                    &tip,
+                    Some(queue_open),
+                    &Tokens::DARK,
+                    scale,
+                )
+                .key("player-queue-button")
+                .on_press(|st: &mut State| st.player_toggle_queue(false)),
             );
         }
         if view.chapter_count >= 2 {
@@ -1954,12 +1962,7 @@ impl PlayerPage {
             .h(BOTTOM_BAR_H)
             .gradient(over_video::CLEAR, over_video::SCRIM_STRONG)
             .child(el().key("player-bottom-pad").h(32.).child(seek))
-            .child(
-                el()
-                    .key("player-controls-wrap")
-                    .px(PADDING)
-                    .child(controls_row),
-            )
+            .child(el().key("player-controls-wrap").px(PADDING).child(controls_row))
             .child(bubble)
     }
 
@@ -1969,8 +1972,7 @@ impl PlayerPage {
         let versions = view.versions.clone();
         let source_id = view.source_id.clone();
         let label = tr!("player-version");
-        el()
-            .key("player-version-picker")
+        el().key("player-version-picker")
             .role("combobox")
             .label(label.clone())
             .w(VERSION_W)
@@ -2037,7 +2039,17 @@ impl PlayerPage {
     /// The seek bar: chapter marks, the A-B loop, and dragging to seek. The bar follows the
     /// pointer while it's dragged, not playback, and seeks when it's released. At
     /// (`left`, `top`) of its parent, `width` wide and `height` tall.
-    fn seek_bar_el(&self, view: &View, s: &State, cx: &mut Cx<State>, left: f32, width: f32, top: f32, height: f32) -> El {
+    #[allow(clippy::too_many_arguments)]
+    fn seek_bar_el(
+        &self,
+        view: &View,
+        s: &State,
+        cx: &mut Cx<State>,
+        left: f32,
+        width: f32,
+        top: f32,
+        height: f32,
+    ) -> El {
         let _ = (s, cx);
         let Some(duration) = view.duration.filter(|d| !d.is_zero()) else {
             return el().key("player-seek-none").size(width, height);
@@ -2052,8 +2064,7 @@ impl PlayerPage {
             .role("slider")
             .label(tr!("player-seek"));
         bar = bar.child(
-            el()
-                .key("player-seek-track")
+            el().key("player-seek-track")
                 .absolute(0., center_y - TRACK_H / 2.)
                 .w(width)
                 .h(TRACK_H)
@@ -2064,15 +2075,19 @@ impl PlayerPage {
                         .key("player-seek-fillrow")
                         .w_full()
                         .h_full()
-                        .child(el().key("player-seek-filled").grow(fraction).h_full().fill(over_video::BRAND))
+                        .child(
+                            el().key("player-seek-filled")
+                                .grow(fraction)
+                                .h_full()
+                                .fill(over_video::BRAND),
+                        )
                         .child(el().key("player-seek-rest").grow((1. - fraction).max(0.)).h_full()),
                 ),
         );
         if let Some((a, b)) = view.ab_loop {
             if let Some(b) = b {
                 bar = bar.child(
-                    el()
-                        .key("player-ab-span")
+                    el().key("player-ab-span")
                         .absolute(a * width, center_y - TRACK_H / 2.)
                         .w((b - a).max(0.) * width)
                         .h(TRACK_H)
@@ -2081,8 +2096,7 @@ impl PlayerPage {
             }
             for point in std::iter::once(a).chain(b) {
                 bar = bar.child(
-                    el()
-                        .key("player-ab-tick")
+                    el().key("player-ab-tick")
                         .absolute(point * width - 1.5, center_y - CHAPTER_MARK_H)
                         .w(3.)
                         .h(CHAPTER_MARK_H * 2.)
@@ -2092,8 +2106,7 @@ impl PlayerPage {
         }
         for mark in &view.chapter_marks {
             bar = bar.child(
-                el()
-                    .key("player-chapter-mark")
+                el().key("player-chapter-mark")
                     .absolute(mark * width - 1., center_y - CHAPTER_MARK_H / 2.)
                     .w(2.)
                     .h(CHAPTER_MARK_H)
@@ -2101,8 +2114,7 @@ impl PlayerPage {
             );
         }
         bar = bar.child(
-            el()
-                .key("player-seek-thumb")
+            el().key("player-seek-thumb")
                 .absolute(fraction * width - THUMB_R, center_y - THUMB_R)
                 .size(2. * THUMB_R, 2. * THUMB_R)
                 .radius(THUMB_R)
@@ -2152,8 +2164,7 @@ impl PlayerPage {
         if let Some((image, aspect)) = preview {
             let h = PREVIEW_W / aspect.max(0.1);
             bubble_col = bubble_col.child(
-                el()
-                    .key("player-seek-preview")
+                el().key("player-seek-preview")
                     .size(PREVIEW_W, h)
                     .radius(4.)
                     .clip_rounded(4.)
@@ -2162,8 +2173,7 @@ impl PlayerPage {
             );
         }
         bubble_col = bubble_col.child(
-            el()
-                .key("player-seek-time")
+            el().key("player-seek-time")
                 .radius(4.)
                 .fill(over_video::SURFACE)
                 .px(4.)
@@ -2197,7 +2207,11 @@ impl PlayerPage {
     /// The volume slider: a drag bar from 0 to the most the volume reaches (150% on the
     /// desktop's mpv, with a mark at 100%, the fill past it amber).
     fn volume_slider_el(&self, view: &View, max: f64, _scale: f32) -> El {
-        let volume = if self.adjusting_volume { self.volume } else { view.volume };
+        let volume = if self.adjusting_volume {
+            self.volume
+        } else {
+            view.volume
+        };
         let fraction = (volume / max).clamp(0., 1.) as f32;
         let full = (max > 100.).then_some((100. / max) as f32);
         let (lilac, amber) = match full {
@@ -2212,8 +2226,7 @@ impl PlayerPage {
             .w(VOLUME_W)
             .h(VOLUME_H);
         slider = slider.child(
-            el()
-                .key("player-volume-track")
+            el().key("player-volume-track")
                 .absolute(0., center_y - TRACK_H / 2.)
                 .w(VOLUME_W)
                 .h(TRACK_H)
@@ -2224,11 +2237,20 @@ impl PlayerPage {
                         .key("player-volume-fillrow")
                         .w_full()
                         .h_full()
-                        .child(el().key("player-volume-lilac").grow(lilac).h_full().fill(over_video::BRAND))
-                        .child(el().key("player-volume-amber").grow(amber).h_full().fill(over_video::BOOST))
                         .child(
-                            el()
-                                .key("player-volume-rest")
+                            el().key("player-volume-lilac")
+                                .grow(lilac)
+                                .h_full()
+                                .fill(over_video::BRAND),
+                        )
+                        .child(
+                            el().key("player-volume-amber")
+                                .grow(amber)
+                                .h_full()
+                                .fill(over_video::BOOST),
+                        )
+                        .child(
+                            el().key("player-volume-rest")
                                 .grow((1. - lilac - amber).max(0.))
                                 .h_full()
                                 .fill(over_video::SEEK_TRACK),
@@ -2237,8 +2259,7 @@ impl PlayerPage {
         );
         if let Some(full) = full {
             slider = slider.child(
-                el()
-                    .key("player-volume-mark")
+                el().key("player-volume-mark")
                     .absolute(full * VOLUME_W - 1., center_y - TRACK_H / 2. - 2.)
                     .w(2.)
                     .h(TRACK_H + 4.)
@@ -2246,8 +2267,7 @@ impl PlayerPage {
             );
         }
         slider = slider.child(
-            el()
-                .key("player-volume-thumb")
+            el().key("player-volume-thumb")
                 .absolute(fraction * VOLUME_W - THUMB_R, center_y - THUMB_R)
                 .size(2. * THUMB_R, 2. * THUMB_R)
                 .radius(THUMB_R)
@@ -2268,6 +2288,7 @@ impl PlayerPage {
 
     /// The skip button or the up-next card or the resume note, bottom right, above the controls
     /// when they show. Each kind slides in when it appears.
+    #[allow(clippy::too_many_arguments)]
     fn prompt_el(
         &self,
         view: &View,
@@ -2322,9 +2343,14 @@ impl PlayerPage {
             PromptKind::Skipped => {
                 let (skind, _) = self.skipped.expect("the kind checked above");
                 let note = markers::skipped_label(skind);
-                prompt::note(&note, GLYPH_UNDO, &tr!("player-undo"), note_colours(), scale, |st: &mut State| {
-                    st.player_undo_skip()
-                })
+                prompt::note(
+                    &note,
+                    GLYPH_UNDO,
+                    &tr!("player-undo"),
+                    note_colours(),
+                    scale,
+                    |st: &mut State| st.player_undo_skip(),
+                )
             }
             PromptKind::Skip => {
                 let segment = view.skippable.expect("the kind checked above");
@@ -2342,9 +2368,16 @@ impl PlayerPage {
             PromptKind::Resume => {
                 let from = view.resume.expect("the kind checked above");
                 let note = tr!("player-resumed-from", time = timestamp(from));
-                prompt::note(&note, GLYPH_RESTART_ALT, &tr!("player-start-over"), note_colours(), scale, |st: &mut State| {
-                    st.services_mut().start_over();
-                })
+                prompt::note(
+                    &note,
+                    GLYPH_RESTART_ALT,
+                    &tr!("player-start-over"),
+                    note_colours(),
+                    scale,
+                    |st: &mut State| {
+                        st.services_mut().start_over();
+                    },
+                )
             }
         };
         col()
@@ -2400,9 +2433,7 @@ impl PlayerPage {
                 countdown_pill::show(&play_now, GLYPH_PLAY, view.autoplay_in, pill_colours(), scale)
                     .on_press(|st: &mut State| st.player_play_next()),
             )
-            .child(
-                prompt::quiet(&cancel, quiet, scale).on_press(|st: &mut State| st.player_cancel_up_next()),
-            );
+            .child(prompt::quiet(&cancel, quiet, scale).on_press(|st: &mut State| st.player_cancel_up_next()));
         let body = if phone_layout {
             row()
                 .key("player-up-next-row")
@@ -2418,8 +2449,7 @@ impl PlayerPage {
                 .child(names)
                 .child(buttons)
         };
-        el()
-            .key("player-up-next-card")
+        el().key("player-up-next-card")
             .radius(12.)
             .fill(over_video::MENU)
             .border(1., over_video::MENU_BORDER)
@@ -2469,8 +2499,7 @@ impl PlayerPage {
             }
             grid = grid.child(col_el);
         }
-        el()
-            .key("player-info")
+        el().key("player-info")
             .max_w(INFO_W * columns as f32)
             .absolute(safe[0] + PADDING, safe[1] + top)
             .radius(12.)
@@ -2494,6 +2523,7 @@ impl PlayerPage {
     /// The settings menu's open tab's rows (see `settings_body` in the egui version): the tracks
     /// with their delay, the subtitle size, the speeds. `primary_last` keeps the tab's main
     /// choice nearest the tabs at the popover's bottom; the phone's sheet keeps it first.
+    #[allow(clippy::too_many_arguments)]
     fn settings_body_el(
         &self,
         menu: &SettingsMenu,
@@ -2515,20 +2545,26 @@ impl PlayerPage {
                     if !menu.casting {
                         let delay = menu.adjustments.audio_delay;
                         body = body
-                            .child(delay_stepper_el(delay, None, scale, |st: &mut State, step: Step| {
-                                st.player_adjust_audio_delay(step)
-                            }, tokens))
+                            .child(delay_stepper_el(
+                                delay,
+                                None,
+                                scale,
+                                |st: &mut State, step: Step| st.player_adjust_audio_delay(step),
+                                tokens,
+                            ))
                             .child(divider());
                     }
                     body = body.child(audio_tracks_el(menu, tokens, scale));
                 } else {
                     body = body.child(audio_tracks_el(menu, tokens, scale));
                     if !menu.casting {
-                        body = body
-                            .child(divider())
-                            .child(delay_stepper_el(menu.adjustments.audio_delay, None, scale, |st: &mut State, step: Step| {
-                                st.player_adjust_audio_delay(step)
-                            }, tokens));
+                        body = body.child(divider()).child(delay_stepper_el(
+                            menu.adjustments.audio_delay,
+                            None,
+                            scale,
+                            |st: &mut State, step: Step| st.player_adjust_audio_delay(step),
+                            tokens,
+                        ));
                     }
                 }
             }
@@ -2543,9 +2579,13 @@ impl PlayerPage {
                 let subtitle_options = |body: El| {
                     let mut body = body;
                     let delay = menu.adjustments.subtitle_delay;
-                    body = body.child(delay_stepper_el(delay, keys.then_some("z  x"), scale, |st: &mut State, step: Step| {
-                        st.player_adjust_subtitle_delay(step)
-                    }, tokens));
+                    body = body.child(delay_stepper_el(
+                        delay,
+                        keys.then_some("z  x"),
+                        scale,
+                        |st: &mut State, step: Step| st.player_adjust_subtitle_delay(step),
+                        tokens,
+                    ));
                     let scale_value = menu.adjustments.subtitle_scale;
                     let size = format!("{:.0}%", scale_value * 100.);
                     let moved = (scale_value - 1.).abs() >= 0.005;
@@ -2604,7 +2644,10 @@ impl PlayerPage {
                         body = subtitle_options(body.child(divider()));
                     }
                     if second {
-                        body = body.child(divider()).child(el().h(8.)).child(second_subtitle_el(menu, tokens, scale));
+                        body = body
+                            .child(divider())
+                            .child(el().h(8.))
+                            .child(second_subtitle_el(menu, tokens, scale));
                     }
                 }
             }
@@ -3079,7 +3122,13 @@ impl View {
 
     /// The view of a cast: what the TV reported, with the item's versions, tracks and chapters
     /// once it's fetched from the server.
-    fn read_cast(casting: &crate::cast::Casting, device_name: &str, reconnecting: bool, menus: Menus, seek_step: f64) -> Self {
+    fn read_cast(
+        casting: &crate::cast::Casting,
+        device_name: &str,
+        reconnecting: bool,
+        menus: Menus,
+        seek_step: f64,
+    ) -> Self {
         let item = casting.item.as_ref();
         let position = casting.position();
         let title = item.map_or_else(|| casting.name.clone(), |item| item.name.clone());
@@ -3388,8 +3437,7 @@ fn label_badge(text: &str, scale: f32) -> El {
 /// width includes its padding, as `popup::panel_view`'s does.
 fn panel(anchor_key: &str, width: f32, content: El) -> El {
     let tokens = &Tokens::DARK;
-    el()
-        .key("player-panel")
+    el().key("player-panel")
         .w(width)
         .radius(16.)
         .fill(tokens.surface)
@@ -3404,7 +3452,12 @@ fn panel(anchor_key: &str, width: f32, content: El) -> El {
 /// menu's tabs hover with.
 fn ghost_hover() -> rune::Color {
     let inset = over_video::MENU_INSET;
-    rune::Color { r: inset.r, g: inset.g, b: inset.b, a: 0.5 }
+    rune::Color {
+        r: inset.r,
+        g: inset.g,
+        b: inset.b,
+        a: 0.5,
+    }
 }
 
 /// The volume at `x` points along a slider `width` wide that reaches `max`. Past 100% the 100%
@@ -3520,11 +3573,7 @@ fn time_at(left: f32, width: f32, duration: Duration, x: f32) -> Duration {
 /// trackpad's, at [`PIXELS_PER_NOTCH`] points per notch. Rune's `dy` is positive downwards, so
 /// the sign flips from egui's.
 fn wheel_notches(precise: bool, dy: f32) -> f32 {
-    if precise {
-        -dy / PIXELS_PER_NOTCH
-    } else {
-        -dy
-    }
+    if precise { -dy / PIXELS_PER_NOTCH } else { -dy }
 }
 
 /// Turns wheel notches (positive is scrolling up) into whole volume steps, one notch per step,
@@ -3568,16 +3617,13 @@ fn labelled_el(label: &str, keys: Option<&str>, control: El, scale: f32) -> El {
 fn on_off_el(on: bool, scale: f32, on_pick: impl Fn(&mut State, usize) + Send + Sync + 'static) -> El {
     let off = tr!("settings-off");
     let on_label = tr!("settings-on");
-    el()
-        .key("player-on-off")
-        .w(stepper::PILL_W)
-        .child(segmented::show(
-            &[off.as_str(), on_label.as_str()],
-            Some(usize::from(on)),
-            segmented_colours(),
-            scale,
-            on_pick,
-        ))
+    el().key("player-on-off").w(stepper::PILL_W).child(segmented::show(
+        &[off.as_str(), on_label.as_str()],
+        Some(usize::from(on)),
+        segmented_colours(),
+        scale,
+        on_pick,
+    ))
 }
 
 /// A delay's stepper, with the keys that do the same, if it has any. A delay is "moved" past
@@ -3638,12 +3684,14 @@ fn menu_icon_row(icon: &str, label: &str, scale: f32, on_press: impl Fn(&mut Sta
         .gap(10.)
         .center_y()
         .hover(over_video::ROW_HOVER)
-        .child(el().key("player-menu-icon-slot").w(18. * scale).center().child(
-            text(icon.to_owned())
-                .key("player-menu-icon")
-                .font(text_style::icon_at(18. * scale, true))
-                .color(over_video::MENU_INK),
-        ))
+        .child(
+            el().key("player-menu-icon-slot").w(18. * scale).center().child(
+                text(icon.to_owned())
+                    .key("player-menu-icon")
+                    .font(text_style::icon_at(18. * scale, true))
+                    .color(over_video::MENU_INK),
+            ),
+        )
         .child(
             text(label.to_owned())
                 .key("player-menu-icon-label")
@@ -3819,7 +3867,7 @@ mod tests {
         VOLUME_STEP, delay_moved, delay_text, lit_button, press_settings, scroll_steps, slider_volume, speed_text,
         stepped_delay, time_at, wheel_notches,
     };
-    use crate::playback::{DEFAULT_SEEK_STEP, Adjustments};
+    use crate::playback::{Adjustments, DEFAULT_SEEK_STEP};
     use crate::widgets::stepper::Step;
 
     /// With the boost, the points round the 100% mark all mean 100%, and the ends still reach 0
@@ -3913,7 +3961,6 @@ mod tests {
         let alpha = fade.alpha_at(mid, true);
         assert!(alpha > 0.3 && alpha < 0.7, "mid-fade out: {alpha}");
         // Turning back mid-fade carries on from there, not from 0.
-        let mut fade = fade;
         fade.turn(true, mid);
         assert!((fade.alpha_at(mid, true) - alpha).abs() < 0.01);
         assert_eq!(fade.alpha_at(t0 + Duration::from_secs(5), true), 1.);
@@ -4009,8 +4056,8 @@ mod tests {
 
     #[test]
     fn speeds_read_as_the_player_writes_them() {
-        assert_eq!(speed_text(1.), crate::i18n::decimal("1".to_string()) + "x");
-        assert_eq!(speed_text(1.5), crate::i18n::decimal("1.5".to_string()) + "x");
+        assert_eq!(speed_text(1.), crate::i18n::decimal("1") + "x");
+        assert_eq!(speed_text(1.5), crate::i18n::decimal("1.5") + "x");
         assert_eq!(Adjustments::SPEEDS[2], 1.);
     }
 

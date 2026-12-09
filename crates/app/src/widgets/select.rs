@@ -16,8 +16,8 @@ use rune::{El, el, row, text};
 
 use crate::app::State;
 use crate::theme::{Tokens, text as text_style};
-use crate::widgets::popup::{Entry, MenuOptions, Opened};
 use crate::widgets::pill;
+use crate::widgets::popup::{Entry, MenuOptions, Opened};
 
 /// The caret's glyph (Material Symbols arrow-drop-down) and the room left and right of the
 /// name and caret.
@@ -96,7 +96,9 @@ pub fn select(
         .enumerate()
         .map(|(index, label)| Entry::new(label.to_string()).checked(index == selected).check_at_end())
         .collect();
-    boxed(key, width, name, &current, entries, focusable, false, tokens, scale, on_pick)
+    boxed(
+        key, width, name, &current, entries, focusable, false, tokens, scale, on_pick,
+    )
 }
 
 /// A boxed select for callers that supply their own menu entries, showing `current`; a pick
@@ -113,7 +115,9 @@ pub fn menu(
     scale: f32,
     on_pick: impl Fn(&mut State, usize) + 'static,
 ) -> El {
-    boxed(key, width, name, current, entries, focusable, false, tokens, scale, on_pick)
+    boxed(
+        key, width, name, current, entries, focusable, false, tokens, scale, on_pick,
+    )
 }
 
 /// [`menu`] for check boxes: it stays open as each is toggled, so a list of languages can be
@@ -130,7 +134,9 @@ pub fn toggling(
     scale: f32,
     on_pick: impl Fn(&mut State, usize) + 'static,
 ) -> El {
-    boxed(key, width, name, current, entries, focusable, true, tokens, scale, on_pick)
+    boxed(
+        key, width, name, current, entries, focusable, true, tokens, scale, on_pick,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -148,8 +154,7 @@ fn boxed(
 ) -> El {
     let on_pick = Arc::new(on_pick);
     let name = name.to_owned();
-    el()
-        .key(key)
+    el().key(key)
         .w(width)
         .h(BOX_H)
         .radius(tokens.radius_control)

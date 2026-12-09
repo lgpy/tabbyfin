@@ -396,6 +396,7 @@ fn row_el(
 
 /// A playlist row with its handles in their room while the row is active (the cursor is on
 /// it); otherwise the row alone.
+#[allow(clippy::too_many_arguments)]
 fn entry_with_handles(
     row_el: El,
     playlist: bool,
@@ -438,6 +439,7 @@ fn entry_with_handles(
         ))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn episodes_band(
     open_name: &str,
     open_id: &str,

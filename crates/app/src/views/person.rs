@@ -777,7 +777,7 @@ fn item_menu_entries(
         );
     }
     if !item_menu::can_mark(item) {
-        return (!entries.is_empty()).then(|| (entries, actions));
+        return (!entries.is_empty()).then_some((entries, actions));
     }
     let played = item_menu::is_played(item);
     actions.push(MenuAction::Mark(item_menu::Mark::Played(!played)));

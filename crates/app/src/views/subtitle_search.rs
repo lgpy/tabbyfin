@@ -426,7 +426,7 @@ impl SubtitleSearch {
 }
 
 /// Exact matches first, then the provider's own order (a stable sort).
-fn sort_results(found: &mut Vec<RemoteSubtitleInfo>) {
+fn sort_results(found: &mut [RemoteSubtitleInfo]) {
     found.sort_by_key(|subtitle| !subtitle.is_hash_match);
 }
 

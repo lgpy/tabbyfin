@@ -33,11 +33,7 @@ fn playing(server: &FixtureServer) -> AppHarness {
 }
 
 fn queued(h: &AppHarness) -> Vec<String> {
-    h.services()
-        .playback
-        .queued()
-        .map(|item| item.id.clone())
-        .collect()
+    h.services().playback.queued().map(|item| item.id.clone()).collect()
 }
 
 /// Play next lands right after the playing item, ahead of what's queued; add lands last.

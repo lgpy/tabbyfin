@@ -28,9 +28,5 @@ pub fn ring_el(width: f32, height: f32, radius: f32, place: Place, tokens: &Toke
         Place::Outside => (width + GAP * 2., height + GAP * 2., radius + GAP),
         Place::Inside => (width, height, radius),
     };
-    el()
-        .key("focus-ring")
-        .size(w, h)
-        .radius(r)
-        .border(WIDTH, tokens.brand)
+    el().key("focus-ring").size(w, h).radius(r).border(WIDTH, tokens.brand)
 }

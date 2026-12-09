@@ -12,7 +12,7 @@ use jellyfin::models::PublicSystemInfo;
 use jellyfin::{Client, ClientInfo, DiscoveredServer, Error, MIN_SUPPORTED_VERSION};
 use rune::{Cx, El, TextEdit, Tx, col, el, row, text};
 
-use crate::app::{Screen, State};
+use crate::app::State;
 use crate::config::SavedServer;
 use crate::i18n::tr;
 use crate::keyboard::Kind;
@@ -41,8 +41,6 @@ const GLOW_RADIUS: f32 = 360.0;
 const GLOW_DROP: f32 = 30.0;
 /// How long the network has to answer the search for servers.
 const DISCOVERY_WAIT: Duration = Duration::from_millis(1500);
-/// How often the mascot's animation (and a busy button's spinner) asks for a frame.
-const ANIM_STEP: Duration = Duration::from_millis(33);
 
 /// What the sign-in screen asks the app to do.
 pub enum LoginEvent {
@@ -155,12 +153,7 @@ pub struct Login {
 }
 
 impl Login {
-    pub fn new(
-        device_id: String,
-        accounts: Vec<SavedServer>,
-        can_cancel: bool,
-        prefill: Option<Prefill>,
-    ) -> Self {
+    pub fn new(device_id: String, accounts: Vec<SavedServer>, can_cancel: bool, prefill: Option<Prefill>) -> Self {
         let (url, username, error, resume_saved_session) = match prefill {
             Some(prefill) => (
                 prefill.url,
@@ -222,6 +215,7 @@ impl Login {
     }
 
     /// What the form asked the app to do, once.
+    #[cfg(test)]
     pub fn take_event(&mut self) -> Option<LoginEvent> {
         self.event.take()
     }
@@ -245,6 +239,8 @@ impl Login {
 
     /// Whether a request is running (for the app's poll to keep frames coming for the
     /// mascot and the buttons' spinners).
+    #[cfg(test)]
+    #[allow(dead_code)]
     pub fn is_busy(&self) -> bool {
         self.busy.is_some()
     }
@@ -292,7 +288,7 @@ impl Login {
 
     /// The mascot's watch from the form's state and the focused field's caret (read at
     /// draw time, when the layout exists).
-    fn watch(&self, s: &State, cx: &mut Cx<State>) -> Watch {
+    fn watch(&self, _s: &State, cx: &mut Cx<State>) -> Watch {
         let caret_key = if self.url.focused {
             Some("login-server")
         } else if self.username.focused {
@@ -302,7 +298,9 @@ impl Login {
         } else {
             None
         };
-        let at = caret_key.and_then(|key| cx.caret(key)).map(|rect| [rect[0] + rect[2] / 2., rect[1] + rect[3] / 2.]);
+        let at = caret_key
+            .and_then(|key| cx.caret(key))
+            .map(|rect| [rect[0] + rect[2] / 2., rect[1] + rect[3] / 2.]);
         let (win_w, win_h) = cx.window_size();
         // The mascot sits at the top of the centred form; its centre is near enough for a
         // gaze that saturates softly with distance.
@@ -574,9 +572,11 @@ impl Page for Login {
             .h(MASCOT_SIZE + MASCOT_GAP)
             .center()
             .child(
-                el()
-                    .key("login-glow")
-                    .absolute((form_w - GLOW_RADIUS * 2.) / 2., (MASCOT_SIZE + MASCOT_GAP - GLOW_RADIUS * 2. * 0.85) / 2. + GLOW_DROP)
+                el().key("login-glow")
+                    .absolute(
+                        (form_w - GLOW_RADIUS * 2.) / 2.,
+                        (MASCOT_SIZE + MASCOT_GAP - GLOW_RADIUS * 2. * 0.85) / 2. + GLOW_DROP,
+                    )
                     .child(backdrop::glow(GLOW_RADIUS, &tokens)),
             )
             .child(mascot::watching(watch, MASCOT_SIZE, animated, 1.0));
@@ -613,12 +613,16 @@ impl Page for Login {
 
         let mut aside = col().key("login-aside").w_full().center().gap(surface::GAP_ITEM);
         if self.quick_connect_code.is_some() {
-            aside = aside.child(button::subtle(&tr!("login-cancel"), &tokens, scale).on_press(|s: &mut State| s.login_cancel_wait()));
+            aside = aside.child(
+                button::subtle(&tr!("login-cancel"), &tokens, scale).on_press(|s: &mut State| s.login_cancel_wait()),
+            );
         } else if self.server.is_some() {
-            aside = aside.child(button::subtle(&tr!("login-use-another-server"), &tokens, scale).on_press(|s: &mut State| {
-                let wake = s.wake();
-                s.login_mut().change_server(&wake);
-            }));
+            aside = aside.child(
+                button::subtle(&tr!("login-use-another-server"), &tokens, scale).on_press(|s: &mut State| {
+                    let wake = s.wake();
+                    s.login_mut().change_server(&wake);
+                }),
+            );
         } else if self.unencrypted.is_none() {
             aside = aside.child(
                 text(tr!("login-min-version", version = MIN_SUPPORTED_VERSION.to_string()))
@@ -632,8 +636,16 @@ impl Page for Login {
                     .key("login-back")
                     .center()
                     .gap(6.0)
-                    .child(text("\u{e5c4}").font(text_style::icon_at(18.0 * scale, true)).color(tokens.ink_muted))
-                    .child(text(tr!("login-back-to-account")).font(text_style::style("sm", scale)).color(tokens.ink_muted))
+                    .child(
+                        text("\u{e5c4}")
+                            .font(text_style::icon_at(18.0 * scale, true))
+                            .color(tokens.ink_muted),
+                    )
+                    .child(
+                        text(tr!("login-back-to-account"))
+                            .font(text_style::style("sm", scale))
+                            .color(tokens.ink_muted),
+                    )
                     .on_press(|s: &mut State| s.login_mut().event = Some(LoginEvent::Cancel)),
             );
         }
@@ -646,19 +658,11 @@ impl Page for Login {
             .child(el().h(surface::GAP_GROUP))
             .child(aside);
 
-        el()
-            .key("login-scroll")
+        el().key("login-scroll")
             .w_full()
             .h_full()
             .scroll(rune::ScrollSpec { stick_bottom: false })
-            .child(
-                col()
-                    .key("login-centre")
-                    .w_full()
-                    .min_h(win_h)
-                    .center()
-                    .child(form),
-            )
+            .child(col().key("login-centre").w_full().min_h(win_h).center().child(form))
     }
 }
 
@@ -675,11 +679,17 @@ impl Login {
             step = step.child(
                 AvatarRow::new(&names, &account.username, server, &label)
                     .remove(&tr!("login-remove-account"))
-                    .build(tokens, scale, self.busy.is_none(), move |st: &mut State| {
-                        st.login_mut().event = Some(LoginEvent::UseAccount(use_account.clone()));
-                    }, move |st: &mut State| {
-                        st.login_mut().event = Some(LoginEvent::ForgetAccount(forget_account.clone()));
-                    }),
+                    .build(
+                        tokens,
+                        scale,
+                        self.busy.is_none(),
+                        move |st: &mut State| {
+                            st.login_mut().event = Some(LoginEvent::UseAccount(use_account.clone()));
+                        },
+                        move |st: &mut State| {
+                            st.login_mut().event = Some(LoginEvent::ForgetAccount(forget_account.clone()));
+                        },
+                    ),
             );
             step = step.child(el().h(surface::GAP_ITEM));
         }
@@ -716,8 +726,15 @@ impl Login {
             .child(self.found_servers(tokens, scale))
             .child(el().h(surface::GAP_GROUP))
             .child(
-                button::brand(&tr!("login-connect"), Some(form_w - 2. * surface::PADDING), self.button(Busy::Connecting), button::Focus::Tab, tokens, scale)
-                    .on_press(|st: &mut State| st.login_connect()),
+                button::brand(
+                    &tr!("login-connect"),
+                    Some(form_w - 2. * surface::PADDING),
+                    self.button(Busy::Connecting),
+                    button::Focus::Tab,
+                    tokens,
+                    scale,
+                )
+                .on_press(|st: &mut State| st.login_connect()),
             );
         step
     }
@@ -728,7 +745,11 @@ impl Login {
         if self.discovered.is_empty() {
             return el().key("login-found-empty");
         }
-        let mut list = col().key("login-found").w_full().gap(0.0).child(el().h(surface::GAP_GROUP));
+        let mut list = col()
+            .key("login-found")
+            .w_full()
+            .gap(0.0)
+            .child(el().h(surface::GAP_GROUP));
         list = list.child(field::label(&tr!("login-found-servers"), tokens, scale));
         for server in &self.discovered {
             let names = [server.name.as_str()];
@@ -738,15 +759,13 @@ impl Login {
                 address = server.address.as_str()
             );
             let address = server.address.clone();
-            list = list.child(
-                AvatarRow::new(&names, &server.name, &server.address, &label).build(
-                    tokens,
-                    scale,
-                    self.busy.is_none(),
-                    move |st: &mut State| st.login_pick_server(address.clone()),
-                    |_st: &mut State| {},
-                ),
-            );
+            list = list.child(AvatarRow::new(&names, &server.name, &server.address, &label).build(
+                tokens,
+                scale,
+                self.busy.is_none(),
+                move |st: &mut State| st.login_pick_server(address.clone()),
+                |_st: &mut State| {},
+            ));
             list = list.child(el().h(surface::GAP_ITEM));
         }
         list
@@ -804,13 +823,27 @@ impl Login {
             ))
             .child(el().h(surface::GAP_GROUP))
             .child(
-                button::brand(&tr!("login-sign-in"), Some(form_w - 2. * surface::PADDING), self.button(Busy::SigningIn), button::Focus::Tab, tokens, scale)
-                    .on_press(|st: &mut State| st.login_sign_in()),
+                button::brand(
+                    &tr!("login-sign-in"),
+                    Some(form_w - 2. * surface::PADDING),
+                    self.button(Busy::SigningIn),
+                    button::Focus::Tab,
+                    tokens,
+                    scale,
+                )
+                .on_press(|st: &mut State| st.login_sign_in()),
             )
             .child(el().h(surface::GAP_ITEM))
             .child(
-                button::quiet(&tr!("login-quick-connect"), Some(form_w - 2. * surface::PADDING), self.button(Busy::QuickConnect), button::Focus::Tab, tokens, scale)
-                    .on_press(|st: &mut State| st.login_quick_connect()),
+                button::quiet(
+                    &tr!("login-quick-connect"),
+                    Some(form_w - 2. * surface::PADDING),
+                    self.button(Busy::QuickConnect),
+                    button::Focus::Tab,
+                    tokens,
+                    scale,
+                )
+                .on_press(|st: &mut State| st.login_quick_connect()),
             )
     }
 
@@ -821,36 +854,59 @@ impl Login {
             .key("login-unencrypted-step")
             .w_full()
             .gap(0.0)
-            .child(surface::notice(surface::Kind::Warning, &tr!("login-unencrypted-notice"), tokens, scale))
+            .child(surface::notice(
+                surface::Kind::Warning,
+                &tr!("login-unencrypted-notice"),
+                tokens,
+                scale,
+            ))
             .child(el().h(surface::GAP_GROUP))
             .child(
-                button::brand(&tr!("login-connect-anyway"), Some(form_w - 2. * surface::PADDING), button::State::Ready, button::Focus::Tab, tokens, scale)
-                    .on_press(|st: &mut State| st.login_mut().connect_unencrypted()),
+                button::brand(
+                    &tr!("login-connect-anyway"),
+                    Some(form_w - 2. * surface::PADDING),
+                    button::State::Ready,
+                    button::Focus::Tab,
+                    tokens,
+                    scale,
+                )
+                .on_press(|st: &mut State| st.login_mut().connect_unencrypted()),
             )
             .child(el().h(surface::GAP_ITEM))
             .child(
-                button::quiet(&tr!("widget-back"), Some(form_w - 2. * surface::PADDING), button::State::Ready, button::Focus::Tab, tokens, scale)
-                    .on_press(|st: &mut State| {
-                        let wake = st.wake();
-                        st.login_mut().change_server(&wake);
-                    }),
+                button::quiet(
+                    &tr!("widget-back"),
+                    Some(form_w - 2. * surface::PADDING),
+                    button::State::Ready,
+                    button::Focus::Tab,
+                    tokens,
+                    scale,
+                )
+                .on_press(|st: &mut State| {
+                    let wake = st.wake();
+                    st.login_mut().change_server(&wake);
+                }),
             )
     }
 
     /// The code to approve and the wait for it. Cancel is the aside under the panel.
     fn quick_connect_step(&self, code: String, tokens: &Tokens, scale: f32) -> El {
-        let copied = self
-            .code_copied_at
-            .is_some_and(|at| at.elapsed() < code::COPIED_FOR);
+        let copied = self.code_copied_at.is_some_and(|at| at.elapsed() < code::COPIED_FOR);
         let copy_code = code.clone();
         col()
             .key("login-quick-connect-step")
             .w_full()
             .gap(0.0)
-            .child(code::show(&code, tokens, scale, copied, move |st: &mut State, tx: &mut Tx| {
-                let _ = tx.copy(copy_code.clone());
-                st.login_mut().code_copied_at = Some(Instant::now());
-            }))
+            .child(code::show(
+                &code,
+                tokens,
+                scale,
+                copied,
+                move |st: &mut State, tx: &mut Tx| {
+                    tx.copy(copy_code.clone());
+                    st.login_mut().code_copied_at = Some(Instant::now());
+                },
+            ))
             .child(el().h(surface::GAP_GROUP))
             .child(surface::waiting(&tr!("login-waiting-approval"), tokens, scale))
     }
@@ -1171,10 +1227,12 @@ mod tests {
         login.resume_saved_session = true;
         login.finish(Outcome::Connected(Box::new(Err("Couldn't reach the server.".into()))));
         assert_eq!(login.error.as_deref(), Some("Couldn't reach the server."));
-        assert!(login
-            .status
-            .as_deref()
-            .is_some_and(|status| status.contains("signed back in automatically")));
+        assert!(
+            login
+                .status
+                .as_deref()
+                .is_some_and(|status| status.contains("signed back in automatically"))
+        );
         assert!(login.retry.is_set());
         assert!(login.take_event().is_none());
     }

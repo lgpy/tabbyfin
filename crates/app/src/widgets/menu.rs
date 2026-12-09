@@ -425,7 +425,7 @@ pub fn item_menu_entries(
         );
     }
     if !can_mark(item) {
-        return (!entries.is_empty()).then(|| (entries, actions));
+        return (!entries.is_empty()).then_some((entries, actions));
     }
     // Named and drawn like the item page's toggles: the icon shows whether it's on.
     let played = is_played(item);

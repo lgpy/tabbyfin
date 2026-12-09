@@ -58,7 +58,11 @@ fn add_to_playlist_lists_each_playlist_as_a_row() {
     let _config = ConfigDir::new("dialogs-add-rows");
     let server = server_with_playlists(Duration::ZERO);
     let h = add_to_playlist(&server);
-    assert!(h.has_role_label("button", "Road trip, 3 items"), "labels: {:?}", h.all_names());
+    assert!(
+        h.has_role_label("button", "Road trip, 3 items"),
+        "labels: {:?}",
+        h.all_names()
+    );
     assert!(h.has_role_label("button", "Rainy days, 1 item"));
 }
 

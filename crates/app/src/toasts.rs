@@ -13,12 +13,12 @@
 
 use std::time::{Duration, Instant};
 
-use rune::{Cx, El, col, el, row, text};
+use rune::{El, col, el, row, text};
 
 use crate::app::State;
 use crate::i18n::tr;
 use crate::motion;
-use crate::theme::{self, SPACE, Tokens, text as text_style};
+use crate::theme::{SPACE, Tokens, text as text_style};
 
 /// How long a toast stays up.
 const SHOWN_FOR: Duration = Duration::from_secs(5);
@@ -32,6 +32,7 @@ const WIDTH: f32 = 340.0;
 /// From the window's corner.
 const MARGIN: f32 = 16.0;
 const PAD: f32 = 14.;
+#[allow(dead_code)]
 const GAP: f32 = 8.;
 const ICON: f32 = 20.;
 const ICON_GAP: f32 = 10.;
@@ -270,11 +271,7 @@ fn draw(shown: &Shown, now: Instant, tokens: &Tokens, scale: f32, animated: bool
 
     let mut words = col().key("words").grow(1.0).shrink().gap(SPACE.xxs);
     if let Some(title) = &shown.toast.title {
-        words = words.child(
-            text(title.clone())
-                .font(text_style::style("sm", scale))
-                .color(t.ink),
-        );
+        words = words.child(text(title.clone()).font(text_style::style("sm", scale)).color(t.ink));
     }
     words = words.child(
         text(shown.toast.text.clone())
@@ -318,18 +315,13 @@ fn draw(shown: &Shown, now: Instant, tokens: &Tokens, scale: f32, animated: bool
     if let Some((label, _)) = &shown.toast.action {
         let action_id = id;
         card = card.child(
-            el()
-                .key("action")
+            el().key("action")
                 .h(BUTTON_H * scale)
                 .px(SPACE.sm)
                 .radius(BUTTON_H / 2.)
                 .center()
                 .fill(t.inset)
-                .child(
-                    text(label.clone())
-                        .font(text_style::style("sm", scale))
-                        .color(t.ink),
-                )
+                .child(text(label.clone()).font(text_style::style("sm", scale)).color(t.ink))
                 .on_press(move |s: &mut State| s.toast_press(action_id)),
         );
     }
@@ -427,8 +419,16 @@ mod tests {
             toasts.push_at(Toast::info(format!("{index}")), t0);
         }
         toasts.tick_at(t0, true);
-        assert!(toasts.shown[0].due || toasts.shown[0].leaving.is_some(), "the oldest is going");
-        assert!(toasts.shown.iter().all(|shown| shown.toast.text != "0" || shown.leaving.is_some()));
+        assert!(
+            toasts.shown[0].due || toasts.shown[0].leaving.is_some(),
+            "the oldest is going"
+        );
+        assert!(
+            toasts
+                .shown
+                .iter()
+                .all(|shown| shown.toast.text != "0" || shown.leaving.is_some())
+        );
     }
 
     #[test]
@@ -448,10 +448,7 @@ mod tests {
 
     #[test]
     fn an_action_rides_along() {
-        let toast = Toast::info("update").action(
-            "Download",
-            ToastAction::OpenUrl("https://example.invalid".into()),
-        );
+        let toast = Toast::info("update").action("Download", ToastAction::OpenUrl("https://example.invalid".into()));
         assert_eq!(
             toast.attached_action(),
             Some(&ToastAction::OpenUrl("https://example.invalid".into()))
