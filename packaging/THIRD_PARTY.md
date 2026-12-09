@@ -15,21 +15,20 @@ Tabbyfin plays video with **libmpv**, the library form of mpv, running inside th
 
 ## The UI (all packages)
 
-The UI and renderer are the Rust **egui** stack, statically linked into the app:
-[egui](https://github.com/emilk/egui) (`egui`, `eframe`, `egui-wgpu`, `epaint`) and
-[wgpu](https://wgpu.rs), under MIT OR Apache-2.0, plus `egui_material_icons`
-(https://github.com/lucasmerlin/hello_egui), under MIT. The exact versions are in `Cargo.lock`.
+The UI is [Rune](https://github.com/anomalyco/rune), statically linked into the app, pinned to one pre-release revision in the root `Cargo.toml` (MIT).
+Rune draws with [wgpu](https://wgpu.rs) (MIT OR Apache-2.0), which comes in through Rune;
+the exact versions are in `Cargo.lock`.
 
-The binary embeds egui's default fonts and the Material Symbols icons. Their licences require
-the licence texts to be handed out with them, so every package carries them in `licenses/`
-(the `.deb` and Flatpak keep them beside this file):
+The binary embeds the vendored fonts in `crates/app/assets/fonts/` — Inter and IBM Plex Mono
+for text, and the Material Symbols fonts for icons. Their licences require the licence texts
+to be handed out with them, so every package carries them in `licenses/` (the `.deb` and
+Flatpak keep them beside this file):
 
 | Files | Project | License | Text |
 |---|---|---|---|
-| `Ubuntu-Light.ttf` | Ubuntu font family, https://design.ubuntu.com/font | Ubuntu Font Licence 1.0 | `licenses/Ubuntu-Font-Licence-1.0.txt` |
-| `Hack-Regular.ttf` | Hack, https://sourcefoundry.org/hack | MIT (Bitstream Vera License for the glyphs it inherits) | `licenses/Hack.txt` |
-| `egui-icons.ttf`, a subset of emoji-icon-font | https://github.com/jslegers/emoji-icon-font | MIT | `licenses/emoji-icon-font.txt` |
-| `MaterialSymbolsRounded-Regular.ttf`, `MaterialSymbolsRounded_Filled-Regular.ttf` | Material Symbols, https://fonts.google.com/icons | Apache-2.0 | `licenses/Material-Symbols.txt`, `licenses/Apache-2.0.txt` |
+| `Inter-Regular.ttf`, `Inter-Medium.ttf`, `Inter-SemiBold.ttf` | Inter, https://rsms.me/inter/ | SIL Open Font License 1.1 | — |
+| `IBMPlexMono-Regular.ttf` | IBM Plex, https://www.ibm.com/plex/ | SIL Open Font License 1.1 | — |
+| `MaterialSymbolsRounded.ttf`, `MaterialSymbolsRoundedFilled.ttf` | Material Symbols, https://fonts.google.com/icons | Apache-2.0 | `licenses/Material-Symbols.txt`, `licenses/Apache-2.0.txt` |
 
 ## ANGLE (Windows)
 

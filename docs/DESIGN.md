@@ -1,6 +1,6 @@
 # The cozy look
 
-How Tabbyfin looks: its principles, palette, type and shapes, the shared components every screen is built from, and the layout of the main screens. `theme::visuals` builds egui's colours from the same tokens, so egui's own widgets match the app's. When a screen settles something new, add it here.
+How Tabbyfin looks: its principles, palette, type and shapes, the shared components every screen is built from, and the layout of the main screens. The app now draws with [Rune](https://github.com/anomalyco/rune); the tokens, sizes and layout below are unchanged by the port, and the widget names are the Rune widgets in `crates/app/src/widgets/` (their signatures differ from the egui era). Colours are `theme::Tokens`, one set per theme, read directly by our own widgets. When a screen settles something new, add it here.
 
 ## Principles
 
@@ -609,4 +609,4 @@ Positions are from the left of the page's block: the whole window until the colu
 
 ## Testing
 
-Headless UI tests of the screens are in `crates/app/src/ui_tests/` (egui_kittest); hardware checks are in `docs/TESTING.md`. The `ui-mockup` skill renders a widget or page as an egui screenshot, which is the quickest way to try a variant of the look before building it.
+Headless UI tests of the screens are in `crates/app/src/ui_tests/` (headless Rune Runtime harness, no GPU); hardware checks are in `docs/TESTING.md`. The `ui-mockup` skill renders a widget or page as a screenshot in the app's UI, which is the quickest way to try a variant of the look before building it.

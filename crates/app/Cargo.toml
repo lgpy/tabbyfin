@@ -90,9 +90,9 @@ libc = "0.2"
 [target.'cfg(target_os = "linux")'.dependencies]
 # Reading wgpu's Vulkan device UUID for the player (`widgets/video.rs`). The version wgpu uses.
 ash = "0.38"
-# The desktop's colour scheme, from the XDG portal (`theme.rs`): egui and winit report no system
-# theme on Linux, and this is where `main` read it. `tokio`: the read and the signal watch are
-# awaited on the app's runtime, never on the UI thread.
+# Linux desktop integration (`desktop/linux/`): the display kept awake through the XDG portal
+# (ScreenSaver fallback) and MPRIS, awaited on the app's runtime, never on the UI thread. The
+# colour scheme itself is Rune's (`ColorScheme::System` in `theme.rs`).
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
@@ -137,16 +137,14 @@ section = "video"
 # Playback uses the system libmpv and wgpu the system Vulkan loader; winit loads xkbcommon,
 # Wayland and the X11 libraries at runtime. `$auto` sees none of them because they're `dlopen`ed.
 depends = "$auto, libmpv2, libvulkan1, libwayland-client0, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcursor1, libxi6"
-extended-description = "Desktop client for Jellyfin built with egui, playing media in mpv."
+extended-description = "Desktop client for Jellyfin built with Rune, playing media in mpv."
 assets = [
     ["target/release/tabbyfin", "usr/bin/", "755"],
     ["../../packaging/tabbyfin.desktop", "usr/share/applications/", "644"],
     ["../../packaging/tabbyfin.png", "usr/share/icons/hicolor/512x512/apps/", "644"],
     # The bundled fonts' and icons' licenses, next to the generated copyright file.
     ["../../packaging/THIRD_PARTY.md", "usr/share/doc/tabbyfin/", "644"],
-    ["../../packaging/licenses/Ubuntu-Font-Licence-1.0.txt", "usr/share/doc/tabbyfin/licenses/", "644"],
-    ["../../packaging/licenses/Hack.txt", "usr/share/doc/tabbyfin/licenses/", "644"],
-    ["../../packaging/licenses/emoji-icon-font.txt", "usr/share/doc/tabbyfin/licenses/", "644"],
+    ["../../packaging/licenses/OFL-1.1.txt", "usr/share/doc/tabbyfin/licenses/", "644"],
     ["../../packaging/licenses/Material-Symbols.txt", "usr/share/doc/tabbyfin/licenses/", "644"],
     ["../../packaging/licenses/Apache-2.0.txt", "usr/share/doc/tabbyfin/licenses/", "644"],
 ]

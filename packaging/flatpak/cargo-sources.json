@@ -1,5 +1,11 @@
 [
     {
+        "type": "git",
+        "url": "https://github.com/anomalyco/rune",
+        "commit": "2187e016578420bcee6db41774311ba6d845c461",
+        "dest": "flatpak-cargo/git/rune-2187e01"
+    },
+    {
         "type": "archive",
         "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/ab_glyph/ab_glyph-0.2.32.crate",
@@ -28,105 +34,112 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/accesskit/accesskit-0.25.1.crate",
-        "sha256": "ad442f58ee04714aaa0ba0a2768c1ea1935b29507bb22ddece8cbbc76db02932",
-        "dest": "cargo/vendor/accesskit-0.25.1"
+        "url": "https://static.crates.io/crates/accesskit/accesskit-0.25.2.crate",
+        "sha256": "4e883d1d28c5fd5568c79ed2d2bd48d9f2fd3945c8974ed0f53690ceddb051be",
+        "dest": "cargo/vendor/accesskit-0.25.2"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"ad442f58ee04714aaa0ba0a2768c1ea1935b29507bb22ddece8cbbc76db02932\", \"files\": {}}",
-        "dest": "cargo/vendor/accesskit-0.25.1",
+        "contents": "{\"package\": \"4e883d1d28c5fd5568c79ed2d2bd48d9f2fd3945c8974ed0f53690ceddb051be\", \"files\": {}}",
+        "dest": "cargo/vendor/accesskit-0.25.2",
         "dest-filename": ".cargo-checksum.json"
     },
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/accesskit_atspi_common/accesskit_atspi_common-0.21.0.crate",
-        "sha256": "52c182f9c282ac9c5638d876d551d15e5f7d397ec263349a0c6a2b61595dd5e4",
-        "dest": "cargo/vendor/accesskit_atspi_common-0.21.0"
+        "url": "https://static.crates.io/crates/accesskit_android/accesskit_android-0.9.1.crate",
+        "sha256": "039f2421a22320d0c3ceee3f388a3bd01fe7aeb528b996c3ae34da8ad40a45d5",
+        "dest": "cargo/vendor/accesskit_android-0.9.1"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"52c182f9c282ac9c5638d876d551d15e5f7d397ec263349a0c6a2b61595dd5e4\", \"files\": {}}",
-        "dest": "cargo/vendor/accesskit_atspi_common-0.21.0",
+        "contents": "{\"package\": \"039f2421a22320d0c3ceee3f388a3bd01fe7aeb528b996c3ae34da8ad40a45d5\", \"files\": {}}",
+        "dest": "cargo/vendor/accesskit_android-0.9.1",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\vendor\\accesskit_atspi_common\" \"cargo/vendor/accesskit_atspi_common\""
+        ]
+    },
+    {
+        "type": "inline",
+        "contents": "[package]\nedition = \"2024\"\nrust-version = \"1.87\"\nname = \"accesskit_atspi_common\"\nversion = \"0.21.1\"\nauthors = [\"The AccessKit contributors\"]\nbuild = false\nautolib = false\nautobins = false\nautoexamples = false\nautotests = false\nautobenches = false\ndescription = \"AccessKit UI accessibility infrastructure: core AT-SPI translation layer\"\nreadme = \"README.md\"\nkeywords = [\"gui\", \"ui\", \"accessibility\"]\ncategories = [\"gui\"]\nlicense = \"MIT OR Apache-2.0\"\nrepository = \"https://github.com/AccessKit/accesskit\"\n\n[features]\nsimplified-api = []\n\n[lib]\nname = \"accesskit_atspi_common\"\npath = \"src/lib.rs\"\n\n[dependencies.accesskit]\nversion = \"0.25.2\"\n\n[dependencies.accesskit_consumer]\nversion = \"0.39.2\"\n\n[dependencies.atspi-common]\nversion = \"0.13\"\ndefault-features = false\n\n[dependencies.phf]\nversion = \"0.14.0\"\nfeatures = [\"macros\"]\n\n[dependencies.serde]\nversion = \"1.0\"\n\n[dependencies.zvariant]\nversion = \"5.15\"\ndefault-features = false\n",
+        "dest": "cargo/vendor/accesskit_atspi_common",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/accesskit_atspi_common",
         "dest-filename": ".cargo-checksum.json"
     },
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/accesskit_consumer/accesskit_consumer-0.39.1.crate",
-        "sha256": "8a45e2bb300bea6d5f33a82c3e051c3ddc6f41c209750f68a0acbe991a284344",
-        "dest": "cargo/vendor/accesskit_consumer-0.39.1"
+        "url": "https://static.crates.io/crates/accesskit_consumer/accesskit_consumer-0.39.3.crate",
+        "sha256": "d3c24cf7f7bebc256ccf27aa3a1e41a3bac8c3ceb8f6a6a61ec987f9f0fca43d",
+        "dest": "cargo/vendor/accesskit_consumer-0.39.3"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"8a45e2bb300bea6d5f33a82c3e051c3ddc6f41c209750f68a0acbe991a284344\", \"files\": {}}",
-        "dest": "cargo/vendor/accesskit_consumer-0.39.1",
+        "contents": "{\"package\": \"d3c24cf7f7bebc256ccf27aa3a1e41a3bac8c3ceb8f6a6a61ec987f9f0fca43d\", \"files\": {}}",
+        "dest": "cargo/vendor/accesskit_consumer-0.39.3",
         "dest-filename": ".cargo-checksum.json"
     },
     {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/accesskit_ios/accesskit_ios-0.2.1.crate",
-        "sha256": "28e539d64b27fd4c14de8f78ada8f7c944c092f52f7e49fb63316507a57f6937",
-        "dest": "cargo/vendor/accesskit_ios-0.2.1"
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\vendor\\accesskit_macos\" \"cargo/vendor/accesskit_macos\""
+        ]
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"28e539d64b27fd4c14de8f78ada8f7c944c092f52f7e49fb63316507a57f6937\", \"files\": {}}",
-        "dest": "cargo/vendor/accesskit_ios-0.2.1",
+        "contents": "[package]\nedition = \"2024\"\nrust-version = \"1.87\"\nname = \"accesskit_macos\"\nversion = \"0.27.2\"\nauthors = [\"The AccessKit contributors\"]\nbuild = false\nautolib = false\nautobins = false\nautoexamples = false\nautotests = false\nautobenches = false\ndescription = \"AccessKit UI accessibility infrastructure: macOS adapter\"\nreadme = \"README.md\"\nkeywords = [\"gui\", \"ui\", \"accessibility\"]\ncategories = [\"gui\"]\nlicense = \"MIT OR Apache-2.0\"\nrepository = \"https://github.com/AccessKit/accesskit\"\n\n[package.metadata.docs.rs]\ndefault-target = \"x86_64-apple-darwin\"\n\n[lib]\nname = \"accesskit_macos\"\npath = \"src/lib.rs\"\n\n[dependencies.accesskit]\nversion = \"0.25.2\"\n\n[dependencies.accesskit_consumer]\nversion = \"0.39.2\"\n\n[dependencies.hashbrown]\nversion = \"0.17\"\nfeatures = [\"default-hasher\"]\ndefault-features = false\n\n[dependencies.objc2]\nversion = \"0.5.1\"\n\n[dependencies.objc2-app-kit]\nversion = \"0.2.0\"\nfeatures = [\"NSAccessibility\", \"NSAccessibilityConstants\", \"NSAccessibilityCustomAction\", \"NSAccessibilityElement\", \"NSAccessibilityProtocols\", \"NSColor\", \"NSResponder\", \"NSText\", \"NSView\", \"NSWindow\"]\n\n[dependencies.objc2-foundation]\nversion = \"0.2.0\"\nfeatures = [\"NSArray\", \"NSDictionary\", \"NSValue\", \"NSThread\"]\n",
+        "dest": "cargo/vendor/accesskit_macos",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/accesskit_macos",
         "dest-filename": ".cargo-checksum.json"
     },
     {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/accesskit_macos/accesskit_macos-0.27.1.crate",
-        "sha256": "5701624bf6a11efb6d4c8e922bf44126ed96250e5faa9a7a0468c979635839a4",
-        "dest": "cargo/vendor/accesskit_macos-0.27.1"
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\vendor\\accesskit_unix\" \"cargo/vendor/accesskit_unix\""
+        ]
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"5701624bf6a11efb6d4c8e922bf44126ed96250e5faa9a7a0468c979635839a4\", \"files\": {}}",
-        "dest": "cargo/vendor/accesskit_macos-0.27.1",
+        "contents": "[package]\nedition = \"2024\"\nrust-version = \"1.87\"\nname = \"accesskit_unix\"\nversion = \"0.24.1\"\nauthors = [\"The AccessKit contributors\"]\nbuild = false\nautolib = false\nautobins = false\nautoexamples = false\nautotests = false\nautobenches = false\ndescription = \"AccessKit UI accessibility infrastructure: Linux adapter\"\nreadme = \"README.md\"\nkeywords = [\"gui\", \"ui\", \"accessibility\"]\ncategories = [\"gui\"]\nlicense = \"MIT OR Apache-2.0\"\nrepository = \"https://github.com/AccessKit/accesskit\"\n\n[features]\nasync-io = [\"dep:async-channel\", \"dep:async-executor\", \"dep:async-task\", \"dep:futures-util\"]\ndefault = [\"async-io\"]\ntokio = [\"dep:tokio\", \"dep:tokio-stream\"]\n\n[lib]\nname = \"accesskit_unix\"\npath = \"src/lib.rs\"\n\n[dependencies.accesskit]\nversion = \"0.25.2\"\n\n[dependencies.accesskit_atspi_common]\nversion = \"0.21.1\"\n\n[dependencies.async-channel]\nversion = \"2.1.1\"\noptional = true\n\n[dependencies.async-executor]\nversion = \"1.5.0\"\noptional = true\n\n[dependencies.async-task]\nversion = \"4.3.0\"\noptional = true\n\n[dependencies.atspi]\nversion = \"0.29\"\nfeatures = [\"proxies\"]\ndefault-features = false\n\n[dependencies.futures-lite]\nversion = \"2.3\"\n\n[dependencies.futures-util]\nversion = \"0.3.27\"\noptional = true\n\n[dependencies.serde]\nversion = \"1.0\"\n\n[dependencies.tokio]\nversion = \"1.54.1\"\nfeatures = [\"macros\", \"net\", \"rt\", \"sync\", \"time\"]\noptional = true\n\n[dependencies.tokio-stream]\nversion = \"0.1.19\"\noptional = true\n\n[dependencies.zbus]\nversion = \"5.19\"\nfeatures = [\"async-io\"]\ndefault-features = false\n",
+        "dest": "cargo/vendor/accesskit_unix",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/accesskit_unix",
         "dest-filename": ".cargo-checksum.json"
     },
     {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/accesskit_unix/accesskit_unix-0.24.0.crate",
-        "sha256": "202f24df034a7476d07b7f74284de84f6d62aabd858dbe7ee9cad3b7ad6f8f9d",
-        "dest": "cargo/vendor/accesskit_unix-0.24.0"
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\vendor\\accesskit_windows\" \"cargo/vendor/accesskit_windows\""
+        ]
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"202f24df034a7476d07b7f74284de84f6d62aabd858dbe7ee9cad3b7ad6f8f9d\", \"files\": {}}",
-        "dest": "cargo/vendor/accesskit_unix-0.24.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/accesskit_windows/accesskit_windows-0.35.1.crate",
-        "sha256": "ce63f35d6bdcf59f26b76b3379063f738e6412cef46999cc772d46aa3de35adb",
-        "dest": "cargo/vendor/accesskit_windows-0.35.1"
+        "contents": "[package]\nedition = \"2024\"\nrust-version = \"1.87\"\nname = \"accesskit_windows\"\nversion = \"0.35.2\"\nauthors = [\"The AccessKit contributors\"]\nbuild = false\nexclude = [\"examples\"]\nautolib = false\nautobins = false\nautoexamples = false\nautotests = false\nautobenches = false\ndescription = \"AccessKit UI accessibility infrastructure: Windows adapter\"\nreadme = \"README.md\"\nkeywords = [\"gui\", \"ui\", \"accessibility\"]\ncategories = [\"gui\"]\nlicense = \"MIT OR Apache-2.0\"\nrepository = \"https://github.com/AccessKit/accesskit\"\n\n[package.metadata.docs.rs]\ndefault-target = \"x86_64-pc-windows-msvc\"\ntargets = []\n\n[lib]\nname = \"accesskit_windows\"\npath = \"src/lib.rs\"\n\n[dependencies.accesskit]\nversion = \"0.25.2\"\n\n[dependencies.accesskit_consumer]\nversion = \"0.39.2\"\n\n[dependencies.hashbrown]\nversion = \"0.17\"\nfeatures = [\"default-hasher\"]\ndefault-features = false\n\n[dependencies.static_assertions]\nversion = \"1.1.0\"\n\n[dependencies.windows]\nversion = \"0.62.0\"\nfeatures = [\"Win32_Foundation\", \"Win32_Globalization\", \"Win32_Graphics_Gdi\", \"Win32_System_Com\", \"Win32_System_LibraryLoader\", \"Win32_System_Ole\", \"Win32_System_Variant\", \"Win32_UI_Accessibility\", \"Win32_UI_Input_KeyboardAndMouse\", \"Win32_UI_WindowsAndMessaging\"]\n\n[dependencies.windows-core]\nversion = \"0.62.0\"\n\n[dev-dependencies.parking_lot]\nversion = \"0.12.4\"\n\n[dev-dependencies.raw-window-handle]\nversion = \"0.6.2\"\n\n[dev-dependencies.scopeguard]\nversion = \"1.1.0\"\n\n[dev-dependencies.winit]\nversion = \"0.30\"\n",
+        "dest": "cargo/vendor/accesskit_windows",
+        "dest-filename": "Cargo.toml"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"ce63f35d6bdcf59f26b76b3379063f738e6412cef46999cc772d46aa3de35adb\", \"files\": {}}",
-        "dest": "cargo/vendor/accesskit_windows-0.35.1",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/accesskit_winit/accesskit_winit-0.34.1.crate",
-        "sha256": "ee96dd150375c05912d8a473f98c2fb155fb3234fac88292d396548a2460fa77",
-        "dest": "cargo/vendor/accesskit_winit-0.34.1"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"ee96dd150375c05912d8a473f98c2fb155fb3234fac88292d396548a2460fa77\", \"files\": {}}",
-        "dest": "cargo/vendor/accesskit_winit-0.34.1",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/accesskit_windows",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -257,6 +270,19 @@
         "type": "inline",
         "contents": "{\"package\": \"2b350bfd03649e07aa05c0a81b3e15934374e585c98204a57e20b9d49f49bb9a\", \"files\": {}}",
         "dest": "cargo/vendor/apple-native-keyring-store-1.0.2",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/ar_archive_writer/ar_archive_writer-0.5.5.crate",
+        "sha256": "523e5e187fff36fcb8d1d19ccf0ca4ca43ec3d158316057f66dc6f72716bc5ec",
+        "dest": "cargo/vendor/ar_archive_writer-0.5.5"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"523e5e187fff36fcb8d1d19ccf0ca4ca43ec3d158316057f66dc6f72716bc5ec\", \"files\": {}}",
+        "dest": "cargo/vendor/ar_archive_writer-0.5.5",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -691,6 +717,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/blake3/blake3-1.8.9.crate",
+        "sha256": "68fe79e887dd9b3d00ffb29973ff39df3d99b81e6fefbde49636989bd56264d6",
+        "dest": "cargo/vendor/blake3-1.8.9"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"68fe79e887dd9b3d00ffb29973ff39df3d99b81e6fefbde49636989bd56264d6\", \"files\": {}}",
+        "dest": "cargo/vendor/blake3-1.8.9",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/block/block-0.1.6.crate",
         "sha256": "0d8c1fef690941d3e7788d328517591fecc684c084084702d6ff1641e993699a",
         "dest": "cargo/vendor/block-0.1.6"
@@ -886,19 +925,6 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/calloop/calloop-0.14.5.crate",
-        "sha256": "43b32313e937c8721c9d17ee9bf60699a6402b4b7c2cb6ac1bee0ffcaa4b4e5e",
-        "dest": "cargo/vendor/calloop-0.14.5"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"43b32313e937c8721c9d17ee9bf60699a6402b4b7c2cb6ac1bee0ffcaa4b4e5e\", \"files\": {}}",
-        "dest": "cargo/vendor/calloop-0.14.5",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/calloop-wayland-source/calloop-wayland-source-0.3.0.crate",
         "sha256": "95a66a987056935f7efce4ab5668920b5d0dac4a7c99991a67395f13702ddd20",
         "dest": "cargo/vendor/calloop-wayland-source-0.3.0"
@@ -907,19 +933,6 @@
         "type": "inline",
         "contents": "{\"package\": \"95a66a987056935f7efce4ab5668920b5d0dac4a7c99991a67395f13702ddd20\", \"files\": {}}",
         "dest": "cargo/vendor/calloop-wayland-source-0.3.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/calloop-wayland-source/calloop-wayland-source-0.4.1.crate",
-        "sha256": "138efcf0940a02ebf0cc8d1eff41a1682a46b431630f4c52450d6265876021fa",
-        "dest": "cargo/vendor/calloop-wayland-source-0.4.1"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"138efcf0940a02ebf0cc8d1eff41a1682a46b431630f4c52450d6265876021fa\", \"files\": {}}",
-        "dest": "cargo/vendor/calloop-wayland-source-0.4.1",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -951,6 +964,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/cesu8/cesu8-1.1.0.crate",
+        "sha256": "6d43a04d8753f35258c91f8ec639f792891f748a1edbd759cf1dcea3382ad83c",
+        "dest": "cargo/vendor/cesu8-1.1.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"6d43a04d8753f35258c91f8ec639f792891f748a1edbd759cf1dcea3382ad83c\", \"files\": {}}",
+        "dest": "cargo/vendor/cesu8-1.1.0",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/cfg-if/cfg-if-1.0.5.crate",
         "sha256": "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600",
         "dest": "cargo/vendor/cfg-if-1.0.5"
@@ -972,19 +998,6 @@
         "type": "inline",
         "contents": "{\"package\": \"f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527\", \"files\": {}}",
         "dest": "cargo/vendor/cfg_aliases-0.2.2",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/cgl/cgl-0.3.2.crate",
-        "sha256": "0ced0551234e87afee12411d535648dd89d2e7f34c78b753395567aff3d447ff",
-        "dest": "cargo/vendor/cgl-0.3.2"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"0ced0551234e87afee12411d535648dd89d2e7f34c78b753395567aff3d447ff\", \"files\": {}}",
-        "dest": "cargo/vendor/cgl-0.3.2",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -1055,19 +1068,6 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/color/color-0.3.3.crate",
-        "sha256": "2ec7c5eb7a16992b1904d76c517d170ab353b0e0b3d5a0c81a8a0cd1037893cf",
-        "dest": "cargo/vendor/color-0.3.3"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"2ec7c5eb7a16992b1904d76c517d170ab353b0e0b3d5a0c81a8a0cd1037893cf\", \"files\": {}}",
-        "dest": "cargo/vendor/color-0.3.3",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/color_quant/color_quant-1.1.0.crate",
         "sha256": "3d7b894f5411737b7867f4827955924d7c254fc9f4d91a6aad6b097804b1018b",
         "dest": "cargo/vendor/color_quant-1.1.0"
@@ -1076,19 +1076,6 @@
         "type": "inline",
         "contents": "{\"package\": \"3d7b894f5411737b7867f4827955924d7c254fc9f4d91a6aad6b097804b1018b\", \"files\": {}}",
         "dest": "cargo/vendor/color_quant-1.1.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/colored/colored-2.2.0.crate",
-        "sha256": "117725a109d387c937a1533ce01b450cbde6b88abceea8473c4d7a85853cda3c",
-        "dest": "cargo/vendor/colored-2.2.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"117725a109d387c937a1533ce01b450cbde6b88abceea8473c4d7a85853cda3c\", \"files\": {}}",
-        "dest": "cargo/vendor/colored-2.2.0",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -1120,6 +1107,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/console_error_panic_hook/console_error_panic_hook-0.1.7.crate",
+        "sha256": "a06aeb73f470f66dcdbf7223caeebb85984942f22f1adb2a088cf9668146bbbc",
+        "dest": "cargo/vendor/console_error_panic_hook-0.1.7"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"a06aeb73f470f66dcdbf7223caeebb85984942f22f1adb2a088cf9668146bbbc\", \"files\": {}}",
+        "dest": "cargo/vendor/console_error_panic_hook-0.1.7",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/const-oid/const-oid-0.10.2.crate",
         "sha256": "a6ef517f0926dd24a1582492c791b6a4818a4d94e789a334894aa15b0d12f55c",
         "dest": "cargo/vendor/const-oid-0.10.2"
@@ -1128,6 +1128,19 @@
         "type": "inline",
         "contents": "{\"package\": \"a6ef517f0926dd24a1582492c791b6a4818a4d94e789a334894aa15b0d12f55c\", \"files\": {}}",
         "dest": "cargo/vendor/const-oid-0.10.2",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/constant_time_eq/constant_time_eq-0.6.2.crate",
+        "sha256": "144e7f1de087984240b7816d47f698b414979faa6f40839c5b86d6bd47db57b7",
+        "dest": "cargo/vendor/constant_time_eq-0.6.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"144e7f1de087984240b7816d47f698b414979faa6f40839c5b86d6bd47db57b7\", \"files\": {}}",
+        "dest": "cargo/vendor/constant_time_eq-0.6.2",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -1224,6 +1237,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/core_detect/core_detect-1.0.0.crate",
+        "sha256": "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48",
+        "dest": "cargo/vendor/core_detect-1.0.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48\", \"files\": {}}",
+        "dest": "cargo/vendor/core_detect-1.0.0",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/cpubits/cpubits-0.1.1.crate",
         "sha256": "15b85f9c39137c3a891689859392b1bd49812121d0d61c9caf00d46ed5ce06ae",
         "dest": "cargo/vendor/cpubits-0.1.1"
@@ -1284,32 +1310,6 @@
         "type": "inline",
         "contents": "{\"package\": \"98b0cc327b5bc766e7fda9c9260cc0fa81b43a8e240440422dff70788e3f9ef1\", \"files\": {}}",
         "dest": "cargo/vendor/crossbeam-channel-0.5.17",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/crossbeam-deque/crossbeam-deque-0.8.8.crate",
-        "sha256": "622f3fc73690be383c7214310406f28a90e6edeadc3cea882f9d71e495b9711a",
-        "dest": "cargo/vendor/crossbeam-deque-0.8.8"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"622f3fc73690be383c7214310406f28a90e6edeadc3cea882f9d71e495b9711a\", \"files\": {}}",
-        "dest": "cargo/vendor/crossbeam-deque-0.8.8",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/crossbeam-epoch/crossbeam-epoch-0.9.21.crate",
-        "sha256": "dc74980687109a3b14c72fd458107bf0baa1da1a1a805e178d15501ba9b86d9d",
-        "dest": "cargo/vendor/crossbeam-epoch-0.9.21"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"dc74980687109a3b14c72fd458107bf0baa1da1a1a805e178d15501ba9b86d9d\", \"files\": {}}",
-        "dest": "cargo/vendor/crossbeam-epoch-0.9.21",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -1406,6 +1406,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/data-url/data-url-0.3.2.crate",
+        "sha256": "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376",
+        "dest": "cargo/vendor/data-url-0.3.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376\", \"files\": {}}",
+        "dest": "cargo/vendor/data-url-0.3.2",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/deadpool/deadpool-0.12.3.crate",
         "sha256": "0be2b1d1d6ec8d846f05e137292d0b89133caf95ef33695424c09568bdd39b1b",
         "dest": "cargo/vendor/deadpool-0.12.3"
@@ -1453,19 +1466,6 @@
         "type": "inline",
         "contents": "{\"package\": \"9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e\", \"files\": {}}",
         "dest": "cargo/vendor/deranged-0.5.9",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/dify/dify-0.8.0.crate",
-        "sha256": "90ce0fb972943b4e88cd03b8f92953df0c71bb05e0bde8e5b684895d808013cc",
-        "dest": "cargo/vendor/dify-0.8.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"90ce0fb972943b4e88cd03b8f92953df0c71bb05e0bde8e5b684895d808013cc\", \"files\": {}}",
-        "dest": "cargo/vendor/dify-0.8.0",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -1614,144 +1614,14 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/ecolor/ecolor-0.37.0.crate",
-        "sha256": "31bcbef0d4263a63eb32c4834e5d711613035ce1333468e107d928923e21e6e2",
-        "dest": "cargo/vendor/ecolor-0.37.0"
+        "url": "https://static.crates.io/crates/encoding_rs/encoding_rs-0.8.44.crate",
+        "sha256": "89253175e704ab869b04f9db224d38630e0211a53841a79181deae0889e169f5",
+        "dest": "cargo/vendor/encoding_rs-0.8.44"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"31bcbef0d4263a63eb32c4834e5d711613035ce1333468e107d928923e21e6e2\", \"files\": {}}",
-        "dest": "cargo/vendor/ecolor-0.37.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/eframe/eframe-0.37.0.crate",
-        "sha256": "9c5642501a65ca657d05f00c643a5c14ff2346cb3818032bfe23d58e1f8e5f84",
-        "dest": "cargo/vendor/eframe-0.37.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"9c5642501a65ca657d05f00c643a5c14ff2346cb3818032bfe23d58e1f8e5f84\", \"files\": {}}",
-        "dest": "cargo/vendor/eframe-0.37.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/egui/egui-0.37.0.crate",
-        "sha256": "bec9144f49b7a28b5f395d3147e325b4fe3e77ba686eac11d1bdf0a7da3f375f",
-        "dest": "cargo/vendor/egui-0.37.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"bec9144f49b7a28b5f395d3147e325b4fe3e77ba686eac11d1bdf0a7da3f375f\", \"files\": {}}",
-        "dest": "cargo/vendor/egui-0.37.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/egui-wgpu/egui-wgpu-0.37.0.crate",
-        "sha256": "0309cbe1febed48af5b974e4bcc424b35e9664863a4d402697147b57a488c864",
-        "dest": "cargo/vendor/egui-wgpu-0.37.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"0309cbe1febed48af5b974e4bcc424b35e9664863a4d402697147b57a488c864\", \"files\": {}}",
-        "dest": "cargo/vendor/egui-wgpu-0.37.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/egui-winit/egui-winit-0.37.0.crate",
-        "sha256": "e4e449f4c4a2a60c7ccb4ba7fa4078417bfe1f9ddc03b5e05ce75748e33a70de",
-        "dest": "cargo/vendor/egui-winit-0.37.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"e4e449f4c4a2a60c7ccb4ba7fa4078417bfe1f9ddc03b5e05ce75748e33a70de\", \"files\": {}}",
-        "dest": "cargo/vendor/egui-winit-0.37.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/egui_glow/egui_glow-0.37.0.crate",
-        "sha256": "9275ca5cc35a6b7c94e0e8cedf22542f66cb0cf45ed8ab2657c78ff49fec7268",
-        "dest": "cargo/vendor/egui_glow-0.37.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"9275ca5cc35a6b7c94e0e8cedf22542f66cb0cf45ed8ab2657c78ff49fec7268\", \"files\": {}}",
-        "dest": "cargo/vendor/egui_glow-0.37.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/egui_kittest/egui_kittest-0.37.0.crate",
-        "sha256": "0979c2e37860fcf13a2bea77508607f067a9a6a84ba9bd47b5e298582fb59b86",
-        "dest": "cargo/vendor/egui_kittest-0.37.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"0979c2e37860fcf13a2bea77508607f067a9a6a84ba9bd47b5e298582fb59b86\", \"files\": {}}",
-        "dest": "cargo/vendor/egui_kittest-0.37.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/egui_material_icons/egui_material_icons-0.9.0.crate",
-        "sha256": "a49b8d9217d02f0344160bff2f04fdc598f3244f65dc04ea7bf6ab74196d419c",
-        "dest": "cargo/vendor/egui_material_icons-0.9.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"a49b8d9217d02f0344160bff2f04fdc598f3244f65dc04ea7bf6ab74196d419c\", \"files\": {}}",
-        "dest": "cargo/vendor/egui_material_icons-0.9.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/egui_system_font_provider/egui_system_font_provider-0.37.0.crate",
-        "sha256": "6f2a2fdfe3c05dd9f691d2b1388b2312d6dce1af502f217c22136d22d9bd76f6",
-        "dest": "cargo/vendor/egui_system_font_provider-0.37.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"6f2a2fdfe3c05dd9f691d2b1388b2312d6dce1af502f217c22136d22d9bd76f6\", \"files\": {}}",
-        "dest": "cargo/vendor/egui_system_font_provider-0.37.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/either/either-1.19.0.crate",
-        "sha256": "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be",
-        "dest": "cargo/vendor/either-1.19.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be\", \"files\": {}}",
-        "dest": "cargo/vendor/either-1.19.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/emath/emath-0.37.0.crate",
-        "sha256": "e73ce90f54750be8672c02be0743fe47530e6f251e066f0ee2869b59eb297af5",
-        "dest": "cargo/vendor/emath-0.37.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"e73ce90f54750be8672c02be0743fe47530e6f251e066f0ee2869b59eb297af5\", \"files\": {}}",
-        "dest": "cargo/vendor/emath-0.37.0",
+        "contents": "{\"package\": \"89253175e704ab869b04f9db224d38630e0211a53841a79181deae0889e169f5\", \"files\": {}}",
+        "dest": "cargo/vendor/encoding_rs-0.8.44",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -1791,32 +1661,6 @@
         "type": "inline",
         "contents": "{\"package\": \"67c78a4d8fdf9953a5c9d458f9efe940fd97a0cab0941c075a813ac594733827\", \"files\": {}}",
         "dest": "cargo/vendor/enumflags2_derive-0.7.12",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/epaint/epaint-0.37.0.crate",
-        "sha256": "97bac86ae3dde93fc3951e790951caea739ff39a6c89d909cdaf1d9278dbb1bd",
-        "dest": "cargo/vendor/epaint-0.37.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"97bac86ae3dde93fc3951e790951caea739ff39a6c89d909cdaf1d9278dbb1bd\", \"files\": {}}",
-        "dest": "cargo/vendor/epaint-0.37.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/epaint_default_fonts/epaint_default_fonts-0.37.0.crate",
-        "sha256": "cfc1cc505827f4c23eedc297975a0fd038268d41293f389dd8ff3b574aefab19",
-        "dest": "cargo/vendor/epaint_default_fonts-0.37.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"cfc1cc505827f4c23eedc297975a0fd038268d41293f389dd8ff3b574aefab19\", \"files\": {}}",
-        "dest": "cargo/vendor/epaint_default_fonts-0.37.0",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -1900,6 +1744,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/extended/extended-0.1.0.crate",
+        "sha256": "af9673d8203fcb076b19dfd17e38b3d4ae9f44959416ea532ce72415a6020365",
+        "dest": "cargo/vendor/extended-0.1.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"af9673d8203fcb076b19dfd17e38b3d4ae9f44959416ea532ce72415a6020365\", \"files\": {}}",
+        "dest": "cargo/vendor/extended-0.1.0",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/fastrand/fastrand-2.5.0.crate",
         "sha256": "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223",
         "dest": "cargo/vendor/fastrand-2.5.0"
@@ -1934,19 +1791,6 @@
         "type": "inline",
         "contents": "{\"package\": \"1e6853b52649d4ac5c0bd02320cddc5ba956bdb407c4b75a2c6b75bf51500f8c\", \"files\": {}}",
         "dest": "cargo/vendor/fdeflate-0.3.7",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/fearless_simd/fearless_simd-0.4.1.crate",
-        "sha256": "b97b65636e5b9ef369943878ac74335ba1c55c1cb6adbf1e2c293c624248d693",
-        "dest": "cargo/vendor/fearless_simd-0.4.1"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"b97b65636e5b9ef369943878ac74335ba1c55c1cb6adbf1e2c293c624248d693\", \"files\": {}}",
-        "dest": "cargo/vendor/fearless_simd-0.4.1",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -1999,6 +1843,19 @@
         "type": "inline",
         "contents": "{\"package\": \"6e634e2e0ebac1ee034020da1ca582e17ffe4e0f5e985823721e168928136dcb\", \"files\": {}}",
         "dest": "cargo/vendor/flate2-1.1.10",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/float-cmp/float-cmp-0.9.0.crate",
+        "sha256": "98de4bbd547a563b716d8dfa9aad1cb19bfab00f4fa09a6a4ed21dbcf44ce9c4",
+        "dest": "cargo/vendor/float-cmp-0.9.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"98de4bbd547a563b716d8dfa9aad1cb19bfab00f4fa09a6a4ed21dbcf44ce9c4\", \"files\": {}}",
+        "dest": "cargo/vendor/float-cmp-0.9.0",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -2134,14 +1991,14 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/fontique/fontique-0.11.1.crate",
-        "sha256": "6688bc1294fe7117d788937b6c53480169b29c566954af490830d4c09da9516a",
-        "dest": "cargo/vendor/fontique-0.11.1"
+        "url": "https://static.crates.io/crates/fontique/fontique-0.12.0.crate",
+        "sha256": "bbf1df16263783918b7da396077521f92b729ef7c429444dfcf03581f1448b77",
+        "dest": "cargo/vendor/fontique-0.12.0"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"6688bc1294fe7117d788937b6c53480169b29c566954af490830d4c09da9516a\", \"files\": {}}",
-        "dest": "cargo/vendor/fontique-0.11.1",
+        "contents": "{\"package\": \"bbf1df16263783918b7da396077521f92b729ef7c429444dfcf03581f1448b77\", \"files\": {}}",
+        "dest": "cargo/vendor/fontique-0.12.0",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -2368,19 +2225,6 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/getopts/getopts-0.2.24.crate",
-        "sha256": "cfe4fbac503b8d1f88e6676011885f34b7174f46e59956bba534ba83abded4df",
-        "dest": "cargo/vendor/getopts-0.2.24"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"cfe4fbac503b8d1f88e6676011885f34b7174f46e59956bba534ba83abded4df\", \"files\": {}}",
-        "dest": "cargo/vendor/getopts-0.2.24",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/getrandom/getrandom-0.2.17.crate",
         "sha256": "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0",
         "dest": "cargo/vendor/getrandom-0.2.17"
@@ -2446,19 +2290,6 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/glifo/glifo-0.3.0.crate",
-        "sha256": "282a26c1e23de04bdab3e34a21b6f877a479b96737792516b9b8b8f69b6661be",
-        "dest": "cargo/vendor/glifo-0.3.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"282a26c1e23de04bdab3e34a21b6f877a479b96737792516b9b8b8f69b6661be\", \"files\": {}}",
-        "dest": "cargo/vendor/glifo-0.3.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/glow/glow-0.17.0.crate",
         "sha256": "29038e1c483364cc6bb3cf78feee1816002e127c331a1eec55a4d202b9e1adb5",
         "dest": "cargo/vendor/glow-0.17.0"
@@ -2467,58 +2298,6 @@
         "type": "inline",
         "contents": "{\"package\": \"29038e1c483364cc6bb3cf78feee1816002e127c331a1eec55a4d202b9e1adb5\", \"files\": {}}",
         "dest": "cargo/vendor/glow-0.17.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/glutin/glutin-0.32.3.crate",
-        "sha256": "12124de845cacfebedff80e877bb37b5b75c34c5a4c89e47e1cdd67fb6041325",
-        "dest": "cargo/vendor/glutin-0.32.3"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"12124de845cacfebedff80e877bb37b5b75c34c5a4c89e47e1cdd67fb6041325\", \"files\": {}}",
-        "dest": "cargo/vendor/glutin-0.32.3",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/glutin-winit/glutin-winit-0.5.0.crate",
-        "sha256": "85edca7075f8fc728f28cb8fbb111a96c3b89e930574369e3e9c27eb75d3788f",
-        "dest": "cargo/vendor/glutin-winit-0.5.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"85edca7075f8fc728f28cb8fbb111a96c3b89e930574369e3e9c27eb75d3788f\", \"files\": {}}",
-        "dest": "cargo/vendor/glutin-winit-0.5.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/glutin_egl_sys/glutin_egl_sys-0.7.1.crate",
-        "sha256": "4c4680ba6195f424febdc3ba46e7a42a0e58743f2edb115297b86d7f8ecc02d2",
-        "dest": "cargo/vendor/glutin_egl_sys-0.7.1"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"4c4680ba6195f424febdc3ba46e7a42a0e58743f2edb115297b86d7f8ecc02d2\", \"files\": {}}",
-        "dest": "cargo/vendor/glutin_egl_sys-0.7.1",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/glutin_glx_sys/glutin_glx_sys-0.6.1.crate",
-        "sha256": "8a7bb2938045a88b612499fbcba375a77198e01306f52272e692f8c1f3751185",
-        "dest": "cargo/vendor/glutin_glx_sys-0.6.1"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"8a7bb2938045a88b612499fbcba375a77198e01306f52272e692f8c1f3751185\", \"files\": {}}",
-        "dest": "cargo/vendor/glutin_glx_sys-0.6.1",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -2545,19 +2324,6 @@
         "type": "inline",
         "contents": "{\"package\": \"51255ea7cfaadb6c5f1528d43e92a82acb2b96c43365989a28b2d44ee38f8795\", \"files\": {}}",
         "dest": "cargo/vendor/gpu-allocator-0.28.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/guillotiere/guillotiere-0.7.0.crate",
-        "sha256": "6b17e70c989c36bad147b27a58d148c0741c51448aa5653436547323e524d0ab",
-        "dest": "cargo/vendor/guillotiere-0.7.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"6b17e70c989c36bad147b27a58d148c0741c51448aa5653436547323e524d0ab\", \"files\": {}}",
-        "dest": "cargo/vendor/guillotiere-0.7.0",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -2888,6 +2654,32 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/icu_locale_fallback/icu_locale_fallback-2.3.0.crate",
+        "sha256": "251af8e57c9400e3eb58242fe5b8b1152b2a64fdf4cf632f923c38ccee6f2fa9",
+        "dest": "cargo/vendor/icu_locale_fallback-2.3.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"251af8e57c9400e3eb58242fe5b8b1152b2a64fdf4cf632f923c38ccee6f2fa9\", \"files\": {}}",
+        "dest": "cargo/vendor/icu_locale_fallback-2.3.0",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/icu_locale_fallback_data/icu_locale_fallback_data-2.3.0.crate",
+        "sha256": "decf2a22ec8fa68f1a0c1129a3f8583f8f8bc24e8b9ccbe98ead99f62a4dc3a8",
+        "dest": "cargo/vendor/icu_locale_fallback_data-2.3.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"decf2a22ec8fa68f1a0c1129a3f8583f8f8bc24e8b9ccbe98ead99f62a4dc3a8\", \"files\": {}}",
+        "dest": "cargo/vendor/icu_locale_fallback_data-2.3.0",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/icu_normalizer/icu_normalizer-2.3.0.crate",
         "sha256": "12f9cf5f235641ed274641dd81c3f28d870e276763d0797aeeab72317b1c646f",
         "dest": "cargo/vendor/icu_normalizer-2.3.0"
@@ -2948,6 +2740,32 @@
         "type": "inline",
         "contents": "{\"package\": \"d27bbb9d3abbefac45d55f647c9de1d44aafcd1186eb91879afef17c396c3e73\", \"files\": {}}",
         "dest": "cargo/vendor/icu_provider-2.3.1",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/icu_segmenter/icu_segmenter-2.3.0.crate",
+        "sha256": "82d07aafccd67af15d02512a6adf5896fbc5ed00f2e99b471d2efa14016db3db",
+        "dest": "cargo/vendor/icu_segmenter-2.3.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"82d07aafccd67af15d02512a6adf5896fbc5ed00f2e99b471d2efa14016db3db\", \"files\": {}}",
+        "dest": "cargo/vendor/icu_segmenter-2.3.0",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/icu_segmenter_data/icu_segmenter_data-2.3.0.crate",
+        "sha256": "ae293c039020f9ec10710af98d29ce6aa2051486638b49c9a6409f3b4a9e98ad",
+        "dest": "cargo/vendor/icu_segmenter_data-2.3.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"ae293c039020f9ec10710af98d29ce6aa2051486638b49c9a6409f3b4a9e98ad\", \"files\": {}}",
+        "dest": "cargo/vendor/icu_segmenter_data-2.3.0",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -3018,6 +2836,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/imagesize/imagesize-0.15.0.crate",
+        "sha256": "65b27460c2c92b037f3f94c538ed9a3342f3fdf923606781629ccb35f82d042a",
+        "dest": "cargo/vendor/imagesize-0.15.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"65b27460c2c92b037f3f94c538ed9a3342f3fdf923606781629ccb35f82d042a\", \"files\": {}}",
+        "dest": "cargo/vendor/imagesize-0.15.0",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/indexmap/indexmap-2.14.2.crate",
         "sha256": "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855",
         "dest": "cargo/vendor/indexmap-2.14.2"
@@ -3083,45 +2914,6 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/is-docker/is-docker-0.2.0.crate",
-        "sha256": "928bae27f42bc99b60d9ac7334e3a21d10ad8f1835a4e12ec3ec0464765ed1b3",
-        "dest": "cargo/vendor/is-docker-0.2.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"928bae27f42bc99b60d9ac7334e3a21d10ad8f1835a4e12ec3ec0464765ed1b3\", \"files\": {}}",
-        "dest": "cargo/vendor/is-docker-0.2.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/is-wsl/is-wsl-0.4.0.crate",
-        "sha256": "173609498df190136aa7dea1a91db051746d339e18476eed5ca40521f02d7aa5",
-        "dest": "cargo/vendor/is-wsl-0.4.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"173609498df190136aa7dea1a91db051746d339e18476eed5ca40521f02d7aa5\", \"files\": {}}",
-        "dest": "cargo/vendor/is-wsl-0.4.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/itertools/itertools-0.15.0.crate",
-        "sha256": "8b4baf93f58d4425749ca49a51c50ebab072c5df6994d08fed93541c331481dc",
-        "dest": "cargo/vendor/itertools-0.15.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"8b4baf93f58d4425749ca49a51c50ebab072c5df6994d08fed93541c331481dc\", \"files\": {}}",
-        "dest": "cargo/vendor/itertools-0.15.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/itoa/itoa-1.0.18.crate",
         "sha256": "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682",
         "dest": "cargo/vendor/itoa-1.0.18"
@@ -3130,6 +2922,19 @@
         "type": "inline",
         "contents": "{\"package\": \"8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682\", \"files\": {}}",
         "dest": "cargo/vendor/itoa-1.0.18",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/jni/jni-0.21.1.crate",
+        "sha256": "1a87aa2bb7d2af34197c04845522473242e1aa17c12f4935d5856491a7fb8c97",
+        "dest": "cargo/vendor/jni-0.21.1"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"1a87aa2bb7d2af34197c04845522473242e1aa17c12f4935d5856491a7fb8c97\", \"files\": {}}",
+        "dest": "cargo/vendor/jni-0.21.1",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -3213,6 +3018,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/jpeg-decoder/jpeg-decoder-0.3.2.crate",
+        "sha256": "00810f1d8b74be64b13dbf3db89ac67740615d6c891f0e7b6179326533011a07",
+        "dest": "cargo/vendor/jpeg-decoder-0.3.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"00810f1d8b74be64b13dbf3db89ac67740615d6c891f0e7b6179326533011a07\", \"files\": {}}",
+        "dest": "cargo/vendor/jpeg-decoder-0.3.2",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/js-sys/js-sys-0.3.106.crate",
         "sha256": "7883d941dae510fb2d978fc3fe018c71c9e2892fd38854de3e8b92c2e5ad9cc5",
         "dest": "cargo/vendor/js-sys-0.3.106"
@@ -3273,19 +3091,6 @@
         "type": "inline",
         "contents": "{\"package\": \"e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc\", \"files\": {}}",
         "dest": "cargo/vendor/khronos_api-3.1.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/kittest/kittest-0.5.0.crate",
-        "sha256": "0bb81a721ba76aa095b7f45deb180504f786904e56ca4b8e141f66eb89a78b75",
-        "dest": "cargo/vendor/kittest-0.5.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"0bb81a721ba76aa095b7f45deb180504f786904e56ca4b8e141f66eb89a78b75\", \"files\": {}}",
-        "dest": "cargo/vendor/kittest-0.5.0",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -3681,14 +3486,32 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/naga/naga-30.0.1.crate",
-        "sha256": "a616d2fb8c89516ac2723a581f69d6c18576046bed761bd6b305e5618e6ae130",
-        "dest": "cargo/vendor/naga-30.0.1"
+        "url": "https://static.crates.io/crates/multiversion_no_op/multiversion_no_op-1.0.0.crate",
+        "sha256": "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d",
+        "dest": "cargo/vendor/multiversion_no_op-1.0.0"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"a616d2fb8c89516ac2723a581f69d6c18576046bed761bd6b305e5618e6ae130\", \"files\": {}}",
-        "dest": "cargo/vendor/naga-30.0.1",
+        "contents": "{\"package\": \"743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d\", \"files\": {}}",
+        "dest": "cargo/vendor/multiversion_no_op-1.0.0",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\vendor\\naga\" \"cargo/vendor/naga\""
+        ]
+    },
+    {
+        "type": "inline",
+        "contents": "[package]\nedition = \"2021\"\nrust-version = \"1.87\"\nname = \"naga\"\nversion = \"30.0.1\"\nauthors = [\"gfx-rs developers\"]\nbuild = \"build.rs\"\nexclude = [\"bin/**/*\", \"tests/**/*\", \"Cargo.lock\", \"target/**/*\"]\nautolib = false\nautobins = false\nautoexamples = false\nautotests = false\nautobenches = false\ndescription = \"Shader translator and validator. Part of the wgpu project\"\nreadme = \"README.md\"\nkeywords = [\"shader\", \"SPIR-V\", \"GLSL\", \"MSL\"]\nlicense = \"MIT OR Apache-2.0\"\nrepository = \"https://github.com/gfx-rs/wgpu\"\n\n[package.metadata.docs.rs]\nall-features = true\n\n[features]\narbitrary = [\"dep:arbitrary\", \"bitflags/arbitrary\", \"half/arbitrary\", \"half/std\", \"naga-types/arbitrary\"]\ndefault = []\ndeserialize = [\"dep:serde\", \"bitflags/serde\", \"half/serde\", \"hashbrown/serde\", \"naga-types/deserialize\"]\ndot-out = []\nfs = []\nglsl-in = [\"dep:pp-rs\"]\nglsl-out = []\nhlsl-out = []\nhlsl-out-if-target-windows = []\nmsl-out = []\nmsl-out-if-target-apple = []\nserialize = [\"dep:serde\", \"bitflags/serde\", \"half/serde\", \"hashbrown/serde\", \"naga-types/serialize\"]\nspv-in = [\"dep:petgraph\", \"petgraph/graphmap\", \"dep:spirv\"]\nspv-out = [\"dep:spirv\"]\nstderr = [\"codespan-reporting/std\"]\ntermcolor = [\"codespan-reporting/termcolor\"]\nwgsl-in = [\"dep:unicode-ident\"]\nwgsl-out = []\n\n[lib]\nname = \"naga\"\npath = \"src/lib.rs\"\n\n[dependencies.arbitrary]\nversion = \"1.4.2\"\nfeatures = [\"derive\"]\noptional = true\n\n[dependencies.arrayvec]\nversion = \"0.7.1\"\ndefault-features = false\n\n[dependencies.bit-set]\nversion = \"0.10\"\ndefault-features = false\n\n[dependencies.bitflags]\nversion = \"2.9\"\n\n[dependencies.cfg-if]\nversion = \"1\"\n\n[dependencies.codespan-reporting]\nversion = \"0.13\"\ndefault-features = false\n\n[dependencies.half]\nversion = \"2.5\"\nfeatures = [\"num-traits\"]\ndefault-features = false\n\n[dependencies.hashbrown]\nversion = \"0.17\"\nfeatures = [\"default-hasher\", \"inline-more\"]\ndefault-features = false\n\n[dependencies.indexmap]\nversion = \"2.11.4\"\ndefault-features = false\n\n[dependencies.libm]\nversion = \"0.2.6\"\ndefault-features = false\n\n[dependencies.log]\nversion = \"0.4.29\"\n\n[dependencies.naga-types]\nversion = \"30.0.0\"\n\n[dependencies.num-traits]\nversion = \"0.2.16\"\ndefault-features = false\n\n[dependencies.once_cell]\nversion = \"1.21\"\nfeatures = [\"alloc\", \"race\"]\ndefault-features = false\n\n[dependencies.petgraph]\nversion = \"0.8\"\noptional = true\ndefault-features = false\n\n[dependencies.pp-rs]\nversion = \"0.2.1\"\noptional = true\n\n[dependencies.rustc-hash]\nversion = \"1.1\"\ndefault-features = false\n\n[dependencies.serde]\nversion = \"1.0.225\"\nfeatures = [\"alloc\", \"derive\"]\noptional = true\ndefault-features = false\n\n[dependencies.spirv]\nversion = \"0.4\"\noptional = true\n\n[dependencies.thiserror]\nversion = \"2.0.12\"\ndefault-features = false\n\n[dependencies.unicode-ident]\nversion = \"1.0.5\"\noptional = true\n\n[dev-dependencies.bytemuck]\nversion = \"1.22\"\nfeatures = [\"extern_crate_alloc\", \"min_const_generics\"]\n\n[dev-dependencies.diff]\nversion = \"0.1\"\n\n[dev-dependencies.env_logger]\nversion = \"0.11\"\ndefault-features = false\n\n[dev-dependencies.hashbrown]\nversion = \"0.17\"\nfeatures = [\"default-hasher\", \"inline-more\", \"serde\"]\ndefault-features = false\n\n[dev-dependencies.itertools]\nversion = \"0.14\"\n\n[dev-dependencies.ron]\nversion = \"0.12\"\n\n[dev-dependencies.rspirv]\nversion = \"0.13\"\n\n[dev-dependencies.serde]\nversion = \"1.0.225\"\nfeatures = [\"default\", \"derive\"]\ndefault-features = false\n\n[dev-dependencies.spirv]\nversion = \"0.4\"\n\n[dev-dependencies.strum]\nversion = \"0.28\"\nfeatures = [\"derive\"]\ndefault-features = false\n\n[dev-dependencies.walkdir]\nversion = \"2.3\"\n\n[build-dependencies.cfg_aliases]\nversion = \"0.2.2\"\n\n[lints.clippy]\nalloc_instead_of_core = \"warn\"\nstd_instead_of_alloc = \"warn\"\nstd_instead_of_core = \"warn\"\n\n[lints.rust]\nmissing_debug_implementations = \"warn\"\n",
+        "dest": "cargo/vendor/naga",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/naga",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -3754,19 +3577,6 @@
         "type": "inline",
         "contents": "{\"package\": \"ee6cda3051665f1fb8d9e08fc35c96d5a244fb1be711a03b71118828afc9a873\", \"files\": {}}",
         "dest": "cargo/vendor/ndk-sys-0.6.0+11769913",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/nohash-hasher/nohash-hasher-0.2.0.crate",
-        "sha256": "2bf50223579dc7cdcfb3bfcacf7069ff68243f8c363f62ffa99cf000a6b9c451",
-        "dest": "cargo/vendor/nohash-hasher-0.2.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"2bf50223579dc7cdcfb3bfcacf7069ff68243f8c363f62ffa99cf000a6b9c451\", \"files\": {}}",
-        "dest": "cargo/vendor/nohash-hasher-0.2.0",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -4032,6 +3842,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/objc2-av-foundation/objc2-av-foundation-0.3.2.crate",
+        "sha256": "478ae33fcac9df0a18db8302387c666b8ef08a3e2d62b510ca4fc278a384b6c0",
+        "dest": "cargo/vendor/objc2-av-foundation-0.3.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"478ae33fcac9df0a18db8302387c666b8ef08a3e2d62b510ca4fc278a384b6c0\", \"files\": {}}",
+        "dest": "cargo/vendor/objc2-av-foundation-0.3.2",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/objc2-cloud-kit/objc2-cloud-kit-0.2.2.crate",
         "sha256": "74dd3b56391c7a0596a295029734d3c1c5e7e510a4cb30245f8221ccea96b009",
         "dest": "cargo/vendor/objc2-cloud-kit-0.2.2"
@@ -4053,6 +3876,32 @@
         "type": "inline",
         "contents": "{\"package\": \"a5ff520e9c33812fd374d8deecef01d4a840e7b41862d849513de77e44aa4889\", \"files\": {}}",
         "dest": "cargo/vendor/objc2-contacts-0.2.2",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/objc2-core-audio/objc2-core-audio-0.3.2.crate",
+        "sha256": "e1eebcea8b0dbff5f7c8504f3107c68fc061a3eb44932051c8cf8a68d969c3b2",
+        "dest": "cargo/vendor/objc2-core-audio-0.3.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"e1eebcea8b0dbff5f7c8504f3107c68fc061a3eb44932051c8cf8a68d969c3b2\", \"files\": {}}",
+        "dest": "cargo/vendor/objc2-core-audio-0.3.2",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/objc2-core-audio-types/objc2-core-audio-types-0.3.2.crate",
+        "sha256": "5a89f2ec274a0cf4a32642b2991e8b351a404d290da87bb6a9a9d8632490bd1c",
+        "dest": "cargo/vendor/objc2-core-audio-types-0.3.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"5a89f2ec274a0cf4a32642b2991e8b351a404d290da87bb6a9a9d8632490bd1c\", \"files\": {}}",
+        "dest": "cargo/vendor/objc2-core-audio-types-0.3.2",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -4123,6 +3972,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/objc2-core-media/objc2-core-media-0.3.2.crate",
+        "sha256": "05ec576860167a15dd9fce7fbee7512beb4e31f532159d3482d1f9c6caedf31d",
+        "dest": "cargo/vendor/objc2-core-media-0.3.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"05ec576860167a15dd9fce7fbee7512beb4e31f532159d3482d1f9c6caedf31d\", \"files\": {}}",
+        "dest": "cargo/vendor/objc2-core-media-0.3.2",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/objc2-core-text/objc2-core-text-0.3.2.crate",
         "sha256": "0cde0dfb48d25d2b4862161a4d5fcc0e3c24367869ad306b0c9ec0073bfed92d",
         "dest": "cargo/vendor/objc2-core-text-0.3.2"
@@ -4131,6 +3993,19 @@
         "type": "inline",
         "contents": "{\"package\": \"0cde0dfb48d25d2b4862161a4d5fcc0e3c24367869ad306b0c9ec0073bfed92d\", \"files\": {}}",
         "dest": "cargo/vendor/objc2-core-text-0.3.2",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/objc2-core-video/objc2-core-video-0.3.2.crate",
+        "sha256": "d425caf1df73233f29fd8a5c3e5edbc30d2d4307870f802d18f00d83dc5141a6",
+        "dest": "cargo/vendor/objc2-core-video-0.3.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"d425caf1df73233f29fd8a5c3e5edbc30d2d4307870f802d18f00d83dc5141a6\", \"files\": {}}",
+        "dest": "cargo/vendor/objc2-core-video-0.3.2",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -4279,19 +4154,6 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/objc2-ui-kit/objc2-ui-kit-0.3.2.crate",
-        "sha256": "d87d638e33c06f577498cbcc50491496a3ed4246998a7fbba7ccb98b1e7eab22",
-        "dest": "cargo/vendor/objc2-ui-kit-0.3.2"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"d87d638e33c06f577498cbcc50491496a3ed4246998a7fbba7ccb98b1e7eab22\", \"files\": {}}",
-        "dest": "cargo/vendor/objc2-ui-kit-0.3.2",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/objc2-uniform-type-identifiers/objc2-uniform-type-identifiers-0.2.2.crate",
         "sha256": "44fa5f9748dbfe1ca6c0b79ad20725a11eca7c2218bceb4b005cb1be26273bfe",
         "dest": "cargo/vendor/objc2-uniform-type-identifiers-0.2.2"
@@ -4313,6 +4175,19 @@
         "type": "inline",
         "contents": "{\"package\": \"76cfcbf642358e8689af64cee815d139339f3ed8ad05103ed5eaf73db8d84cb3\", \"files\": {}}",
         "dest": "cargo/vendor/objc2-user-notifications-0.2.2",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/object/object-0.39.1.crate",
+        "sha256": "2e5a6c098c7a3b6547378093f5cc30bc54fd361ce711e05293a5cc589562739b",
+        "dest": "cargo/vendor/object-0.39.1"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"2e5a6c098c7a3b6547378093f5cc30bc54fd361ce711e05293a5cc589562739b\", \"files\": {}}",
+        "dest": "cargo/vendor/object-0.39.1",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -4344,19 +4219,6 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/open/open-5.4.5.crate",
-        "sha256": "8d8c8b8e725ad26404d6896eb2f064294a0a7b4f1d9120210d85544684c4ca95",
-        "dest": "cargo/vendor/open-5.4.5"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"8d8c8b8e725ad26404d6896eb2f064294a0a7b4f1d9120210d85544684c4ca95\", \"files\": {}}",
-        "dest": "cargo/vendor/open-5.4.5",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/option-ext/option-ext-0.2.0.crate",
         "sha256": "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d",
         "dest": "cargo/vendor/option-ext-0.2.0"
@@ -4365,6 +4227,19 @@
         "type": "inline",
         "contents": "{\"package\": \"04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d\", \"files\": {}}",
         "dest": "cargo/vendor/option-ext-0.2.0",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/opuscule/opuscule-0.2.2.crate",
+        "sha256": "418827b94acaa183462024021324b6e733086466375604eb60e584c7acd4462c",
+        "dest": "cargo/vendor/opuscule-0.2.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"418827b94acaa183462024021324b6e733086466375604eb60e584c7acd4462c\", \"files\": {}}",
+        "dest": "cargo/vendor/opuscule-0.2.2",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -4500,14 +4375,58 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/peniko/peniko-0.6.1.crate",
-        "sha256": "839c8299360d2e998bdb106dc0a6cd71dcc5f4df51df1b620361bf50e283cca6",
-        "dest": "cargo/vendor/peniko-0.6.1"
+        "url": "https://static.crates.io/crates/parley/parley-0.12.0.crate",
+        "sha256": "61bd0c0c1737f0b3d3726dc06b225083af213b61913e4fbae1670613a106c6ce",
+        "dest": "cargo/vendor/parley-0.12.0"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"839c8299360d2e998bdb106dc0a6cd71dcc5f4df51df1b620361bf50e283cca6\", \"files\": {}}",
-        "dest": "cargo/vendor/peniko-0.6.1",
+        "contents": "{\"package\": \"61bd0c0c1737f0b3d3726dc06b225083af213b61913e4fbae1670613a106c6ce\", \"files\": {}}",
+        "dest": "cargo/vendor/parley-0.12.0",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/parley_data/parley_data-0.12.0.crate",
+        "sha256": "c43b63f808f6cc8f4a3b07de0d62a977bddd2e0bb5c232bd9e93ba8ef92e5e4b",
+        "dest": "cargo/vendor/parley_data-0.12.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"c43b63f808f6cc8f4a3b07de0d62a977bddd2e0bb5c232bd9e93ba8ef92e5e4b\", \"files\": {}}",
+        "dest": "cargo/vendor/parley_data-0.12.0",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/parley_emoji/parley_emoji-0.12.0.crate",
+        "sha256": "9c4482d912d7671a7cd2089794f90ef3bb5f5f8c738230fb0fcd50fa020f0ed3",
+        "dest": "cargo/vendor/parley_emoji-0.12.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"9c4482d912d7671a7cd2089794f90ef3bb5f5f8c738230fb0fcd50fa020f0ed3\", \"files\": {}}",
+        "dest": "cargo/vendor/parley_emoji-0.12.0",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\vendor\\parley_engine\" \"cargo/vendor/parley_engine\""
+        ]
+    },
+    {
+        "type": "inline",
+        "contents": "[package]\nedition = \"2024\"\nrust-version = \"1.88\"\nname = \"parley_engine\"\nversion = \"0.12.0\"\nbuild = false\nautolib = false\nautobins = false\nautoexamples = false\nautotests = false\nautobenches = false\ndescription = \"Parley Engine provides low level APIs for implementing text layout.\"\nreadme = \"README.md\"\nkeywords = [\"text\", \"layout\"]\ncategories = [\"gui\", \"graphics\"]\nlicense = \"Apache-2.0 OR MIT\"\nrepository = \"https://github.com/linebender/parley\"\nresolver = \"2\"\n\n[package.metadata.docs.rs]\nall-features = true\n\n[features]\nbytemuck = [\"fontique/bytemuck\", \"parlance/bytemuck\"]\ncomplex-scripts = []\nline-dictionaries = []\ndefault = [\"std\"]\nlibm = [\"fontique/libm\", \"harfrust/libm\", \"skrifa/libm\"]\nstd = [\"fontique/std\", \"harfrust/std\", \"parlance/std\", \"parley_emoji/std\", \"skrifa/std\"]\n\n[lib]\nname = \"parley_engine\"\npath = \"src/lib.rs\"\n\n[dependencies.fontique]\nversion = \"0.12.0\"\ndefault-features = false\n\n[dependencies.harfrust]\nversion = \"0.12.0\"\ndefault-features = false\n\n[dependencies.hashbrown]\nversion = \"0.17.1\"\nfeatures = [\"default-hasher\", \"raw-entry\"]\ndefault-features = false\n\n[dependencies.icu_locale_core]\nversion = \"2.3.0\"\ndefault-features = false\n\n[dependencies.icu_normalizer]\nversion = \"2.3.0\"\nfeatures = [\"compiled_data\"]\ndefault-features = false\n\n[dependencies.icu_properties]\nversion = \"2.3.0\"\nfeatures = [\"compiled_data\"]\ndefault-features = false\n\n[dependencies.icu_segmenter]\nversion = \"2.3.0\"\nfeatures = [\"compiled_data\"]\ndefault-features = false\n\n[dependencies.linebender_resource_handle]\nversion = \"0.1.1\"\ndefault-features = false\n\n[dependencies.parlance]\nversion = \"0.1.1\"\ndefault-features = false\n\n[dependencies.parley_data]\nversion = \"0.12.0\"\nfeatures = [\"baked\"]\ndefault-features = false\n\n[dependencies.parley_emoji]\nversion = \"0.12.0\"\ndefault-features = false\n\n[dependencies.skrifa]\nversion = \"0.44.0\"\ndefault-features = false\n\n[lints.clippy]\nallow_attributes_without_reason = \"warn\"\ncargo_common_metadata = \"warn\"\ncast_possible_truncation = \"warn\"\ncollection_is_never_read = \"warn\"\ndbg_macro = \"warn\"\ndebug_assert_with_mut_call = \"warn\"\ndefault_trait_access = \"warn\"\ndoc_markdown = \"warn\"\nfn_to_numeric_cast_any = \"warn\"\ninfinite_loop = \"warn\"\nlarge_stack_arrays = \"warn\"\nmismatching_type_param_order = \"warn\"\nmissing_assert_message = \"warn\"\nmissing_fields_in_debug = \"warn\"\nnegative_feature_names = \"warn\"\nredundant_feature_names = \"warn\"\nsame_functions_in_if_condition = \"warn\"\nsemicolon_if_nothing_returned = \"warn\"\nshould_panic_without_expect = \"warn\"\ntodo = \"warn\"\ntoo_many_arguments = \"allow\"\nunseparated_literal_suffix = \"warn\"\nuse_self = \"warn\"\nwildcard_dependencies = \"warn\"\n\n[lints.rust]\nelided_lifetimes_in_paths = \"warn\"\nkeyword_idents_2024 = \"forbid\"\nmissing_debug_implementations = \"warn\"\nmissing_docs = \"warn\"\nnon_ascii_idents = \"forbid\"\nnon_local_definitions = \"forbid\"\ntrivial_numeric_casts = \"warn\"\nunnameable_types = \"warn\"\nunreachable_pub = \"warn\"\nunsafe_code = \"deny\"\nunsafe_op_in_unsafe_fn = \"forbid\"\nunused_import_braces = \"warn\"\nunused_lifetimes = \"warn\"\nunused_macro_rules = \"warn\"\nunused_qualifications = \"warn\"\n",
+        "dest": "cargo/vendor/parley_engine",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/parley_engine",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -4586,6 +4505,19 @@
         "type": "inline",
         "contents": "{\"package\": \"c6fd9027e2d9319be6349febd1db4e8d02aa544921200c9b777720ac34a3aa89\", \"files\": {}}",
         "dest": "cargo/vendor/phf_shared-0.14.0",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/pico-args/pico-args-0.5.0.crate",
+        "sha256": "5be167a7af36ee22fe3115051bc51f6e6c7054c9348e28deb4f49bd6f705a315",
+        "dest": "cargo/vendor/pico-args-0.5.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"5be167a7af36ee22fe3115051bc51f6e6c7054c9348e28deb4f49bd6f705a315\", \"files\": {}}",
+        "dest": "cargo/vendor/pico-args-0.5.0",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -4677,19 +4609,6 @@
         "type": "inline",
         "contents": "{\"package\": \"60769b8b31b2a9f263dae2776c37b1b28ae246943cf719eb6946a1db05128a61\", \"files\": {}}",
         "dest": "cargo/vendor/png-0.18.1",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/poll-promise/poll-promise-0.3.0.crate",
-        "sha256": "5f6a58fecbf9da8965bcdb20ce4fd29788d1acee68ddbb64f0ba1b81bccdb7df",
-        "dest": "cargo/vendor/poll-promise-0.3.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"5f6a58fecbf9da8965bcdb20ce4fd29788d1acee68ddbb64f0ba1b81bccdb7df\", \"files\": {}}",
-        "dest": "cargo/vendor/poll-promise-0.3.0",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -4862,6 +4781,24 @@
         "dest-filename": ".cargo-checksum.json"
     },
     {
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\procwatch\" \"cargo/vendor/procwatch\""
+        ]
+    },
+    {
+        "type": "inline",
+        "contents": "[package]\nname = \"procwatch\"\nversion = \"0.1.0\"\nedition = \"2024\"\nlicense = \"MIT\"\npublish = false\ndescription = \"A native app's own memory and CPU, watched from inside: footprint, per-thread CPU (exited threads too), open files, a counting allocator, byte gauges for native buffers, warnings in the log, and a loopback JSON endpoint.\"\nautotests = false\n\n[features]\nrelease-gauges = []\nalloc-sites = []\n\n[dependencies]\nlibc = \"0.2\"\n\n[dev-dependencies]\nserde_json = \"1\"\n\n[[test]]\nname = \"no_allocator\"\n\n[lints.rust]\nunsafe_op_in_unsafe_fn = \"deny\"\nunused_must_use = \"deny\"\nunsafe_code = \"deny\"\n\n[lints.clippy]\nawait_holding_lock = \"deny\"\nawait_holding_refcell_ref = \"deny\"\ndbg_macro = \"deny\"\ndisallowed_methods = \"deny\"\ndisallowed_types = \"deny\"\nexpect_used = \"warn\"\nlet_underscore_must_use = \"deny\"\ntodo = \"warn\"\nundocumented_unsafe_blocks = \"deny\"\nunwrap_used = \"warn\"\n",
+        "dest": "cargo/vendor/procwatch",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/procwatch",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
         "type": "archive",
         "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/profiling/profiling-1.0.18.crate",
@@ -4872,6 +4809,19 @@
         "type": "inline",
         "contents": "{\"package\": \"3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5\", \"files\": {}}",
         "dest": "cargo/vendor/profiling-1.0.18",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/psm/psm-0.1.32.crate",
+        "sha256": "4dcd034599e63b970727f70d79e02d62390a4a84f7c6b827c27c46d5ac3fa622",
+        "dest": "cargo/vendor/psm-0.1.32"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"4dcd034599e63b970727f70d79e02d62390a4a84f7c6b827c27c46d5ac3fa622\", \"files\": {}}",
+        "dest": "cargo/vendor/psm-0.1.32",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -5111,32 +5061,6 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/rayon/rayon-1.12.0.crate",
-        "sha256": "fb39b166781f92d482534ef4b4b1b2568f42613b53e5b6c160e24cfbfa30926d",
-        "dest": "cargo/vendor/rayon-1.12.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"fb39b166781f92d482534ef4b4b1b2568f42613b53e5b6c160e24cfbfa30926d\", \"files\": {}}",
-        "dest": "cargo/vendor/rayon-1.12.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/rayon-core/rayon-core-1.13.0.crate",
-        "sha256": "22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91",
-        "dest": "cargo/vendor/rayon-core-1.13.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91\", \"files\": {}}",
-        "dest": "cargo/vendor/rayon-core-1.13.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/rcgen/rcgen-0.14.10.crate",
         "sha256": "8774e05a7d0de114588e6a28fe7e71694b82614ed569d86d8b389dfbc98b8ad8",
         "dest": "cargo/vendor/rcgen-0.14.10"
@@ -5293,6 +5217,32 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/resvg/resvg-0.50.0.crate",
+        "sha256": "77bb4b284cf8a5c8ae721594af53387fb755d2196fddb32b2acfb4fa9251fa0c",
+        "dest": "cargo/vendor/resvg-0.50.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"77bb4b284cf8a5c8ae721594af53387fb755d2196fddb32b2acfb4fa9251fa0c\", \"files\": {}}",
+        "dest": "cargo/vendor/resvg-0.50.0",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/rgb/rgb-0.8.53.crate",
+        "sha256": "47b34b781b31e5d73e9fbc8689c70551fd1ade9a19e3e28cfec8580a79290cc4",
+        "dest": "cargo/vendor/rgb-0.8.53"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"47b34b781b31e5d73e9fbc8689c70551fd1ade9a19e3e28cfec8580a79290cc4\", \"files\": {}}",
+        "dest": "cargo/vendor/rgb-0.8.53",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/ring/ring-0.17.14.crate",
         "sha256": "a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7",
         "dest": "cargo/vendor/ring-0.17.14"
@@ -5314,6 +5264,240 @@
         "type": "inline",
         "contents": "{\"package\": \"f1964b10c76125c36f8afe190065a4bf9a87bf324842c05701330bba9f1cacbb\", \"files\": {}}",
         "dest": "cargo/vendor/roxmltree-0.21.1",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune\" \"cargo/vendor/rune\""
+        ]
+    },
+    {
+        "type": "inline",
+        "contents": "[package]\nname = \"rune\"\nversion = \"0.0.1\"\nedition = \"2024\"\nlicense = \"MIT\"\ndescription = \"GPU-rendered Rust UI framework (wgpu, winit) with keyed element trees, Taffy layout, analytic springs, and headless tooling.\"\nautotests = false\n\n[features]\ndefault = [\"accessibility\", \"audio-decode\", \"dbus\", \"embedded-fonts\", \"hunspell\", \"jspi\", \"metal-backend\", \"ogg-audio\", \"png\", \"svg\", \"wayland-csd-frame\", \"wayland-csd-title\", \"web-video\", \"x11\", \"rune-core/default\", \"rune-gpu/default\", \"rune-image/default\", \"rune-media/default\", \"rune-text/default\"]\nembedded-fonts = [\"rune-text/embedded-fonts\"]\njspi = [\"rune-core/jspi\"]\nwebgl = [\"wgpu/webgl\"]\ntooling = []\nkeys-overlay = [\"tooling\"]\nsegmenter-dictionaries = [\"rune-text/segmenter-dictionaries\"]\nframe-profile = [\"tooling\", \"dep:procwatch\"]\nalloc-sites = [\"dep:procwatch\", \"procwatch/alloc-sites\", \"wgpu/counters\"]\nnative-file-dialog = [\"dep:rfd\", \"dbus\"]\nhot = [\"dep:subsecond\", \"dep:dioxus-devtools\"]\nmacos-background-cursor = []\nwindows-system-material = [\"windows/Foundation\", \"windows/Foundation_Numerics\", \"windows/Graphics_Effects\", \"windows/System\", \"windows/UI_Composition\", \"windows/UI_Composition_Desktop\", \"windows/UI_ViewManagement\", \"windows/Win32_Graphics_Direct2D\", \"windows/Win32_Graphics_Direct2D_Common\", \"windows/Win32_System_WinRT_Composition\", \"windows/Win32_System_WinRT_Graphics_Direct2D\"]\naudio-decode = [\"rune-media/audio-decode\"]\nogg-audio = [\"rune-media/ogg-audio\"]\nweb-video = [\"rune-media/web-video\"]\npng = [\"rune-image/png\", \"rune-text/png\", \"dep:image\", \"dep:png\"]\nsvg = [\"rune-image/svg\", \"rune-text/svg\"]\navif = [\"rune-image/avif\"]\njxl = [\"rune-image/jxl\"]\nhunspell = [\"rune-spell/hunspell\"]\nwayland-csd-frame = [\"winit/wayland-csd-adwaita-notitle\"]\nwayland-csd-title = [\"wayland-csd-frame\", \"winit/wayland-csd-adwaita\"]\ndbus = [\"dep:async-channel\", \"dep:async-executor\", \"dep:async-io\", \"dep:futures-lite\", \"dep:serde\", \"dep:zbus\"]\nx11 = [\"winit/x11\", \"dep:x11rb\", \"dep:arboard\"]\nmetal-backend = [\"rune-gpu/metal-backend\", \"rune-media/metal-backend\"]\naccessibility = [\"dep:accesskit_android\", \"dep:accesskit_windows\", \"dep:accesskit_macos\", \"dep:accesskit_unix\"]\nbaseline-taffy = [\"rune-taffy/baseline-taffy\"]\ntest-support = []\ntest-gpu-counters = [\"wgpu/counters\"]\ntest-gpu-noop = [\"wgpu/noop\"]\ntext-compare = []\n\n[dependencies]\naccesskit = \"0.25.2\"\nserde_json = \"1\"\nblake3 = \"1\"\nrustc-hash = \"2\"\nzeroize = \"1.8\"\nhalf = \"2\"\nunicode-segmentation = \"1.13\"\n\n[dependencies.procwatch]\noptional = true\npath = \"crates/procwatch\"\n\n[dependencies.subsecond]\nversion = \"=0.7.10\"\noptional = true\n\n[dependencies.dioxus-devtools]\nversion = \"=0.7.10\"\noptional = true\n\n[dependencies.rune-core]\npath = \"crates/rune-core\"\ndefault-features = false\n\n[dependencies.rune-edit]\npath = \"crates/rune-edit\"\n\n[dependencies.rune-gpu]\npath = \"crates/rune-gpu\"\ndefault-features = false\n\n[dependencies.rune-image]\npath = \"crates/rune-image\"\ndefault-features = false\n\n[dependencies.rune-media]\npath = \"crates/rune-media\"\ndefault-features = false\n\n[dependencies.rune-motion]\npath = \"crates/rune-motion\"\n\n[dependencies.rune-spell]\ndefault-features = false\npath = \"crates/rune-spell\"\n\n[dependencies.rune-staging]\npath = \"crates/rune-staging\"\n\n[dependencies.rune-taffy]\npath = \"crates/rune-taffy\"\n\n[dependencies.rune-text]\npath = \"crates/rune-text\"\ndefault-features = false\n\n[dependencies.wgpu]\nfeatures = [\"std\", \"parking_lot\", \"wgsl\"]\nversion = \"~30.0.1\"\ndefault-features = false\n\n[dependencies.winit]\nfeatures = [\"rwh_06\", \"wayland\", \"wayland-dlopen\"]\nversion = \"0.30.13\"\ndefault-features = false\n\n[dependencies.taffy]\nfeatures = [\"std\", \"taffy_tree\", \"flexbox\", \"grid\", \"block_layout\", \"content_size\"]\nversion = \"0.15\"\ndefault-features = false\n\n[dependencies.parley]\nfeatures = [\"std\"]\nversion = \"0.12\"\ndefault-features = false\n\n[dependencies.bytemuck]\nversion = \"1.25\"\nfeatures = [\"derive\"]\n\n[target.\"cfg(all(unix, not(target_os = \\\"linux\\\")))\".dependencies]\nlibc = \"0.2\"\n\n[target.\"cfg(not(target_arch = \\\"wasm32\\\"))\".dependencies]\npng = \"0.18\"\npollster = \"1\"\n\n[target.\"cfg(not(target_arch = \\\"wasm32\\\"))\".dependencies.image]\nfeatures = [\"png\"]\nversion = \"0.25\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies]\nrustc-demangle = \"0.1\"\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies.arboard]\nversion = \"3.6\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies.accesskit_macos]\nversion = \"0.27.2\"\noptional = true\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies.rfd]\nversion = \"0.17\"\noptional = true\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies.objc2-foundation]\nfeatures = [\"std\", \"NSArray\", \"NSAttributedString\", \"NSCoder\", \"NSData\", \"NSDictionary\", \"NSEnumerator\", \"NSError\", \"NSGeometry\", \"NSKeyedArchiver\", \"NSNotification\", \"NSOperation\", \"block2\", \"NSObject\", \"NSRange\", \"NSValue\", \"NSProcessInfo\", \"NSString\", \"NSThread\", \"NSURL\", \"NSUserDefaults\", \"objc2-core-foundation\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies.objc2-app-kit]\nfeatures = [\"std\", \"bitflags\", \"objc2-core-foundation\", \"block2\", \"NSAccessibilityProtocols\", \"NSAlert\", \"NSApplication\", \"NSButton\", \"NSCell\", \"NSColorSpace\", \"NSControl\", \"NSEvent\", \"NSFont\", \"NSFontDescriptor\", \"NSHapticFeedback\", \"NSLayoutConstraint\", \"NSMenu\", \"NSMenuItem\", \"NSOpenPanel\", \"NSPopUpButton\", \"NSResponder\", \"NSRunningApplication\", \"NSSavePanel\", \"NSStackView\", \"NSTextField\", \"NSUserInterfaceLayout\", \"NSStatusBar\", \"NSStatusBarButton\", \"NSStatusItem\", \"NSView\", \"NSWindow\", \"NSWindowRestoration\", \"NSColor\", \"NSGraphics\", \"NSPanel\", \"NSScreen\", \"NSPasteboard\", \"NSPasteboardItem\", \"NSDragging\", \"NSDraggingItem\", \"NSDraggingSession\", \"NSGraphicsContext\", \"NSImage\", \"NSImageRep\", \"NSBitmapImageRep\", \"NSAttributedString\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies.objc2-core-video]\nfeatures = [\"std\", \"CVBase\", \"CVDisplayLink\", \"CVHostTime\", \"CVReturn\", \"objc2-core-graphics\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies.objc2-core-graphics]\nfeatures = [\"std\", \"CGColorSpace\", \"CGDataProvider\", \"CGImage\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies.objc2-metal]\nfeatures = [\"MTLDevice\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies]\nwindows-core = \"0.62\"\nwindows-registry = \"0.6\"\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies.arboard]\nversion = \"3.6\"\ndefault-features = false\nfeatures = [\"image-data\"]\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies.windows]\nfeatures = [\"Foundation\", \"UI_ViewManagement\", \"Win32_Foundation\", \"Win32_Graphics_Direct3D11\", \"Win32_Graphics_Direct3D12\", \"Win32_Graphics_DirectComposition\", \"Win32_Graphics_Dxgi\", \"Win32_Graphics_Dxgi_Common\", \"Win32_Graphics_Gdi\", \"Win32_System_Com\", \"Win32_System_Com_StructuredStorage\", \"Win32_System_Ole\", \"Win32_System_SystemServices\", \"Win32_UI_Shell\", \"Win32_UI_Shell_Common\", \"Win32_UI_Shell_PropertiesSystem\", \"Win32_UI_WindowsAndMessaging\"]\nversion = \"0.62\"\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies.wgpu]\nfeatures = [\"dx12\"]\nversion = \"~30.0.1\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies.accesskit_windows]\nversion = \"0.35.2\"\noptional = true\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies.windows-sys]\nfeatures = [\"Win32_Foundation\", \"Win32_UI_WindowsAndMessaging\", \"Win32_UI_Controls\", \"Win32_UI_Accessibility\", \"Win32_UI_HiDpi\", \"Win32_UI_Input_Ime\", \"Win32_UI_Input_KeyboardAndMouse\", \"Win32_UI_Shell\", \"Win32_Graphics_Dwm\", \"Win32_Graphics_Gdi\", \"Win32_Security\", \"Win32_Security_Credentials\", \"Win32_Storage_FileSystem\", \"Win32_System_IO\", \"Win32_System_LibraryLoader\", \"Win32_System_Diagnostics_ToolHelp\", \"Win32_System_Performance\", \"Win32_System_Pipes\", \"Win32_System_Power\", \"Win32_System_RemoteDesktop\", \"Win32_System_StationsAndDesktops\", \"Win32_System_Threading\", \"Win32_System_WindowsProgramming\", \"Win32_System_DataExchange\", \"Win32_System_Memory\"]\nversion = \"0.61\"\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dev-dependencies.windows]\nfeatures = [\"Win32_Foundation\", \"Win32_System_Com\", \"Win32_UI_Accessibility\"]\nversion = \"0.62\"\n\n[target.\"cfg(all(unix, not(any(target_os = \\\"macos\\\", target_os = \\\"ios\\\", target_os = \\\"android\\\"))))\".dependencies]\nwl-clipboard-rs = \"0.9\"\n\n[target.\"cfg(all(unix, not(any(target_os = \\\"macos\\\", target_os = \\\"ios\\\", target_os = \\\"android\\\"))))\".dependencies.arboard]\nversion = \"3.6\"\ndefault-features = false\nfeatures = [\"wayland-data-control\", \"image-data\"]\noptional = true\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies]\nwasm-bindgen = \"0.2\"\nwasm-bindgen-futures = \"0.4\"\njs-sys = \"0.3\"\nconsole_error_panic_hook = \"0.1\"\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies.image]\nfeatures = [\"png\"]\noptional = true\nversion = \"0.25\"\ndefault-features = false\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies.png]\noptional = true\nversion = \"0.18\"\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies.wgpu]\nfeatures = [\"webgpu\"]\nversion = \"~30.0.1\"\ndefault-features = false\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies.web-sys]\nfeatures = [\"Window\", \"Document\", \"Element\", \"HtmlElement\", \"HtmlCanvasElement\", \"CanvasRenderingContext2d\", \"ImageData\", \"CssStyleDeclaration\", \"MediaQueryList\", \"Node\", \"console\"]\nversion = \"0.3\"\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies]\nblock2 = \"0.6\"\nobjc2 = \"0.6\"\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.objc2-core-foundation]\nfeatures = [\"std\", \"CFArray\", \"CFData\", \"CFCGTypes\", \"CFDictionary\", \"CFNumber\", \"CFPreferences\", \"CFString\", \"objc2\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.objc2-foundation]\nfeatures = [\"std\", \"NSString\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.objc2-metal]\nfeatures = [\"std\", \"MTLDrawable\", \"block2\", \"objc2-core-foundation\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.wgpu]\nfeatures = [\"metal\"]\nversion = \"~30.0.1\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"ios\\\")\".dependencies.objc2-foundation]\nfeatures = [\"std\", \"NSArray\", \"NSData\", \"NSDictionary\", \"NSEnumerator\", \"NSError\", \"NSObject\", \"NSRange\", \"NSString\", \"NSURL\", \"NSValue\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(all(unix, not(target_os = \\\"macos\\\"), not(target_os = \\\"ios\\\"), not(target_os = \\\"android\\\")))\".dependencies]\nlibloading = \"0.8\"\nraw-window-handle = \"0.6\"\nwayland-client = \"0.31\"\nxkbcommon-dl = \"0.4.2\"\n\n[target.\"cfg(all(unix, not(target_os = \\\"macos\\\"), not(target_os = \\\"ios\\\"), not(target_os = \\\"android\\\")))\".dependencies.wayland-backend]\nversion = \"0.3\"\nfeatures = [\"client_system\", \"dlopen\"]\n\n[target.\"cfg(all(unix, not(target_os = \\\"macos\\\"), not(target_os = \\\"ios\\\"), not(target_os = \\\"android\\\")))\".dependencies.wayland-protocols]\nversion = \"0.32\"\nfeatures = [\"client\", \"staging\", \"unstable\"]\n\n[target.\"cfg(all(unix, not(target_os = \\\"macos\\\"), not(target_os = \\\"ios\\\"), not(target_os = \\\"android\\\")))\".dependencies.wayland-protocols-plasma]\nversion = \"0.3\"\nfeatures = [\"client\"]\n\n[target.\"cfg(all(unix, not(target_os = \\\"macos\\\"), not(target_os = \\\"ios\\\"), not(target_os = \\\"android\\\")))\".dependencies.wayland-protocols-wlr]\nversion = \"0.3\"\nfeatures = [\"client\"]\n\n[target.\"cfg(all(unix, not(target_os = \\\"macos\\\"), not(target_os = \\\"ios\\\"), not(target_os = \\\"android\\\")))\".dependencies.x11rb]\nversion = \"0.13\"\noptional = true\nfeatures = [\"shape\", \"xfixes\", \"xinput\", \"randr\", \"dri3\", \"allow-unsafe-code\", \"dl-libxcb\"]\n\n[target.\"cfg(target_os = \\\"android\\\")\".dependencies]\njni-sys = \"0.3\"\nndk-sys = \"0.6\"\n\n[target.\"cfg(target_os = \\\"android\\\")\".dependencies.accesskit_android]\nversion = \"0.9.1\"\noptional = true\n\n[target.\"cfg(target_os = \\\"android\\\")\".dependencies.wgpu]\nfeatures = [\"gles\"]\nversion = \"~30.0.1\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"android\\\")\".dependencies.winit]\nfeatures = [\"android-native-activity\"]\nversion = \"0.30.13\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"linux\\\")\".dependencies]\nlibc = \"0.2\"\n\n[target.\"cfg(target_os = \\\"linux\\\")\".dependencies.accesskit_unix]\nversion = \"0.24.1\"\noptional = true\n\n[target.\"cfg(target_os = \\\"linux\\\")\".dependencies.async-channel]\nversion = \"2\"\noptional = true\n\n[target.\"cfg(target_os = \\\"linux\\\")\".dependencies.async-executor]\nversion = \"1\"\noptional = true\n\n[target.\"cfg(target_os = \\\"linux\\\")\".dependencies.async-io]\nversion = \"2\"\noptional = true\n\n[target.\"cfg(target_os = \\\"linux\\\")\".dependencies.futures-lite]\nversion = \"2\"\ndefault-features = false\nfeatures = [\"std\"]\noptional = true\n\n[target.\"cfg(target_os = \\\"linux\\\")\".dependencies.serde]\noptional = true\nversion = \"1\"\n\n[target.\"cfg(target_os = \\\"linux\\\")\".dependencies.zbus]\nversion = \"5.19\"\ndefault-features = false\nfeatures = [\"async-io\"]\noptional = true\n\n[target.\"cfg(all(not(target_vendor = \\\"apple\\\"), not(target_arch = \\\"wasm32\\\"), not(target_os = \\\"windows\\\")))\".dependencies.wgpu]\nfeatures = [\"vulkan\"]\nversion = \"~30.0.1\"\ndefault-features = false\n\n[build-dependencies]\nblake3 = \"1\"\n\n[dev-dependencies]\nlog = \"0.4\"\nskrifa = \"0.44\"\nzeno = \"0.3.3\"\n\n[dev-dependencies.naga]\nversion = \"~30.0.1\"\ndefault-features = false\nfeatures = [\"wgsl-in\", \"glsl-out\"]\n\n[[example]]\nname = \"coretext_compare\"\nrequired-features = [\"text-compare\"]\n\n[[example]]\nname = \"upload_bench\"\nrequired-features = [\"test-gpu-counters\"]\n\n[[example]]\nname = \"metal_dispatch\"\nrequired-features = [\"metal-backend\"]\n\n[[example]]\nname = \"tree_swap\"\nrequired-features = [\"frame-profile\"]\n\n[[example]]\nname = \"cache_pan_zoom\"\nrequired-features = [\"frame-profile\"]\n\n[[example]]\nname = \"pinch_bench\"\nrequired-features = [\"frame-profile\"]\n\n[[example]]\nname = \"long_note\"\nrequired-features = [\"frame-profile\"]\n\n[[example]]\nname = \"taffy_adapter_bench\"\nrequired-features = [\"frame-profile\"]\n\n[[example]]\nname = \"scroll_commits\"\nrequired-features = [\"frame-profile\"]\n\n[[example]]\nname = \"streaming_commit_bench\"\nrequired-features = [\"frame-profile\"]\n\n[[test]]\nname = \"integration\"\n\n[[test]]\nname = \"alloc\"\n\n[[test]]\nname = \"heap_trim_custom_alloc\"\n\n[[test]]\nname = \"macos_harness\"\nharness = false\n\n[[test]]\nname = \"gui_harness\"\nharness = false\n\n[lints.rust]\nunsafe_op_in_unsafe_fn = \"deny\"\nunused_must_use = \"deny\"\nunsafe_code = \"deny\"\n\n[lints.clippy]\nawait_holding_lock = \"deny\"\nawait_holding_refcell_ref = \"deny\"\ndbg_macro = \"deny\"\ndisallowed_methods = \"deny\"\ndisallowed_types = \"deny\"\nexpect_used = \"warn\"\nlet_underscore_must_use = \"deny\"\ntodo = \"warn\"\nundocumented_unsafe_blocks = \"deny\"\nunwrap_used = \"warn\"\n",
+        "dest": "cargo/vendor/rune",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/rune",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune-core\" \"cargo/vendor/rune-core\""
+        ]
+    },
+    {
+        "type": "inline",
+        "contents": "[package]\nname = \"rune-core\"\nversion = \"0.0.1\"\nedition = \"2024\"\nlicense = \"MIT\"\ndescription = \"Zero-GPU, zero-windowing foundation primitives for Rune: colour, design tokens, themes, vector shapes, state machines, clocks, off-UI tasks, tracked reads, growth curves, live values, latest-wins requests, launch marks, app directories, and preferences.\"\n\n[features]\ndefault = [\"jspi\"]\njspi = []\n\n[dependencies]\nportable-atomic = \"1\"\nrustc-hash = \"2\"\nserde = \"1\"\nserde_json = \"1\"\n\n[dependencies.rune-motion]\npath = \"crates/rune-motion\"\n\n[target.\"cfg(unix)\".dependencies]\nlibc = \"0.2\"\n\n[target.\"cfg(windows)\".dependencies.windows-sys]\nfeatures = [\"Win32_Foundation\", \"Win32_System_Threading\", \"Win32_System_Time\"]\nversion = \"0.61\"\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies]\njs-sys = \"0.3\"\nwasm-bindgen = \"0.2\"\nwasm-bindgen-futures = \"0.4\"\nweb-time = \"1\"\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies.web-sys]\nfeatures = [\"Storage\", \"Window\"]\nversion = \"0.3\"\n\n[lints.rust]\nunsafe_op_in_unsafe_fn = \"deny\"\nunused_must_use = \"deny\"\nunsafe_code = \"deny\"\n\n[lints.clippy]\nawait_holding_lock = \"deny\"\nawait_holding_refcell_ref = \"deny\"\ndbg_macro = \"deny\"\ndisallowed_methods = \"deny\"\ndisallowed_types = \"deny\"\nexpect_used = \"warn\"\nlet_underscore_must_use = \"deny\"\ntodo = \"warn\"\nundocumented_unsafe_blocks = \"deny\"\nunwrap_used = \"warn\"\n",
+        "dest": "cargo/vendor/rune-core",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/rune-core",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune-edit\" \"cargo/vendor/rune-edit\""
+        ]
+    },
+    {
+        "type": "inline",
+        "contents": "[package]\nname = \"rune-edit\"\nversion = \"0.0.1\"\nedition = \"2024\"\nlicense = \"MIT\"\ndescription = \"Single and rich text-field editing, undo history, IME composition, HTML import/export, and key events for Rune.\"\n\n[dependencies]\nserde_json = \"1\"\nunicode-segmentation = \"1.13\"\nzeroize = \"1.8\"\n\n[dependencies.parley]\nfeatures = [\"std\"]\nversion = \"0.12\"\ndefault-features = false\n\n[dependencies.rune-core]\npath = \"crates/rune-core\"\ndefault-features = false\n\n[dependencies.rune-text]\npath = \"crates/rune-text\"\ndefault-features = false\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies]\njs-sys = \"0.3\"\n\n[dev-dependencies.rune-text]\nfeatures = [\"embedded-fonts\"]\npath = \"crates/rune-text\"\ndefault-features = false\n\n[lints.rust]\nunsafe_op_in_unsafe_fn = \"deny\"\nunused_must_use = \"deny\"\nunsafe_code = \"deny\"\n\n[lints.clippy]\nawait_holding_lock = \"deny\"\nawait_holding_refcell_ref = \"deny\"\ndbg_macro = \"deny\"\ndisallowed_methods = \"deny\"\ndisallowed_types = \"deny\"\nexpect_used = \"warn\"\nlet_underscore_must_use = \"deny\"\ntodo = \"warn\"\nundocumented_unsafe_blocks = \"deny\"\nunwrap_used = \"warn\"\n",
+        "dest": "cargo/vendor/rune-edit",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/rune-edit",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune-gpu\" \"cargo/vendor/rune-gpu\""
+        ]
+    },
+    {
+        "type": "inline",
+        "contents": "[package]\nname = \"rune-gpu\"\nversion = \"0.0.1\"\nedition = \"2024\"\nlicense = \"MIT\"\ndescription = \"GPU adapter selection, backend dispatch, native Apple Metal backend, and analytic GPU springs for Rune.\"\n\n[features]\ndefault = [\"metal-backend\"]\nmetal-backend = [\"dep:blake3\", \"dep:libc\", \"dep:objc2-core-foundation\", \"dep:objc2-core-graphics\", \"dep:objc2-foundation\", \"dep:objc2-metal\", \"dep:objc2-quartz-core\", \"dep:parking_lot\", \"dep:raw-window-metal\", \"dep:wgpu-naga-bridge\"]\ntest-gpu-counters = [\"wgpu/counters\"]\n\n[dependencies.bytemuck]\nversion = \"1.25\"\nfeatures = [\"derive\"]\n\n[dependencies.rune-core]\npath = \"crates/rune-core\"\ndefault-features = false\n\n[dependencies.rune-motion]\npath = \"crates/rune-motion\"\n\n[dependencies.rune-staging]\npath = \"crates/rune-staging\"\n\n[dependencies.wgpu]\nfeatures = [\"std\", \"parking_lot\", \"wgsl\"]\nversion = \"~30.0.1\"\ndefault-features = false\n\n[target.\"cfg(not(target_arch = \\\"wasm32\\\"))\".dependencies]\npollster = \"1\"\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies.wgpu]\nfeatures = [\"webgpu\"]\nversion = \"~30.0.1\"\ndefault-features = false\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies]\nobjc2 = \"0.6\"\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.blake3]\noptional = true\nversion = \"1\"\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.libc]\noptional = true\nversion = \"0.2\"\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.objc2-core-foundation]\noptional = true\nfeatures = [\"std\", \"CFCGTypes\", \"objc2\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.objc2-core-graphics]\noptional = true\nfeatures = [\"std\", \"CGColorSpace\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.objc2-foundation]\noptional = true\nfeatures = [\"std\", \"NSArray\", \"NSError\", \"NSObject\", \"NSProcessInfo\", \"NSRange\", \"NSString\", \"NSURL\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.objc2-metal]\noptional = true\nfeatures = [\"std\", \"MTLAllocation\", \"MTLArgument\", \"MTLBinaryArchive\", \"MTLBlitCommandEncoder\", \"MTLBuffer\", \"MTLCommandBuffer\", \"MTLCommandEncoder\", \"MTLCommandQueue\", \"MTLComputeCommandEncoder\", \"MTLComputePass\", \"MTLComputePipeline\", \"MTLCounters\", \"MTLDepthStencil\", \"MTLDevice\", \"MTLDrawable\", \"MTLEvent\", \"MTLLibrary\", \"MTLPixelFormat\", \"MTLRenderCommandEncoder\", \"MTLRenderPass\", \"MTLRenderPipeline\", \"MTLResource\", \"MTLSampler\", \"MTLTexture\", \"MTLTypes\", \"MTLVertexDescriptor\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.objc2-quartz-core]\nversion = \"0.3.2\"\noptional = true\ndefault-features = false\nfeatures = [\"std\", \"bitflags\", \"CALayer\", \"CAMetalLayer\", \"objc2-core-foundation\", \"objc2-core-graphics\", \"objc2-metal\"]\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.parking_lot]\nversion = \"0.12\"\noptional = true\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.raw-window-metal]\nversion = \"1.1\"\noptional = true\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.wgpu-naga-bridge]\noptional = true\nversion = \"~30.0.1\"\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.wgpu]\nfeatures = [\"metal\", \"custom\"]\nversion = \"~30.0.1\"\ndefault-features = false\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dev-dependencies.objc2-core-foundation]\nfeatures = [\"std\", \"CFString\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies.wgpu]\nfeatures = [\"dx12\"]\nversion = \"~30.0.1\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies.windows]\nfeatures = [\"Win32_Foundation\", \"Win32_Graphics_Direct3D\", \"Win32_Graphics_Direct3D11\", \"Win32_Graphics_Direct3D12\", \"Win32_Graphics_Dxgi\", \"Win32_Graphics_Dxgi_Common\", \"Win32_Security\", \"Win32_System_LibraryLoader\"]\nversion = \"0.62\"\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies.windows-sys]\nfeatures = [\"Win32_Graphics_Gdi\"]\nversion = \"0.61\"\n\n[target.\"cfg(target_os = \\\"linux\\\")\".dependencies]\nwayland-client = \"0.31\"\n\n[target.\"cfg(target_os = \\\"linux\\\")\".dependencies.wayland-protocols]\nversion = \"0.32\"\nfeatures = [\"client\", \"staging\"]\n\n[target.\"cfg(target_os = \\\"android\\\")\".dependencies.wgpu]\nfeatures = [\"gles\"]\nversion = \"~30.0.1\"\ndefault-features = false\n\n[target.\"cfg(all(not(target_vendor = \\\"apple\\\"), not(target_arch = \\\"wasm32\\\"), not(target_os = \\\"windows\\\")))\".dependencies.wgpu]\nfeatures = [\"vulkan\"]\nversion = \"~30.0.1\"\ndefault-features = false\n\n[lints.rust]\nunsafe_op_in_unsafe_fn = \"deny\"\nunused_must_use = \"deny\"\nunsafe_code = \"deny\"\n\n[lints.clippy]\nawait_holding_lock = \"deny\"\nawait_holding_refcell_ref = \"deny\"\ndbg_macro = \"deny\"\ndisallowed_methods = \"deny\"\ndisallowed_types = \"deny\"\nexpect_used = \"warn\"\nlet_underscore_must_use = \"deny\"\ntodo = \"warn\"\nundocumented_unsafe_blocks = \"deny\"\nunwrap_used = \"warn\"\n",
+        "dest": "cargo/vendor/rune-gpu",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/rune-gpu",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune-image\" \"cargo/vendor/rune-image\""
+        ]
+    },
+    {
+        "type": "inline",
+        "contents": "[package]\nname = \"rune-image\"\nversion = \"0.0.1\"\nedition = \"2024\"\nlicense = \"MIT\"\ndescription = \"Content-addressed image decoding, linear-light mip generation, shelf pixel atlas, SVG/AVIF/JXL codecs, and OS app icon rasterization for Rune.\"\n\n[features]\ndefault = [\"png\", \"svg\"]\npng = [\"dep:image\", \"dep:moxcms\", \"dep:png\"]\nsvg = [\"dep:resvg\"]\navif = [\"dep:avif-parse\", \"dep:libc\", \"dep:rav1d\", \"dep:yuv\"]\njxl = [\"dep:jxl-oxide\"]\n\n[dependencies]\nblake3 = \"1\"\n\n[dependencies.resvg]\noptional = true\nversion = \"0.50\"\ndefault-features = false\n\n[dependencies.rune-core]\npath = \"crates/rune-core\"\ndefault-features = false\n\n[target.\"cfg(not(target_arch = \\\"wasm32\\\"))\".dependencies]\nmoxcms = \"0.8\"\npng = \"0.18\"\n\n[target.\"cfg(not(target_arch = \\\"wasm32\\\"))\".dependencies.avif-parse]\nversion = \"2.1\"\noptional = true\n\n[target.\"cfg(not(target_arch = \\\"wasm32\\\"))\".dependencies.libc]\noptional = true\nversion = \"0.2\"\n\n[target.\"cfg(not(target_arch = \\\"wasm32\\\"))\".dependencies.rav1d]\nversion = \"1.1\"\ndefault-features = false\nfeatures = [\"bitdepth_8\", \"bitdepth_16\"]\noptional = true\n\n[target.\"cfg(not(target_arch = \\\"wasm32\\\"))\".dependencies.yuv]\nversion = \"0.8\"\noptional = true\n\n[target.\"cfg(not(target_arch = \\\"wasm32\\\"))\".dependencies.jxl-oxide]\nversion = \"0.12\"\ndefault-features = false\nfeatures = [\"moxcms\"]\noptional = true\n\n[target.\"cfg(not(target_arch = \\\"wasm32\\\"))\".dependencies.image]\nfeatures = [\"png\", \"jpeg\", \"gif\", \"webp\", \"bmp\", \"ico\"]\nversion = \"0.25\"\ndefault-features = false\n\n[target.\"cfg(not(target_arch = \\\"wasm32\\\"))\".dependencies.jpeg-decoder]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies]\nobjc2 = \"0.6\"\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies.objc2-foundation]\nfeatures = [\"std\", \"NSGeometry\", \"NSObject\", \"NSString\", \"objc2-core-foundation\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dev-dependencies]\npng = \"0.18\"\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies.windows-sys]\nfeatures = [\"Win32_Foundation\", \"Win32_Graphics_Gdi\", \"Win32_UI_WindowsAndMessaging\"]\nversion = \"0.61\"\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies]\njs-sys = \"0.3\"\nwasm-bindgen = \"0.2\"\nwasm-bindgen-futures = \"0.4\"\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies.image]\nfeatures = [\"png\"]\noptional = true\nversion = \"0.25\"\ndefault-features = false\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies.moxcms]\noptional = true\nversion = \"0.8\"\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies.png]\noptional = true\nversion = \"0.18\"\n\n[lints.rust]\nunsafe_op_in_unsafe_fn = \"deny\"\nunused_must_use = \"deny\"\nunsafe_code = \"deny\"\n\n[lints.clippy]\nawait_holding_lock = \"deny\"\nawait_holding_refcell_ref = \"deny\"\ndbg_macro = \"deny\"\ndisallowed_methods = \"deny\"\ndisallowed_types = \"deny\"\nexpect_used = \"warn\"\nlet_underscore_must_use = \"deny\"\ntodo = \"warn\"\nundocumented_unsafe_blocks = \"deny\"\nunwrap_used = \"warn\"\n",
+        "dest": "cargo/vendor/rune-image",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/rune-image",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune-justify\" \"cargo/vendor/rune-justify\""
+        ]
+    },
+    {
+        "type": "inline",
+        "contents": "[package]\nname = \"rune-justify\"\nversion = \"0.1.0\"\nedition = \"2024\"\nlicense = \"MIT\"\ndescription = \"Total-fit (Knuth\u2013Plass style) paragraph justification: the line breaks and per-line word spacing for a measured paragraph.\"\npublish = false\n\n[dependencies]\n\n[lints.rust]\nunsafe_op_in_unsafe_fn = \"deny\"\nunused_must_use = \"deny\"\nunsafe_code = \"deny\"\n\n[lints.clippy]\nawait_holding_lock = \"deny\"\nawait_holding_refcell_ref = \"deny\"\ndbg_macro = \"deny\"\ndisallowed_methods = \"deny\"\ndisallowed_types = \"deny\"\nexpect_used = \"warn\"\nlet_underscore_must_use = \"deny\"\ntodo = \"warn\"\nundocumented_unsafe_blocks = \"deny\"\nunwrap_used = \"warn\"\n",
+        "dest": "cargo/vendor/rune-justify",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/rune-justify",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune-media\" \"cargo/vendor/rune-media\""
+        ]
+    },
+    {
+        "type": "inline",
+        "contents": "[package]\nname = \"rune-media\"\nversion = \"0.0.1\"\nedition = \"2024\"\nlicense = \"MIT\"\ndescription = \"Video and audio playback, zero-copy native surfaces (IOSurface, D3D shared textures, Linux dmabufs), and audio recording for Rune.\"\n\n[features]\ndefault = [\"audio-decode\", \"metal-backend\", \"ogg-audio\", \"web-video\", \"rune-gpu/default\"]\naudio-decode = [\"dep:symphonia\", \"dep:opuscule\", \"symphonia?/aac\", \"symphonia?/aiff\", \"symphonia?/flac\", \"symphonia?/isomp4\", \"symphonia?/mkv\", \"symphonia?/mp3\", \"symphonia?/ogg\", \"symphonia?/pcm\", \"symphonia?/vorbis\", \"symphonia?/wav\"]\nmetal-backend = [\"rune-gpu/metal-backend\"]\nogg-audio = [\"dep:symphonia\", \"dep:opuscule\"]\nweb-video = [\"dep:js-sys\", \"dep:wasm-bindgen\", \"dep:wasm-bindgen-futures\", \"dep:web-sys\"]\n\n[dependencies.bytemuck]\nversion = \"1.25\"\nfeatures = [\"derive\"]\n\n[dependencies.rune-core]\npath = \"crates/rune-core\"\ndefault-features = false\n\n[dependencies.rune-gpu]\npath = \"crates/rune-gpu\"\ndefault-features = false\n\n[dependencies.rune-image]\npath = \"crates/rune-image\"\ndefault-features = false\n\n[dependencies.rune-staging]\npath = \"crates/rune-staging\"\n\n[dependencies.wgpu]\nfeatures = [\"std\", \"parking_lot\", \"wgsl\"]\nversion = \"~30.0.1\"\ndefault-features = false\n\n[dependencies.symphonia]\nversion = \"0.5.5\"\noptional = true\ndefault-features = false\nfeatures = [\"ogg\", \"vorbis\", \"mkv\"]\n\n[dependencies.opuscule]\nversion = \"0.2.2\"\noptional = true\n\n[target.\"cfg(not(target_arch = \\\"wasm32\\\"))\".dev-dependencies]\npollster = \"1\"\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies.js-sys]\noptional = true\nversion = \"0.3\"\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies.wasm-bindgen]\noptional = true\nversion = \"0.2\"\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies.wasm-bindgen-futures]\noptional = true\nversion = \"0.4\"\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies.web-sys]\noptional = true\nfeatures = [\"Document\", \"Element\", \"Event\", \"EventTarget\", \"HtmlElement\", \"HtmlMediaElement\", \"HtmlVideoElement\", \"MediaError\", \"Window\"]\nversion = \"0.3\"\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies.wgpu]\nfeatures = [\"webgpu\"]\nversion = \"~30.0.1\"\ndefault-features = false\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.wgpu]\nfeatures = [\"metal\"]\nversion = \"~30.0.1\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies]\nblock2 = \"0.6\"\nobjc2 = \"0.6\"\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies.objc2-av-foundation]\nversion = \"0.3\"\ndefault-features = false\nfeatures = [\"std\", \"AVAsset\", \"AVAssetImageGenerator\", \"AVAssetTrack\", \"AVMediaFormat\", \"AVPlayer\", \"AVPlayerItem\", \"AVPlayerItemOutput\", \"objc2-core-foundation\", \"objc2-core-graphics\", \"objc2-core-media\", \"objc2-core-video\"]\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies.objc2-core-foundation]\nfeatures = [\"std\", \"CFCGTypes\", \"CFDictionary\", \"CFNumber\", \"CFString\", \"objc2\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies.objc2-core-graphics]\nfeatures = [\"std\", \"CGBitmapContext\", \"CGColorSpace\", \"CGContext\", \"CGImage\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies.objc2-core-media]\nversion = \"0.3\"\ndefault-features = false\nfeatures = [\"std\", \"CMFormatDescription\", \"CMTime\"]\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies.objc2-core-video]\nfeatures = [\"std\", \"CVBase\", \"CVBuffer\", \"CVHostTime\", \"CVImageBuffer\", \"CVMetalTexture\", \"CVMetalTextureCache\", \"CVPixelBuffer\", \"CVPixelBufferIOSurface\", \"CVReturn\", \"objc2\", \"objc2-io-surface\", \"objc2-metal\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies.objc2-foundation]\nfeatures = [\"std\", \"NSArray\", \"NSData\", \"NSDictionary\", \"NSError\", \"NSObject\", \"NSString\", \"NSURL\", \"NSURLConnection\", \"NSURLRequest\", \"NSURLResponse\", \"NSValue\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies.objc2-io-surface]\nversion = \"0.3\"\ndefault-features = false\nfeatures = [\"std\", \"IOSurfaceRef\", \"objc2-core-foundation\"]\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies.objc2-metal]\nfeatures = [\"std\", \"MTLAllocation\", \"MTLDevice\", \"MTLPixelFormat\", \"MTLResource\", \"MTLTexture\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies]\nblake3 = \"1\"\npollster = \"1\"\nwindows-core = \"0.62\"\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies.wgpu]\nfeatures = [\"dx12\"]\nversion = \"~30.0.1\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies.windows]\nfeatures = [\"Win32_Foundation\", \"Win32_Graphics_Direct3D\", \"Win32_Graphics_Direct3D11\", \"Win32_Graphics_Direct3D12\", \"Win32_Graphics_Dxgi\", \"Win32_Graphics_Dxgi_Common\", \"Win32_Media_Audio\", \"Win32_Media_MediaFoundation\", \"Win32_Security\", \"Win32_System_Com\", \"Win32_System_Com_StructuredStorage\", \"Win32_System_LibraryLoader\", \"Win32_System_Threading\", \"Win32_System_Variant\", \"Win32_UI_Shell_PropertiesSystem\"]\nversion = \"0.62\"\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies.windows-sys]\nfeatures = [\"Win32_Graphics_Dwm\", \"Win32_System_Performance\"]\nversion = \"0.61\"\n\n[target.\"cfg(target_os = \\\"linux\\\")\".dependencies]\nash = \"0.38\"\nlibc = \"0.2\"\n\n[target.\"cfg(all(not(target_vendor = \\\"apple\\\"), not(target_arch = \\\"wasm32\\\"), not(target_os = \\\"windows\\\")))\".dependencies.wgpu]\nfeatures = [\"vulkan\"]\nversion = \"~30.0.1\"\ndefault-features = false\n\n[[test]]\nname = \"step_after_seek_macos\"\nharness = false\n\n[[test]]\nname = \"two_players_macos\"\nharness = false\n\n[lints.rust]\nunsafe_op_in_unsafe_fn = \"deny\"\nunused_must_use = \"deny\"\nunsafe_code = \"deny\"\n\n[lints.clippy]\nawait_holding_lock = \"deny\"\nawait_holding_refcell_ref = \"deny\"\ndbg_macro = \"deny\"\ndisallowed_methods = \"deny\"\ndisallowed_types = \"deny\"\nexpect_used = \"warn\"\nlet_underscore_must_use = \"deny\"\ntodo = \"warn\"\nundocumented_unsafe_blocks = \"deny\"\nunwrap_used = \"warn\"\n",
+        "dest": "cargo/vendor/rune-media",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/rune-media",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune-motion\" \"cargo/vendor/rune-motion\""
+        ]
+    },
+    {
+        "type": "inline",
+        "contents": "[package]\nname = \"rune-motion\"\nversion = \"0.1.0\"\nedition = \"2024\"\nlicense = \"MIT\"\ndescription = \"Rune's animation runtime: analytic springs, retargetable tracks, presence, layout and matched-geometry animation, driven by a render thread.\"\npublish = false\nautotests = false\n\n[features]\ndefault = []\nserde = [\"dep:serde\"]\n\n[dependencies.serde]\nfeatures = [\"derive\"]\noptional = true\nversion = \"1\"\n\n[[test]]\nname = \"integration\"\n\n[[test]]\nname = \"alloc\"\n\n[lints.rust]\nunsafe_op_in_unsafe_fn = \"deny\"\nunused_must_use = \"deny\"\nunsafe_code = \"deny\"\n\n[lints.clippy]\nawait_holding_lock = \"deny\"\nawait_holding_refcell_ref = \"deny\"\ndbg_macro = \"deny\"\ndisallowed_methods = \"deny\"\ndisallowed_types = \"deny\"\nexpect_used = \"warn\"\nlet_underscore_must_use = \"deny\"\ntodo = \"warn\"\nundocumented_unsafe_blocks = \"deny\"\nunwrap_used = \"warn\"\n",
+        "dest": "cargo/vendor/rune-motion",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/rune-motion",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune-spell\" \"cargo/vendor/rune-spell\""
+        ]
+    },
+    {
+        "type": "inline",
+        "contents": "[package]\nname = \"rune-spell\"\nversion = \"0.0.1\"\nedition = \"2024\"\nlicense = \"MIT\"\ndescription = \"Platform spell checking for Rune: Windows ISpellChecker, macOS NSSpellChecker, Linux and web Hunspell via spellbook.\"\n\n[features]\ndefault = [\"hunspell\"]\nhunspell = [\"dep:spellbook\", \"dep:unicode-segmentation\", \"dep:js-sys\", \"dep:wasm-bindgen\", \"dep:wasm-bindgen-futures\", \"dep:web-sys\"]\n\n[dependencies]\nrustc-hash = \"2\"\n\n[dependencies.rune-core]\npath = \"crates/rune-core\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies.objc2-app-kit]\nfeatures = [\"std\", \"NSSpellChecker\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies.objc2-foundation]\nfeatures = [\"std\", \"NSArray\", \"NSEnumerator\", \"NSObject\", \"NSRange\", \"NSString\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies.windows]\nfeatures = [\"Win32_Foundation\", \"Win32_Globalization\", \"Win32_System_Com\"]\nversion = \"0.62\"\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies.windows-sys]\nfeatures = [\"Win32_Foundation\", \"Win32_System_LibraryLoader\"]\nversion = \"0.61\"\n\n[target.\"cfg(any(target_os = \\\"linux\\\", target_arch = \\\"wasm32\\\"))\".dependencies.spellbook]\nversion = \"0.4\"\noptional = true\n\n[target.\"cfg(any(target_os = \\\"linux\\\", target_arch = \\\"wasm32\\\"))\".dependencies.unicode-segmentation]\noptional = true\nversion = \"1.13\"\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies.js-sys]\noptional = true\nversion = \"0.3\"\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies.wasm-bindgen]\noptional = true\nversion = \"0.2\"\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies.wasm-bindgen-futures]\noptional = true\nversion = \"0.4\"\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies.web-sys]\noptional = true\nfeatures = [\"console\"]\nversion = \"0.3\"\n\n[dev-dependencies]\nspellbook = \"0.4\"\nunicode-segmentation = \"1.13\"\n\n[lints.rust]\nunsafe_op_in_unsafe_fn = \"deny\"\nunused_must_use = \"deny\"\nunsafe_code = \"deny\"\n\n[lints.clippy]\nawait_holding_lock = \"deny\"\nawait_holding_refcell_ref = \"deny\"\ndbg_macro = \"deny\"\ndisallowed_methods = \"deny\"\ndisallowed_types = \"deny\"\nexpect_used = \"warn\"\nlet_underscore_must_use = \"deny\"\ntodo = \"warn\"\nundocumented_unsafe_blocks = \"deny\"\nunwrap_used = \"warn\"\n",
+        "dest": "cargo/vendor/rune-spell",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/rune-spell",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune-staging\" \"cargo/vendor/rune-staging\""
+        ]
+    },
+    {
+        "type": "inline",
+        "contents": "[package]\nname = \"rune-staging\"\nversion = \"0.0.1\"\nedition = \"2024\"\nlicense = \"MIT\"\npublish = false\ndescription = \"Per-frame GPU uploads through reused staging memory, shared by Rune's renderers.\"\n\n[dependencies.wgpu]\nfeatures = [\"std\", \"parking_lot\", \"wgsl\"]\nversion = \"~30.0.1\"\ndefault-features = false\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies.wgpu]\nfeatures = [\"webgpu\"]\nversion = \"~30.0.1\"\ndefault-features = false\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.wgpu]\nfeatures = [\"metal\", \"custom\"]\nversion = \"~30.0.1\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies.wgpu]\nfeatures = [\"dx12\"]\nversion = \"~30.0.1\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies.windows]\nfeatures = [\"Win32_Graphics_Direct3D12\"]\nversion = \"0.62\"\n\n[target.\"cfg(all(not(target_vendor = \\\"apple\\\"), not(target_arch = \\\"wasm32\\\"), not(target_os = \\\"windows\\\")))\".dependencies.wgpu]\nfeatures = [\"vulkan\"]\nversion = \"~30.0.1\"\ndefault-features = false\n\n[lints.rust]\nunsafe_op_in_unsafe_fn = \"deny\"\nunused_must_use = \"deny\"\nunsafe_code = \"deny\"\n\n[lints.clippy]\nawait_holding_lock = \"deny\"\nawait_holding_refcell_ref = \"deny\"\ndbg_macro = \"deny\"\ndisallowed_methods = \"deny\"\ndisallowed_types = \"deny\"\nexpect_used = \"warn\"\nlet_underscore_must_use = \"deny\"\ntodo = \"warn\"\nundocumented_unsafe_blocks = \"deny\"\nunwrap_used = \"warn\"\n",
+        "dest": "cargo/vendor/rune-staging",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/rune-staging",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune-taffy\" \"cargo/vendor/rune-taffy\""
+        ]
+    },
+    {
+        "type": "inline",
+        "contents": "[package]\nname = \"rune-taffy\"\nversion = \"0.0.1\"\nedition = \"2024\"\nlicense = \"MIT\"\ndescription = \"Compact retained layout store driving Taffy's Flexbox, Grid, and Block solvers for Rune.\"\n\n[features]\ndefault = []\nbaseline-taffy = []\n\n[dependencies.taffy]\nfeatures = [\"std\", \"taffy_tree\", \"flexbox\", \"grid\", \"block_layout\", \"content_size\"]\nversion = \"0.15\"\ndefault-features = false\n\n[target.\"cfg(any(windows, target_os = \\\"macos\\\", target_os = \\\"linux\\\"))\".dependencies]\nstacker = \"0.1\"\n\n[lints.rust]\nunsafe_op_in_unsafe_fn = \"deny\"\nunused_must_use = \"deny\"\nunsafe_code = \"deny\"\n\n[lints.clippy]\nawait_holding_lock = \"deny\"\nawait_holding_refcell_ref = \"deny\"\ndbg_macro = \"deny\"\ndisallowed_methods = \"deny\"\ndisallowed_types = \"deny\"\nexpect_used = \"warn\"\nlet_underscore_must_use = \"deny\"\ntodo = \"warn\"\nundocumented_unsafe_blocks = \"deny\"\nunwrap_used = \"warn\"\n",
+        "dest": "cargo/vendor/rune-taffy",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/rune-taffy",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune-text\" \"cargo/vendor/rune-text\""
+        ]
+    },
+    {
+        "type": "inline",
+        "contents": "[package]\nname = \"rune-text\"\nversion = \"0.0.1\"\nedition = \"2024\"\nlicense = \"MIT\"\ndescription = \"GPU-free text shaping, layout, font discovery, glyph rasterization, outline filling, and icon rendering for Rune.\"\n\n[features]\ndefault = [\"embedded-fonts\", \"png\", \"svg\", \"rune-image/default\"]\nembedded-fonts = []\nsegmenter-dictionaries = [\"parley/complex-scripts\"]\npng = [\"rune-image/png\"]\nsvg = [\"rune-image/svg\"]\n\n[dependencies]\nrustc-hash = \"2\"\nskrifa = \"0.44\"\nunicode-segmentation = \"1.13\"\nzeno = \"0.3.3\"\nzeroize = \"1.8\"\n\n[dependencies.bytemuck]\nversion = \"1.25\"\nfeatures = [\"derive\"]\n\n[dependencies.icu_properties]\nversion = \"2.3\"\ndefault-features = false\nfeatures = [\"compiled_data\"]\n\n[dependencies.icu_segmenter]\nversion = \"2.3\"\ndefault-features = false\nfeatures = [\"compiled_data\"]\n\n[dependencies.parley]\nfeatures = [\"std\"]\nversion = \"0.12\"\ndefault-features = false\n\n[dependencies.parley_engine]\nversion = \"0.12\"\ndefault-features = false\n\n[dependencies.procwatch]\npath = \"crates/procwatch\"\n\n[dependencies.rune-core]\npath = \"crates/rune-core\"\ndefault-features = false\n\n[dependencies.rune-image]\npath = \"crates/rune-image\"\ndefault-features = false\n\n[dependencies.rune-justify]\npath = \"crates/rune-justify\"\n\n[dependencies.rune-motion]\npath = \"crates/rune-motion\"\n\n[dependencies.tiny-skia-path]\npackage = \"rune-tiny-skia-path\"\npath = \"../../vendor/tiny-skia-path\"\n\n[target.\"cfg(all(not(target_arch = \\\"wasm32\\\"), not(target_os = \\\"windows\\\"), not(target_os = \\\"macos\\\")))\".dependencies.parley]\nfeatures = [\"std\", \"complex-scripts\"]\nversion = \"0.12\"\ndefault-features = false\n\n[target.\"cfg(not(target_arch = \\\"wasm32\\\"))\".dependencies.fontique]\nversion = \"0.12\"\ndefault-features = false\nfeatures = [\"std\", \"system\", \"fontconfig-dlopen\"]\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies]\nwasm-bindgen = \"0.2\"\n\n[target.\"cfg(target_arch = \\\"wasm32\\\")\".dependencies.parley_engine]\nversion = \"0.12\"\ndefault-features = false\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.objc2-core-foundation]\nfeatures = [\"std\", \"CFArray\", \"CFBase\", \"CFCGTypes\", \"CFData\", \"CFDictionary\", \"CFLocale\", \"CFNumber\", \"CFPreferences\", \"CFString\", \"CFURL\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.objc2-core-text]\nversion = \"0.3.2\"\ndefault-features = false\nfeatures = [\"std\", \"CTFont\", \"CTFontCollection\", \"CTFontDescriptor\", \"CTFontManager\", \"CTFontTraits\", \"objc2-core-graphics\"]\n\n[target.\"cfg(target_os = \\\"ios\\\")\".dependencies.objc2-core-graphics]\nfeatures = [\"std\", \"CGBitmapContext\", \"CGColorSpace\", \"CGContext\", \"CGImage\"]\nversion = \"0.3\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dev-dependencies]\nobjc2 = \"0.6\"\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies]\nwindows-core = \"0.62\"\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies.parley_engine]\nfeatures = [\"line-dictionaries\"]\nversion = \"0.12\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies.windows]\nfeatures = [\"Win32_Foundation\", \"Win32_Globalization\", \"Win32_Graphics_DirectWrite\", \"Win32_Graphics_Gdi\"]\nversion = \"0.62\"\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies.windows-sys]\nfeatures = [\"Win32_Foundation\", \"Win32_Globalization\", \"Win32_System_LibraryLoader\", \"Win32_UI_WindowsAndMessaging\"]\nversion = \"0.61\"\n\n[target.\"cfg(all(unix, not(target_vendor = \\\"apple\\\"), not(target_os = \\\"android\\\")))\".dependencies]\nlibc = \"0.2\"\n\n[dev-dependencies]\nserde_json = \"1\"\n\n[lints.rust]\nunsafe_op_in_unsafe_fn = \"deny\"\nunused_must_use = \"deny\"\nunsafe_code = \"deny\"\n\n[lints.clippy]\nawait_holding_lock = \"deny\"\nawait_holding_refcell_ref = \"deny\"\ndbg_macro = \"deny\"\ndisallowed_methods = \"deny\"\ndisallowed_types = \"deny\"\nexpect_used = \"warn\"\nlet_underscore_must_use = \"deny\"\ntodo = \"warn\"\nundocumented_unsafe_blocks = \"deny\"\nunwrap_used = \"warn\"\n",
+        "dest": "cargo/vendor/rune-text",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/rune-text",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\vendor\\tiny-skia-path\" \"cargo/vendor/rune-tiny-skia-path\""
+        ]
+    },
+    {
+        "type": "inline",
+        "contents": "[package]\nedition = \"2018\"\nname = \"rune-tiny-skia-path\"\nversion = \"0.11.4\"\nauthors = [\"Yevhenii Reizner <razrfalcon@gmail.com>\"]\ndescription = \"A tiny-skia Bezier path implementation\"\ndocumentation = \"https://docs.rs/tiny-skia-path/\"\nreadme = \"README.md\"\nkeywords = [\"graphics\", \"bezier\", \"path\", \"dash\", \"stroke\"]\ncategories = [\"graphics\"]\nlicense = \"BSD-3-Clause\"\nrepository = \"https://github.com/RazrFalcon/tiny-skia/tree/master/path\"\n\n[lib]\nname = \"tiny_skia_path\"\n\n[dependencies.arrayref]\nversion = \"0.3.6\"\n\n[dependencies.bytemuck]\nversion = \"1.4\"\n\n[dependencies.libm]\nversion = \"0.2.1\"\noptional = true\n\n[dependencies.strict-num]\nversion = \"0.1\"\ndefault-features = false\n\n[features]\ndefault = [\"std\"]\nno-std-float = [\"libm\"]\nstd = []\n",
+        "dest": "cargo/vendor/rune-tiny-skia-path",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/rune-tiny-skia-path",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -5353,6 +5537,19 @@
         "type": "inline",
         "contents": "{\"package\": \"915e33dccbe7deb2b8a342dc4c517503fe85e0230ddbae40a4fb0220493dad9b\", \"files\": {}}",
         "dest": "cargo/vendor/rust-embed-utils-8.14.0",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/rustc-demangle/rustc-demangle-0.1.28.crate",
+        "sha256": "b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb",
+        "dest": "cargo/vendor/rustc-demangle-0.1.28"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb\", \"files\": {}}",
+        "dest": "cargo/vendor/rustc-demangle-0.1.28",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -5538,16 +5735,21 @@
         "dest-filename": ".cargo-checksum.json"
     },
     {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/sctk-adwaita/sctk-adwaita-0.10.1.crate",
-        "sha256": "b6277f0217056f77f1d8f49f2950ac6c278c0d607c45f5ee99328d792ede24ec",
-        "dest": "cargo/vendor/sctk-adwaita-0.10.1"
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\vendor\\sctk-adwaita\" \"cargo/vendor/sctk-adwaita\""
+        ]
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"b6277f0217056f77f1d8f49f2950ac6c278c0d607c45f5ee99328d792ede24ec\", \"files\": {}}",
-        "dest": "cargo/vendor/sctk-adwaita-0.10.1",
+        "contents": "[package]\nedition = \"2021\"\nname = \"sctk-adwaita\"\nversion = \"0.10.1\"\nauthors = [\"Poly <marynczak.bartlomiej@gmail.com>\"]\ndescription = \"Adwaita-like SCTK Frame\"\ndocumentation = \"https://docs.rs/sctk-adwaita\"\nreadme = \"README.md\"\nkeywords = [\"sctk\"]\nlicense = \"MIT\"\nrepository = \"https://github.com/PolyMeilex/sctk-adwaita\"\n\n[dependencies.ab_glyph]\nversion = \"0.2.17\"\noptional = true\n\n[dependencies.crossfont]\nversion = \"0.8.0\"\noptional = true\n\n[dependencies.log]\nversion = \"0.4\"\n\n[dependencies.memmap2]\nversion = \"0.9.0\"\noptional = true\n\n[dependencies.smithay-client-toolkit]\nversion = \"0.19.0\"\ndefault_features = false\n\n[dependencies.tiny-skia]\nversion = \"0.11\"\nfeatures = [\"std\", \"simd\"]\ndefault-features = false\n\n[features]\nab_glyph = [\"dep:ab_glyph\", \"memmap2\"]\ncrossfont = [\"dep:crossfont\"]\ndefault = [\"ab_glyph\"]\n",
+        "dest": "cargo/vendor/sctk-adwaita",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/sctk-adwaita",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -5613,19 +5815,6 @@
         "type": "inline",
         "contents": "{\"package\": \"8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd\", \"files\": {}}",
         "dest": "cargo/vendor/semver-1.0.28",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/send_wrapper/send_wrapper-0.6.0.crate",
-        "sha256": "cd0b0ec5f1c1ca621c432a25813d8d60c88abe6d3e08a3eb9cf37d97a0fe3d73",
-        "dest": "cargo/vendor/send_wrapper-0.6.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"cd0b0ec5f1c1ca621c432a25813d8d60c88abe6d3e08a3eb9cf37d97a0fe3d73\", \"files\": {}}",
-        "dest": "cargo/vendor/send_wrapper-0.6.0",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -5839,6 +6028,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/simplecss/simplecss-0.2.2.crate",
+        "sha256": "7a9c6883ca9c3c7c90e888de77b7a5c849c779d25d74a1269b0218b14e8b136c",
+        "dest": "cargo/vendor/simplecss-0.2.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"7a9c6883ca9c3c7c90e888de77b7a5c849c779d25d74a1269b0218b14e8b136c\", \"files\": {}}",
+        "dest": "cargo/vendor/simplecss-0.2.2",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/siphasher/siphasher-1.0.4.crate",
         "sha256": "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256",
         "dest": "cargo/vendor/siphasher-1.0.4"
@@ -5917,32 +6119,6 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/smithay-client-toolkit/smithay-client-toolkit-0.20.0.crate",
-        "sha256": "0512da38f5e2b31201a93524adb8d3136276fa4fe4aafab4e1f727a82b534cc0",
-        "dest": "cargo/vendor/smithay-client-toolkit-0.20.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"0512da38f5e2b31201a93524adb8d3136276fa4fe4aafab4e1f727a82b534cc0\", \"files\": {}}",
-        "dest": "cargo/vendor/smithay-client-toolkit-0.20.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/smithay-clipboard/smithay-clipboard-0.7.3.crate",
-        "sha256": "71704c03f739f7745053bde45fa203a46c58d25bc5c4efba1d9a60e9dba81226",
-        "dest": "cargo/vendor/smithay-clipboard-0.7.3"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"71704c03f739f7745053bde45fa203a46c58d25bc5c4efba1d9a60e9dba81226\", \"files\": {}}",
-        "dest": "cargo/vendor/smithay-clipboard-0.7.3",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/smol_str/smol_str-0.2.2.crate",
         "sha256": "dd538fb6910ac1099850255cf94a94df6551fbdd602454387d0adb2d1ca6dead",
         "dest": "cargo/vendor/smol_str-0.2.2"
@@ -5995,6 +6171,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/spellbook/spellbook-0.4.2.crate",
+        "sha256": "0d204abcbdf8e88729306a8d0ca01a79d8a49969fe1f84696909d6dbc4321c1a",
+        "dest": "cargo/vendor/spellbook-0.4.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"0d204abcbdf8e88729306a8d0ca01a79d8a49969fe1f84696909d6dbc4321c1a\", \"files\": {}}",
+        "dest": "cargo/vendor/spellbook-0.4.2",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/spin/spin-0.9.9.crate",
         "sha256": "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e",
         "dest": "cargo/vendor/spin-0.9.9"
@@ -6029,6 +6218,19 @@
         "type": "inline",
         "contents": "{\"package\": \"6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596\", \"files\": {}}",
         "dest": "cargo/vendor/stable_deref_trait-1.2.1",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/stacker/stacker-0.1.25.crate",
+        "sha256": "707f49d46706bacf8a2b00d51dace3f9de527c13eec3778f570c411f89e69967",
+        "dest": "cargo/vendor/stacker-0.1.25"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"707f49d46706bacf8a2b00d51dace3f9de527c13eec3778f570c411f89e69967\", \"files\": {}}",
+        "dest": "cargo/vendor/stacker-0.1.25",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -6086,6 +6288,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/svgtypes/svgtypes-0.16.2.crate",
+        "sha256": "9f12b12995e3638c70618c1facb1ce65302f6a6f706b675f07c58a5d7391120e",
+        "dest": "cargo/vendor/svgtypes-0.16.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"9f12b12995e3638c70618c1facb1ce65302f6a6f706b675f07c58a5d7391120e\", \"files\": {}}",
+        "dest": "cargo/vendor/svgtypes-0.16.2",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/symlink/symlink-0.1.0.crate",
         "sha256": "a7973cce6668464ea31f176d85b13c7ab3bba2cb3b77a2ed26abd7801688010a",
         "dest": "cargo/vendor/symlink-0.1.0"
@@ -6094,6 +6309,175 @@
         "type": "inline",
         "contents": "{\"package\": \"a7973cce6668464ea31f176d85b13c7ab3bba2cb3b77a2ed26abd7801688010a\", \"files\": {}}",
         "dest": "cargo/vendor/symlink-0.1.0",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/symphonia/symphonia-0.5.5.crate",
+        "sha256": "5773a4c030a19d9bfaa090f49746ff35c75dfddfa700df7a5939d5e076a57039",
+        "dest": "cargo/vendor/symphonia-0.5.5"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"5773a4c030a19d9bfaa090f49746ff35c75dfddfa700df7a5939d5e076a57039\", \"files\": {}}",
+        "dest": "cargo/vendor/symphonia-0.5.5",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/symphonia-bundle-flac/symphonia-bundle-flac-0.5.5.crate",
+        "sha256": "c91565e180aea25d9b80a910c546802526ffd0072d0b8974e3ebe59b686c9976",
+        "dest": "cargo/vendor/symphonia-bundle-flac-0.5.5"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"c91565e180aea25d9b80a910c546802526ffd0072d0b8974e3ebe59b686c9976\", \"files\": {}}",
+        "dest": "cargo/vendor/symphonia-bundle-flac-0.5.5",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/symphonia-bundle-mp3/symphonia-bundle-mp3-0.5.5.crate",
+        "sha256": "4872dd6bb56bf5eac799e3e957aa1981086c3e613b27e0ac23b176054f7c57ed",
+        "dest": "cargo/vendor/symphonia-bundle-mp3-0.5.5"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"4872dd6bb56bf5eac799e3e957aa1981086c3e613b27e0ac23b176054f7c57ed\", \"files\": {}}",
+        "dest": "cargo/vendor/symphonia-bundle-mp3-0.5.5",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/symphonia-codec-aac/symphonia-codec-aac-0.5.5.crate",
+        "sha256": "4c263845aa86881416849c1729a54c7f55164f8b96111dba59de46849e73a790",
+        "dest": "cargo/vendor/symphonia-codec-aac-0.5.5"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"4c263845aa86881416849c1729a54c7f55164f8b96111dba59de46849e73a790\", \"files\": {}}",
+        "dest": "cargo/vendor/symphonia-codec-aac-0.5.5",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/symphonia-codec-pcm/symphonia-codec-pcm-0.5.5.crate",
+        "sha256": "4e89d716c01541ad3ebe7c91ce4c8d38a7cf266a3f7b2f090b108fb0cb031d95",
+        "dest": "cargo/vendor/symphonia-codec-pcm-0.5.5"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"4e89d716c01541ad3ebe7c91ce4c8d38a7cf266a3f7b2f090b108fb0cb031d95\", \"files\": {}}",
+        "dest": "cargo/vendor/symphonia-codec-pcm-0.5.5",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/symphonia-codec-vorbis/symphonia-codec-vorbis-0.5.5.crate",
+        "sha256": "f025837c309cd69ffef572750b4a2257b59552c5399a5e49707cc5b1b85d1c73",
+        "dest": "cargo/vendor/symphonia-codec-vorbis-0.5.5"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"f025837c309cd69ffef572750b4a2257b59552c5399a5e49707cc5b1b85d1c73\", \"files\": {}}",
+        "dest": "cargo/vendor/symphonia-codec-vorbis-0.5.5",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/symphonia-core/symphonia-core-0.5.5.crate",
+        "sha256": "ea00cc4f79b7f6bb7ff87eddc065a1066f3a43fe1875979056672c9ef948c2af",
+        "dest": "cargo/vendor/symphonia-core-0.5.5"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"ea00cc4f79b7f6bb7ff87eddc065a1066f3a43fe1875979056672c9ef948c2af\", \"files\": {}}",
+        "dest": "cargo/vendor/symphonia-core-0.5.5",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/symphonia-format-isomp4/symphonia-format-isomp4-0.5.5.crate",
+        "sha256": "243739585d11f81daf8dac8d9f3d18cc7898f6c09a259675fc364b382c30e0a5",
+        "dest": "cargo/vendor/symphonia-format-isomp4-0.5.5"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"243739585d11f81daf8dac8d9f3d18cc7898f6c09a259675fc364b382c30e0a5\", \"files\": {}}",
+        "dest": "cargo/vendor/symphonia-format-isomp4-0.5.5",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/symphonia-format-mkv/symphonia-format-mkv-0.5.5.crate",
+        "sha256": "122d786d2c43a49beb6f397551b4a050d8229eaa54c7ddf9ee4b98899b8742d0",
+        "dest": "cargo/vendor/symphonia-format-mkv-0.5.5"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"122d786d2c43a49beb6f397551b4a050d8229eaa54c7ddf9ee4b98899b8742d0\", \"files\": {}}",
+        "dest": "cargo/vendor/symphonia-format-mkv-0.5.5",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/symphonia-format-ogg/symphonia-format-ogg-0.5.5.crate",
+        "sha256": "2b4955c67c1ed3aa8ae8428d04ca8397fbef6a19b2b051e73b5da8b1435639cb",
+        "dest": "cargo/vendor/symphonia-format-ogg-0.5.5"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"2b4955c67c1ed3aa8ae8428d04ca8397fbef6a19b2b051e73b5da8b1435639cb\", \"files\": {}}",
+        "dest": "cargo/vendor/symphonia-format-ogg-0.5.5",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/symphonia-format-riff/symphonia-format-riff-0.5.5.crate",
+        "sha256": "c2d7c3df0e7d94efb68401d81906eae73c02b40d5ec1a141962c592d0f11a96f",
+        "dest": "cargo/vendor/symphonia-format-riff-0.5.5"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"c2d7c3df0e7d94efb68401d81906eae73c02b40d5ec1a141962c592d0f11a96f\", \"files\": {}}",
+        "dest": "cargo/vendor/symphonia-format-riff-0.5.5",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/symphonia-metadata/symphonia-metadata-0.5.5.crate",
+        "sha256": "36306ff42b9ffe6e5afc99d49e121e0bd62fe79b9db7b9681d48e29fa19e6b16",
+        "dest": "cargo/vendor/symphonia-metadata-0.5.5"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"36306ff42b9ffe6e5afc99d49e121e0bd62fe79b9db7b9681d48e29fa19e6b16\", \"files\": {}}",
+        "dest": "cargo/vendor/symphonia-metadata-0.5.5",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/symphonia-utils-xiph/symphonia-utils-xiph-0.5.5.crate",
+        "sha256": "ee27c85ab799a338446b68eec77abf42e1a6f1bb490656e121c6e27bfbab9f16",
+        "dest": "cargo/vendor/symphonia-utils-xiph-0.5.5"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"ee27c85ab799a338446b68eec77abf42e1a6f1bb490656e121c6e27bfbab9f16\", \"files\": {}}",
+        "dest": "cargo/vendor/symphonia-utils-xiph-0.5.5",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -6172,6 +6556,19 @@
         "type": "inline",
         "contents": "{\"package\": \"8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4\", \"files\": {}}",
         "dest": "cargo/vendor/sys-locale-0.3.2",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/taffy/taffy-0.15.1.crate",
+        "sha256": "31f7bd2d97198df05186f93a3a3c306845f40e8b3c22bf9279cdd7e5cf5fea7d",
+        "dest": "cargo/vendor/taffy-0.15.1"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"31f7bd2d97198df05186f93a3a3c306845f40e8b3c22bf9279cdd7e5cf5fea7d\", \"files\": {}}",
+        "dest": "cargo/vendor/taffy-0.15.1",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -6333,6 +6730,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/tiny-skia/tiny-skia-0.12.0.crate",
+        "sha256": "47ffee5eaaf5527f630fb0e356b90ebdec84d5d18d937c5e440350f88c5a91ea",
+        "dest": "cargo/vendor/tiny-skia-0.12.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"47ffee5eaaf5527f630fb0e356b90ebdec84d5d18d937c5e440350f88c5a91ea\", \"files\": {}}",
+        "dest": "cargo/vendor/tiny-skia-0.12.0",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/tiny-skia-path/tiny-skia-path-0.11.4.crate",
         "sha256": "9c9e7fc0c2e86a30b117d0462aa261b72b7a99b7ebd7deb3a14ceda95c5bdc93",
         "dest": "cargo/vendor/tiny-skia-path-0.11.4"
@@ -6341,6 +6751,19 @@
         "type": "inline",
         "contents": "{\"package\": \"9c9e7fc0c2e86a30b117d0462aa261b72b7a99b7ebd7deb3a14ceda95c5bdc93\", \"files\": {}}",
         "dest": "cargo/vendor/tiny-skia-path-0.11.4",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/tiny-skia-path/tiny-skia-path-0.12.0.crate",
+        "sha256": "edca365c3faccca67d06593c5980fa6c57687de727a03131735bb85f01fdeeb9",
+        "dest": "cargo/vendor/tiny-skia-path-0.12.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"edca365c3faccca67d06593c5980fa6c57687de727a03131735bb85f01fdeeb9\", \"files\": {}}",
+        "dest": "cargo/vendor/tiny-skia-path-0.12.0",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -6762,19 +7185,6 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/unicode-general-category/unicode-general-category-1.1.0.crate",
-        "sha256": "0b993bddc193ae5bd0d623b49ec06ac3e9312875fdae725a975c51db1cc1677f",
-        "dest": "cargo/vendor/unicode-general-category-1.1.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"0b993bddc193ae5bd0d623b49ec06ac3e9312875fdae725a975c51db1cc1677f\", \"files\": {}}",
-        "dest": "cargo/vendor/unicode-general-category-1.1.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/unicode-ident/unicode-ident-1.0.27.crate",
         "sha256": "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563",
         "dest": "cargo/vendor/unicode-ident-1.0.27"
@@ -6783,32 +7193,6 @@
         "type": "inline",
         "contents": "{\"package\": \"a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563\", \"files\": {}}",
         "dest": "cargo/vendor/unicode-ident-1.0.27",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/unicode-properties/unicode-properties-0.1.4.crate",
-        "sha256": "7df058c713841ad818f1dc5d3fd88063241cc61f49f5fbea4b951e8cf5a8d71d",
-        "dest": "cargo/vendor/unicode-properties-0.1.4"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"7df058c713841ad818f1dc5d3fd88063241cc61f49f5fbea4b951e8cf5a8d71d\", \"files\": {}}",
-        "dest": "cargo/vendor/unicode-properties-0.1.4",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/unicode-script/unicode-script-0.5.8.crate",
-        "sha256": "383ad40bb927465ec0ce7720e033cb4ca06912855fc35db31b5755d0de75b1ee",
-        "dest": "cargo/vendor/unicode-script-0.5.8"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"383ad40bb927465ec0ce7720e033cb4ca06912855fc35db31b5755d0de75b1ee\", \"files\": {}}",
-        "dest": "cargo/vendor/unicode-script-0.5.8",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -6866,6 +7250,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/usvg/usvg-0.50.0.crate",
+        "sha256": "bdb896f04730b97805bbc3191fc57e4bf03face0f14577dd42e783c4d8c98802",
+        "dest": "cargo/vendor/usvg-0.50.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"bdb896f04730b97805bbc3191fc57e4bf03face0f14577dd42e783c4d8c98802\", \"files\": {}}",
+        "dest": "cargo/vendor/usvg-0.50.0",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/utf-8/utf-8-0.7.6.crate",
         "sha256": "09cc8ee72d2a9becf2f2febe0205bbed8fc6615b7cb429ad062dc7b7ddd036a9",
         "dest": "cargo/vendor/utf-8-0.7.6"
@@ -6913,32 +7310,6 @@
         "type": "inline",
         "contents": "{\"package\": \"ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65\", \"files\": {}}",
         "dest": "cargo/vendor/valuable-0.1.1",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/vello_common/vello_common-0.2.0.crate",
-        "sha256": "bbb2141a2bca6e6d598e471fd4d1d7eed8e020aad6a28187edda07f091a325dd",
-        "dest": "cargo/vendor/vello_common-0.2.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"bbb2141a2bca6e6d598e471fd4d1d7eed8e020aad6a28187edda07f091a325dd\", \"files\": {}}",
-        "dest": "cargo/vendor/vello_common-0.2.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/vello_cpu/vello_cpu-0.2.0.crate",
-        "sha256": "ace506ca414548966fcf3c283be94eb1cad8254de488791ee698bf438b0890a9",
-        "dest": "cargo/vendor/vello_cpu-0.2.0"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"ace506ca414548966fcf3c283be94eb1cad8254de488791ee698bf438b0890a9\", \"files\": {}}",
-        "dest": "cargo/vendor/vello_cpu-0.2.0",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -7139,32 +7510,6 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/wayland-protocols-experimental/wayland-protocols-experimental-20250721.0.1.crate",
-        "sha256": "40a1f863128dcaaec790d7b4b396cc9b9a7a079e878e18c47e6c2d2c5a8dcbb1",
-        "dest": "cargo/vendor/wayland-protocols-experimental-20250721.0.1"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"40a1f863128dcaaec790d7b4b396cc9b9a7a079e878e18c47e6c2d2c5a8dcbb1\", \"files\": {}}",
-        "dest": "cargo/vendor/wayland-protocols-experimental-20250721.0.1",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/wayland-protocols-misc/wayland-protocols-misc-0.3.12.crate",
-        "sha256": "6e9567599ef23e09b8dad6e429e5738d4509dfc46b3b21f32841a304d16b29c8",
-        "dest": "cargo/vendor/wayland-protocols-misc-0.3.12"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"6e9567599ef23e09b8dad6e429e5738d4509dfc46b3b21f32841a304d16b29c8\", \"files\": {}}",
-        "dest": "cargo/vendor/wayland-protocols-misc-0.3.12",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/wayland-protocols-plasma/wayland-protocols-plasma-0.3.12.crate",
         "sha256": "2b6d8cf1eb2c1c31ed1f5643c88a6e53538129d4af80030c8cabd1f9fa884d91",
         "dest": "cargo/vendor/wayland-protocols-plasma-0.3.12"
@@ -7238,19 +7583,6 @@
         "type": "inline",
         "contents": "{\"package\": \"5a6580f308b1fad9207618087a65c04e7a10bc77e02c8e84e9b00dd4b12fa0bb\", \"files\": {}}",
         "dest": "cargo/vendor/web-time-1.1.0",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/webbrowser/webbrowser-1.2.5.crate",
-        "sha256": "d2c8ddfbbf66e501434657400268cefe51b95140a0266236415cda7627732df7",
-        "dest": "cargo/vendor/webbrowser-1.2.5"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"d2c8ddfbbf66e501434657400268cefe51b95140a0266236415cda7627732df7\", \"files\": {}}",
-        "dest": "cargo/vendor/webbrowser-1.2.5",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -7334,19 +7666,6 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/wgpu-core-deps-wasm/wgpu-core-deps-wasm-30.0.1.crate",
-        "sha256": "d260ca2ca8adc654f513a869bf3cac0b47f5b8d3f87803d6942015f8de597aae",
-        "dest": "cargo/vendor/wgpu-core-deps-wasm-30.0.1"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"d260ca2ca8adc654f513a869bf3cac0b47f5b8d3f87803d6942015f8de597aae\", \"files\": {}}",
-        "dest": "cargo/vendor/wgpu-core-deps-wasm-30.0.1",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/wgpu-core-deps-windows-linux-android/wgpu-core-deps-windows-linux-android-30.0.1.crate",
         "sha256": "7586165fd5f6d881cb9ce4bb71f40d6caab2c0f1837e3fc1d9788a197fb6004f",
         "dest": "cargo/vendor/wgpu-core-deps-windows-linux-android-30.0.1"
@@ -7358,16 +7677,21 @@
         "dest-filename": ".cargo-checksum.json"
     },
     {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/wgpu-hal/wgpu-hal-30.0.1.crate",
-        "sha256": "b6b7fb58561a792bc237628ba0792e332de418fefe145f13b5ed8201e6d52f58",
-        "dest": "cargo/vendor/wgpu-hal-30.0.1"
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\vendor\\wgpu-hal\" \"cargo/vendor/wgpu-hal\""
+        ]
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"b6b7fb58561a792bc237628ba0792e332de418fefe145f13b5ed8201e6d52f58\", \"files\": {}}",
-        "dest": "cargo/vendor/wgpu-hal-30.0.1",
+        "contents": "[package]\nedition = \"2021\"\nrust-version = \"1.87\"\nname = \"wgpu-hal\"\nversion = \"30.0.1\"\nauthors = [\"gfx-rs developers\"]\nbuild = \"build.rs\"\nautolib = false\nautobins = false\nautoexamples = false\nautotests = false\nautobenches = false\ndescription = \"Hardware abstraction layer for wgpu, the cross-platform, safe, pure-rust graphics API\"\nhomepage = \"https://wgpu.rs/\"\nreadme = \"README.md\"\nkeywords = [\"graphics\"]\nlicense = \"MIT OR Apache-2.0\"\nrepository = \"https://github.com/gfx-rs/wgpu\"\n\n[package.metadata.docs.rs]\nfeatures = [\"metal\", \"vulkan\", \"gles\", \"renderdoc\"]\nrustdoc-args = [\"--cfg\", \"docsrs\"]\ntargets = [\"x86_64-unknown-linux-gnu\", \"x86_64-apple-darwin\", \"x86_64-pc-windows-msvc\", \"wasm32-unknown-unknown\"]\n\n[package.metadata.cargo-machete]\nignored = [\"cfg_aliases\"]\n\n[features]\ndevice_lost_panic = []\ndx12 = [\"dep:arrayvec\", \"dep:bit-set\", \"dep:bytemuck\", \"dep:gpu-allocator\", \"dep:libloading\", \"dep:once_cell\", \"dep:ordered-float\", \"dep:parking_lot\", \"dep:profiling\", \"dep:range-alloc\", \"dep:windows-core\", \"gpu-allocator/d3d12\", \"naga/hlsl-out\", \"once_cell/std\", \"windows/Win32_Devices_DeviceAndDriverInstallation\", \"windows/Win32_Devices_Display\", \"windows/Win32_Graphics_Direct3D_Dxc\", \"windows/Win32_Graphics_Direct3D_Fxc\", \"windows/Win32_Graphics_Direct3D\", \"windows/Win32_Graphics_Direct3D12\", \"windows/Win32_Graphics_DirectComposition\", \"windows/Win32_Graphics_Dxgi_Common\", \"windows/Win32_Graphics_Gdi\", \"windows/Win32_Security\", \"windows/Win32_System_Diagnostics_Debug\", \"windows/Win32_System_Kernel\", \"windows/Win32_System_Performance\", \"windows/Win32_System_Threading\", \"windows/Win32_UI_WindowsAndMessaging\"]\nfragile-send-sync-non-atomic-wasm = [\"wgpu-types/fragile-send-sync-non-atomic-wasm\"]\ngles = [\"dep:arrayvec\", \"dep:bytemuck\", \"dep:glow\", \"dep:glutin_wgl_sys\", \"dep:js-sys\", \"dep:khronos-egl\", \"dep:libloading\", \"dep:ndk-sys\", \"dep:objc2\", \"dep:parking_lot\", \"dep:profiling\", \"dep:wasm-bindgen\", \"dep:wayland-sys\", \"dep:web-sys\", \"dep:windows-result\", \"naga/glsl-out\", \"wgpu-types/web\", \"windows-result/std\", \"windows/Win32_Graphics_Gdi\", \"windows/Win32_Graphics_OpenGL\", \"windows/Win32_System_LibraryLoader\", \"windows/Win32_UI_WindowsAndMessaging\"]\ninternal_error_panic = []\nmetal = [\"naga/msl-out\", \"dep:arrayvec\", \"dep:block2\", \"dep:bytemuck\", \"dep:libloading\", \"dep:objc2\", \"dep:objc2-core-foundation\", \"dep:objc2-core-graphics\", \"dep:objc2-foundation\", \"dep:objc2-metal\", \"dep:objc2-quartz-core\", \"dep:parking_lot\", \"dep:profiling\", \"dep:smallvec\", \"dep:raw-window-metal\"]\nportable-atomic = [\"dep:portable-atomic\", \"dep:portable-atomic-util\"]\nrenderdoc = [\"dep:libloading\", \"dep:renderdoc-sys\"]\nstatic-dxc = [\"dep:mach-dxcompiler-rs\"]\nvalidation_canary = [\"dep:parking_lot\"]\nvulkan = [\"naga/spv-out\", \"dep:android_system_properties\", \"dep:arrayvec\", \"dep:ash\", \"dep:bytemuck\", \"dep:libc\", \"dep:libloading\", \"dep:ordered-float\", \"dep:parking_lot\", \"dep:profiling\", \"dep:raw-window-metal\", \"dep:smallvec\", \"dep:windows\", \"gpu-allocator/vulkan\", \"windows/Win32\", \"windows/Win32_Devices_Display\", \"windows/Win32_Foundation\", \"windows/Win32_Graphics_Dxgi\", \"windows/Win32_Graphics_Dxgi_Common\", \"windows/Win32_Graphics_Gdi\"]\n\n[lib]\nname = \"wgpu_hal\"\npath = \"src/lib.rs\"\n\n[[example]]\nname = \"halmark\"\npath = \"examples/halmark/main.rs\"\n\n[[example]]\nname = \"raw-gles\"\npath = \"examples/raw-gles.rs\"\nrequired-features = [\"gles\"]\n\n[[example]]\nname = \"ray-traced-triangle\"\npath = \"examples/ray-traced-triangle/main.rs\"\n\n[dependencies.arrayvec]\nversion = \"0.7.1\"\noptional = true\ndefault-features = false\n\n[dependencies.bitflags]\nversion = \"2.9\"\n\n[dependencies.bytemuck]\nversion = \"1.22\"\nfeatures = [\"extern_crate_alloc\", \"min_const_generics\", \"derive\"]\noptional = true\n\n[dependencies.cfg-if]\nversion = \"1\"\n\n[dependencies.glow]\nversion = \"0.17\"\noptional = true\n\n[dependencies.hashbrown]\nversion = \"0.17\"\nfeatures = [\"default-hasher\", \"inline-more\"]\ndefault-features = false\n\n[dependencies.log]\nversion = \"0.4.29\"\n\n[dependencies.naga]\nversion = \"30.0.0\"\n\n[dependencies.naga-types]\nversion = \"30.0.0\"\n\n[dependencies.ordered-float]\nversion = \">=3, <6.0\"\noptional = true\ndefault-features = false\n\n[dependencies.parking_lot]\nversion = \"0.12.3\"\noptional = true\n\n[dependencies.profiling]\nversion = \"1.0.1\"\noptional = true\ndefault-features = false\n\n[dependencies.raw-window-handle]\nversion = \"0.6.2\"\ndefault-features = false\n\n[dependencies.static_assertions]\nversion = \"1.1\"\n\n[dependencies.thiserror]\nversion = \"2.0.12\"\ndefault-features = false\n\n[dependencies.wgpu-naga-bridge]\nversion = \"30.0.0\"\n\n[dependencies.wgpu-types]\nversion = \"30.0.0\"\ndefault-features = false\n\n[dev-dependencies.env_logger]\nversion = \"0.11\"\ndefault-features = false\n\n[dev-dependencies.glam]\nversion = \"0.33.0\"\n\n[dev-dependencies.naga]\nversion = \"30.0.0\"\nfeatures = [\"wgsl-in\", \"termcolor\"]\n\n[dev-dependencies.winit]\nversion = \"0.30.8\"\nfeatures = [\"android-native-activity\"]\n\n[build-dependencies.cfg_aliases]\nversion = \"0.2.2\"\n\n[target.\"cfg(all(target_arch = \\\"wasm32\\\", not(target_os = \\\"emscripten\\\")))\".dependencies.js-sys]\nversion = \"0.3.104\"\noptional = true\ndefault-features = true\n\n[target.\"cfg(all(target_arch = \\\"wasm32\\\", not(target_os = \\\"emscripten\\\")))\".dependencies.wasm-bindgen]\nversion = \"0.2.127\"\noptional = true\ndefault-features = false\n\n[target.\"cfg(all(target_arch = \\\"wasm32\\\", not(target_os = \\\"emscripten\\\")))\".dependencies.web-sys]\nversion = \"0.3.104\"\nfeatures = [\"default\", \"Window\", \"HtmlCanvasElement\", \"WebGl2RenderingContext\", \"OffscreenCanvas\", \"VideoFrame\"]\noptional = true\ndefault-features = false\n\n[target.\"cfg(all(unix, not(target_vendor = \\\"apple\\\"), not(target_family = \\\"wasm\\\")))\".dependencies.drm]\nversion = \"0.15\"\noptional = true\n\n[target.\"cfg(all(windows, not(target_arch = \\\"aarch64\\\"), target_env = \\\"msvc\\\"))\".dependencies.mach-dxcompiler-rs]\nversion = \"0.1.4\"\noptional = true\ndefault-features = false\n\n[target.\"cfg(any(not(target_has_atomic = \\\"64\\\"), not(target_has_atomic = \\\"ptr\\\")))\".dependencies.portable-atomic]\nversion = \"1.10\"\noptional = true\n\n[target.\"cfg(not(any(target_arch = \\\"wasm32\\\", target_os = \\\"ios\\\", target_os = \\\"visionos\\\", target_env = \\\"ohos\\\")))\".dev-dependencies.glutin]\nversion = \"0.32\"\nfeatures = [\"egl\", \"wgl\", \"wayland\", \"x11\"]\ndefault-features = false\n\n[target.\"cfg(not(any(target_arch = \\\"wasm32\\\", target_os = \\\"ios\\\", target_os = \\\"visionos\\\", target_env = \\\"ohos\\\")))\".dev-dependencies.glutin-winit]\nversion = \"0.5\"\nfeatures = [\"egl\", \"wgl\", \"wayland\", \"x11\"]\ndefault-features = false\n\n[target.\"cfg(not(target_arch = \\\"wasm32\\\"))\".dependencies.ash]\nversion = \"0.38\"\noptional = true\n\n[target.\"cfg(not(target_arch = \\\"wasm32\\\"))\".dependencies.gpu-allocator]\nversion = \"0.28\"\nfeatures = [\"hashbrown\"]\noptional = true\ndefault-features = false\n\n[target.\"cfg(not(target_arch = \\\"wasm32\\\"))\".dependencies.khronos-egl]\nversion = \"6\"\nfeatures = [\"dynamic\"]\noptional = true\n\n[target.\"cfg(not(target_arch = \\\"wasm32\\\"))\".dependencies.libloading]\nversion = \"0.8\"\noptional = true\n\n[target.\"cfg(not(target_arch = \\\"wasm32\\\"))\".dependencies.renderdoc-sys]\nversion = \"1\"\noptional = true\n\n[target.\"cfg(not(target_arch = \\\"wasm32\\\"))\".dependencies.smallvec]\nversion = \"1.14\"\nfeatures = [\"union\"]\noptional = true\n\n[target.\"cfg(not(target_has_atomic = \\\"ptr\\\"))\".dependencies.portable-atomic-util]\nversion = \"0.2.4\"\nfeatures = [\"alloc\"]\noptional = true\n\n[target.\"cfg(target_os = \\\"android\\\")\".dependencies.android_system_properties]\nversion = \"0.1.1\"\noptional = true\n\n[target.\"cfg(target_os = \\\"android\\\")\".dependencies.ndk-sys]\nversion = \"0.6\"\noptional = true\n\n[target.\"cfg(target_os = \\\"emscripten\\\")\".dependencies.khronos-egl]\nversion = \"6\"\nfeatures = [\"static\", \"no-pkg-config\"]\noptional = true\n\n[target.\"cfg(target_os = \\\"emscripten\\\")\".dependencies.libloading]\nversion = \"0.8\"\noptional = true\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.block2]\nversion = \"0.6.2\"\noptional = true\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.bytemuck]\nversion = \"1.22\"\nfeatures = [\"extern_crate_alloc\", \"min_const_generics\"]\noptional = true\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.objc2]\nversion = \"0.6.3\"\noptional = true\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.objc2-core-foundation]\nversion = \"0.3.2\"\nfeatures = [\"std\", \"CFCGTypes\"]\noptional = true\ndefault-features = false\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.objc2-core-graphics]\nversion = \"0.3.2\"\nfeatures = [\"std\", \"CGColorSpace\"]\noptional = true\ndefault-features = false\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.objc2-foundation]\nversion = \"0.3.2\"\nfeatures = [\"std\", \"NSError\", \"NSProcessInfo\", \"NSRange\", \"NSString\"]\noptional = true\ndefault-features = false\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.objc2-metal]\nversion = \"0.3.2\"\nfeatures = [\"std\", \"block2\", \"MTLAllocation\", \"MTLBlitCommandEncoder\", \"MTLBlitPass\", \"MTLBuffer\", \"MTLCaptureManager\", \"MTLCaptureScope\", \"MTLCommandBuffer\", \"MTLCommandEncoder\", \"MTLCommandQueue\", \"MTLComputeCommandEncoder\", \"MTLComputePass\", \"MTLComputePipeline\", \"MTLCounters\", \"MTLDepthStencil\", \"MTLDevice\", \"MTLDrawable\", \"MTLEvent\", \"MTLLibrary\", \"MTLPipeline\", \"MTLPixelFormat\", \"MTLRenderCommandEncoder\", \"MTLRenderPass\", \"MTLRenderPipeline\", \"MTLResource\", \"MTLSampler\", \"MTLStageInputOutputDescriptor\", \"MTLTexture\", \"MTLTypes\", \"MTLVertexDescriptor\", \"MTLAccelerationStructure\", \"MTLAccelerationStructureTypes\", \"MTLAccelerationStructureCommandEncoder\", \"MTLResidencySet\"]\noptional = true\ndefault-features = false\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.objc2-quartz-core]\nversion = \"0.3.2\"\nfeatures = [\"std\", \"objc2-core-foundation\", \"objc2-core-graphics\", \"CALayer\", \"CAMetalLayer\", \"objc2-metal\"]\noptional = true\ndefault-features = false\n\n[target.\"cfg(target_vendor = \\\"apple\\\")\".dependencies.raw-window-metal]\nversion = \"1.0\"\noptional = true\n\n[target.\"cfg(unix)\".dependencies.libc]\nversion = \"0.2.183\"\noptional = true\ndefault-features = false\n\n[target.\"cfg(unix)\".dependencies.wayland-sys]\nversion = \"0.31.3\"\nfeatures = [\"client\", \"dlopen\", \"egl\"]\noptional = true\n\n[target.\"cfg(windows)\".dependencies.bit-set]\nversion = \"0.10\"\noptional = true\ndefault-features = false\n\n[target.\"cfg(windows)\".dependencies.glutin_wgl_sys]\nversion = \"0.6\"\noptional = true\n\n[target.\"cfg(windows)\".dependencies.once_cell]\nversion = \"1.21\"\noptional = true\ndefault-features = false\n\n[target.\"cfg(windows)\".dependencies.range-alloc]\nversion = \"0.1\"\noptional = true\n\n[target.\"cfg(windows)\".dependencies.windows]\nversion = \"0.62\"\noptional = true\ndefault-features = false\n\n[target.\"cfg(windows)\".dependencies.windows-core]\nversion = \"0.62\"\noptional = true\ndefault-features = false\n\n[target.\"cfg(windows)\".dependencies.windows-result]\nversion = \"0.4\"\noptional = true\ndefault-features = false\n\n[lints.rust]\nmissing_debug_implementations = \"warn\"\n\n[lints.rust.unexpected_cfgs]\nlevel = \"warn\"\npriority = 0\ncheck-cfg = [\"cfg(feature, values(\\\"cargo-clippy\\\"))\", \"cfg(web_sys_unstable_apis)\"]\n",
+        "dest": "cargo/vendor/wgpu-hal",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/wgpu-hal",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -7529,6 +7853,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/windows-registry/windows-registry-0.6.1.crate",
+        "sha256": "02752bf7fbdcce7f2a27a742f798510f3e5ad88dbe84871e5168e2120c3d5720",
+        "dest": "cargo/vendor/windows-registry-0.6.1"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"02752bf7fbdcce7f2a27a742f798510f3e5ad88dbe84871e5168e2120c3d5720\", \"files\": {}}",
+        "dest": "cargo/vendor/windows-registry-0.6.1",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/windows-result/windows-result-0.4.1.crate",
         "sha256": "7781fa89eaf60850ac3d2da7af8e5242a5ea78d1a11c49bf2910bb5a73853eb5",
         "dest": "cargo/vendor/windows-result-0.4.1"
@@ -7550,6 +7887,19 @@
         "type": "inline",
         "contents": "{\"package\": \"7837d08f69c77cf6b07689544538e017c1bfcf57e34b4c0ff58e6c2cd3b37091\", \"files\": {}}",
         "dest": "cargo/vendor/windows-strings-0.5.1",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/windows-sys/windows-sys-0.45.0.crate",
+        "sha256": "75283be5efb2831d37ea142365f009c02ec203cd29a3ebecbc093d52315b66d0",
+        "dest": "cargo/vendor/windows-sys-0.45.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"75283be5efb2831d37ea142365f009c02ec203cd29a3ebecbc093d52315b66d0\", \"files\": {}}",
+        "dest": "cargo/vendor/windows-sys-0.45.0",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -7594,6 +7944,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/windows-targets/windows-targets-0.42.2.crate",
+        "sha256": "8e5180c00cd44c9b1c88adb3693291f1cd93605ded80c250a75d472756b4d071",
+        "dest": "cargo/vendor/windows-targets-0.42.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"8e5180c00cd44c9b1c88adb3693291f1cd93605ded80c250a75d472756b4d071\", \"files\": {}}",
+        "dest": "cargo/vendor/windows-targets-0.42.2",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/windows-targets/windows-targets-0.52.6.crate",
         "sha256": "9b724f72796e036ab90c1021d4780d4d3d648aca59e491e6b98e725b84e99973",
         "dest": "cargo/vendor/windows-targets-0.52.6"
@@ -7620,6 +7983,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/windows_aarch64_gnullvm/windows_aarch64_gnullvm-0.42.2.crate",
+        "sha256": "597a5118570b68bc08d8d59125332c54f1ba9d9adeedeef5b99b02ba2b0698f8",
+        "dest": "cargo/vendor/windows_aarch64_gnullvm-0.42.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"597a5118570b68bc08d8d59125332c54f1ba9d9adeedeef5b99b02ba2b0698f8\", \"files\": {}}",
+        "dest": "cargo/vendor/windows_aarch64_gnullvm-0.42.2",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/windows_aarch64_gnullvm/windows_aarch64_gnullvm-0.52.6.crate",
         "sha256": "32a4622180e7a0ec044bb555404c800bc9fd9ec262ec147edd5989ccd0c02cd3",
         "dest": "cargo/vendor/windows_aarch64_gnullvm-0.52.6"
@@ -7633,6 +8009,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/windows_aarch64_msvc/windows_aarch64_msvc-0.42.2.crate",
+        "sha256": "e08e8864a60f06ef0d0ff4ba04124db8b0fb3be5776a5cd47641e942e58c4d43",
+        "dest": "cargo/vendor/windows_aarch64_msvc-0.42.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"e08e8864a60f06ef0d0ff4ba04124db8b0fb3be5776a5cd47641e942e58c4d43\", \"files\": {}}",
+        "dest": "cargo/vendor/windows_aarch64_msvc-0.42.2",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/windows_aarch64_msvc/windows_aarch64_msvc-0.52.6.crate",
         "sha256": "09ec2a7bb152e2252b53fa7803150007879548bc709c039df7627cabbd05d469",
         "dest": "cargo/vendor/windows_aarch64_msvc-0.52.6"
@@ -7641,6 +8030,19 @@
         "type": "inline",
         "contents": "{\"package\": \"09ec2a7bb152e2252b53fa7803150007879548bc709c039df7627cabbd05d469\", \"files\": {}}",
         "dest": "cargo/vendor/windows_aarch64_msvc-0.52.6",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/windows_i686_gnu/windows_i686_gnu-0.42.2.crate",
+        "sha256": "c61d927d8da41da96a81f029489353e68739737d3beca43145c8afec9a31a84f",
+        "dest": "cargo/vendor/windows_i686_gnu-0.42.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"c61d927d8da41da96a81f029489353e68739737d3beca43145c8afec9a31a84f\", \"files\": {}}",
+        "dest": "cargo/vendor/windows_i686_gnu-0.42.2",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -7672,6 +8074,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/windows_i686_msvc/windows_i686_msvc-0.42.2.crate",
+        "sha256": "44d840b6ec649f480a41c8d80f9c65108b92d89345dd94027bfe06ac444d1060",
+        "dest": "cargo/vendor/windows_i686_msvc-0.42.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"44d840b6ec649f480a41c8d80f9c65108b92d89345dd94027bfe06ac444d1060\", \"files\": {}}",
+        "dest": "cargo/vendor/windows_i686_msvc-0.42.2",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/windows_i686_msvc/windows_i686_msvc-0.52.6.crate",
         "sha256": "240948bc05c5e7c6dabba28bf89d89ffce3e303022809e73deaefe4f6ec56c66",
         "dest": "cargo/vendor/windows_i686_msvc-0.52.6"
@@ -7680,6 +8095,19 @@
         "type": "inline",
         "contents": "{\"package\": \"240948bc05c5e7c6dabba28bf89d89ffce3e303022809e73deaefe4f6ec56c66\", \"files\": {}}",
         "dest": "cargo/vendor/windows_i686_msvc-0.52.6",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/windows_x86_64_gnu/windows_x86_64_gnu-0.42.2.crate",
+        "sha256": "8de912b8b8feb55c064867cf047dda097f92d51efad5b491dfb98f6bbb70cb36",
+        "dest": "cargo/vendor/windows_x86_64_gnu-0.42.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"8de912b8b8feb55c064867cf047dda097f92d51efad5b491dfb98f6bbb70cb36\", \"files\": {}}",
+        "dest": "cargo/vendor/windows_x86_64_gnu-0.42.2",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -7698,6 +8126,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/windows_x86_64_gnullvm/windows_x86_64_gnullvm-0.42.2.crate",
+        "sha256": "26d41b46a36d453748aedef1486d5c7a85db22e56aff34643984ea85514e94a3",
+        "dest": "cargo/vendor/windows_x86_64_gnullvm-0.42.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"26d41b46a36d453748aedef1486d5c7a85db22e56aff34643984ea85514e94a3\", \"files\": {}}",
+        "dest": "cargo/vendor/windows_x86_64_gnullvm-0.42.2",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/windows_x86_64_gnullvm/windows_x86_64_gnullvm-0.52.6.crate",
         "sha256": "24d5b23dc417412679681396f2b49f3de8c1473deb516bd34410872eff51ed0d",
         "dest": "cargo/vendor/windows_x86_64_gnullvm-0.52.6"
@@ -7706,6 +8147,19 @@
         "type": "inline",
         "contents": "{\"package\": \"24d5b23dc417412679681396f2b49f3de8c1473deb516bd34410872eff51ed0d\", \"files\": {}}",
         "dest": "cargo/vendor/windows_x86_64_gnullvm-0.52.6",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/windows_x86_64_msvc/windows_x86_64_msvc-0.42.2.crate",
+        "sha256": "9aec5da331524158c6d1a4ac0ab1541149c0b9505fde06423b02f5ef0106b9f0",
+        "dest": "cargo/vendor/windows_x86_64_msvc-0.42.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"9aec5da331524158c6d1a4ac0ab1541149c0b9505fde06423b02f5ef0106b9f0\", \"files\": {}}",
+        "dest": "cargo/vendor/windows_x86_64_msvc-0.42.2",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -7722,16 +8176,21 @@
         "dest-filename": ".cargo-checksum.json"
     },
     {
-        "type": "archive",
-        "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/winit/winit-0.30.13.crate",
-        "sha256": "a6755fa58a9f8350bd1e472d4c3fcc25f824ec358933bba33306d0b63df5978d",
-        "dest": "cargo/vendor/winit-0.30.13"
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\vendor\\winit\" \"cargo/vendor/winit\""
+        ]
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"a6755fa58a9f8350bd1e472d4c3fcc25f824ec358933bba33306d0b63df5978d\", \"files\": {}}",
-        "dest": "cargo/vendor/winit-0.30.13",
+        "contents": "[package]\nedition = \"2021\"\nrust-version = \"1.70.0\"\nname = \"winit\"\nversion = \"0.30.13\"\nauthors = [\"The winit contributors\", \"Pierre Krieger <pierre.krieger1708@gmail.com>\"]\nbuild = \"build.rs\"\ninclude = [\"/build.rs\", \"/docs\", \"/examples\", \"/FEATURES.md\", \"/LICENSE\", \"/src\", \"!/src/platform_impl/web/script\", \"/src/platform_impl/web/script/**/*.min.js\", \"/tests\"]\nautolib = false\nautobins = false\nautoexamples = false\nautotests = false\nautobenches = false\ndescription = \"Cross-platform window creation library.\"\ndocumentation = \"https://docs.rs/winit\"\nreadme = \"README.md\"\nkeywords = [\"windowing\"]\ncategories = [\"gui\"]\nlicense = \"Apache-2.0\"\nrepository = \"https://github.com/rust-windowing/winit\"\n\n[package.metadata.docs.rs]\nfeatures = [\"rwh_04\", \"rwh_05\", \"rwh_06\", \"serde\", \"mint\", \"android-native-activity\"]\ntargets = [\"i686-pc-windows-msvc\", \"x86_64-pc-windows-msvc\", \"x86_64-apple-darwin\", \"i686-unknown-linux-gnu\", \"x86_64-unknown-linux-gnu\", \"x86_64-apple-ios\", \"aarch64-linux-android\", \"wasm32-unknown-unknown\"]\nrustdoc-args = [\"--cfg\", \"docsrs\"]\n\n[features]\nandroid-game-activity = [\"android-activity/game-activity\"]\nandroid-native-activity = [\"android-activity/native-activity\"]\ndefault = [\"rwh_06\", \"x11\", \"wayland\", \"wayland-dlopen\", \"wayland-csd-adwaita\"]\nmint = [\"dpi/mint\"]\nrwh_04 = [\"dep:rwh_04\", \"ndk/rwh_04\"]\nrwh_05 = [\"dep:rwh_05\", \"ndk/rwh_05\"]\nrwh_06 = [\"dep:rwh_06\", \"ndk/rwh_06\"]\nserde = [\"dep:serde\", \"cursor-icon/serde\", \"smol_str/serde\", \"dpi/serde\"]\nwayland = [\"wayland-client\", \"wayland-backend\", \"wayland-protocols\", \"wayland-protocols-plasma\", \"sctk\", \"ahash\", \"memmap2\"]\nwayland-csd-adwaita = [\"sctk-adwaita\", \"sctk-adwaita/ab_glyph\"]\nwayland-csd-adwaita-crossfont = [\"sctk-adwaita\", \"sctk-adwaita/crossfont\"]\nwayland-csd-adwaita-notitle = [\"sctk-adwaita\"]\nwayland-dlopen = [\"wayland-backend/dlopen\"]\nx11 = [\"x11-dl\", \"bytemuck\", \"percent-encoding\", \"xkbcommon-dl/x11\", \"x11rb\"]\n\n[lib]\nname = \"winit\"\npath = \"src/lib.rs\"\n\n[[example]]\nname = \"child_window\"\npath = \"examples/child_window.rs\"\n\n[[example]]\nname = \"control_flow\"\npath = \"examples/control_flow.rs\"\n\n[[example]]\nname = \"pump_events\"\npath = \"examples/pump_events.rs\"\n\n[[example]]\nname = \"run_on_demand\"\npath = \"examples/run_on_demand.rs\"\n\n[[example]]\nname = \"window\"\npath = \"examples/window.rs\"\ndoc-scrape-examples = true\n\n[[example]]\nname = \"x11_embed\"\npath = \"examples/x11_embed.rs\"\n\n[[test]]\nname = \"send_objects\"\npath = \"tests/send_objects.rs\"\n\n[[test]]\nname = \"serde_objects\"\npath = \"tests/serde_objects.rs\"\n\n[[test]]\nname = \"sync_object\"\npath = \"tests/sync_object.rs\"\n\n[dependencies.bitflags]\nversion = \"2\"\n\n[dependencies.cursor-icon]\nversion = \"1.1.0\"\n\n[dependencies.dpi]\nversion = \"0.1.1\"\n\n[dependencies.rwh_04]\nversion = \"0.4\"\noptional = true\npackage = \"raw-window-handle\"\n\n[dependencies.rwh_05]\nversion = \"0.5.2\"\nfeatures = [\"std\"]\noptional = true\npackage = \"raw-window-handle\"\n\n[dependencies.rwh_06]\nversion = \"0.6\"\nfeatures = [\"std\"]\noptional = true\npackage = \"raw-window-handle\"\n\n[dependencies.serde]\nversion = \"1\"\nfeatures = [\"serde_derive\"]\noptional = true\n\n[dependencies.smol_str]\nversion = \"0.2.0\"\n\n[dependencies.tracing]\nversion = \"0.1.40\"\ndefault-features = false\n\n[dev-dependencies.image]\nversion = \"0.25.0\"\nfeatures = [\"png\"]\ndefault-features = false\n\n[dev-dependencies.tracing]\nversion = \"0.1.40\"\nfeatures = [\"log\"]\ndefault-features = false\n\n[dev-dependencies.tracing-subscriber]\nversion = \"0.3.18\"\nfeatures = [\"env-filter\"]\n\n[build-dependencies.cfg_aliases]\nversion = \"0.2.1\"\n\n[target.\"cfg(all(target_family = \\\"wasm\\\", target_feature = \\\"atomics\\\"))\".dependencies.atomic-waker]\nversion = \"1\"\n\n[target.\"cfg(all(target_family = \\\"wasm\\\", target_feature = \\\"atomics\\\"))\".dependencies.concurrent-queue]\nversion = \"2\"\ndefault-features = false\n\n[target.\"cfg(all(unix, not(any(target_os = \\\"redox\\\", target_family = \\\"wasm\\\", target_os = \\\"android\\\", target_os = \\\"ios\\\", target_os = \\\"macos\\\"))))\".dependencies.ahash]\nversion = \"0.8.7\"\nfeatures = [\"no-rng\"]\noptional = true\n\n[target.\"cfg(all(unix, not(any(target_os = \\\"redox\\\", target_family = \\\"wasm\\\", target_os = \\\"android\\\", target_os = \\\"ios\\\", target_os = \\\"macos\\\"))))\".dependencies.bytemuck]\nversion = \"1.13.1\"\noptional = true\ndefault-features = false\n\n[target.\"cfg(all(unix, not(any(target_os = \\\"redox\\\", target_family = \\\"wasm\\\", target_os = \\\"android\\\", target_os = \\\"ios\\\", target_os = \\\"macos\\\"))))\".dependencies.calloop]\nversion = \"0.13.0\"\n\n[target.\"cfg(all(unix, not(any(target_os = \\\"redox\\\", target_family = \\\"wasm\\\", target_os = \\\"android\\\", target_os = \\\"ios\\\", target_os = \\\"macos\\\"))))\".dependencies.libc]\nversion = \"0.2.64\"\n\n[target.\"cfg(all(unix, not(any(target_os = \\\"redox\\\", target_family = \\\"wasm\\\", target_os = \\\"android\\\", target_os = \\\"ios\\\", target_os = \\\"macos\\\"))))\".dependencies.memmap2]\nversion = \"0.9.0\"\noptional = true\n\n[target.\"cfg(all(unix, not(any(target_os = \\\"redox\\\", target_family = \\\"wasm\\\", target_os = \\\"android\\\", target_os = \\\"ios\\\", target_os = \\\"macos\\\"))))\".dependencies.percent-encoding]\nversion = \"2.0\"\noptional = true\n\n[target.\"cfg(all(unix, not(any(target_os = \\\"redox\\\", target_family = \\\"wasm\\\", target_os = \\\"android\\\", target_os = \\\"ios\\\", target_os = \\\"macos\\\"))))\".dependencies.rustix]\nversion = \"0.38.4\"\nfeatures = [\"std\", \"system\", \"thread\", \"process\"]\ndefault-features = false\n\n[target.\"cfg(all(unix, not(any(target_os = \\\"redox\\\", target_family = \\\"wasm\\\", target_os = \\\"android\\\", target_os = \\\"ios\\\", target_os = \\\"macos\\\"))))\".dependencies.sctk]\nversion = \"0.19.2\"\nfeatures = [\"calloop\"]\noptional = true\ndefault-features = false\npackage = \"smithay-client-toolkit\"\n\n[target.\"cfg(all(unix, not(any(target_os = \\\"redox\\\", target_family = \\\"wasm\\\", target_os = \\\"android\\\", target_os = \\\"ios\\\", target_os = \\\"macos\\\"))))\".dependencies.sctk-adwaita]\nversion = \"0.10.1\"\noptional = true\ndefault-features = false\n\n[target.\"cfg(all(unix, not(any(target_os = \\\"redox\\\", target_family = \\\"wasm\\\", target_os = \\\"android\\\", target_os = \\\"ios\\\", target_os = \\\"macos\\\"))))\".dependencies.wayland-backend]\nversion = \"0.3.10\"\nfeatures = [\"client_system\"]\noptional = true\ndefault-features = false\n\n[target.\"cfg(all(unix, not(any(target_os = \\\"redox\\\", target_family = \\\"wasm\\\", target_os = \\\"android\\\", target_os = \\\"ios\\\", target_os = \\\"macos\\\"))))\".dependencies.wayland-client]\nversion = \"0.31.10\"\noptional = true\n\n[target.\"cfg(all(unix, not(any(target_os = \\\"redox\\\", target_family = \\\"wasm\\\", target_os = \\\"android\\\", target_os = \\\"ios\\\", target_os = \\\"macos\\\"))))\".dependencies.wayland-protocols]\nversion = \"0.32.8\"\nfeatures = [\"staging\"]\noptional = true\n\n[target.\"cfg(all(unix, not(any(target_os = \\\"redox\\\", target_family = \\\"wasm\\\", target_os = \\\"android\\\", target_os = \\\"ios\\\", target_os = \\\"macos\\\"))))\".dependencies.wayland-protocols-plasma]\nversion = \"0.3.8\"\nfeatures = [\"client\"]\noptional = true\n\n[target.\"cfg(all(unix, not(any(target_os = \\\"redox\\\", target_family = \\\"wasm\\\", target_os = \\\"android\\\", target_os = \\\"ios\\\", target_os = \\\"macos\\\"))))\".dependencies.x11-dl]\nversion = \"2.19.1\"\noptional = true\n\n[target.\"cfg(all(unix, not(any(target_os = \\\"redox\\\", target_family = \\\"wasm\\\", target_os = \\\"android\\\", target_os = \\\"ios\\\", target_os = \\\"macos\\\"))))\".dependencies.x11rb]\nversion = \"0.13.0\"\nfeatures = [\"allow-unsafe-code\", \"dl-libxcb\", \"randr\", \"resource_manager\", \"sync\", \"xinput\", \"xkb\"]\noptional = true\ndefault-features = false\n\n[target.\"cfg(all(unix, not(any(target_os = \\\"redox\\\", target_family = \\\"wasm\\\", target_os = \\\"android\\\", target_os = \\\"ios\\\", target_os = \\\"macos\\\"))))\".dependencies.xkbcommon-dl]\nversion = \"0.4.2\"\n\n[target.\"cfg(any(target_os = \\\"ios\\\", target_os = \\\"macos\\\"))\".dependencies.block2]\nversion = \"0.5.1\"\n\n[target.\"cfg(any(target_os = \\\"ios\\\", target_os = \\\"macos\\\"))\".dependencies.core-foundation]\nversion = \"0.9.3\"\n\n[target.\"cfg(any(target_os = \\\"ios\\\", target_os = \\\"macos\\\"))\".dependencies.objc2]\nversion = \"0.5.2\"\nfeatures = [\"relax-sign-encoding\"]\n\n[target.\"cfg(not(any(target_os = \\\"android\\\", target_os = \\\"ios\\\")))\".dev-dependencies.softbuffer]\nversion = \"0.4.0\"\nfeatures = [\"x11\", \"x11-dlopen\", \"wayland\", \"wayland-dlopen\"]\ndefault-features = false\n\n[target.\"cfg(target_family = \\\"wasm\\\")\".dependencies.js-sys]\nversion = \"0.3.70\"\n\n[target.\"cfg(target_family = \\\"wasm\\\")\".dependencies.pin-project]\nversion = \"1\"\n\n[target.\"cfg(target_family = \\\"wasm\\\")\".dependencies.wasm-bindgen]\nversion = \"0.2.93\"\n\n[target.\"cfg(target_family = \\\"wasm\\\")\".dependencies.wasm-bindgen-futures]\nversion = \"0.4.43\"\n\n[target.\"cfg(target_family = \\\"wasm\\\")\".dependencies.web-time]\nversion = \"1\"\n\n[target.\"cfg(target_family = \\\"wasm\\\")\".dependencies.web_sys]\nversion = \"0.3.70\"\nfeatures = [\"AbortController\", \"AbortSignal\", \"Blob\", \"BlobPropertyBag\", \"console\", \"CssStyleDeclaration\", \"Document\", \"DomException\", \"DomRect\", \"DomRectReadOnly\", \"Element\", \"Event\", \"EventTarget\", \"FocusEvent\", \"HtmlCanvasElement\", \"HtmlElement\", \"HtmlImageElement\", \"ImageBitmap\", \"ImageBitmapOptions\", \"ImageBitmapRenderingContext\", \"ImageData\", \"IntersectionObserver\", \"IntersectionObserverEntry\", \"KeyboardEvent\", \"MediaQueryList\", \"MessageChannel\", \"MessagePort\", \"Navigator\", \"Node\", \"OrientationLockType\", \"OrientationType\", \"PageTransitionEvent\", \"Permissions\", \"PermissionState\", \"PermissionStatus\", \"PointerEvent\", \"PremultiplyAlpha\", \"ResizeObserver\", \"ResizeObserverBoxOptions\", \"ResizeObserverEntry\", \"ResizeObserverOptions\", \"ResizeObserverSize\", \"Screen\", \"ScreenOrientation\", \"Url\", \"VisibilityState\", \"WheelEvent\", \"Window\", \"Worker\"]\npackage = \"web-sys\"\n\n[target.\"cfg(target_family = \\\"wasm\\\")\".dev-dependencies.console_error_panic_hook]\nversion = \"0.1\"\n\n[target.\"cfg(target_family = \\\"wasm\\\")\".dev-dependencies.tracing-web]\nversion = \"0.1\"\n\n[target.\"cfg(target_os = \\\"android\\\")\".dependencies.android-activity]\nversion = \"0.6.0\"\n\n[target.\"cfg(target_os = \\\"android\\\")\".dependencies.ndk]\nversion = \"0.9.0\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"ios\\\")\".dependencies.objc2-foundation]\nversion = \"0.2.2\"\nfeatures = [\"block2\", \"dispatch\", \"NSArray\", \"NSEnumerator\", \"NSGeometry\", \"NSObjCRuntime\", \"NSOperation\", \"NSString\", \"NSProcessInfo\", \"NSThread\", \"NSSet\"]\n\n[target.\"cfg(target_os = \\\"ios\\\")\".dependencies.objc2-ui-kit]\nversion = \"0.2.2\"\nfeatures = [\"UIApplication\", \"UIDevice\", \"UIEvent\", \"UIGeometry\", \"UIGestureRecognizer\", \"UITextInput\", \"UITextInputTraits\", \"UIOrientation\", \"UIPanGestureRecognizer\", \"UIPinchGestureRecognizer\", \"UIResponder\", \"UIRotationGestureRecognizer\", \"UIScreen\", \"UIScreenMode\", \"UITapGestureRecognizer\", \"UITouch\", \"UITraitCollection\", \"UIView\", \"UIViewController\", \"UIWindow\"]\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies.core-graphics]\nversion = \"0.23.1\"\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies.objc2-app-kit]\nversion = \"0.2.2\"\nfeatures = [\"NSAppearance\", \"NSApplication\", \"NSBitmapImageRep\", \"NSButton\", \"NSColor\", \"NSControl\", \"NSCursor\", \"NSDragging\", \"NSEvent\", \"NSGraphics\", \"NSGraphicsContext\", \"NSImage\", \"NSImageRep\", \"NSMenu\", \"NSMenuItem\", \"NSOpenGLView\", \"NSPasteboard\", \"NSResponder\", \"NSRunningApplication\", \"NSScreen\", \"NSTextInputClient\", \"NSTextInputContext\", \"NSView\", \"NSWindow\", \"NSWindowScripting\", \"NSWindowTabGroup\"]\n\n[target.\"cfg(target_os = \\\"macos\\\")\".dependencies.objc2-foundation]\nversion = \"0.2.2\"\nfeatures = [\"block2\", \"dispatch\", \"NSArray\", \"NSAttributedString\", \"NSData\", \"NSDictionary\", \"NSDistributedNotificationCenter\", \"NSEnumerator\", \"NSKeyValueObserving\", \"NSNotification\", \"NSObjCRuntime\", \"NSPathUtilities\", \"NSProcessInfo\", \"NSRunLoop\", \"NSString\", \"NSThread\", \"NSValue\"]\n\n[target.\"cfg(target_os = \\\"redox\\\")\".dependencies.orbclient]\nversion = \"0.3.47\"\ndefault-features = false\n\n[target.\"cfg(target_os = \\\"redox\\\")\".dependencies.redox_syscall]\nversion = \"0.4.1\"\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies.unicode-segmentation]\nversion = \"1.7.1\"\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies.windows-sys]\nversion = \"0.52.0\"\nfeatures = [\"Win32_Devices_HumanInterfaceDevice\", \"Win32_Foundation\", \"Win32_Globalization\", \"Win32_Graphics_Dwm\", \"Win32_Graphics_Gdi\", \"Win32_Media\", \"Win32_System_Com_StructuredStorage\", \"Win32_System_Com\", \"Win32_System_LibraryLoader\", \"Win32_System_Ole\", \"Win32_Security\", \"Win32_System_SystemInformation\", \"Win32_System_SystemServices\", \"Win32_System_Threading\", \"Win32_System_WindowsProgramming\", \"Win32_UI_Accessibility\", \"Win32_UI_Controls\", \"Win32_UI_HiDpi\", \"Win32_UI_Input_Ime\", \"Win32_UI_Input_KeyboardAndMouse\", \"Win32_UI_Input_Pointer\", \"Win32_UI_Input_Touch\", \"Win32_UI_Shell\", \"Win32_UI_TextServices\", \"Win32_UI_WindowsAndMessaging\"]\n",
+        "dest": "cargo/vendor/winit",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/winit",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -8075,6 +8534,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/zeno/zeno-0.3.3.crate",
+        "sha256": "6df3dc4292935e51816d896edcd52aa30bc297907c26167fec31e2b0c6a32524",
+        "dest": "cargo/vendor/zeno-0.3.3"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"6df3dc4292935e51816d896edcd52aa30bc297907c26167fec31e2b0c6a32524\", \"files\": {}}",
+        "dest": "cargo/vendor/zeno-0.3.3",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/zerocopy/zerocopy-0.8.63.crate",
         "sha256": "e5fe1f8f1b06191a00962174c61aa5005e0bb391a6d80d07e24d115c01a92ed8",
         "dest": "cargo/vendor/zerocopy-0.8.63"
@@ -8269,7 +8741,7 @@
     },
     {
         "type": "inline",
-        "contents": "[source.vendored-sources]\ndirectory = \"cargo/vendor\"\n\n[source.crates-io]\nreplace-with = \"vendored-sources\"\n",
+        "contents": "[source.vendored-sources]\ndirectory = \"cargo/vendor\"\n\n[source.crates-io]\nreplace-with = \"vendored-sources\"\n\n[source.\"https://github.com/anomalyco/rune\"]\ngit = \"https://github.com/anomalyco/rune\"\nreplace-with = \"vendored-sources\"\nrev = \"2187e016578420bcee6db41774311ba6d845c461\"\n",
         "dest": "cargo",
         "dest-filename": "config"
     }

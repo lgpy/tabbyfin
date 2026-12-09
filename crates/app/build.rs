@@ -1,7 +1,5 @@
 //! Embeds the app icon in Windows builds, as icon resource 1: Explorer uses it for
-//! `tabbyfin.exe`, and the installer's shortcuts use the .ico file. The window's own icon comes
-//! from `window::viewport` (`packaging/tabbyfin.png`); eframe doesn't read Windows icon
-//! resources.
+//! `tabbyfin.exe`, and the installer's shortcuts use the .ico file.
 
 fn main() {
     // The UI tests compile a mockup file in under the `mockup` feature, named by

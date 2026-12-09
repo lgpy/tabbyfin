@@ -35,8 +35,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
-        # eframe/winit build with the runner's C toolchain and pkg-config: the X11, Wayland and
-        # xkbcommon libraries are loaded at runtime (the .deb depends on them), as are libmpv
+        # Rune builds with the runner's C toolchain and pkg-config: its winit fork loads the X11, Wayland
+        # and xkbcommon libraries at runtime (the .deb depends on them), as are libmpv
         # and Vulkan, so no -dev packages are needed.
         run: |
           sudo apt-get update
