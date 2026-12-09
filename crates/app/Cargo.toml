@@ -19,6 +19,7 @@ player.workspace = true
 cast.workspace = true
 # The UI (pinned in the workspace root, with Rune's fork patches).
 rune.workspace = true
+rune-kit.workspace = true
 # The mascot loader's concave outlines, tessellated into canvas paths (`widgets/mascot.rs`).
 lyon_tessellation.workspace = true
 

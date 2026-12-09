@@ -4,6 +4,7 @@
 //! caller's: every button here returns an El to chain .on_press onto.
 
 use rune::{Color, El, Tx, el, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::theme::{Tokens, text as text_style};
 use crate::widgets::surface;
@@ -68,41 +69,64 @@ fn ready(button: El, state: State, focus: Focus) -> El {
     }
 }
 
+/// A kit button at the cozy metrics, `width` applied after the build and the focus rules
+/// of [`ready`] laid over the kit's own. Handlers are the caller's, chained on after.
+fn kit_button(
+    label: &str,
+    variant: ButtonVariant,
+    width: Option<f32>,
+    state: State,
+    focus: Focus,
+    tokens: &Tokens,
+    scale: f32,
+) -> El {
+    let k = crate::widgets::kit::kit(tokens, scale);
+    let mut b = Button::new(label).variant(variant).control_size(ControlSize::ExtraLarge);
+    if state == State::Disabled {
+        b = b.disabled(true);
+    }
+    let mut el = b.build(&k);
+    if let Some(width) = width {
+        el = el.w(width);
+    }
+    ready(el, state, focus)
+}
+
 /// The cozy look's main action: a brand button `width` wide (or hug-width inside padding when
 /// None), its label centred.
 pub fn brand(label: &str, width: Option<f32>, state: State, focus: Focus, tokens: &Tokens, scale: f32) -> El {
-    ready(
-        cozy(
-            label,
-            width,
-            tokens.brand,
-            tokens.brand_foreground,
-            tokens,
-            scale,
+    if state == State::Loading {
+        // Loading keeps the label where it was, with its spinner: the cozy drawing, not
+        // the kit's Loading variant (a different, quieter look).
+        return ready(
+            cozy(label, width, tokens.brand, tokens.brand_foreground, tokens, scale, state),
             state,
-        ),
-        state,
-        focus,
-    )
-    .hover(tokens.brand_hover)
+            focus,
+        )
+        .hover(tokens.brand_hover);
+    }
+    kit_button(label, ButtonVariant::Submit, width, state, focus, tokens, scale)
 }
 
 /// brand for a main action that deletes something, in the danger-action colours.
 pub fn danger(label: &str, width: Option<f32>, state: State, focus: Focus, tokens: &Tokens, scale: f32) -> El {
-    ready(
-        cozy(
-            label,
-            width,
-            tokens.danger_action,
-            tokens.danger_action_foreground,
-            tokens,
-            scale,
+    if state == State::Loading {
+        return ready(
+            cozy(
+                label,
+                width,
+                tokens.danger_action,
+                tokens.danger_action_foreground,
+                tokens,
+                scale,
+                state,
+            ),
             state,
-        ),
-        state,
-        focus,
-    )
-    .hover(tokens.danger_action_hover)
+            focus,
+        )
+        .hover(tokens.danger_action_hover);
+    }
+    kit_button(label, ButtonVariant::Danger, width, state, focus, tokens, scale)
 }
 
 /// A cozy action that isn't the main one: outlined, on the surface, the same size as brand.
@@ -126,30 +150,31 @@ fn quiet_in(
     scale: f32,
 ) -> El {
     let ink = label_color.unwrap_or(tokens.ink);
-    let mut button = el()
-        .key("button")
-        .h(COZY_HEIGHT)
-        .radius(tokens.radius_control)
-        .fill(tokens.inset)
-        .border(1.0, tokens.surface_border)
-        .center()
-        .role("button")
-        .label(label.to_owned());
-    if let Some(width) = width {
-        button = button.w(width);
-    } else {
-        button = button.px(20.0);
-    }
-    let mut inner = row().key("button-row").center().gap(GAP);
-    inner = inner.child(text(label.to_owned()).font(text_style::style("base", scale)).color(ink));
     if state == State::Loading {
-        inner = inner.child(surface::spinner(18.0, ink));
+        // As brand's Loading: the cozy drawing with its spinner.
+        return ready(
+            cozy(label, width, tokens.inset, ink, tokens, scale, state).border(1.0, tokens.surface_border),
+            state,
+            focus,
+        )
+        .hover(tokens.inset_hover);
     }
-    button = ready(button.child(inner), state, focus).hover(tokens.inset_hover);
-    if state != State::Ready {
-        button = button.opacity(0.55);
+    let k = crate::widgets::kit::kit(tokens, scale);
+    let mut b = Button::new(label)
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::ExtraLarge);
+    if label_color.is_some() {
+        let owned = label.to_owned();
+        b = b.label_with(move |font, _ink| text(owned.clone()).font(font).color(ink));
     }
-    button
+    if state == State::Disabled {
+        b = b.disabled(true);
+    }
+    let mut el = b.build(&k);
+    if let Some(width) = width {
+        el = el.w(width);
+    }
+    ready(el, state, focus)
 }
 
 /// A link-like button in the muted ink, for an aside under a panel ("Use another server").

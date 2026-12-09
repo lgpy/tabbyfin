@@ -19,6 +19,7 @@ cast = { path = "crates/cast" }
 # pins below still match). The nine `[patch.crates-io]` forks at the foot of this file are
 # part of the bargain: they must share this git URL and rev, and they apply workspace-wide.
 rune = { git = "https://github.com/anomalyco/rune", rev = "2187e016578420bcee6db41774311ba6d845c461" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "2187e016578420bcee6db41774311ba6d845c461" }
 # The mascot loader: Rune's canvas fills convex paths only and the jellycat's outlines are
 # concave, so they're tessellated into paths (`crates/app/src/widgets/mascot.rs`).
 lyon_tessellation = "1"

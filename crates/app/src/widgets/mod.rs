@@ -15,6 +15,7 @@ pub mod field;
 pub mod focus;
 pub mod hero;
 pub mod image;
+pub mod kit;
 pub mod label;
 pub mod list_row;
 pub mod mascot;
