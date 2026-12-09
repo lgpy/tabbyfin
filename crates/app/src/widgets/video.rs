@@ -2,9 +2,10 @@
 //!
 //! The widget owns a Rune NativeSurface: on Windows the player's shared D3D11 textures are
 //! pushed into it by name and copied once inside Rune on first draw (the producer renders
-//! BGRA8, the format Rune imports); software frames (the fallback everywhere, and still the
-//! only path on Linux and macOS until those producers gain dmabuf/IOSurface export) go
-//! through a Pixels buffer. On Android the player draws into its own surface under the
+//! BGRA8, the format Rune imports); on Linux the player's linear ARGB8888 dmabufs are pushed
+//! as-is and likewise copied once inside Rune on first draw; software frames (the fallback
+//! everywhere, and still the only path on macOS until its producer gains IOSurface export)
+//! go through a Pixels buffer. On Android the player draws into its own surface under the
 //! window and this widget only places it.
 //!
 //! import() is what the app tells the player it can draw when it starts it, so the player
@@ -155,13 +156,55 @@ impl Video {
         }
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    fn show_shared(&mut self, frame: &SharedFrame) -> bool {
+        if self.import_failed {
+            return false;
+        }
+        self.frame_seq = self.frame_seq.wrapping_add(1);
+        // Rune takes ownership of its own dup of the frame's dmabuf fd (the frame keeps the
+        // buffer alive until Rune has copied it, and on_read hears when that is done).
+        let dmabuf = (|| -> Result<rune::native_surface::linux::Dmabuf, String> {
+            use rune::native_surface::linux::{DRM_FORMAT_ARGB8888, Dmabuf, DmabufBuffer, DmabufPlane};
+            let fd = frame.fd.try_clone().map_err(|err| format!("dup dmabuf fd: {err}"))?;
+            let plane = DmabufPlane {
+                fd,
+                offset: 0,
+                stride: frame.stride,
+                modifier: frame.modifier,
+            };
+            let buffer = DmabufBuffer::new(plane, [frame.width, frame.height], DRM_FORMAT_ARGB8888)?;
+            Ok(Dmabuf::new(std::sync::Arc::new(buffer)).on_read(|read| {
+                if let Err(err) = read {
+                    tracing::warn!("video dmabuf was not read by the GPU: {err}");
+                }
+            }))
+        })();
+        let pushed = dmabuf.and_then(|frame| self.surface.push_dmabuf(frame, self.frame_seq));
+        match pushed {
+            Ok(()) => {
+                self.mode = Mode::Shared;
+                self.failed = 0;
+                true
+            }
+            Err(err) => {
+                self.failed += 1;
+                if self.failed >= MAX_FAILED {
+                    self.import_failed = true;
+                    tracing::warn!("video import failed, falling back to pixels: {err}");
+                }
+                false
+            }
+        }
+    }
+
+    #[cfg(not(any(windows, target_os = "linux")))]
     fn show_shared(&mut self, _frame: &SharedFrame) -> bool {
-        // No shared path is promised off Windows yet (Linux dmabuf and macOS IOSurface
-        // producers are future work in the player crate).
+        // No shared path is promised here yet (the macOS IOSurface producer is future work
+        // in the player crate).
         if !self.import_failed {
             self.import_failed = true;
-            tracing::warn!("unexpected shared frame off Windows; falling back to pixels");
+            tracing::warn!("unexpected shared frame; falling back to pixels");
         }
         false
     }
@@ -213,10 +256,12 @@ impl Video {
 }
 
 /// What the player should send for this window: D3D11 textures on Windows (the adapter Rune
-/// picked, unless it is a CPU adapter), and pixels elsewhere for now — Linux's dmabuf producer
-/// and macOS's IOSurface one are future work in the player crate, and the software path covers
-/// both meanwhile. The player still decides whether its GPU path is worth it: it renders
-/// pixels where its OpenGL is a software rasterizer (llvmpipe), unless `TABBYFIN_VIDEO=gpu`.
+/// picked, unless it is a CPU adapter), linear dmabufs on Linux (the render node of the GPU
+/// Rune draws windows on, once it has made a window), and pixels elsewhere for now (macOS's
+/// IOSurface producer is future work in the player crate, and the software path covers it
+/// meanwhile). The player still decides whether its GPU path is worth it: it renders pixels
+/// where its OpenGL is a software rasterizer (llvmpipe), unless `TABBYFIN_VIDEO=gpu`, and
+/// likewise where dmabuf export or import is unavailable.
 pub fn import() -> VideoImport {
     let import = import_inner();
     tracing::info!(?import, "video: what the player is asked for");
@@ -232,7 +277,14 @@ fn import_inner() -> VideoImport {
     })
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn import_inner() -> VideoImport {
+    rune::native_surface::linux::import_target()
+        .and_then(|target| target.render_node)
+        .map_or(VideoImport::Pixels, |render_node| VideoImport::Dmabuf { render_node })
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn import_inner() -> VideoImport {
     VideoImport::Pixels
 }

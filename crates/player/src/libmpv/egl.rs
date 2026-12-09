@@ -1,17 +1,39 @@
 //! GPU video output on Linux: mpv renders through OpenGL (libmpv's only GPU render API) into
-//! Vulkan images whose memory is exported as opaque fds (`VK_KHR_external_memory_fd`) and
-//! imported into GL (`GL_EXT_memory_object_fd`). The app's wgpu (Vulkan) device imports the same
-//! memory and draws it (`widgets/video.rs` in the app), so frames never pass through the CPU.
+//! linear Vulkan images exported as dmabufs (`VK_EXT_external_memory_dma_buf`), imported back
+//! into GL as EGLImages (`EGL_EXT_image_dma_buf_import`) for mpv to draw into. The app's wgpu
+//! (Vulkan) device imports the same dmabuf in Rune's NativeSurface and copies it once, on its
+//! own device, the first time it draws the frame, so frames never pass through the CPU.
 //!
-//! Memory can only be shared within one GPU, so everything here is on the app's: the exporting
-//! Vulkan device is the one with the app's device UUID ([`VideoImport::VulkanMemory`]), and the
-//! OpenGL context is made on the EGL device whose GL reports that UUID.
+//! Memory can only be shared within one GPU, so everything here is on the app's: the
+//! exporting Vulkan device is the one at the app's render node ([`VideoImport::Dmabuf`], from
+//! Rune's `import_target`), and the OpenGL context is made on the EGL device whose GL reports
+//! that device's UUID. Rune does not expose its wgpu adapter or the adapter's UUID, so the
+//! negotiation carries the render node instead, and this exporter resolves it twice: to a
+//! Vulkan device by `VK_EXT_physical_device_drm` (whose UUID it then uses for the OpenGL
+//! matching above), never by parsing EGL device strings, which name the primary node.
 //! See `docs/in-app-video.md` (phase 3) and `examples/vk_interop_probe.rs`.
 //!
-//! [`VideoImport::VulkanMemory`]: super::VideoImport::VulkanMemory
+//! Format and layout are fixed by Rune's importer: `DRM_FORMAT_ARGB8888` (memory bytes
+//! B, G, R, A per pixel) with modifier `DRM_FORMAT_MOD_LINEAR` (0), in a
+//! `VK_FORMAT_B8G8R8A8_UNORM` image created with a modifier list holding only that modifier,
+//! so the driver has no other choice; the chosen modifier is still read back
+//! (`vkGetImageDrmFormatModifierPropertiesEXT`) and anything else fails setup, for the
+//! software fallback. The row pitch comes from `vkGetImageSubresourceLayout` and travels in
+//! each frame as the dmabuf stride.
+//!
+//! Sync: like the opaque-fd path this replaces, there are no fences. `render` finishes GL
+//! (`glFinish`) before a frame is published, so the UI (and Rune's copy, which brackets its
+//! read with its own acquire/release barriers) never reads a frame GL is still writing; the
+//! dmabuf's implicit sync covers the cross-device hand-off. Reuse is still governed by the
+//! ring of three in `opengl.rs`: a slot is written again only two frames after it was sent,
+//! by which time Rune has long finished its copy (its `on_read` callback is how the app
+//! would hear otherwise; today it only logs). The dmabuf fd is duplicated per frame, so a
+//! frame keeps its memory alive in the UI even after the ring has moved on.
+//!
+//! [`VideoImport::Dmabuf`]: super::VideoImport::Dmabuf
 
 use std::ffi::{CStr, c_char, c_void};
-use std::os::fd::{FromRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::ptr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -27,39 +49,50 @@ use super::opengl::{
 use super::video::SharedFrame;
 use crate::{Error, Result};
 
-const GL_RGBA8: u32 = 0x8058;
-const GL_EXTENSIONS: u32 = 0x1F03;
-const GL_NUM_EXTENSIONS: u32 = 0x821D;
-const GL_HANDLE_TYPE_OPAQUE_FD_EXT: u32 = 0x9586;
-const GL_DEDICATED_MEMORY_OBJECT_EXT: u32 = 0x9581;
-const GL_TEXTURE_TILING_EXT: u32 = 0x9580;
-const GL_LINEAR_TILING_EXT: i32 = 0x9585;
 const GL_DEVICE_UUID_EXT: u32 = 0x9597;
 const EGL_PLATFORM_DEVICE_EXT: u32 = 0x313F;
 
-/// The shared image layout; the app's importer (`widgets/video.rs`) must match it.
-const FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
+// EGL_EXT_image_dma_buf_import (+ _modifiers), not in khronos-egl's constants.
+const EGL_LINUX_DMA_BUF_EXT: egl::Enum = 0x3270;
+const EGL_LINUX_DRM_FOURCC_EXT: egl::Attrib = 0x3271;
+const EGL_DMA_BUF_PLANE0_FD_EXT: egl::Attrib = 0x3272;
+const EGL_DMA_BUF_PLANE0_OFFSET_EXT: egl::Attrib = 0x3273;
+const EGL_DMA_BUF_PLANE0_PITCH_EXT: egl::Attrib = 0x3274;
+const EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT: egl::Attrib = 0x3443;
+const EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT: egl::Attrib = 0x3444;
+
+/// The shared image layout; the app's importer (`widgets/video.rs`) must match it: memory
+/// bytes B, G, R, A per pixel, i.e. DRM_FORMAT_ARGB8888 checked by Rune's importer.
+const FORMAT: vk::Format = vk::Format::B8G8R8A8_UNORM;
+const DRM_FORMAT_ARGB8888: u32 = u32::from_le_bytes(*b"AR24");
+/// `DRM_FORMAT_MOD_LINEAR`, the only modifier Rune imports.
+const MODIFIER_LINEAR: u64 = 0;
+const HANDLE_TYPE: vk::ExternalMemoryHandleTypeFlags = vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT;
 
 /// Ids for shared images, unique across players in this process.
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 type Egl = egl::DynamicInstance<egl::EGL1_4>;
 
+/// `eglCreateImageKHR` (or core `eglCreateImage`): EGLImage from a dmabuf. The attribute
+/// list is `EGLAttrib`s (`usize` here), terminated by `EGL_NONE`.
+type EglCreateImage =
+    unsafe extern "C" fn(*mut c_void, *mut c_void, u32, *mut c_void, *const egl::Attrib) -> *mut c_void;
+type EglDestroyImage = unsafe extern "C" fn(*mut c_void, *mut c_void) -> u32;
+
+struct EglImageFns {
+    create: EglCreateImage,
+    destroy: EglDestroyImage,
+}
+
 #[allow(non_snake_case)]
 struct Gl {
     glGetString: unsafe extern "C" fn(u32) -> *const u8,
-    glGetStringi: unsafe extern "C" fn(u32, u32) -> *const u8,
-    glGetIntegerv: unsafe extern "C" fn(u32, *mut i32),
     glGetUnsignedBytei_vEXT: unsafe extern "C" fn(u32, u32, *mut u8),
-    glCreateMemoryObjectsEXT: unsafe extern "C" fn(i32, *mut u32),
-    glDeleteMemoryObjectsEXT: unsafe extern "C" fn(i32, *const u32),
-    glMemoryObjectParameterivEXT: unsafe extern "C" fn(u32, u32, *const i32),
-    glImportMemoryFdEXT: unsafe extern "C" fn(u32, u64, u32, i32),
     glGenTextures: unsafe extern "C" fn(i32, *mut u32),
     glDeleteTextures: unsafe extern "C" fn(i32, *const u32),
     glBindTexture: unsafe extern "C" fn(u32, u32),
-    glTexParameteri: unsafe extern "C" fn(u32, u32, i32),
-    glTexStorageMem2DEXT: unsafe extern "C" fn(u32, i32, u32, i32, i32, u32, u64),
+    glEGLImageTargetTexture2DOES: unsafe extern "C" fn(u32, *mut c_void),
     glGenFramebuffers: unsafe extern "C" fn(i32, *mut u32),
     glDeleteFramebuffers: unsafe extern "C" fn(i32, *const u32),
     glBindFramebuffer: unsafe extern "C" fn(u32, u32),
@@ -68,7 +101,7 @@ struct Gl {
     glFinish: unsafe extern "C" fn(),
 }
 
-/// libmpv's GL loader callback; `ctx` is the `Egl` instance.
+/// libmpv's GL loader callback; `ctx` is the renderer's `Egl`, alive while the mpv context exists.
 unsafe extern "C" fn get_proc_address(ctx: *mut c_void, name: *const c_char) -> *mut c_void {
     // SAFETY: `ctx` points to the renderer's `Egl`, alive while the mpv context exists.
     let egl = unsafe { &*(ctx as *const Egl) };
@@ -78,17 +111,18 @@ unsafe extern "C" fn get_proc_address(ctx: *mut c_void, name: *const c_char) -> 
     egl.get_proc_address(name).map_or(ptr::null_mut(), |f| f as *mut c_void)
 }
 
-/// One shared image: Vulkan memory exported to the UI (`fd`) and imported into GL.
+/// One shared image: a Vulkan dmabuf exported to the UI (`fd`) and imported into GL.
 pub(crate) struct Slot {
     id: u64,
     image: vk::Image,
     memory: vk::DeviceMemory,
-    allocation_size: u64,
+    stride: u32,
+    modifier: u64,
     /// For the UI, which imports a duplicate. Shared with the frames that use this image, so it
     /// stays open (and the memory with it) until the last of them is gone, even after the ring
     /// moved on.
     fd: Arc<OwnedFd>,
-    gl_memory: u32,
+    egl_image: *mut c_void,
     gl_texture: u32,
     fbo: u32,
 }
@@ -100,11 +134,65 @@ struct Exporter {
     physical: vk::PhysicalDevice,
     device: ash::Device,
     fd_loader: khr::external_memory_fd::Device,
+    drm_loader: ash::ext::image_drm_format_modifier::Device,
+    /// `VkPhysicalDeviceIDProperties::deviceUUID` of `physical`: how the OpenGL side finds
+    /// the same GPU.
+    device_uuid: [u8; 16],
+}
+
+/// The render minor in a render node path (`/dev/dri/renderD128` -> 128), as Rune formats it
+/// from `VK_EXT_physical_device_drm`.
+fn render_minor(render_node: &str) -> Result<i64> {
+    let minor = render_node
+        .strip_prefix("/dev/dri/renderD")
+        .ok_or_else(|| failed(format!("{render_node} is not a DRI render node")))?;
+    minor
+        .parse::<i64>()
+        .map_err(|_| failed(format!("{render_node} is not a DRI render node")))
+}
+
+/// Whether `physical` can make a linear (single-plane, modifier 0) `FORMAT` image GL can
+/// render into and Rune can import. Asked before the device exists, so setup fails (and the
+/// player falls back to software pixels) rather than a slot failing mid-playback.
+fn linear_modifier_supported(instance: &ash::Instance, physical: vk::PhysicalDevice) -> Result<()> {
+    // SAFETY: plain queries on a live physical device; the lists are sized by a first call.
+    unsafe {
+        let query = |modifiers: &mut [vk::DrmFormatModifierPropertiesEXT]| {
+            let mut info =
+                vk::PhysicalDeviceImageDrmFormatModifierInfoEXT::default().drm_format_modifier(MODIFIER_LINEAR);
+            let mut list = vk::DrmFormatModifierPropertiesListEXT::default().drm_format_modifier_properties(modifiers);
+            // The info struct is an input-only member of the chain; ash's typed `push_next`
+            // does not accept it, so chain it by hand at the head.
+            let mut props = vk::FormatProperties2::default().push_next(&mut list);
+            info.p_next = props.p_next;
+            props.p_next = &mut info as *mut _ as *mut c_void;
+            instance.get_physical_device_format_properties2(physical, FORMAT, &mut props);
+            list.drm_format_modifier_count as usize
+        };
+        let mut none: [vk::DrmFormatModifierPropertiesEXT; 0] = [];
+        let count = query(&mut none);
+        let mut modifiers: Vec<_> = (0..count)
+            .map(|_| vk::DrmFormatModifierPropertiesEXT::default())
+            .collect();
+        query(&mut modifiers);
+        let needed = vk::FormatFeatureFlags::COLOR_ATTACHMENT | vk::FormatFeatureFlags::SAMPLED_IMAGE;
+        let linear = modifiers.iter().find(|m| {
+            m.drm_format_modifier == MODIFIER_LINEAR
+                && m.drm_format_modifier_plane_count == 1
+                && m.drm_format_modifier_tiling_features.contains(needed)
+        });
+        match linear {
+            Some(_) => Ok(()),
+            None => Err(failed("this GPU has no linear ARGB8888 dmabuf layout")),
+        }
+    }
 }
 
 impl Exporter {
-    /// Picks the Vulkan device with the app's device UUID, the GPU the UI and OpenGL are on.
-    fn new(device_uuid: [u8; 16]) -> Result<Self> {
+    /// Picks the Vulkan device at `render_node` (the app's GPU), checks it can export linear
+    /// dmabufs, and makes a device that can.
+    fn new(render_node: &str) -> Result<Self> {
+        let render_minor = render_minor(render_node)?;
         // SAFETY: plain Vulkan setup; objects are destroyed in `Drop`.
         unsafe {
             let entry = ash::Entry::load().map_err(failed)?;
@@ -112,20 +200,51 @@ impl Exporter {
             let instance = entry
                 .create_instance(&vk::InstanceCreateInfo::default().application_info(&app), None)
                 .map_err(failed)?;
-            let physical = instance
-                .enumerate_physical_devices()
-                .map_err(failed)?
-                .into_iter()
-                .find(|&device| {
-                    let mut id = vk::PhysicalDeviceIDProperties::default();
-                    let mut props = vk::PhysicalDeviceProperties2::default().push_next(&mut id);
-                    instance.get_physical_device_properties2(device, &mut props);
-                    id.device_uuid == device_uuid
-                });
-            let Some(physical) = physical else {
+            let fail_instance = |err: Error| {
                 instance.destroy_instance(None);
-                return Err(failed("no Vulkan device here matches the app's"));
+                err
             };
+            let physical_devices = match instance.enumerate_physical_devices() {
+                Ok(devices) => devices,
+                Err(err) => return Err(fail_instance(failed(err))),
+            };
+            let mut found = None;
+            for device in physical_devices {
+                let mut id = vk::PhysicalDeviceIDProperties::default();
+                let mut drm = vk::PhysicalDeviceDrmPropertiesEXT::default();
+                let mut props = vk::PhysicalDeviceProperties2::default()
+                    .push_next(&mut id)
+                    .push_next(&mut drm);
+                instance.get_physical_device_properties2(device, &mut props);
+                if drm.has_render == vk::TRUE && drm.render_minor == render_minor {
+                    found = Some((device, id.device_uuid));
+                    break;
+                }
+            }
+            let Some((physical, device_uuid)) = found else {
+                return Err(fail_instance(failed(format!("no Vulkan device at {render_node}"))));
+            };
+            let extension_names = [
+                khr::external_memory_fd::NAME,
+                ash::ext::external_memory_dma_buf::NAME,
+                ash::ext::image_drm_format_modifier::NAME,
+            ];
+            let supported = match instance.enumerate_device_extension_properties(physical) {
+                Ok(supported) => supported,
+                Err(err) => return Err(fail_instance(failed(err))),
+            };
+            if let Some(missing) = extension_names
+                .iter()
+                .find(|name| !supported.iter().any(|e| e.extension_name_as_c_str() == Ok(**name)))
+            {
+                return Err(fail_instance(failed(format!(
+                    "the Vulkan device at {render_node} lacks {}",
+                    missing.to_string_lossy()
+                ))));
+            }
+            if let Err(err) = linear_modifier_supported(&instance, physical) {
+                return Err(fail_instance(err));
+            }
             let queue_family = instance
                 .get_physical_device_queue_family_properties(physical)
                 .iter()
@@ -135,7 +254,11 @@ impl Exporter {
             let queues = [vk::DeviceQueueCreateInfo::default()
                 .queue_family_index(queue_family)
                 .queue_priorities(&priorities)];
-            let extensions = [khr::external_memory_fd::NAME.as_ptr()];
+            let extensions = [
+                khr::external_memory_fd::NAME.as_ptr(),
+                ash::ext::external_memory_dma_buf::NAME.as_ptr(),
+                ash::ext::image_drm_format_modifier::NAME.as_ptr(),
+            ];
             let device = match instance.create_device(
                 physical,
                 &vk::DeviceCreateInfo::default()
@@ -144,30 +267,36 @@ impl Exporter {
                 None,
             ) {
                 Ok(device) => device,
-                Err(err) => {
-                    instance.destroy_instance(None);
-                    return Err(failed(err));
-                }
+                Err(err) => return Err(fail_instance(failed(err))),
             };
             let fd_loader = khr::external_memory_fd::Device::new(&instance, &device);
+            let drm_loader = ash::ext::image_drm_format_modifier::Device::new(&instance, &device);
             Ok(Self {
                 _entry: entry,
                 instance,
                 physical,
                 device,
                 fd_loader,
+                drm_loader,
+                device_uuid,
             })
         }
     }
 
-    /// An image with exportable dedicated memory. Returns it, its memory and the size.
-    fn allocate(&self, width: u32, height: u32) -> Result<(vk::Image, vk::DeviceMemory, u64)> {
+    /// An image with exportable dedicated memory, and its row pitch in bytes. The image is
+    /// created with a DRM modifier list holding only `MODIFIER_LINEAR`, so the driver must
+    /// lay it out linearly; the chosen modifier and the pitch are read back and checked
+    /// against what Rune's importer accepts.
+    fn allocate(&self, width: u32, height: u32) -> Result<(vk::Image, vk::DeviceMemory, u32)> {
         // SAFETY: valid device; objects are freed by `free` (or here on failure).
         unsafe {
-            let mut external =
-                vk::ExternalMemoryImageCreateInfo::default().handle_types(vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD);
+            let modifiers = [MODIFIER_LINEAR];
+            let mut modifier_list =
+                vk::ImageDrmFormatModifierListCreateInfoEXT::default().drm_format_modifiers(&modifiers);
+            let mut external = vk::ExternalMemoryImageCreateInfo::default().handle_types(HANDLE_TYPE);
             let info = vk::ImageCreateInfo::default()
                 .push_next(&mut external)
+                .push_next(&mut modifier_list)
                 .image_type(vk::ImageType::TYPE_2D)
                 .format(FORMAT)
                 .extent(vk::Extent3D {
@@ -178,7 +307,7 @@ impl Exporter {
                 .mip_levels(1)
                 .array_layers(1)
                 .samples(vk::SampleCountFlags::TYPE_1)
-                .tiling(vk::ImageTiling::LINEAR)
+                .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
                 .usage(
                     vk::ImageUsageFlags::SAMPLED
                         | vk::ImageUsageFlags::COLOR_ATTACHMENT
@@ -186,7 +315,44 @@ impl Exporter {
                 )
                 .initial_layout(vk::ImageLayout::PREINITIALIZED);
             let image = self.device.create_image(&info, None).map_err(failed)?;
+            let fail_image = |err: Error| {
+                self.device.destroy_image(image, None);
+                err
+            };
+            let mut chosen = vk::ImageDrmFormatModifierPropertiesEXT::default();
+            if let Err(err) = self
+                .drm_loader
+                .get_image_drm_format_modifier_properties(image, &mut chosen)
+            {
+                return Err(fail_image(failed(err)));
+            }
+            if chosen.drm_format_modifier != MODIFIER_LINEAR {
+                return Err(fail_image(failed(format!(
+                    "the driver chose dmabuf modifier {:#x}, not linear",
+                    chosen.drm_format_modifier
+                ))));
+            }
+            let layout = self.device.get_image_subresource_layout(
+                image,
+                vk::ImageSubresource {
+                    aspect_mask: vk::ImageAspectFlags::COLOR,
+                    mip_level: 0,
+                    array_layer: 0,
+                },
+            );
             let requirements = self.device.get_image_memory_requirements(image);
+            let stride = match u32::try_from(layout.row_pitch) {
+                Ok(stride) if layout.offset == 0 && stride >= width.saturating_mul(4) => stride,
+                _ => {
+                    return Err(fail_image(failed(format!(
+                        "dmabuf rows of {} bytes cannot hold {width} pixels at offset {}",
+                        layout.row_pitch, layout.offset
+                    ))));
+                }
+            };
+            if u64::from(stride) * u64::from(height) > requirements.size {
+                return Err(fail_image(failed("the dmabuf is smaller than its rows")));
+            }
             let properties = self.instance.get_physical_device_memory_properties(self.physical);
             let candidates =
                 (0..properties.memory_type_count).filter(|i| requirements.memory_type_bits & (1 << i) != 0);
@@ -199,11 +365,9 @@ impl Exporter {
                 })
                 .or_else(|| candidates.clone().next());
             let Some(memory_type) = memory_type else {
-                self.device.destroy_image(image, None);
-                return Err(failed("no memory type for the shared image"));
+                return Err(fail_image(failed("no memory type for the shared image")));
             };
-            let mut export =
-                vk::ExportMemoryAllocateInfo::default().handle_types(vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD);
+            let mut export = vk::ExportMemoryAllocateInfo::default().handle_types(HANDLE_TYPE);
             let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
             let allocate = vk::MemoryAllocateInfo::default()
                 .push_next(&mut export)
@@ -212,24 +376,21 @@ impl Exporter {
                 .memory_type_index(memory_type);
             let memory = match self.device.allocate_memory(&allocate, None) {
                 Ok(memory) => memory,
-                Err(err) => {
-                    self.device.destroy_image(image, None);
-                    return Err(failed(err));
-                }
+                Err(err) => return Err(fail_image(failed(err))),
             };
             if let Err(err) = self.device.bind_image_memory(image, memory, 0) {
                 self.free(image, memory);
                 return Err(failed(err));
             }
-            Ok((image, memory, requirements.size))
+            Ok((image, memory, stride))
         }
     }
 
-    /// A new fd for `memory`, owned by the caller.
+    /// A new dmabuf fd for `memory`, owned by the caller.
     fn export(&self, memory: vk::DeviceMemory) -> Result<OwnedFd> {
         let info = vk::MemoryGetFdInfoKHR::default()
             .memory(memory)
-            .handle_type(vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD);
+            .handle_type(HANDLE_TYPE);
         // SAFETY: valid exportable memory; the fd is new and owned by us.
         let fd = unsafe { self.fd_loader.get_memory_fd(&info) }.map_err(failed)?;
         Ok(unsafe { OwnedFd::from_raw_fd(fd) })
@@ -260,43 +421,52 @@ pub(crate) struct EglVulkan {
     display: egl::Display,
     context: egl::Context,
     gl: Gl,
+    egl_image: EglImageFns,
+    /// The display advertises the dmabuf modifier attributes, so they are passed (as 0).
+    dmabuf_modifiers: bool,
     exporter: Exporter,
 }
 
 impl EglVulkan {
     /// Sets up EGL/OpenGL and the exporting Vulkan device on the calling (render) thread, both
-    /// on the GPU with `device_uuid` (the app's).
-    pub fn new(core: &Core, device_uuid: [u8; 16]) -> Result<Self> {
+    /// on the GPU at `render_node` (the app's).
+    pub fn new(core: &Core, render_node: &str) -> Result<Self> {
         let egl = Box::new(unsafe { Egl::load_required() }.map_err(failed)?);
-        let opened = open_on_device(&egl, device_uuid)?;
-        let close = |err: Error| {
-            opened.close(&egl);
-            err
-        };
+        let exporter = Exporter::new(render_node)?;
+        let opened = open_on_device(&egl, exporter.device_uuid)?;
         if !super::video::hardware_renderer(&opened.renderer) {
             let renderer = &opened.renderer;
-            return Err(close(failed(format!("{renderer} is a software OpenGL renderer"))));
+            opened.close(&egl);
+            return Err(failed(format!("{renderer} is a software OpenGL renderer")));
         }
         super::video::adapt_to_renderer(core, &opened.renderer);
-        let exporter = Exporter::new(device_uuid).map_err(close)?;
         let Opened {
-            display, context, gl, ..
+            display,
+            context,
+            gl,
+            egl_image,
+            dmabuf_modifiers,
+            ..
         } = opened;
         Ok(Self {
             egl,
             display,
             context,
             gl,
+            egl_image,
+            dmabuf_modifiers,
             exporter,
         })
     }
 }
 
-/// An OpenGL context, current on this thread, with what's needed to import Vulkan memory.
+/// An OpenGL context, current on this thread, with what's needed to import dmabufs into GL.
 struct Opened {
     display: egl::Display,
     context: egl::Context,
     gl: Gl,
+    egl_image: EglImageFns,
+    dmabuf_modifiers: bool,
     renderer: String,
     /// `GL_DEVICE_UUID_EXT`: the GPU it runs on, as Vulkan names it.
     uuid: [u8; 16],
@@ -387,7 +557,7 @@ fn device_displays(egl: &Egl) -> impl Iterator<Item = Result<egl::Display>> + '_
     })
 }
 
-/// An OpenGL context on `display`, made current, if it can import Vulkan memory.
+/// An OpenGL context on `display`, made current, if it can import a dmabuf as a texture.
 fn open(egl: &Egl, display: egl::Display) -> Result<Opened> {
     // SAFETY: EGL/GL setup on this thread; every object is checked and cleaned up.
     unsafe {
@@ -422,18 +592,11 @@ fn open(egl: &Egl, display: egl::Display) -> Result<Opened> {
         }
         let gl = gl!(
             glGetString,
-            glGetStringi,
-            glGetIntegerv,
             glGetUnsignedBytei_vEXT,
-            glCreateMemoryObjectsEXT,
-            glDeleteMemoryObjectsEXT,
-            glMemoryObjectParameterivEXT,
-            glImportMemoryFdEXT,
             glGenTextures,
             glDeleteTextures,
             glBindTexture,
-            glTexParameteri,
-            glTexStorageMem2DEXT,
+            glEGLImageTargetTexture2DOES,
             glGenFramebuffers,
             glDeleteFramebuffers,
             glBindFramebuffer,
@@ -444,23 +607,38 @@ fn open(egl: &Egl, display: egl::Display) -> Result<Opened> {
         let renderer = CStr::from_ptr((gl.glGetString)(GL_RENDERER) as *const c_char)
             .to_string_lossy()
             .into_owned();
-        let mut count = 0;
-        (gl.glGetIntegerv)(GL_NUM_EXTENSIONS, &mut count);
-        let has_memory_object = (0..count as u32).any(|i| {
-            CStr::from_ptr((gl.glGetStringi)(GL_EXTENSIONS, i) as *const c_char).to_bytes()
-                == b"GL_EXT_memory_object_fd"
-        });
-        if !has_memory_object {
+        let extensions = egl
+            .query_string(Some(display), egl::EXTENSIONS)
+            .map(|extensions| extensions.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let has = |name: &str| extensions.split_ascii_whitespace().any(|e| e == name);
+        if !has("EGL_EXT_image_dma_buf_import") {
             return Err(fail(failed(format!(
-                "{renderer}: GL_EXT_memory_object_fd isn't supported"
+                "{renderer}: EGL_EXT_image_dma_buf_import isn't supported"
             ))));
         }
+        let dmabuf_modifiers = has("EGL_EXT_image_dma_buf_import_modifiers");
+        let create = egl
+            .get_proc_address("eglCreateImageKHR")
+            .or_else(|| egl.get_proc_address("eglCreateImage"));
+        let destroy = egl
+            .get_proc_address("eglDestroyImageKHR")
+            .or_else(|| egl.get_proc_address("eglDestroyImage"));
+        let egl_image = match (create, destroy) {
+            (Some(create), Some(destroy)) => EglImageFns {
+                create: cast(create),
+                destroy: cast(destroy),
+            },
+            _ => return Err(fail(failed("eglCreateImageKHR missing"))),
+        };
         let mut uuid = [0u8; 16];
         (gl.glGetUnsignedBytei_vEXT)(GL_DEVICE_UUID_EXT, 0, uuid.as_mut_ptr());
         Ok(Opened {
             display,
             context,
             gl,
+            egl_image,
+            dmabuf_modifiers,
             renderer,
             uuid,
         })
@@ -489,14 +667,15 @@ impl Backend for EglVulkan {
         Ok(SharedFrame {
             id: slot.id,
             fd: slot.fd.clone(),
-            allocation_size: slot.allocation_size,
+            stride: slot.stride,
+            modifier: slot.modifier,
             width,
             height,
         })
     }
 
     fn create_slot(&self, width: u32, height: u32) -> Result<Slot> {
-        let (image, memory, allocation_size) = self.exporter.allocate(width, height)?;
+        let (image, memory, stride) = self.exporter.allocate(width, height)?;
         let exported = (|| Ok::<_, Error>((self.exporter.export(memory)?, self.exporter.export(memory)?)))();
         let (ui_fd, gl_fd) = match exported {
             Ok(fds) => fds,
@@ -505,23 +684,58 @@ impl Backend for EglVulkan {
                 return Err(err);
             }
         };
+        // EGL_EXT_image_dma_buf_import: EGL takes a reference to the dmabuf and the
+        // application keeps (and closes) its fd, on success and failure alike; `gl_fd` is
+        // that fd, dropped right after the call.
+        let mut attribs: Vec<egl::Attrib> = vec![
+            egl::WIDTH as egl::Attrib,
+            width as egl::Attrib,
+            egl::HEIGHT as egl::Attrib,
+            height as egl::Attrib,
+            EGL_LINUX_DRM_FOURCC_EXT,
+            DRM_FORMAT_ARGB8888 as egl::Attrib,
+            EGL_DMA_BUF_PLANE0_FD_EXT,
+            gl_fd.as_raw_fd() as egl::Attrib,
+            EGL_DMA_BUF_PLANE0_OFFSET_EXT,
+            0,
+            EGL_DMA_BUF_PLANE0_PITCH_EXT,
+            stride as egl::Attrib,
+        ];
+        if self.dmabuf_modifiers {
+            attribs.push(EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT);
+            attribs.push((MODIFIER_LINEAR as u32) as egl::Attrib);
+            attribs.push(EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT);
+            attribs.push((MODIFIER_LINEAR >> 32) as egl::Attrib);
+        }
+        attribs.push(egl::ATTRIB_NONE);
+        // SAFETY: the context is current on this thread, `attribs` outlives the call, and the
+        // dmabuf is `width` x `height` ARGB8888 with this pitch and modifier (checked in
+        // `allocate`, and the memory behind it stays alive in `ui_fd` and the Vulkan image).
+        let egl_image = unsafe {
+            (self.egl_image.create)(
+                self.display.as_ptr(),
+                self.context.as_ptr(),
+                EGL_LINUX_DMA_BUF_EXT,
+                ptr::null_mut(),
+                attribs.as_ptr(),
+            )
+        };
+        drop(gl_fd);
+        if egl_image.is_null() {
+            self.exporter.free(image, memory);
+            return Err(failed(format!(
+                "eglCreateImage from a dmabuf failed: {:?}",
+                self.egl.get_error()
+            )));
+        }
         let gl = &self.gl;
-        // SAFETY: GL calls with the context current; the import takes ownership of `gl_fd`.
+        // SAFETY: GL calls with the context current; the texture takes the EGLImage as its
+        // storage (its 2D target is replaced by the image).
         unsafe {
-            let mut gl_memory = 0;
-            (gl.glCreateMemoryObjectsEXT)(1, &mut gl_memory);
-            (gl.glMemoryObjectParameterivEXT)(gl_memory, GL_DEDICATED_MEMORY_OBJECT_EXT, &1);
-            (gl.glImportMemoryFdEXT)(
-                gl_memory,
-                allocation_size,
-                GL_HANDLE_TYPE_OPAQUE_FD_EXT,
-                std::os::fd::IntoRawFd::into_raw_fd(gl_fd),
-            );
             let mut gl_texture = 0;
             (gl.glGenTextures)(1, &mut gl_texture);
             (gl.glBindTexture)(GL_TEXTURE_2D, gl_texture);
-            (gl.glTexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_TILING_EXT, GL_LINEAR_TILING_EXT);
-            (gl.glTexStorageMem2DEXT)(GL_TEXTURE_2D, 1, GL_RGBA8, width as i32, height as i32, gl_memory, 0);
+            (gl.glEGLImageTargetTexture2DOES)(GL_TEXTURE_2D, egl_image);
             (gl.glBindTexture)(GL_TEXTURE_2D, 0);
             let mut fbo = 0;
             (gl.glGenFramebuffers)(1, &mut fbo);
@@ -533,9 +747,10 @@ impl Backend for EglVulkan {
                 id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
                 image,
                 memory,
-                allocation_size,
+                stride,
+                modifier: MODIFIER_LINEAR,
                 fd: Arc::new(ui_fd),
-                gl_memory,
+                egl_image,
                 gl_texture,
                 fbo,
             };
@@ -551,11 +766,14 @@ impl Backend for EglVulkan {
         let gl = &self.gl;
         // SAFETY: objects created by this renderer, with the context current. The UI holds its
         // own import of the memory (and frames still hold the fd), so freeing ours doesn't pull
-        // it out from under a frame.
+        // it out from under a frame. The texture is deleted before its EGLImage, which it
+        // references.
         unsafe {
             (gl.glDeleteFramebuffers)(1, &slot.fbo);
             (gl.glDeleteTextures)(1, &slot.gl_texture);
-            (gl.glDeleteMemoryObjectsEXT)(1, &slot.gl_memory);
+            if !slot.egl_image.is_null() {
+                (self.egl_image.destroy)(self.display.as_ptr(), slot.egl_image);
+            }
         }
         self.exporter.free(slot.image, slot.memory);
         drop(slot.fd);

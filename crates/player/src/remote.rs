@@ -268,9 +268,10 @@ async fn read_messages(
                 frames.send_replace(Some(Frame::Shared(frame)));
             }
             #[cfg(target_os = "linux")]
-            Message::SharedFd {
+            Message::SharedDmabuf {
                 id,
-                allocation_size,
+                stride,
+                modifier,
                 width,
                 height,
             } => match fds.get(id).await {
@@ -278,7 +279,8 @@ async fn read_messages(
                     let frame = SharedFrame {
                         id,
                         fd,
-                        allocation_size,
+                        stride,
+                        modifier,
                         width,
                         height,
                     };

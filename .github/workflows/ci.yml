@@ -104,9 +104,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
-        with:
-          gradle-version: 9.8.2
+
       - name: Install the NDK
         # The runner has the SDK (ANDROID_HOME) but not necessarily this NDK.
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" > /dev/null
@@ -119,7 +117,8 @@ jobs:
           path: packaging/android/build/outputs/apk/debug/tabbyfin-debug.apk
           if-no-files-found: error
       - name: Build the release APKs, unsigned
-        # No secrets here: cargo ndk and Gradle run every dependency's build.rs and plugin.
+        # No secrets here: cargo ndk runs every dependency's build.rs, and the Java steps
+        # below compile with pinned jars fetched by build.sh.
         if: startsWith(github.ref, 'refs/tags/v')
         run: bash packaging/android/build.sh --unsigned
       - name: Sign the release APKs

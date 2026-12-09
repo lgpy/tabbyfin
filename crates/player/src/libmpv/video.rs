@@ -5,8 +5,8 @@
 //! - **GPU (Windows):** mpv renders through OpenGL ES on ANGLE (`angle.rs`, with zero-copy
 //!   hardware decoding) or desktop OpenGL (`wgl.rs`) into shared D3D11 textures, which the UI's
 //!   renderer opens and draws with no CPU copy.
-//! - **GPU (Linux):** mpv renders into exported Vulkan memory that the UI's Vulkan device
-//!   imports (`egl.rs`).
+//! - **GPU (Linux):** mpv renders through OpenGL into linear Vulkan images exported as
+//!   dmabufs, which the UI's Vulkan device imports (`egl.rs`).
 //! - **Software:** mpv renders RGBA pixels into a CPU buffer that the UI uploads into a
 //!   texture. Used when the UI takes pixels only, or the GPU path isn't available.
 //!
@@ -38,15 +38,17 @@ const DEFAULT_TARGET: (u32, u32) = (1920, 1080);
 /// What the UI can draw, given to the player when it starts (and passed on to the player host
 /// process), so the render thread only sets up an output whose frames the UI can show. The app
 /// reads it from its graphics adapter.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum VideoImport {
     /// Software-rendered pixels ([`Frame::Pixels`]) only: the UI's renderer can't import the
     /// GPU paths' memory (wgpu on OpenGL, macOS for now), or its import isn't built yet.
     #[default]
     Pixels,
-    /// Vulkan memory exported as opaque fds, imported by the Vulkan device with this
-    /// `VkPhysicalDeviceIDProperties::deviceUUID` (Linux). The exporter must be on the same GPU.
-    VulkanMemory { device_uuid: [u8; 16] },
+    /// Linear dmabufs (DRM_FORMAT_ARGB8888), imported by the Vulkan device on the GPU with
+    /// this render node (Linux; Rune's native_surface::linux::import_target). The exporter
+    /// renders on the same GPU, so the buffers need no CPU copy. A String, so this enum is
+    /// no longer Copy.
+    Dmabuf { render_node: String },
     /// D3D11 textures shared through NT handles, opened by a D3D12 device on the DXGI adapter
     /// with this LUID (Windows). The textures must be made on the same adapter.
     D3d11Textures { adapter_luid: Luid },
@@ -90,16 +92,18 @@ pub struct SharedFrame {
 /// A GPU texture holding a finished frame. The render thread keeps it alive and doesn't write
 /// to it again for the next two frames.
 ///
-/// Linux: an RGBA8, linearly tiled Vulkan image whose memory is exported as an opaque fd. A new
-/// image gets a new `id`; the frames of one image share its fd. The fd keeps the memory alive,
-/// so a frame can be imported for as long as it's held, even after the render thread has moved
-/// on to a new ring (a resize).
+/// Linux: a linear ARGB8888 Vulkan image (modifier `modifier`, always linear today) whose
+/// memory is exported as a dmabuf fd. A new image gets a new `id`; the frames of one image
+/// share its fd and `stride`. The fd keeps the memory alive, so a frame can be imported for
+/// as long as it's held, even after the render thread has moved on to a new ring (a resize).
+/// `stride` is the image's row pitch in bytes (>= `width * 4`).
 #[cfg(target_os = "linux")]
 #[derive(Debug, Clone)]
 pub struct SharedFrame {
     pub id: u64,
     pub fd: Arc<std::os::fd::OwnedFd>,
-    pub allocation_size: u64,
+    pub stride: u32,
+    pub modifier: u64,
     pub width: u32,
     pub height: u32,
 }
@@ -353,12 +357,12 @@ fn gpu_renderer(core: &Core, control: &RenderControl, import: VideoImport) -> Op
                     .and_then(|wgl| GlRenderer::new(core, control, wgl))
                     .map(|gpu| (GpuRenderer::Wgl(gpu), "OpenGL/D3D11 interop"))
             }),
-        // OpenGL and the exporting Vulkan device on the UI's GPU, the only one whose memory
-        // its device can import.
+        // OpenGL and the exporting Vulkan device on the UI's render node, the only GPU whose
+        // dmabufs its device can import.
         #[cfg(target_os = "linux")]
-        VideoImport::VulkanMemory { device_uuid } => super::egl::EglVulkan::new(core, device_uuid)
+        VideoImport::Dmabuf { render_node } => super::egl::EglVulkan::new(core, &render_node)
             .and_then(|egl| GlRenderer::new(core, control, egl))
-            .map(|gpu| (gpu, "OpenGL/Vulkan interop")),
+            .map(|gpu| (gpu, "OpenGL/Vulkan dmabuf")),
         other => {
             tracing::info!("no GPU video output for {other:?}");
             return None;

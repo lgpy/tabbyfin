@@ -66,11 +66,15 @@ pub enum Message {
         width: u32,
         height: u32,
     },
-    /// A frame in exported Vulkan memory. The memory's fd for `id` is sent once, before the
-    /// first frame that uses it, over the fd socket (`remote.rs`).
-    SharedFd {
+    /// A frame in a linear ARGB8888 dmabuf. The dmabuf's fd for `id` is sent once, before the
+    /// first frame that uses it, over the fd socket (`remote.rs`); the format is always
+    /// ARGB8888, so only its stride and modifier travel here. (This replaced the opaque-fd
+    /// frame's `allocation_size`; app and host are the same binary, so no version field is
+    /// needed to tell them apart.)
+    SharedDmabuf {
         id: u64,
-        allocation_size: u64,
+        stride: u32,
+        modifier: u64,
         width: u32,
         height: u32,
     },
@@ -198,13 +202,17 @@ mod tests {
         write(&mut a, &shared, &[]).await.unwrap();
         let imports = [
             VideoImport::Pixels,
-            VideoImport::VulkanMemory { device_uuid: [7; 16] },
+            VideoImport::Dmabuf {
+                render_node: "/dev/dri/renderD128".into(),
+            },
             VideoImport::D3d11Textures {
                 adapter_luid: Luid { low: 0x1234, high: -2 },
             },
         ];
-        for import in imports {
-            write(&mut a, &Request::Start { import }, &[]).await.unwrap();
+        for import in &imports {
+            write(&mut a, &Request::Start { import: import.clone() }, &[])
+                .await
+                .unwrap();
         }
         drop(a);
 
@@ -226,9 +234,9 @@ mod tests {
             message,
             Message::SharedHandle { id: 3, ref name, width: 1280, height: 720 } if name == "Local\\tabbyfin-video-1-2-3"
         ));
-        for import in imports {
+        for import in &imports {
             let (request, _): (Request, _) = read(&mut b).await.unwrap().unwrap();
-            assert!(matches!(request, Request::Start { import: read } if read == import));
+            assert!(matches!(request, Request::Start { import: read } if read == *import));
         }
         assert!(read::<_, Message>(&mut b).await.unwrap().is_none());
     }

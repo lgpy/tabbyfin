@@ -2,6 +2,8 @@
 //! and starts it through Rune's Android host (docs/android.md).
 
 // Every module of the app is declared here.
+#[cfg(target_os = "android")]
+mod android;
 mod app;
 mod browse;
 mod cast;
@@ -9,6 +11,10 @@ mod config;
 mod credentials;
 #[cfg(debug_assertions)]
 mod debug;
+// The desktop integrations (media controls, keeping the display awake): each OS module
+// exists only on its own platform, and Android has none of them (the player page keeps
+// its own screen on), so the module does not exist there at all.
+#[cfg(not(target_os = "android"))]
 mod desktop;
 mod downloads;
 mod i18n;
@@ -134,12 +140,21 @@ pub fn run() {
         init_host_logging();
         std::process::exit(::player::host::run());
     }
+    #[cfg(windows)]
+    window::become_dpi_aware();
+    start();
+}
+
+/// Starts the app on the desktop and on Android (through Rune's host, [`android_start`]):
+/// logging, the config, and the one window. Android differs only in having no saved
+/// placement to restore and in a transparent surface, so the video's SurfaceView under it
+/// (docs/android.md, *Decision*) shows wherever the app draws nothing.
+fn start() {
     let _log_guard = init_logging();
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting tabbyfin");
 
-    #[cfg(windows)]
-    window::become_dpi_aware();
     let config = config::Config::load();
+    #[cfg(not(target_os = "android"))]
     let placement = window::placement(&config);
     let scheme = theme::color_scheme(&config);
     let hwnd_slot: Arc<Mutex<Option<usize>>> = Arc::new(Mutex::new(None));
@@ -176,10 +191,56 @@ pub fn run() {
                 *slot = Some(hwnd);
             }
         });
+    #[cfg(not(target_os = "android"))]
     if let Some(placement) = placement {
         builder = builder.window_placement(placement);
     }
+    #[cfg(target_os = "android")]
+    {
+        builder = builder.window_options(rune::WindowOptions {
+            transparent: true,
+            ..Default::default()
+        });
+    }
     builder.init(move || app::State::new(config, hwnd_slot)).run();
+}
+
+/// Android's entry, run by Rune's host when the `RuneView` initializes (`nativeInit`).
+/// `MainActivity` has already loaded the library, handed this module the JavaVM and the
+/// app's directories through `android::init`, and only then built that view, so the config
+/// this reads is the one in the app's private storage (docs/android.md).
+#[cfg(target_os = "android")]
+pub fn android_start() {
+    start();
+}
+
+/// Loads Rune's JNI host (`dev.rune.RuneView`'s natives, with [`android_start`] as the entry
+/// it runs at RuneView init) and registers `MainActivity`'s own natives (`android.rs`).
+/// Writing this ourselves, instead of `rune::android_main!`, is what gets the JavaVM stored
+/// and the directories handed over before that entry runs.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn JNI_OnLoad(vm: *mut std::ffi::c_void, _reserved: *mut std::ffi::c_void) -> i32 {
+    // SAFETY: ART passes a valid `JavaVM*` to `JNI_OnLoad` when loading this library.
+    let rc = unsafe { rune::__android::jni_on_load(vm, android_start) };
+    if rc != jni_sys::JNI_VERSION_1_6 {
+        return rc;
+    }
+    android::set_vm(vm);
+    let vm = vm.cast::<jni_sys::JavaVM>();
+    let mut env_ptr: *mut std::ffi::c_void = std::ptr::null_mut();
+    // SAFETY: `vm` is non-null and valid per the caller contract above.
+    let get_rc = unsafe { ((**vm).v1_2.GetEnv)(vm, &mut env_ptr, jni_sys::JNI_VERSION_1_6) };
+    if get_rc != jni_sys::JNI_OK || env_ptr.is_null() {
+        return jni_sys::JNI_ERR;
+    }
+    // SAFETY: `env_ptr` is a valid `JNIEnv` for this thread, per `GetEnv` just above.
+    let rc = unsafe { android::register_natives(env_ptr.cast::<jni_sys::JNIEnv>()) };
+    // `register_natives` answers JNI_OK/JNI_ERR; ART wants the version back from here.
+    if rc != jni_sys::JNI_OK {
+        return jni_sys::JNI_ERR;
+    }
+    jni_sys::JNI_VERSION_1_6
 }
 
 /// Logging in the player host process: plain lines on stderr, which the app reads and logs

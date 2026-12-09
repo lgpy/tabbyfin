@@ -12,10 +12,11 @@ python = "3.13"
 "cargo:cargo-deb" = { version = "3.8.0", os = ["linux"] }
 # GitHub CLI, for the ci:* tasks.
 gh = "2.102.0"
-# The Android build (packaging/android/build.sh): the Rust targets, cargo-ndk, and Gradle with the
-# JDK it runs on. The SDK and NDK come from ANDROID_HOME (docs/android.md).
+# The Android build (packaging/android/build.sh): the Rust targets and cargo-ndk, and the
+# JDK its javac/Kotlin/d8/apksigner steps run on. There is no Gradle: the APK is packed with
+# the SDK's aapt2/d8/zipalign/apksigner, and the Kotlin compiler and Media3 come as pinned
+# jars build.sh fetches. The SDK and NDK come from ANDROID_HOME (docs/android.md).
 "cargo:cargo-ndk" = "4.1.2"
-gradle = "9.8.2"
 java = "temurin-21.0.13+9.0.LTS"
 
 [env]

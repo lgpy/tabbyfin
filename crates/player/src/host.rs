@@ -172,9 +172,10 @@ async fn forward_frames(out: Output, video: VideoOutput) {
                     tracing::warn!("player host: couldn't pass a frame's memory: {err}");
                     return;
                 }
-                let message = Message::SharedFd {
+                let message = Message::SharedDmabuf {
                     id: frame.id,
-                    allocation_size: frame.allocation_size,
+                    stride: frame.stride,
+                    modifier: frame.modifier,
                     width: frame.width,
                     height: frame.height,
                 };
@@ -199,8 +200,8 @@ async fn send<W: AsyncWrite + Unpin>(out: &Mutex<W>, message: &Message, payload:
     wire::write(&mut *out, message, payload).await
 }
 
-/// The host's end of the fd socket (`TABBYFIN_PLAYER_FD`), for the Vulkan memory behind GPU
-/// frames. Each image's fd is sent once, with its id.
+/// The host's end of the fd socket (`TABBYFIN_PLAYER_FD`), for the dmabufs behind GPU frames.
+/// Each image's fd is sent once, with its id.
 #[cfg(target_os = "linux")]
 struct FdSender {
     socket: std::os::fd::OwnedFd,

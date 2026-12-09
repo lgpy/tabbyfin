@@ -276,6 +276,20 @@ impl State {
         }
     }
 
+    pub(crate) fn signed_in_opt(&self) -> Option<&SignedIn> {
+        match self.screen.as_ref() {
+            Some(Screen::SignedIn(signed_in)) => Some(signed_in),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn signed_in_mut_opt(&mut self) -> Option<&mut SignedIn> {
+        match self.screen.as_mut() {
+            Some(Screen::SignedIn(signed_in)) => Some(signed_in),
+            _ => None,
+        }
+    }
+
     pub(crate) fn signed_in_mut(&mut self) -> &mut SignedIn {
         match self.screen.as_mut() {
             Some(Screen::SignedIn(signed_in)) => signed_in,
@@ -469,6 +483,15 @@ impl State {
 
         // What the OS is told about playback, and what it asks (media keys), follow the
         // signed-in session, whatever screen is up.
+        #[cfg(target_os = "android")]
+        if let Some(signed_in) = self.signed_in_mut_opt() {
+            crate::android::set_casting(signed_in.services.is_casting());
+            let steps = crate::android::take_volume_steps();
+            if steps != 0 {
+                signed_in.services.cast_volume_step(steps);
+            }
+        }
+
         #[cfg(not(target_os = "android"))]
         {
             if let Some(hwnd) = self.hwnd_slot.lock().ok().and_then(|mut slot| slot.take())
@@ -1157,6 +1180,8 @@ pub fn on_key_capture(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
 /// Rune's view for the window: applies zoom and the reduced-motion choice, draws the current
 /// screen in the safe area, and layers the toasts over it.
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    #[cfg(target_os = "android")]
+    crate::android::set_light_system_bars(!cx.system_dark());
     cx.zoom(s.zoom);
     let animated = s.animations(cx);
     cx.reduced_motion(!animated);

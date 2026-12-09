@@ -1143,7 +1143,7 @@ impl PlaybackManager {
         self.stop = Some(stop_tx);
         self.generation += 1;
         self.active = true;
-        let (volume, muted, import, online) = (self.volume, self.muted, self.video_import, self.online);
+        let (volume, muted, import, online) = (self.volume, self.muted, self.video_import.clone(), self.online);
         let modes = self.queue.modes();
         if self.adjusted_item.as_ref() != Some(&item.id) {
             self.adjustments = self.adjustments.for_next_item();

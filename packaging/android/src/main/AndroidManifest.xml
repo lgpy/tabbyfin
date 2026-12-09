@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.lgpy.tabbyfin"
+    android:versionCode="1"
+    android:versionName="0.0.0">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -15,6 +18,7 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
     <!-- Vulkan 1.0 is what wgpu prefers; GLES 3 is its fallback. -->
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
@@ -28,28 +32,32 @@
         android:label="Tabbyfin"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
-        android:theme="@style/Theme.AppCompat.NoActionBar"
+        android:theme="@style/Theme.Tabbyfin"
         android:usesCleartextTraffic="true"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
-        android:extractNativeLibs="false">
+        android:extractNativeLibs="false"
+        android:hasCode="true">
 
-        <!-- configChanges: the app redraws itself on rotation and resizes, so the activity (and
-             with it the Rust app) isn't recreated: a recreated activity would end the process
-             (MainActivity.onDestroy) or, if it lived, never draw (the Rust app runs once per
-             process). That includes the font size, the language and the text direction. Rust
-             doesn't hear of them: the app has its own text size setting and takes the system's
-             language only when it applies its appearance (at launch and when Settings changes
-             it), so a change of either shows the next launch, and the layout direction follows
-             the app's language. The last four (touchscreen, colour mode, mobile codes, grammatical
-             gender) change rarely and need nothing either. -->
+        <!-- Rune's foldable display-feature reflection reads this when it is there; harmless
+             where no window-extensions library ships. -->
+        <uses-library
+            android:name="androidx.window.extensions"
+            android:required="false" />
+
+        <!-- configChanges: the host redraws itself on rotation and resizes, so the activity (and
+             with it the Rust app) isn't recreated for them. That includes the font size, the
+             language and the text direction: Rust doesn't hear of them (the app has its own
+             text size setting and takes the system's language only when it applies its
+             appearance, at launch and when Settings changes it), so a change of either shows
+             the next launch, and the layout direction follows the app's language. -->
         <activity
-            android:name=".MainActivity"
+            android:name="io.github.lgpy.tabbyfin.MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode|fontScale|locale|layoutDirection|touchscreen|colorMode|mcc|mnc|grammaticalGender|fontWeightAdjustment"
-            android:windowSoftInputMode="adjustResize">
-            <meta-data android:name="android.app.lib_name" android:value="tabbyfin" />
+            android:windowSoftInputMode="adjustNothing">
+            <meta-data android:name="dev.rune.lib_name" android:value="tabbyfin" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -60,9 +68,17 @@
              while Rust downloads files on its own threads (the work itself is Rust's).
              stopWithTask: the downloads stop with the app, rather than carrying on unseen. -->
         <service
-            android:name=".DownloadService"
+            android:name="io.github.lgpy.tabbyfin.DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync"
             android:stopWithTask="true" />
+
+        <!-- Rune's clipboard image copy (it is optional: without the provider, copying an
+             image to the clipboard reports failure and plain text still works). -->
+        <provider
+            android:name="dev.rune.RuneClipboardProvider"
+            android:authorities="io.github.lgpy.tabbyfin.rune.clipboard"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

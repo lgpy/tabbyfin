@@ -96,9 +96,9 @@ ash = "0.38"
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
-# `AndroidApp`, which the Android entry point is handed. The version Rune's host uses.
-# (The Android entry itself is being rewritten onto Rune's host; see docs/android.md.)
-winit = "0.30"
+# JNI for the entry point and `MainActivity`'s natives (`lib.rs`, `android.rs`). The version
+# the player crate's Android glue uses, so one jni-sys serves both.
+jni-sys = "0.4"
 # Logs to logcat.
 paranoid-android = "0.2"
 # The phone's model, as the device name Jellyfin shows (`android.rs`).

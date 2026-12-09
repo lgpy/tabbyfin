@@ -1,6 +1,4 @@
-/.gradle
+# Built by build.sh (the APK staging and the fetched dependencies live under target/).
 /build
-/.kotlin
-/local.properties
-# Built by build.sh from crates/app.
+# Rust libraries staged by older build.sh runs.
 /src/main/jniLibs

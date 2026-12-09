@@ -15,9 +15,6 @@ import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.util.Log;
-import androidx.core.app.NotificationCompat;
-import androidx.core.app.ServiceCompat;
-import androidx.core.content.ContextCompat;
 
 /**
  * Keeps the process alive while the Rust side downloads files on its own threads, with the
@@ -26,7 +23,9 @@ import androidx.core.content.ContextCompat;
  *
  * The service is started once and updated after that, since starting a foreground service is
  * refused from the background on Android 12+; while it runs, its notification is only a
- * NotificationManager.notify away.
+ * NotificationManager.notify away. Platform APIs only (the no-Gradle packaging pulls in no
+ * AndroidX): the platform notification builder and startForeground, with the service type
+ * passed where the platform takes it (API 29+).
  */
 public final class DownloadService extends Service {
     private static final String TAG = "tabbyfin";
@@ -76,7 +75,7 @@ public final class DownloadService extends Service {
                 .putExtra(EXTRA_TEXT, text)
                 .putExtra(EXTRA_PROGRESS, progress);
         try {
-            ContextCompat.startForegroundService(app, intent);
+            app.startForegroundService(intent);
         } catch (Exception e) {
             // ForegroundServiceStartNotAllowedException, say: the app is in the background. The
             // downloads carry on, just without the notification.
@@ -112,7 +111,8 @@ public final class DownloadService extends Service {
             return;
         }
         // No activity to ask with: a later show() from one is the chance.
-        if (!(context instanceof Activity activity)) return;
+        if (!(context instanceof Activity)) return;
+        Activity activity = (Activity) context;
         askedNotifications = true;
         if (activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                 == PackageManager.PERMISSION_GRANTED) {
@@ -147,9 +147,13 @@ public final class DownloadService extends Service {
             update(title, text, progress);
         } else {
             try {
-                // The type only reaches the system on API 29+; ServiceCompat drops it before that.
-                ServiceCompat.startForeground(this, ID, notification(title, text, progress),
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+                // The type only reaches the system on API 29+; the two-argument form before it.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(ID, notification(title, text, progress),
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+                } else {
+                    startForeground(ID, notification(title, text, progress));
+                }
                 started = true;
                 running = this;
             } catch (Exception e) {
@@ -184,7 +188,7 @@ public final class DownloadService extends Service {
         PendingIntent open = PendingIntent.getActivity(this, 0,
                 new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        return new NotificationCompat.Builder(this, CHANNEL)
+        return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title)
                 .setContentText(text)
@@ -193,9 +197,7 @@ public final class DownloadService extends Service {
                 // moment the service starts.
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
-                .setSilent(true)
-                .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+                .setCategory(Notification.CATEGORY_PROGRESS)
                 .setContentIntent(open)
                 .build();
     }

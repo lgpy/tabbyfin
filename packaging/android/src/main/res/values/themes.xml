@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The activity window is translucent: the RuneView over the video's SurfaceView
+     composites per-pixel alpha (MainActivity makes the RuneView a translucent media
+     overlay, and the Rust window requests transparency too), and with a translucent
+     window nothing opaque of the window's own sits between the video and the app. -->
+<resources>
+    <style name="Theme.Tabbyfin" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>
