@@ -60,7 +60,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\vendor\\accesskit_atspi_common\" \"cargo/vendor/accesskit_atspi_common\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-2187e01/vendor/accesskit_atspi_common\" \"cargo/vendor/accesskit_atspi_common\""
         ]
     },
     {
@@ -91,7 +91,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\vendor\\accesskit_macos\" \"cargo/vendor/accesskit_macos\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-2187e01/vendor/accesskit_macos\" \"cargo/vendor/accesskit_macos\""
         ]
     },
     {
@@ -109,7 +109,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\vendor\\accesskit_unix\" \"cargo/vendor/accesskit_unix\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-2187e01/vendor/accesskit_unix\" \"cargo/vendor/accesskit_unix\""
         ]
     },
     {
@@ -127,7 +127,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\vendor\\accesskit_windows\" \"cargo/vendor/accesskit_windows\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-2187e01/vendor/accesskit_windows\" \"cargo/vendor/accesskit_windows\""
         ]
     },
     {
@@ -3499,7 +3499,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\vendor\\naga\" \"cargo/vendor/naga\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-2187e01/vendor/naga\" \"cargo/vendor/naga\""
         ]
     },
     {
@@ -4414,7 +4414,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\vendor\\parley_engine\" \"cargo/vendor/parley_engine\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-2187e01/vendor/parley_engine\" \"cargo/vendor/parley_engine\""
         ]
     },
     {
@@ -4783,7 +4783,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\procwatch\" \"cargo/vendor/procwatch\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-2187e01/crates/procwatch\" \"cargo/vendor/procwatch\""
         ]
     },
     {
@@ -5269,7 +5269,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune\" \"cargo/vendor/rune\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-2187e01/crates/rune\" \"cargo/vendor/rune\""
         ]
     },
     {
@@ -5287,7 +5287,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune-core\" \"cargo/vendor/rune-core\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-2187e01/crates/rune-core\" \"cargo/vendor/rune-core\""
         ]
     },
     {
@@ -5305,7 +5305,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune-edit\" \"cargo/vendor/rune-edit\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-2187e01/crates/rune-edit\" \"cargo/vendor/rune-edit\""
         ]
     },
     {
@@ -5323,7 +5323,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune-gpu\" \"cargo/vendor/rune-gpu\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-2187e01/crates/rune-gpu\" \"cargo/vendor/rune-gpu\""
         ]
     },
     {
@@ -5341,7 +5341,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune-image\" \"cargo/vendor/rune-image\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-2187e01/crates/rune-image\" \"cargo/vendor/rune-image\""
         ]
     },
     {
@@ -5359,7 +5359,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune-justify\" \"cargo/vendor/rune-justify\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-2187e01/crates/rune-justify\" \"cargo/vendor/rune-justify\""
         ]
     },
     {
@@ -5377,7 +5377,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune-media\" \"cargo/vendor/rune-media\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-2187e01/crates/rune-media\" \"cargo/vendor/rune-media\""
         ]
     },
     {
@@ -5395,7 +5395,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune-motion\" \"cargo/vendor/rune-motion\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-2187e01/crates/rune-motion\" \"cargo/vendor/rune-motion\""
         ]
     },
     {
@@ -5413,7 +5413,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune-spell\" \"cargo/vendor/rune-spell\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-2187e01/crates/rune-spell\" \"cargo/vendor/rune-spell\""
         ]
     },
     {
@@ -5431,7 +5431,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune-staging\" \"cargo/vendor/rune-staging\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-2187e01/crates/rune-staging\" \"cargo/vendor/rune-staging\""
         ]
     },
     {
@@ -5449,7 +5449,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune-taffy\" \"cargo/vendor/rune-taffy\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-2187e01/crates/rune-taffy\" \"cargo/vendor/rune-taffy\""
         ]
     },
     {
@@ -5467,7 +5467,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\crates\\rune-text\" \"cargo/vendor/rune-text\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-2187e01/crates/rune-text\" \"cargo/vendor/rune-text\""
         ]
     },
     {
@@ -5485,7 +5485,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\vendor\\tiny-skia-path\" \"cargo/vendor/rune-tiny-skia-path\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-2187e01/vendor/tiny-skia-path\" \"cargo/vendor/rune-tiny-skia-path\""
         ]
     },
     {
@@ -5737,7 +5737,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\vendor\\sctk-adwaita\" \"cargo/vendor/sctk-adwaita\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-2187e01/vendor/sctk-adwaita\" \"cargo/vendor/sctk-adwaita\""
         ]
     },
     {
@@ -7679,7 +7679,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\vendor\\wgpu-hal\" \"cargo/vendor/wgpu-hal\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-2187e01/vendor/wgpu-hal\" \"cargo/vendor/wgpu-hal\""
         ]
     },
     {
@@ -8178,7 +8178,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git\\rune-2187e01\\vendor\\winit\" \"cargo/vendor/winit\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-2187e01/vendor/winit\" \"cargo/vendor/winit\""
         ]
     },
     {

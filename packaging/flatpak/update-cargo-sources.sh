@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Regenerates cargo-sources.json from Cargo.lock (run after dependencies change): the crates
 # the Flatpak build fetches, since it has no network. Uses flatpak-builder-tools' generator,
-# pinned to a commit, in a throwaway virtualenv. Runs from Git Bash on Windows too.
+# pinned to a commit, in a throwaway virtualenv. Run it on Linux (not Git Bash on Windows):
+# the generator joins paths with the OS separator, and the Windows backslashes it emits into
+# the shell `cp` commands don't exist in the Flatpak's Linux build.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
