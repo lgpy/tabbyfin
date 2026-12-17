@@ -13,8 +13,8 @@ use egui::{Layout, Rect, Ui, pos2, vec2};
 use jellyfin::models::{BaseItemDto, BaseItemKind};
 
 use super::{
-    Asked, BIG_CARD_GAP, BIG_CARD_SCALE, EntryAction, ItemData, OpenSeason, SECTION_GAP, SPOTLIGHT_POSTER_GAP,
-    SPOTLIGHT_POSTER_SCALE,
+    Asked, BIG_CARD_GAP, BIG_CARD_SCALE, EntryAction, ItemData, OpenSeason, PlayFromHere, SECTION_GAP,
+    SPOTLIGHT_POSTER_GAP, SPOTLIGHT_POSTER_SCALE,
 };
 use crate::browse::Cursor;
 use crate::downloads::Downloads;
@@ -37,7 +37,7 @@ pub(super) const HEADING_GAP: f32 = 12.;
 /// The heading over the item's children: a series' seasons, a collection's items, a season's
 /// episodes or a playlist's entries. Nothing when there are none.
 pub(super) fn children_heading(data: &ItemData) -> Option<String> {
-    if data.children.is_empty() {
+    if data.children_total() == 0 {
         return None;
     }
     Some(match data.item.kind {
@@ -153,8 +153,8 @@ fn season_line(season: &BaseItemDto) -> String {
 }
 
 /// A collection's items as poster cards in rows of `columns`, opening their pages, with the
-/// item menu. Returns the row holding the cursor, for the page to scroll into view with its
-/// heading.
+/// item menu. Unloaded slots hold a placeholder until their page arrives. Returns the row
+/// holding the cursor, for the page to scroll into view with its heading.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn posters(
     ui: &mut Ui,
@@ -171,19 +171,26 @@ pub(super) fn posters(
         true => (BIG_CARD_SCALE, BIG_CARD_GAP),
         false => (SPOTLIGHT_POSTER_SCALE, SPOTLIGHT_POSTER_GAP),
     };
+    let total = data.children_total();
     let selected_row = cursor
         .selected()
         .filter(|position| position.section == section)
         .map(|position| position.index / columns);
     let mut row_rect = None;
-    for (row, children) in data.children.chunks(columns).enumerate() {
+    for row in 0..total.div_ceil(columns) {
         if row > 0 {
             ui.add_space(gap);
         }
+        let start = row * columns;
+        let end = (start + columns).min(total);
         let drawn = ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
-            for (column, child) in children.iter().enumerate() {
-                let selected = cursor.is_selected(section, row * columns + column);
+            for index in start..end {
+                let selected = cursor.is_selected(section, index);
+                let Some(child) = data.child_at(index) else {
+                    card::placeholder_scaled(ui, scale);
+                    continue;
+                };
                 let response = card::poster_scaled(ui, images, child, scale, selected);
                 if response.hovered() {
                     asked.hovered = Some(Route::for_item(child));
@@ -196,6 +203,9 @@ pub(super) fn posters(
                 }
             }
         });
+        if ui.is_rect_visible(drawn.response.rect) {
+            asked.see_children_rows(start, end);
+        }
         if selected_row == Some(row) {
             row_rect = Some(drawn.response.rect);
         }
@@ -244,7 +254,18 @@ pub(super) fn rows(
                     ui.allocate_ui(vec2(width, 0.), |ui| {
                         ui.set_width(width);
                         row(
-                            ui, items, index, item, section, playlist, cursor, images, downloads, asked, &mut drawn,
+                            ui,
+                            index,
+                            items.len(),
+                            item,
+                            PlayFromHere::Entries(items[index..].to_vec()),
+                            section,
+                            playlist,
+                            cursor,
+                            images,
+                            downloads,
+                            asked,
+                            &mut drawn,
                         );
                     });
                 }
@@ -257,13 +278,88 @@ pub(super) fn rows(
     drawn
 }
 
-/// One of [`rows`]' rows, `item` at `index` in `items`.
+/// A playlist's entries as full rows, one per line, with a quiet placeholder for an entry
+/// whose page hasn't loaded yet. Returns the rows of the first entry and the cursor's.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn playlist_rows(
+    ui: &mut Ui,
+    data: &ItemData,
+    section: usize,
+    cursor: &mut Cursor,
+    images: &mut ImageCache,
+    downloads: &Downloads,
+    asked: &mut Asked,
+) -> Rows {
+    let total = data.children_total();
+    let gap = media_row::GAP;
+    let width = ui.available_width();
+    let mut drawn = Rows::default();
+    for index in 0..total {
+        if index > 0 {
+            ui.add_space(gap);
+        }
+        let selected = cursor.is_selected(section, index);
+        let Some(item) = data.child_at(index) else {
+            let line = ui.horizontal_top(|ui| {
+                ui.allocate_ui(vec2(width, 0.), |ui| {
+                    ui.set_width(width);
+                    let tokens = theme::tokens_of(ui);
+                    let (rect, _) = ui.allocate_exact_size(vec2(width, media_row::ENTRY_H), egui::Sense::hover());
+                    ui.painter()
+                        .rect_filled(rect, tokens.radius_control, tokens.inset_hover);
+                    if index == 0 {
+                        drawn.first = Some(rect);
+                    }
+                    if selected {
+                        drawn.selected = Some(rect);
+                    }
+                });
+            });
+            if ui.is_rect_visible(line.response.rect) {
+                asked.see_children_rows(index, index + 1);
+            }
+            continue;
+        };
+        let from_here = match data.children_paged.as_ref() {
+            Some(paged) if !paged.missing_after(index) => PlayFromHere::Entries(
+                paged.slots[index.min(paged.slots.len())..]
+                    .iter()
+                    .flatten()
+                    .cloned()
+                    .collect(),
+            ),
+            Some(_) => PlayFromHere::Rest { from: index },
+            None => PlayFromHere::Entries(
+                data.children
+                    .get(index..)
+                    .map(|entries| entries.to_vec())
+                    .unwrap_or_default(),
+            ),
+        };
+        let line = ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            ui.allocate_ui(vec2(width, 0.), |ui| {
+                ui.set_width(width);
+                row(
+                    ui, index, total, item, from_here, section, true, cursor, images, downloads, asked, &mut drawn,
+                );
+            });
+        });
+        if ui.is_rect_visible(line.response.rect) {
+            asked.see_children_rows(index, index + 1);
+        }
+    }
+    drawn
+}
+
+/// One of [`rows`]' rows, `item` at `index` in a list of `len`.
 #[allow(clippy::too_many_arguments)]
 fn row(
     ui: &mut Ui,
-    items: &[BaseItemDto],
     index: usize,
+    len: usize,
     item: &BaseItemDto,
+    from_here: PlayFromHere,
     section: usize,
     playlist: bool,
     cursor: &mut Cursor,
@@ -272,7 +368,6 @@ fn row(
     asked: &mut Asked,
     drawn: &mut Rows,
 ) {
-    let len = items.len();
     let selected = cursor.is_selected(section, index);
     let phone = !playlist && crate::layout::compact(ui.ctx());
     // Spotlight's playlist entry: its place, poster, name, runtime and handles, rather than the
@@ -306,7 +401,7 @@ fn row(
         }
         if let Some(action) = menu::item_menu_in(&response.row, item, downloads, true) {
             if matches!(action, menu::MenuAction::PlayFromHere) {
-                asked.play_from_here = Some(items[index..].to_vec());
+                asked.play_from_here = Some(from_here.clone());
             } else {
                 asked.menu = Some((action, item.clone()));
             }
@@ -355,7 +450,7 @@ fn row(
     }
     if let Some(action) = menu::item_menu_in(&response.row, item, downloads, true) {
         if matches!(action, menu::MenuAction::PlayFromHere) {
-            asked.play_from_here = Some(items[index..].to_vec());
+            asked.play_from_here = Some(from_here.clone());
         } else {
             asked.menu = Some((action, item.clone()));
         }

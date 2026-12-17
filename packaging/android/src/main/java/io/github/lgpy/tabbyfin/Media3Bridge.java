@@ -74,6 +74,8 @@ public final class Media3Bridge {
     private DefaultTrackSelector selector;
     private DefaultHttpDataSource.Factory http;
     private boolean released;
+    /** The player thread is done releasing: no more callbacks can reach the native handle. */
+    private volatile boolean releaseFinished;
 
     private String url;
     private final List<MediaItem.SubtitleConfiguration> subtitles = new ArrayList<>();
@@ -128,6 +130,7 @@ public final class Media3Bridge {
             });
             return;
         }
+        if (releaseFinished) return;
         CountDownLatch done = new CountDownLatch(1);
         boolean posted = handler.post(() -> {
             if (!released) player.clearVideoSurface();
@@ -138,6 +141,41 @@ public final class Media3Bridge {
         } catch (InterruptedException ignored) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    /**
+     * Called by Rust when the player is dropped: releases ExoPlayer on its own thread and waits
+     * for that thread to be done with native callbacks, so the native handle can be freed.
+     * Returns true when it is safe to free it; false if the thread didn't finish in time.
+     */
+    public boolean release() {
+        if (releaseFinished) return true;
+        CountDownLatch done = new CountDownLatch(1);
+        boolean posted = handler.post(() -> {
+            releaseOnThread();
+            done.countDown();
+        });
+        if (!posted) return releaseFinished;
+        try {
+            if (done.await(500, TimeUnit.MILLISECONDS)) return true;
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+        // A "quit"/"stop" command may have released the player and quit the thread before this
+        // runnable ran; that release still finished and no callbacks follow it.
+        return releaseFinished;
+    }
+
+    /** Releases ExoPlayer on its thread (once) and stops the thread. */
+    private void releaseOnThread() {
+        if (released) return;
+        released = true;
+        handler.removeCallbacksAndMessages(null);
+        player.release();
+        // release() can post listener callbacks to this looper: none may outlive it.
+        handler.removeCallbacksAndMessages(null);
+        releaseFinished = true;
+        thread.quitSafely();
     }
 
     private void start() {
@@ -227,10 +265,7 @@ public final class Media3Bridge {
                 applyTracks();
                 break;
             case "release":
-                released = true;
-                handler.removeCallbacksAndMessages(null);
-                player.release();
-                thread.quitSafely();
+                releaseOnThread();
                 break;
             default:
                 Log.w(TAG, "unknown op " + cmd);

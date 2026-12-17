@@ -28,7 +28,7 @@ use crate::i18n::tr;
 use crate::playback::{PlayOptions, SubtitleChoice, UiCommand};
 use crate::runtime;
 use crate::services::{AppEvent, Services};
-use crate::session::Session;
+use crate::session::{Session, describe_error};
 use crate::task::{self, Deadline, Task};
 use crate::toasts::Toast;
 
@@ -40,6 +40,9 @@ const STOPPED_FOR: Duration = Duration::from_secs(5);
 const RELOAD_GAP: Duration = Duration::from_secs(1);
 /// How long a reload waits for the receiver to report its stop before going ahead anyway.
 const RELOAD_STOP_WAIT: Duration = Duration::from_secs(4);
+/// How long a handover waits for the local session to report its stop before the cast gives up on
+/// it. A local player that never reports (a wedged host) must not leave the TV starting forever.
+const HANDOVER_WAIT: Duration = Duration::from_secs(8);
 
 /// A reload between its `Stop` and its `PlayNow`.
 #[derive(Debug)]
@@ -48,6 +51,15 @@ struct Reload {
     /// The receiver reported the stop; `due` is then the end of [`RELOAD_GAP`].
     stopped: bool,
     due: Deadline,
+}
+/// [`HANDOVER_WAIT`]; tests use a short one, so a wedged stop can be watched without waiting
+/// seconds.
+fn handover_wait() -> Duration {
+    if cfg!(test) {
+        Duration::from_millis(300)
+    } else {
+        HANDOVER_WAIT
+    }
 }
 /// How long the custom messages may go quiet before `MEDIA_STATUS` is followed instead: another
 /// sender cast to the TV, and the receiver now answers that one only. Tests use a short one, so
@@ -150,6 +162,9 @@ pub struct CastSession {
     /// What was playing here, and its request, handed over once the local session has
     /// reported its stop. A play made meanwhile replaces it.
     pub(crate) handover: Option<(BaseItemDto, PlayRequest)>,
+    /// When the handover gives up waiting for the local session's stop ([`HANDOVER_WAIT`]),
+    /// after which the cast stops rather than the TV waiting on a playback that never ends.
+    handover_due: Deadline,
     /// `Identify`'s answer carries the current state, and can be a `playbackstop` (an idle
     /// Chromecast sends a `volumechange` with empty ids): the first one after connecting doesn't
     /// mean playback stopped.
@@ -220,6 +235,7 @@ impl CastSession {
         if let Some(request) = self.replay.take() {
             // Newer than a handover still waiting, so it wins as a play made while connecting does.
             self.handover = None;
+            self.handover_due.cancel();
             self.play_now(request);
         } else if std::mem::take(&mut self.stop_on_rejoin) {
             self.send(Outgoing::Command(Command::Stop));
@@ -540,6 +556,10 @@ impl Cast {
             let _ = done_tx.send(());
         });
         self.remember(&device);
+        // The local stop a handover waits on should come in a second or two; a player that never
+        // reports it mustn't hold the TV, so the wait is armed with the session (see
+        // `tick_cast`).
+        let waiting = handover.is_some();
         self.session = Some(CastSession {
             device,
             commands,
@@ -551,6 +571,7 @@ impl Cast {
                 ..Casting::default()
             },
             handover,
+            handover_due: Deadline::default(),
             identifying: true,
             stopped: Deadline::default(),
             starting: false,
@@ -565,18 +586,19 @@ impl Cast {
             following: false,
             fetching: None,
         });
+        if waiting && let Some(session) = &mut self.session {
+            session.handover_due.set(handover_wait());
+        }
     }
 
-    /// Remembers `device` as the one cast to last, and lists it first.
+    /// Remembers `device` as the one cast to last, and lists it first. `Config::update_store`
+    /// merges into the latest settings, so a store queued since launch isn't overwritten; the
+    /// device already remembered writes nothing.
     fn remember(&mut self, device: &Device) {
         self.last_device = Some(device.id.clone());
         sort_devices(&mut self.devices, self.last_device.as_deref());
-        let mut config = Config::load();
-        if config.cast_device.as_ref() != Some(&device.id) {
-            config.cast_device = Some(device.id.clone());
-            if let Err(err) = config.save() {
-                tracing::warn!("failed to save config: {err:#}");
-            }
+        if Config::load().cast_device.as_ref() != Some(&device.id) {
+            Config::update_store(|config| config.cast_device = Some(device.id.clone()));
         }
     }
 
@@ -714,6 +736,16 @@ fn stub(item: &BaseItemDto, server_id: &str) -> ItemStub {
     }
 }
 
+/// The receiver's subtitle stream index for a choice: `-1` turns subtitles off, `None` leaves it
+/// to the server's choice.
+fn subtitle_index(choice: SubtitleChoice) -> Option<i32> {
+    match choice {
+        SubtitleChoice::Auto => None,
+        SubtitleChoice::Off => Some(-1),
+        SubtitleChoice::Stream(index) => Some(index),
+    }
+}
+
 /// `PlayNow` for `items`, the first one played with `options`' position, version and tracks.
 fn play_request(items: &[BaseItemDto], options: &PlayOptions, server_id: &str) -> PlayRequest {
     PlayRequest {
@@ -722,11 +754,7 @@ fn play_request(items: &[BaseItemDto], options: &PlayOptions, server_id: &str) -
         start_position_ticks: options.start.map(|ticks| ticks.0).filter(|&ticks| ticks > 0),
         media_source_id: options.media_source_id.clone(),
         audio_stream_index: options.audio_stream_index,
-        subtitle_stream_index: match options.subtitle {
-            SubtitleChoice::Auto => None,
-            SubtitleChoice::Off => Some(-1),
-            SubtitleChoice::Stream(index) => Some(index),
-        },
+        subtitle_stream_index: subtitle_index(options.subtitle),
     }
 }
 
@@ -853,16 +881,27 @@ impl Services {
         self.stop_playback();
         self.playback.clear_queue();
         tracing::info!(device = %device.name, handover = handover.is_some(), "cast: connecting");
-        let handed = handover.as_ref().map(|(item, _)| item.clone());
+        let handed = handover.as_ref().map(|(item, request)| {
+            (
+                item.clone(),
+                request.media_source_id.clone(),
+                request.audio_stream_index,
+                request.subtitle_stream_index,
+            )
+        });
         self.cast.connect(device, handover);
-        // The player stays up through the handover, showing what goes to the TV meanwhile.
-        if let Some(item) = handed
+        // The player stays up through the handover, showing what goes to the TV meanwhile:
+        // including its version and tracks, so the version picker ticks what will play.
+        if let Some((item, media_source_id, audio, subtitle)) = handed
             && let Some(session) = &mut self.cast.session
         {
             session.casting.name = item.name.clone();
             session.casting.series_name = item.series_name.clone();
             session.casting.duration = item.run_time_ticks.map(Duration::from);
             session.casting.item = Some(item);
+            session.casting.media_source_id = media_source_id;
+            session.casting.audio = audio;
+            session.casting.subtitle = subtitle;
             session.starting = true;
         }
     }
@@ -881,6 +920,24 @@ impl Services {
             let _ = session.commands.send(Outgoing::Disconnect);
             self.cast_closed();
         }
+    }
+
+    /// A handover whose local session never stopped: stop the receiver and say why, so the TV
+    /// isn't left starting forever over a playback here that never ended (a wedged player).
+    fn fail_handover(&mut self, device: &str) {
+        tracing::warn!(device, "cast: the local playback didn't stop for the handover");
+        // Another stop, in case the first one went to a player that was already stuck.
+        self.stop_playback();
+        if let Some(session) = &mut self.cast.session {
+            session.handover = None;
+            session.handover_due.cancel();
+            session.starting = false;
+            session.queued.clear();
+        }
+        self.toast(
+            Toast::error(tr!("cast-toast-handover-failed", device = device.to_owned())).title(tr!("cast-title")),
+        );
+        self.stop_cast();
     }
 
     /// The cast ended here: the player closes, unless it's playing something of its own.
@@ -933,6 +990,8 @@ impl Services {
             && session.handover.is_some()
         {
             session.handover = Some((items[0].clone(), request));
+            // The replacement gets the full wait: the old handover's deadline mustn't fail it.
+            session.handover_due.set(handover_wait());
             return None;
         }
         Some(request)
@@ -978,6 +1037,7 @@ impl Services {
         let mut cancelled = session.replay.take().is_some();
         cancelled |= session.handover.take().is_some();
         cancelled |= session.reload.take().is_some();
+        session.handover_due.cancel();
         session.queued.clear();
         if cancelled {
             session.starting = false;
@@ -1073,9 +1133,50 @@ impl Services {
     /// too). So it's a `Stop`, then once the receiver has reported that stop and had
     /// [`RELOAD_GAP`] to settle, the `PlayNow`: the same path as casting from idle.
     pub(crate) fn cast_reload(&mut self, mut options: PlayOptions) {
-        // Nothing plays on the TV yet: the item is on its way as the handover, and playing it
-        // again from where the TV is (the start) would replace the handover's position.
+        // Nothing plays on the TV yet: the item is still on its way as the handover. Change the
+        // pending handover's request instead of reloading what the TV hasn't started: its
+        // position stays where the local playback left off, and another version or track choice
+        // replaces the one about to be sent.
         if self.cast.is_handing_over() {
+            let Some(session) = &mut self.cast.session else {
+                return;
+            };
+            let (media_source_id, audio, subtitle) = {
+                let Some((_, request)) = &mut session.handover else {
+                    return;
+                };
+                if let Some(start) = options.start {
+                    request.start_position_ticks = Some(start.0).filter(|&ticks| ticks > 0);
+                }
+                let same_version = options
+                    .media_source_id
+                    .as_ref()
+                    .is_none_or(|id| request.media_source_id.as_ref() == Some(id));
+                if same_version {
+                    request.media_source_id = options
+                        .media_source_id
+                        .take()
+                        .or_else(|| request.media_source_id.clone());
+                    request.audio_stream_index = options.audio_stream_index.or(request.audio_stream_index);
+                    if options.subtitle != SubtitleChoice::Auto {
+                        request.subtitle_stream_index = subtitle_index(options.subtitle);
+                    }
+                } else {
+                    request.media_source_id = options.media_source_id.take();
+                    request.audio_stream_index = options.audio_stream_index;
+                    request.subtitle_stream_index = subtitle_index(options.subtitle);
+                }
+                (
+                    request.media_source_id.clone(),
+                    request.audio_stream_index,
+                    request.subtitle_stream_index,
+                )
+            };
+            // Shown at once, as when reloading what already plays on the TV.
+            let casting = &mut session.casting;
+            casting.media_source_id = media_source_id;
+            casting.audio = audio;
+            casting.subtitle = subtitle;
             return;
         }
         let Some(casting) = self.cast.casting() else {
@@ -1127,11 +1228,7 @@ impl Services {
             let casting = &mut session.casting;
             casting.media_source_id = options.media_source_id.clone();
             casting.audio = options.audio_stream_index;
-            casting.subtitle = match options.subtitle {
-                SubtitleChoice::Auto => None,
-                SubtitleChoice::Off => Some(-1),
-                SubtitleChoice::Stream(index) => Some(index),
-            };
+            casting.subtitle = subtitle_index(options.subtitle);
         }
     }
 
@@ -1142,27 +1239,31 @@ impl Services {
             return;
         };
         // The handover waits for the local session's stop report, so the server sees this
-        // device stop before the TV starts.
-        if session.connected
-            && session.handover.is_some()
-            && !self.playback.is_active()
-            && let Some((item, request)) = session.handover.take()
-        {
-            let _ = session.commands.send(Outgoing::Command(Command::PlayNow(request)));
-            session.flush_queued();
-            session.casting.name = item.name.clone();
-            session.casting.series_name = item.series_name.clone();
-            session.casting.duration = item.run_time_ticks.map(Duration::from);
-            session.casting.item = Some(item);
-            self.events.push(AppEvent::PlaybackStarted);
+        // device stop before the TV starts. A local session that never reports (a wedged host)
+        // would hold the TV there forever, so the wait is bounded: it gives up cleanly instead
+        // (below).
+        let mut handover_failed = None;
+        if session.connected && session.handover.is_some() {
+            if !self.playback.is_active() {
+                if let Some((item, request)) = session.handover.take() {
+                    session.handover_due.cancel();
+                    let _ = session.commands.send(Outgoing::Command(Command::PlayNow(request)));
+                    session.flush_queued();
+                    session.casting.name = item.name.clone();
+                    session.casting.series_name = item.series_name.clone();
+                    session.casting.duration = item.run_time_ticks.map(Duration::from);
+                    session.casting.item = Some(item);
+                    self.events.push(AppEvent::PlaybackStarted);
+                }
+            } else if session.handover_due.fire(&self.cast.ctx) {
+                handover_failed = Some(session.device.name.clone());
+            }
         }
-        let Some(session) = &mut self.cast.session else {
-            return;
-        };
         let updates: Vec<Update> = session.updates.drain().collect();
         let mut fetch = None;
         let mut toasts = Vec::new();
         let mut ended = None;
+        let mut unauthorized_fetch = false;
         for update in updates {
             match update {
                 Update::Connected(status) => {
@@ -1336,7 +1437,15 @@ impl Services {
             match result {
                 Ok(item) if session.casting.item_id.as_ref() == Some(id) => session.casting.item = Some(item),
                 Ok(_) => {}
-                Err(err) => tracing::warn!("cast: couldn't load the casting item: {err}"),
+                Err(err) => {
+                    // The item's versions and chapters may stay stale, but the failure is
+                    // shown and logged; a refused token ends the session through handle_error
+                    // after the toast below.
+                    unauthorized_fetch = matches!(err, jellyfin::Error::Unauthorized);
+                    let message = describe_error(&err);
+                    tracing::warn!("cast: couldn't load the casting item: {message}");
+                    toasts.push(Toast::error(tr!("item-subload-failed", message = message)).title(tr!("cast-title")));
+                }
             }
             session.fetching = None;
         }
@@ -1361,6 +1470,9 @@ impl Services {
             }
             self.cast_closed();
         }
+        if let Some(device) = handover_failed {
+            self.fail_handover(&device);
+        }
         for toast in toasts {
             self.toast(toast);
         }
@@ -1380,6 +1492,9 @@ impl Services {
                 End::Stopped | End::Disconnected => {}
             }
             self.cast_closed();
+        }
+        if unauthorized_fetch {
+            self.handle_error(&jellyfin::Error::Unauthorized);
         }
     }
 }

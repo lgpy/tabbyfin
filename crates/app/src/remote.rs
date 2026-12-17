@@ -67,6 +67,13 @@ impl Remote {
         let result = self.placing.front_mut()?.items.poll()?;
         Some((self.placing.pop_front()?, result))
     }
+
+    /// Drops every play request still on its way, cancelling its fetch. Playback here changed
+    /// hands (a local play or stop, or a remote stop): a request made before that would place
+    /// stale items over the newer action.
+    pub(crate) fn cancel_pending(&mut self) {
+        self.placing.clear();
+    }
 }
 
 /// The fetched items in the requested order (the server returns them in its own), leaving
@@ -120,6 +127,11 @@ impl Services {
             },
             ..Default::default()
         };
+        // A play now (or shuffle) replaces whatever plays, so any request still on its way is
+        // for playback it replaces: drop it rather than let its fetch land after this one.
+        if matches!(placement, Placement::Now | Placement::Shuffled) {
+            self.remote.cancel_pending();
+        }
         let client = self.remote.client.clone();
         let query = ItemsQuery {
             ids: ids.clone(),
@@ -137,7 +149,9 @@ impl Services {
     }
 
     /// Places the play requests whose items have arrived, one at a time in the order they were
-    /// made, from [`Services::tick`].
+    /// made, from [`Services::tick`]. Their fetches all run at once: one still in flight only
+    /// keeps its own turn (the client's request timeout bounds it), and requests behind it wait
+    /// so a play next still lands in the queue its play now made.
     pub(crate) fn tick_remote(&mut self) {
         while let Some((placing, result)) = self.remote.next_finished() {
             let mut items = match result {
@@ -152,15 +166,17 @@ impl Services {
             if items.is_empty() {
                 continue;
             }
+            // The placements below are the remote's own: they don't fence pending requests, as
+            // a play next sent right behind this play belongs to the queue this one makes.
             match placing.placement {
-                Placement::Now => self.play_all_with(items, placing.options),
+                Placement::Now => self.place_all(items, placing.options),
                 // A shuffled list starts from its first shuffled item, not the request's start.
                 Placement::Shuffled => {
                     shuffle(&mut items);
-                    self.play_all(items);
+                    self.place_all(items, PlayOptions::default());
                 }
-                Placement::Next => self.enqueue(items, true),
-                Placement::Last => self.enqueue(items, false),
+                Placement::Next => self.enqueue_placed(items, true),
+                Placement::Last => self.enqueue_placed(items, false),
             }
         }
     }
@@ -169,6 +185,10 @@ impl Services {
     /// as the player's own controls (and so the group's, in a SyncPlay group).
     pub fn on_remote_playstate(&mut self, request: PlaystateRequest) {
         tracing::info!(?request, "remote playstate");
+        // A stop also cancels a play still on its way: the user stopped what they asked for.
+        if request.command == PlaystateCommand::Stop {
+            self.remote.cancel_pending();
+        }
         // While casting, the TV is what plays.
         if let Some(casting) = self.cast.casting() {
             let command = match request.command {
@@ -182,9 +202,9 @@ impl Services {
                 },
                 PlaystateCommand::Rewind => UiCommand::SeekBy(-self.playback.seek_step()),
                 PlaystateCommand::FastForward => UiCommand::SeekBy(self.playback.seek_step()),
-                PlaystateCommand::NextTrack => return self.play_next(),
+                PlaystateCommand::NextTrack => return self.play_next_unfenced(),
                 PlaystateCommand::PreviousTrack if casting.position() <= RESTART_WITHIN => {
-                    return self.play_previous();
+                    return self.play_previous_unfenced();
                 }
                 PlaystateCommand::PreviousTrack => UiCommand::SeekTo(Duration::ZERO),
                 PlaystateCommand::Other => return,
@@ -218,13 +238,13 @@ impl Services {
             PlaystateCommand::Rewind => UiCommand::SeekBy(-self.playback.seek_step()),
             PlaystateCommand::FastForward => UiCommand::SeekBy(self.playback.seek_step()),
             PlaystateCommand::NextTrack => {
-                self.play_next();
+                self.play_next_unfenced();
                 return;
             }
             // Like a music player: back to the start, unless already near it and there's an
             // item before this one.
             PlaystateCommand::PreviousTrack if position <= RESTART_WITHIN && previous => {
-                self.play_previous();
+                self.play_previous_unfenced();
                 return;
             }
             PlaystateCommand::PreviousTrack => UiCommand::SeekTo(Duration::ZERO),
@@ -307,10 +327,50 @@ fn stepped_volume(volume: f64, step: f64, casting: bool) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use jellyfin::PlayCommand;
-    use jellyfin::models::BaseItemDto;
+    use std::time::Duration;
 
-    use super::{Placement, in_order, placement, stepped_volume};
+    use jellyfin::models::BaseItemDto;
+    use jellyfin::{PlayCommand, PlaystateCommand, PlaystateRequest};
+
+    use super::{Placement, Placing, in_order, placement, stepped_volume};
+    use crate::playback::{PlayOptions, UiCommand};
+    use crate::services::Services;
+    use crate::task::Task;
+
+    fn source() -> jellyfin::models::MediaSourceInfo {
+        serde_json::from_value(serde_json::json!({ "Id": "s" })).expect("source")
+    }
+
+    fn services(name: &str) -> (crate::ui_tests::ConfigDir, Services) {
+        let config = crate::ui_tests::ConfigDir::new(name);
+        let server = crate::ui_tests::FixtureServer::start();
+        let session = crate::ui_tests::session(&server);
+        let ctx = egui::Context::default();
+        let services = Services::offline(session, &ctx);
+        (config, services)
+    }
+
+    /// Puts a completed remote PlayNow on its way to placement, as if its items had just arrived
+    /// and the next tick would place them. Its result is ready before this returns, so a missing
+    /// fence lets the next tick really play it.
+    fn pending_play_now(services: &mut Services) {
+        let ids = vec!["remote".to_owned()];
+        let items = vec![item("remote")];
+        let ctx = egui::Context::default();
+        let (done, finished) = std::sync::mpsc::channel();
+        let task = Task::spawn(&ctx, async move {
+            let _ = done.send(());
+            Ok(items)
+        });
+        finished.recv_timeout(Duration::from_secs(2)).expect("the fetch ran");
+        std::thread::sleep(Duration::from_millis(20));
+        services.remote.placing.push_back(Placing {
+            placement: Placement::Now,
+            ids,
+            options: PlayOptions::default(),
+            items: task,
+        });
+    }
 
     #[test]
     fn volume_steps_stop_at_100_casting() {
@@ -330,6 +390,125 @@ mod tests {
         let items = in_order(&ids, vec![item("a"), item("b"), item("c")]);
         let order: Vec<&str> = items.iter().map(|item| item.id.as_str()).collect();
         assert_eq!(order, ["c", "a", "b"]);
+    }
+
+    #[test]
+    fn a_local_stop_cancels_a_pending_remote_play_in_a_running_session() {
+        let (_config, mut services) = services("remote-stop-fence");
+        services.playback.start_for_test(item("local"), source());
+        pending_play_now(&mut services);
+        assert_eq!(services.remote.placing.len(), 1);
+
+        services.control(UiCommand::Stop);
+        assert!(
+            services.remote.placing.is_empty(),
+            "Stop must drop the pending remote placement"
+        );
+        services.tick_remote();
+        let playing = services.playback.now_playing().map(|state| state.item.id.clone());
+        assert_eq!(playing.as_deref(), Some("local"), "the remote PlayNow didn't resurrect");
+    }
+
+    #[test]
+    fn a_local_skip_next_cancels_a_pending_remote_play() {
+        let (_config, mut services) = services("remote-next-fence");
+        services.playback.start_for_test(item("local"), source());
+        pending_play_now(&mut services);
+        assert_eq!(services.remote.placing.len(), 1);
+
+        services.play_next();
+        assert!(
+            services.remote.placing.is_empty(),
+            "Next must drop the pending remote placement"
+        );
+        services.tick_remote();
+        let playing = services.playback.now_playing().map(|state| state.item.id.clone());
+        assert_eq!(
+            playing.as_deref(),
+            Some("local"),
+            "the remote PlayNow didn't start after Next"
+        );
+    }
+
+    #[test]
+    fn a_local_skip_previous_cancels_a_pending_remote_play() {
+        let (_config, mut services) = services("remote-previous-fence");
+        services.playback.start_for_test(item("local"), source());
+        pending_play_now(&mut services);
+        assert_eq!(services.remote.placing.len(), 1);
+
+        services.play_previous();
+        assert!(
+            services.remote.placing.is_empty(),
+            "Previous must drop the pending remote placement"
+        );
+        services.tick_remote();
+        let playing = services.playback.now_playing().map(|state| state.item.id.clone());
+        assert_eq!(
+            playing.as_deref(),
+            Some("local"),
+            "the remote PlayNow didn't start after Previous"
+        );
+    }
+
+    #[test]
+    fn a_local_reload_cancels_a_pending_remote_play() {
+        let (_config, mut services) = services("remote-reload-fence");
+        services.playback.start_for_test(item("local"), source());
+        pending_play_now(&mut services);
+        assert_eq!(services.remote.placing.len(), 1);
+
+        services.reload(PlayOptions::default());
+        assert!(
+            services.remote.placing.is_empty(),
+            "Reload must drop the pending remote placement"
+        );
+    }
+
+    /// Remote control's Next belongs to the same client's PlayNow still fetching its items: it
+    /// must not fence that request away, unlike a local skip.
+    #[test]
+    fn a_remote_skip_next_keeps_a_pending_remote_play() {
+        let (_config, mut services) = services("remote-skip-unfenced");
+        services.playback.start_for_test(item("local"), source());
+        if let Some(state) = services.playback.now_playing_mut() {
+            state.next = Some(item("next"));
+        }
+        pending_play_now(&mut services);
+        assert_eq!(services.remote.placing.len(), 1);
+
+        services.on_remote_playstate(PlaystateRequest {
+            command: PlaystateCommand::NextTrack,
+            seek_position_ticks: None,
+        });
+        assert_eq!(
+            services.remote.placing.len(),
+            1,
+            "remote Next must not drop a same-client pending PlayNow"
+        );
+    }
+
+    /// As `a_remote_skip_next_keeps_a_pending_remote_play`, for Previous.
+    #[test]
+    fn a_remote_skip_previous_keeps_a_pending_remote_play() {
+        let (_config, mut services) = services("remote-previous-unfenced");
+        services.playback.start_for_test(item("local"), source());
+        if let Some(state) = services.playback.now_playing_mut() {
+            state.position = Duration::ZERO;
+            state.previous = Some(item("previous"));
+        }
+        pending_play_now(&mut services);
+        assert_eq!(services.remote.placing.len(), 1);
+
+        services.on_remote_playstate(PlaystateRequest {
+            command: PlaystateCommand::PreviousTrack,
+            seek_position_ticks: None,
+        });
+        assert_eq!(
+            services.remote.placing.len(),
+            1,
+            "remote Previous must not drop a same-client pending PlayNow"
+        );
     }
 
     #[test]

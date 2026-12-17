@@ -14,7 +14,7 @@ use tokio::sync::Mutex;
 
 use crate::libmpv::{Frame, VideoOutput};
 use crate::wire::{self, Message, Request, WireError};
-use crate::{Player, PlayerEvent};
+use crate::{Player, PlayerEvent, START_TIMEOUT};
 
 /// The command-line argument that makes the app binary run as the host.
 pub const HOST_ARG: &str = "--player-host";
@@ -40,17 +40,22 @@ pub fn run() -> i32 {
 async fn serve() -> i32 {
     let out: Output = Arc::new(Mutex::new(BufWriter::new(tokio::io::stdout())));
     let mut input = BufReader::new(tokio::io::stdin());
-    // What the app can draw comes first, before libmpv starts.
-    let import = match wire::read::<_, Request>(&mut input).await {
-        Ok(Some((Request::Start { import }, _))) => import,
-        Ok(Some((other, _))) => {
+    // What the app can draw comes first, before libmpv starts. Don't linger forever if the app
+    // went away or hung before sending it (the app's own wait for `Started` is bounded the same).
+    let import = match tokio::time::timeout(START_TIMEOUT, wire::read::<_, Request>(&mut input)).await {
+        Ok(Ok(Some((Request::Start { import }, _)))) => import,
+        Ok(Ok(Some((other, _)))) => {
             tracing::warn!("player host: expected Start, got {other:?}");
             return 1;
         }
         // The app went away before starting us.
-        Ok(None) => return 0,
-        Err(err) => {
+        Ok(Ok(None)) => return 0,
+        Ok(Err(err)) => {
             tracing::warn!("player host: bad request: {err}");
+            return 1;
+        }
+        Err(_) => {
+            tracing::warn!("player host: the app didn't send Start within {START_TIMEOUT:?}");
             return 1;
         }
     };
@@ -212,8 +217,15 @@ impl FdSender {
     fn from_env() -> Option<Self> {
         use std::os::fd::FromRawFd;
         let fd: i32 = std::env::var(crate::remote::FD_ENV).ok()?.parse().ok()?;
+        // 0 to 2 are the host's own standard streams, which the protocol and the app's pipes
+        // rely on: a bogus value there must not be owned, and so closed, by the fd socket. A
+        // negative fd isn't an fd at all.
+        if fd < 3 {
+            tracing::warn!(fd, "player host: ignoring {}: not a socket fd", crate::remote::FD_ENV);
+            return None;
+        }
         // SAFETY: the app leaves this fd open for us (the inherited end of a socket pair) and
-        // nothing else in this process uses it.
+        // nothing else in this process uses it; values below 3 are refused above.
         let socket = unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) };
         Some(Self {
             socket,

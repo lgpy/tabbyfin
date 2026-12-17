@@ -107,6 +107,8 @@ pub struct SyncPlay {
     pub group: Option<GroupInfo>,
     /// Groups on the server, as last listed.
     pub groups: Vec<GroupInfo>,
+    /// Why the last listing failed, if it did; cleared when a listing succeeds.
+    pub groups_error: Option<String>,
     clock: ServerClock,
     /// The group's queue, as last updated.
     pub queue: Option<PlayQueue>,
@@ -165,6 +167,7 @@ impl SyncPlay {
             client,
             group: None,
             groups: Vec::new(),
+            groups_error: None,
             clock: ServerClock::default(),
             queue: None,
             names: HashMap::new(),
@@ -209,6 +212,7 @@ impl SyncPlay {
 
     /// Fetches the server's groups into [`Self::groups`].
     pub fn refresh_groups(&mut self) {
+        self.groups_error = None;
         let client = self.client.clone();
         self.listing = Some(Task::spawn(&self.ctx, async move { client.syncplay_groups().await }));
     }
@@ -942,14 +946,27 @@ impl Services {
             }
         }
 
-        let syncplay = &mut self.syncplay;
-        if let Some(result) = syncplay.listing.as_mut().and_then(Task::poll) {
-            syncplay.listing = None;
+        if let Some(result) = self.syncplay.listing.as_mut().and_then(Task::poll) {
+            self.syncplay.listing = None;
             match result {
-                Ok(groups) => syncplay.groups = groups,
-                Err(err) => tracing::warn!("couldn't list SyncPlay groups: {err}"),
+                Ok(groups) => {
+                    self.syncplay.groups = groups;
+                    self.syncplay.groups_error = None;
+                }
+                Err(err) => {
+                    let message = crate::session::describe_error(&err);
+                    tracing::warn!("couldn't list SyncPlay groups: {message}");
+                    self.syncplay.groups_error = Some(message.clone());
+                    // The toast goes first: a 401 ends the session on the next event, and the
+                    // toast says what failed.
+                    self.toast(Toast::error(tr!("syncplay-error", message = message)));
+                    if matches!(err, jellyfin::Error::Unauthorized) {
+                        self.handle_error(&err);
+                    }
+                }
             }
         }
+        let syncplay = &mut self.syncplay;
         if let Some(result) = syncplay.naming.as_mut().and_then(Task::poll) {
             syncplay.naming = None;
             match result {
@@ -1093,6 +1110,8 @@ impl Services {
         let syncplay = &mut self.syncplay;
         syncplay.scheduled = None;
         syncplay.queue = None;
+        syncplay.names.clear();
+        syncplay.naming = None;
         syncplay.current = None;
         syncplay.stopped = false;
         syncplay.loading = None;
@@ -1212,14 +1231,13 @@ fn debug_skew() -> Duration {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
-    use std::time::SystemTime;
+    use std::time::{Duration, Instant, SystemTime};
 
     use jellyfin::{Command, CommandKind, PlayQueue, QueueItem, RepeatMode, Ticks};
 
     use super::{
-        Correction, SyncPlay, UnpausePlan, correction, failure_holds_group_up, plan_unpause, should_load, skip_target,
+        Correction, Services, SyncPlay, UnpausePlan, correction, failure_holds_group_up, plan_unpause, should_load,
+        skip_target,
     };
 
     fn secs(s: f64) -> Duration {
@@ -1508,6 +1526,73 @@ mod tests {
         // Not in the group any more: nothing to skip.
         syncplay.current = None;
         assert!(!syncplay.can_skip(true));
+    }
+
+    fn services(name: &str) -> (crate::ui_tests::ConfigDir, Services) {
+        let config = crate::ui_tests::ConfigDir::new(name);
+        let server = crate::ui_tests::FixtureServer::start();
+        let session = crate::ui_tests::session(&server);
+        let ctx = egui::Context::default();
+        let services = Services::offline(session, &ctx);
+        (config, services)
+    }
+
+    #[test]
+    fn leaving_clears_the_queue_names_cache() {
+        let (_config, mut services) = services("syncplay-leave-names");
+        services.syncplay.names.insert("a".into(), "First".into());
+        services.syncplay.names.insert("b".into(), "Second".into());
+        services.leave_group_playback();
+        assert!(services.syncplay.names.is_empty(), "names outlived the group");
+    }
+
+    /// A failed listing surfaces its message (and can be retried by opening the panel again)
+    /// instead of silently showing an empty or stale list.
+    #[test]
+    fn a_failed_group_list_surfaces_its_error_and_retries() {
+        let _config = crate::ui_tests::ConfigDir::new("syncplay-list-failed");
+        let server = crate::ui_tests::FixtureServer::start();
+        server.status("GET", "/SyncPlay/List", 500);
+        let ctx = egui::Context::default();
+        let mut services = Services::offline(crate::ui_tests::session(&server), &ctx);
+        services.syncplay.refresh_groups();
+        let start = Instant::now();
+        while services.syncplay.groups_error.is_none() {
+            assert!(start.elapsed() < Duration::from_secs(10), "the listing never failed");
+            services.tick_syncplay();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(services.syncplay.groups_error.is_some());
+        assert!(
+            services
+                .events
+                .iter()
+                .any(|event| matches!(event, crate::services::AppEvent::Toast(_))),
+            "no error toast: {:?}",
+            services.events
+        );
+
+        // A retry clears the error and takes the new list.
+        server.status_now("GET", "/SyncPlay/List", 401);
+        services.syncplay.refresh_groups();
+        assert!(services.syncplay.groups_error.is_none());
+        let start = Instant::now();
+        while !services
+            .events
+            .iter()
+            .any(|event| matches!(event, crate::services::AppEvent::SessionExpired))
+        {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "the 401 never ended the session"
+            );
+            services.tick_syncplay();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            services.syncplay.groups_error.is_some(),
+            "the retry's error is surfaced too"
+        );
     }
 
     #[test]

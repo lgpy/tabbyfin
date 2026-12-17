@@ -985,3 +985,13 @@ settings-subtitle-position-detail = Partilhada com o menu de definições do lei
 settings-subtitle-position-unset = Em baixo
 settings-subtitle-position-bottom = Em baixo
 settings-subtitle-position-raised = { $percent } % mais acima
+
+cast-toast-handover-failed = A reprodução aqui não parou, por isso não foi possível passar para { $device }. Pare-a e transmita novamente.
+item-subload-failed = Não foi possível carregar algumas partes desta página: { $message }
+player-session-failed = A reprodução parou inesperadamente. O registo pode explicar porquê.
+downloads-error-range = o servidor enviou a parte errada do ficheiro
+downloads-toast-expand-failed = Não foi possível listar os episódios de { $title }: { $message }
+shell-syncplay-groups-error = Não foi possível listar os grupos: { $message }
+page-parts-failed = Não foi possível carregar algumas partes desta página: { $message }
+page-refresh-failed = Não foi possível atualizar: { $message }
+person-in-library-of = Na sua biblioteca · { $shown } de { $count }

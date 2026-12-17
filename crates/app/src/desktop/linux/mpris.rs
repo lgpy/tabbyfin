@@ -9,10 +9,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc;
-use zbus::connection;
 use zbus::zvariant::{ObjectPath, Value};
+use zbus::{Connection, connection};
 
 use super::super::{APP_NAME, Command, Controls, JUMP, Link, MediaInfo, PlaybackState, Transport};
+use super::retry_delay;
 use crate::playback::Adjustments;
 
 const NAME: &str = "org.mpris.MediaPlayer2.tabbyfin";
@@ -272,75 +273,165 @@ impl Controls for Mpris {
     }
 }
 
+async fn connect(link: Link, shared: Arc<Mutex<Shared>>) -> zbus::Result<Connection> {
+    let player = Player { link, shared };
+    connection::Builder::session()?
+        .name(NAME)?
+        .serve_at(PATH, Root)?
+        .serve_at(PATH, player)?
+        .build()
+        .await
+}
+
+/// Applies an update to the shared state (which the interface reads), returning the properties
+/// that changed and a seek position if there was one.
+fn apply_update(shared: &Arc<Mutex<Shared>>, update: Update) -> (HashMap<&'static str, Value<'static>>, Option<i64>) {
+    let mut shared = shared.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut changed: HashMap<&'static str, Value<'static>> = HashMap::new();
+    let mut seeked = None;
+    match update {
+        Update::Metadata(info) => {
+            shared.info = Some(info);
+            changed.insert("Metadata", Value::new(shared.metadata()));
+        }
+        Update::Playback(state) => {
+            let (before, rate_before) = (shared.status(), shared.rate());
+            // A position away from where playing would have put it is a seek.
+            if shared.state.is_some() && shared.position().abs_diff(state.position) > JUMP {
+                seeked = Some(micros(state.position));
+            }
+            shared.state = Some((state, Instant::now()));
+            if shared.status() != before {
+                changed.insert("PlaybackStatus", Value::from(shared.status()));
+            }
+            if shared.rate() != rate_before {
+                changed.insert("Rate", Value::from(shared.rate()));
+            }
+        }
+    }
+    (changed, seeked)
+}
+
+/// Every property a freshly rebuilt service should announce.
+fn full_changes(shared: &Arc<Mutex<Shared>>) -> HashMap<&'static str, Value<'static>> {
+    let shared = shared.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    HashMap::from([
+        ("Metadata", Value::new(shared.metadata())),
+        ("PlaybackStatus", Value::from(shared.status())),
+        ("Rate", Value::from(shared.rate())),
+    ])
+}
+
+async fn emit(
+    connection: &Connection,
+    changed: HashMap<&'static str, Value<'static>>,
+    seeked: Option<i64>,
+) -> zbus::Result<()> {
+    if !changed.is_empty() {
+        connection
+            .emit_signal(
+                None::<&str>,
+                PATH,
+                "org.freedesktop.DBus.Properties",
+                "PropertiesChanged",
+                &(PLAYER, changed, Vec::<&str>::new()),
+            )
+            .await?;
+    }
+    if let Some(position) = seeked {
+        connection
+            .emit_signal(None::<&str>, PATH, PLAYER, "Seeked", &(position,))
+            .await?;
+    }
+    Ok(())
+}
+
 async fn serve(link: Link, mut updates: mpsc::UnboundedReceiver<Update>) {
     let shared = Arc::new(Mutex::new(Shared::default()));
-    let player = Player {
-        link,
-        shared: shared.clone(),
-    };
-    let built = async {
-        connection::Builder::session()?
-            .name(NAME)?
-            .serve_at(PATH, Root)?
-            .serve_at(PATH, player)?
-            .build()
-            .await
-    }
-    .await;
-    let connection = match built {
-        Ok(connection) => connection,
-        Err(err) => {
-            tracing::info!("no MPRIS service, so no media keys: {err}");
-            return;
+    let mut connection: Option<Connection> = None;
+    let mut failures: u32 = 0;
+    let mut retry: Option<tokio::time::Instant> = None;
+    // Whether updates arrived while disconnected, so a rebuilt service must announce the
+    // current item and state.
+    let mut needs_sync = false;
+
+    loop {
+        if connection.as_ref().is_some_and(Connection::is_closed) {
+            tracing::debug!("MPRIS connection closed; rebuilding");
+            connection = None;
+            needs_sync = true;
         }
-    };
-    while let Some(update) = updates.recv().await {
-        let (changed, seeked) = {
-            let mut shared = shared.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            let mut changed: HashMap<&str, Value<'static>> = HashMap::new();
-            let mut seeked = None;
-            match update {
-                Update::Metadata(info) => {
-                    shared.info = Some(info);
-                    changed.insert("Metadata", Value::new(shared.metadata()));
+        if connection.is_none() && retry.is_none_or(|at| tokio::time::Instant::now() >= at) {
+            match connect(link.clone(), shared.clone()).await {
+                Ok(new) => {
+                    connection = Some(new);
+                    failures = 0;
+                    retry = None;
                 }
-                Update::Playback(state) => {
-                    let (before, rate_before) = (shared.status(), shared.rate());
-                    // A position away from where playing would have put it is a seek.
-                    if shared.state.is_some() && shared.position().abs_diff(state.position) > JUMP {
-                        seeked = Some(micros(state.position));
+                Err(err) => {
+                    if failures == 0 {
+                        tracing::info!("no MPRIS service, will retry: {err}");
+                    } else {
+                        tracing::debug!("no MPRIS service, retrying: {err}");
                     }
-                    shared.state = Some((state, Instant::now()));
-                    if shared.status() != before {
-                        changed.insert("PlaybackStatus", Value::from(shared.status()));
-                    }
-                    if shared.rate() != rate_before {
-                        changed.insert("Rate", Value::from(shared.rate()));
-                    }
+                    failures = failures.saturating_add(1);
+                    retry = Some(tokio::time::Instant::now() + retry_delay(failures));
                 }
             }
-            (changed, seeked)
-        };
-        if !changed.is_empty() {
-            let result = connection
-                .emit_signal(
-                    None::<&str>,
-                    PATH,
-                    "org.freedesktop.DBus.Properties",
-                    "PropertiesChanged",
-                    &(PLAYER, changed, Vec::<&str>::new()),
-                )
-                .await;
-            if let Err(err) = result {
-                tracing::debug!("MPRIS properties: {err}");
+        }
+        if needs_sync && connection.is_some() {
+            let conn = connection.take().expect("checked above");
+            let changed = full_changes(&shared);
+            if let Err(err) = emit(&conn, changed, None).await {
+                tracing::debug!("MPRIS resync: {err}");
+                // `conn` drops here, releasing the name so the next build can take it.
+                failures = failures.saturating_add(1);
+                retry = Some(tokio::time::Instant::now() + retry_delay(failures));
+            } else {
+                needs_sync = false;
+                connection = Some(conn);
             }
         }
-        if let Some(position) = seeked
-            && let Err(err) = connection
-                .emit_signal(None::<&str>, PATH, PLAYER, "Seeked", &(position,))
-                .await
-        {
-            tracing::debug!("MPRIS seeked: {err}");
+
+        let next_retry = if connection.is_none() { retry } else { None };
+        let closed = connection.as_ref().map(|conn| {
+            let conn = conn.clone();
+            async move { conn.closed().await }
+        });
+        tokio::select! {
+            message = updates.recv() => {
+                let Some(update) = message else { break };
+                let (changed, seeked) = apply_update(&shared, update);
+                if let Some(conn) = connection.take() {
+                    if let Err(err) = emit(&conn, changed, seeked).await {
+                        tracing::debug!("MPRIS update: {err}");
+                        // `conn` drops here, releasing the name so the next build can take it.
+                        failures = failures.saturating_add(1);
+                        retry = Some(tokio::time::Instant::now() + retry_delay(failures));
+                        needs_sync = true;
+                    } else {
+                        connection = Some(conn);
+                    }
+                } else {
+                    needs_sync = true;
+                }
+            }
+            _ = async {
+                if let Some(closed) = closed {
+                    closed.await;
+                }
+            }, if connection.is_some() => {
+                tracing::debug!("MPRIS connection closed; rebuilding");
+                connection = None;
+                failures = failures.saturating_add(1);
+                retry = Some(tokio::time::Instant::now() + retry_delay(failures));
+                needs_sync = true;
+            }
+            _ = async {
+                if let Some(at) = next_retry {
+                    tokio::time::sleep_until(at).await;
+                }
+            }, if next_retry.is_some() => {}
         }
     }
 }

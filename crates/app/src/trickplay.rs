@@ -8,7 +8,7 @@
 //! down as it's cropped.
 
 use std::collections::HashMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use egui::{ColorImage, TextureHandle, TextureOptions};
 use jellyfin::Client;
@@ -19,6 +19,12 @@ use crate::task::{self, Receiver, Sender};
 
 /// Decoded sheets kept at a time: the one under the mouse and its neighbour.
 const KEEP_SHEETS: usize = 2;
+/// How long a failed sheet stays failed before a hover asks for it again, so a passing
+/// network outage doesn't disable previews until the page is rebuilt.
+const RETRY_AFTER: Duration = Duration::from_secs(30);
+/// Decoded bytes kept at a time. The tile dimensions come from the server, so the sheet
+/// count alone bounds nothing; the default tiles (about 23 MiB a sheet) stay well within it.
+const SHEET_BYTES: usize = 96 << 20;
 
 /// Thumbnails are shown small and never magnified much, so linear filtering is enough.
 const TEXTURE_OPTIONS: TextureOptions = TextureOptions::LINEAR;
@@ -31,6 +37,8 @@ pub struct Trickplay {
     sheets: HashMap<u32, Sheet>,
     /// Sheet indexes, least recently used first.
     order: Vec<u32>,
+    /// Decoded bytes of each ready sheet, for the byte budget (`SHEET_BYTES`).
+    sheet_bytes: HashMap<u32, usize>,
     ctx: egui::Context,
     /// Cropped sheets, for [`Trickplay::poll`] to upload as textures.
     loaded: Receiver<(u32, anyhow::Result<Vec<ColorImage>>)>,
@@ -44,7 +52,9 @@ enum Sheet {
     /// the device's largest texture (10×10 tiles of 320 px is 3200 px), and the tiles as their own
     /// textures always fit.
     Ready(Vec<TextureHandle>),
-    Failed,
+    /// When the load failed. Asked for again once [`RETRY_AFTER`] has passed, so one bad
+    /// request doesn't disable the sheet for the page's lifetime.
+    Failed(Instant),
 }
 
 impl Trickplay {
@@ -63,6 +73,7 @@ impl Trickplay {
             info,
             sheets: HashMap::new(),
             order: Vec::new(),
+            sheet_bytes: HashMap::new(),
             ctx: ctx.clone(),
             loaded,
             loading_from,
@@ -86,22 +97,28 @@ impl Trickplay {
                 continue;
             }
             let loaded = match result {
-                Ok(images) => Sheet::Ready(
-                    images
-                        .into_iter()
-                        .enumerate()
-                        .map(|(slot, image)| {
-                            let name = format!("trickplay:{}:{sheet}:{slot}", self.item_id);
-                            self.ctx.load_texture(name, image, TEXTURE_OPTIONS)
-                        })
-                        .collect(),
-                ),
+                Ok(images) => {
+                    let bytes = images.iter().map(|image| image.pixels.len() * 4).sum();
+                    self.sheet_bytes.insert(sheet, bytes);
+                    Sheet::Ready(
+                        images
+                            .into_iter()
+                            .enumerate()
+                            .map(|(slot, image)| {
+                                let name = format!("trickplay:{}:{sheet}:{slot}", self.item_id);
+                                self.ctx.load_texture(name, image, TEXTURE_OPTIONS)
+                            })
+                            .collect(),
+                    )
+                }
                 Err(err) => {
                     tracing::warn!("couldn't load trickplay sheet {sheet}: {err:#}");
-                    Sheet::Failed
+                    Sheet::Failed(Instant::now())
                 }
             };
             self.sheets.insert(sheet, loaded);
+            // A sheet that lands can cross the byte budget.
+            self.evict();
         }
     }
 
@@ -113,8 +130,14 @@ impl Trickplay {
         self.order.push(sheet);
         match self.sheets.get(&sheet) {
             Some(Sheet::Ready(images)) => return images.get(slot).cloned(),
-            Some(Sheet::Loading | Sheet::Failed) => return None,
-            None => {}
+            // No timer for the retry: a hover asks on every frame it draws the bar.
+            Some(Sheet::Failed(at)) if at.elapsed() < RETRY_AFTER => return None,
+            Some(Sheet::Loading) => return None,
+            _ => {}
+        }
+        // A sheet over the byte budget on its own isn't worth fetching.
+        if sheet_bytes(&self.info) > SHEET_BYTES {
+            return None;
         }
         self.sheets.insert(sheet, Sheet::Loading);
         self.evict();
@@ -150,39 +173,101 @@ impl Trickplay {
     }
 
     fn evict(&mut self) {
-        while self.order.len() > KEEP_SHEETS {
+        // By count, and by bytes for oversized tiles. The newest sheet (just asked for)
+        // always stays.
+        while self.order.len() > KEEP_SHEETS
+            || (self.order.len() > 1 && self.sheet_bytes.values().sum::<usize>() > SHEET_BYTES)
+        {
             let oldest = self.order.remove(0);
             self.sheets.remove(&oldest);
+            self.sheet_bytes.remove(&oldest);
         }
     }
 }
 
-/// Which sheet holds the thumbnail for `position`, and its place in the sheet.
+/// The most a whole sheet of `info`'s tiles can decode to (crops only shrink, past the
+/// texture side limit).
+fn sheet_bytes(info: &TrickplayInfo) -> usize {
+    (info.tile_width as usize)
+        .saturating_mul(info.tile_height as usize)
+        .saturating_mul(info.width as usize)
+        .saturating_mul(info.height as usize)
+        .saturating_mul(4)
+}
+
+/// Which sheet holds the thumbnail for `position`, and its place in the sheet. The tile grid
+/// comes from the server, so a product that doesn't fit a `u32` has no location rather than an
+/// overflowing one.
 fn locate(info: &TrickplayInfo, position: Duration) -> Option<(u32, usize)> {
     if info.thumbnail_count == 0 || info.interval == 0 {
         return None;
     }
-    let per_sheet = info.tile_width * info.tile_height;
-    if per_sheet == 0 {
-        return None;
-    }
-    let index = (position.as_millis() / u128::from(info.interval)).min(u128::from(info.thumbnail_count - 1)) as u32;
+    let per_sheet = info
+        .tile_width
+        .checked_mul(info.tile_height)
+        .filter(|&per_sheet| per_sheet > 0)?;
+    // At most `thumbnail_count - 1`, which is a `u32`.
+    let index = (position.as_millis() / u128::from(info.interval)).min(u128::from(info.thumbnail_count - 1));
+    let index = u32::try_from(index).ok()?;
     Some((index / per_sheet, (index % per_sheet) as usize))
 }
 
+/// Decode limits applied before the pixels are allocated, like `images.rs`: a hostile sheet
+/// header can't ask the decoder for a huge buffer (the sheet byte budget is only a size check).
+const MAX_DECODE_SIDE: u32 = 16384;
+const MAX_DECODE_ALLOC: u64 = 512 << 20;
+
+fn decode_limits() -> image::Limits {
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_DECODE_SIDE);
+    limits.max_image_height = Some(MAX_DECODE_SIDE);
+    limits.max_alloc = Some(MAX_DECODE_ALLOC);
+    limits
+}
+
+/// The most thumbnails one sheet is cut into. Sheets in the wild are small grids (10×10 by
+/// default); a server asking for thousands per sheet is broken or hostile, and the vector would
+/// otherwise be sized from its metadata alone.
+const MAX_THUMBNAILS_PER_SHEET: u32 = 4096;
+
 /// Decodes sheet `sheet` and cuts it into its thumbnails (the last sheet may be partly empty),
-/// each fitted into a texture `max_side` pixels wide and tall at most.
+/// each fitted into a texture `max_side` pixels wide and tall at most. Every count and
+/// coordinate below comes from the server's metadata: none sizes an allocation the decoded sheet
+/// can't fill, and none overflows.
 fn crop(bytes: &[u8], info: &TrickplayInfo, sheet: u32, max_side: usize) -> anyhow::Result<Vec<ColorImage>> {
-    let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)?.into_rgba8();
-    let per_sheet = info.tile_width * info.tile_height;
-    let count = info.thumbnail_count.saturating_sub(sheet * per_sheet).min(per_sheet);
+    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Jpeg);
+    reader.limits(decode_limits());
+    let image = reader.decode()?.into_rgba8();
+    let Some(per_sheet) = info
+        .tile_width
+        .checked_mul(info.tile_height)
+        .filter(|&per_sheet| per_sheet > 0)
+    else {
+        return Ok(Vec::new());
+    };
+    if info.width == 0 || info.height == 0 {
+        return Ok(Vec::new());
+    }
+    let count = info
+        .thumbnail_count
+        .saturating_sub(sheet.saturating_mul(per_sheet))
+        .min(per_sheet);
+    // The sheet can be smaller than its metadata claims: only the tiles that fit in the decoded
+    // image are there to crop, and the count mustn't size the vector past them.
+    let slots = (image.width() / info.width).saturating_mul(image.height() / info.height);
+    let count = count.min(slots).min(MAX_THUMBNAILS_PER_SHEET);
     let mut thumbnails = Vec::with_capacity(count as usize);
     for slot in 0..count {
-        let (x, y) = (
-            (slot % info.tile_width) * info.width,
-            (slot / info.tile_width) * info.height,
-        );
-        if x + info.width > image.width() || y + info.height > image.height() {
+        let (Some(x), Some(y)) = (
+            (slot % info.tile_width).checked_mul(info.width),
+            (slot / info.tile_width).checked_mul(info.height),
+        ) else {
+            break;
+        };
+        let (Some(right), Some(bottom)) = (x.checked_add(info.width), y.checked_add(info.height)) else {
+            break;
+        };
+        if right > image.width() || bottom > image.height() {
             break;
         }
         let thumbnail = image::imageops::crop_imm(&image, x, y, info.width, info.height).to_image();
@@ -200,7 +285,7 @@ mod tests {
     use image::ImageEncoder as _;
     use jellyfin::models::TrickplayInfo;
 
-    use super::{crop, locate};
+    use super::{RETRY_AFTER, Sheet, Trickplay, crop, locate};
 
     fn info(thumbnail_count: u32) -> TrickplayInfo {
         TrickplayInfo {
@@ -211,6 +296,52 @@ mod tests {
             thumbnail_count,
             interval: 10_000,
         }
+    }
+
+    /// A trickplay over a client that isn't listening: loads start and fail, which is
+    /// enough to see which states a hover moves a failed sheet through.
+    fn trickplay() -> Trickplay {
+        let client =
+            jellyfin::Client::new("http://localhost:8096/", crate::session::client_info("test")).expect("a client");
+        Trickplay::new(
+            client,
+            "item".into(),
+            "source".into(),
+            info(100),
+            &egui::Context::default(),
+        )
+    }
+
+    #[test]
+    fn a_failed_sheet_is_asked_for_again_after_the_backoff() {
+        let mut trickplay = trickplay();
+        trickplay.sheets.insert(0, Sheet::Failed(std::time::Instant::now()));
+        // Inside the backoff: still failed, nothing loading.
+        assert!(trickplay.thumbnail(Duration::ZERO).is_none());
+        assert!(matches!(trickplay.sheets.get(&0), Some(Sheet::Failed(_))));
+
+        // Past it: the sheet loads again (and fails again, against the test's client,
+        // which is the next round's concern, not this one's).
+        let before = std::time::Instant::now() - RETRY_AFTER - Duration::from_secs(1);
+        trickplay.sheets.insert(0, Sheet::Failed(before));
+        assert!(trickplay.thumbnail(Duration::ZERO).is_none());
+        assert!(matches!(trickplay.sheets.get(&0), Some(Sheet::Loading)));
+    }
+
+    #[test]
+    fn a_sheet_whole_decoded_is_bounded_in_bytes() {
+        // The default tiles decode to 100 × 320×180×4 ≈ 23 MiB a sheet: under the budget.
+        assert!(super::sheet_bytes(&info(100)) < super::SHEET_BYTES);
+        // A server advertising 8192-px tiles would decode to ~2.5 GiB a sheet: never fetched.
+        let huge = TrickplayInfo {
+            width: 8192,
+            height: 8192,
+            tile_width: 10,
+            tile_height: 10,
+            thumbnail_count: 100,
+            interval: 10_000,
+        };
+        assert!(super::sheet_bytes(&huge) > super::SHEET_BYTES);
     }
 
     #[test]
@@ -227,6 +358,71 @@ mod tests {
     #[test]
     fn no_thumbnails_no_location() {
         assert_eq!(locate(&info(0), Duration::from_secs(5)), None);
+    }
+
+    /// A solid sheet of `width` × `height` pixels, JPEG-encoded.
+    fn jpeg(width: u32, height: u32) -> Vec<u8> {
+        let sheet = image::RgbImage::from_pixel(width, height, image::Rgb([0, 0, 0]));
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 80)
+            .write_image(sheet.as_raw(), width, height, image::ExtendedColorType::Rgb8)
+            .expect("encode");
+        jpeg
+    }
+
+    /// The tile grid is server metadata: a product that doesn't fit, or one bigger than the
+    /// decoded sheet, must neither overflow nor size a huge allocation.
+    #[test]
+    fn a_crafted_tile_grid_yields_no_location_and_no_thumbnails() {
+        let huge = TrickplayInfo {
+            width: 1,
+            height: 1,
+            tile_width: 65_536,
+            tile_height: 65_536,
+            thumbnail_count: u32::MAX,
+            interval: 10_000,
+        };
+        assert_eq!(locate(&huge, Duration::from_secs(5)), None);
+        let thumbnails = crop(&jpeg(16, 16), &huge, 0, 4096).expect("crop");
+        assert!(thumbnails.is_empty(), "{} thumbnails", thumbnails.len());
+    }
+
+    /// A thumbnail count past what the decoded sheet holds crops only the tiles that are there.
+    #[test]
+    fn a_sheet_crops_no_more_thumbnails_than_it_holds() {
+        let info = TrickplayInfo {
+            width: 8,
+            height: 8,
+            tile_width: 100,
+            tile_height: 100,
+            thumbnail_count: 1_000_000,
+            interval: 10_000,
+        };
+        let thumbnails = crop(&jpeg(8, 8), &info, 0, 4096).expect("crop");
+        assert_eq!(thumbnails.len(), 1);
+    }
+
+    /// A sheet header claiming dimensions over the decode limit is rejected before its
+    /// pixels are allocated, even when the file is tiny.
+    #[test]
+    fn a_huge_sheet_header_is_refused() {
+        let sheet = image::RgbImage::from_pixel(16, 16, image::Rgb([0, 0, 0]));
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 80)
+            .write_image(sheet.as_raw(), 16, 16, image::ExtendedColorType::Rgb8)
+            .expect("encode");
+        // Patch the SOF0 marker's height and width to 20,000 x 20,000.
+        let sof = (0..jpeg.len() - 9)
+            .find(|&i| jpeg[i] == 0xff && jpeg[i + 1] == 0xc0)
+            .expect("a baseline JPEG SOF0 marker");
+        let huge = 20_000u16.to_be_bytes();
+        jpeg[sof + 5..sof + 7].copy_from_slice(&huge);
+        jpeg[sof + 7..sof + 9].copy_from_slice(&huge);
+        let error = crop(&jpeg, &info(1), 0, 4096).expect_err("the huge sheet is refused");
+        assert!(
+            error.to_string().to_lowercase().contains("limit"),
+            "unexpected error: {error:#}"
+        );
     }
 
     #[test]

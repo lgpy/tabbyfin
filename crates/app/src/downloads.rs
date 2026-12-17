@@ -127,8 +127,24 @@ pub enum Offer {
 /// A download that finished or failed, for [`Services`] to turn into a toast.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Notice {
-    Downloaded { title: String },
-    Failed { title: String, message: String },
+    Downloaded {
+        title: String,
+    },
+    Failed {
+        title: String,
+        message: String,
+        /// A refused token carries to `Services::handle_error` (ends the session like any
+        /// other 401), as [`Notice::ExpansionFailed`] does.
+        unauthorized: bool,
+    },
+    /// A series' or season's episodes couldn't be listed, so nothing was queued. `unauthorized`
+    /// carries a refused token to `Services::handle_error`, which ends the session like any
+    /// other 401.
+    ExpansionFailed {
+        title: String,
+        message: String,
+        unauthorized: bool,
+    },
 }
 
 /// How a series' or season's episodes among the downloads add up, for the card that offers the
@@ -550,28 +566,35 @@ impl Drop for WorkerGuard {
 enum Update {
     /// A series' or season's episodes, fetched for the queue.
     Expanded(Vec<BaseItemDto>),
-    /// A worker took the item.
-    Started {
-        item_id: String,
+    /// Listing a series' or season's episodes failed: the queue got nothing, and the user is
+    /// told why.
+    ExpansionFailed {
+        title: String,
+        message: String,
+        unauthorized: bool,
     },
+    /// A worker took the item.
+    Started { item_id: String, generation: u64 },
     /// The network went metered under it, with Wi-Fi only on: it's back at the front of the
     /// queue, its `.part` kept.
-    Waiting {
-        item_id: String,
-    },
+    Waiting { item_id: String, generation: u64 },
     Progress {
         item_id: String,
+        generation: u64,
         done: u64,
         total: Option<u64>,
     },
     Done {
         item_id: String,
+        generation: u64,
         size: u64,
         poster: Option<PathBuf>,
     },
     Failed {
         item_id: String,
+        generation: u64,
         message: String,
+        unauthorized: bool,
     },
 }
 
@@ -661,6 +684,10 @@ impl Downloads {
         let dir = account_dir(&self.account);
         let index: Index = read_json(&dir.join(INDEX_FILE)).unwrap_or_default();
         for entry in index.entries {
+            if entry.item.id.trim().is_empty() {
+                tracing::warn!(item = %entry.item.name, "download entry has no item id; skipped");
+                continue;
+            }
             let item_dir = item_dir(&self.account, &entry.item.id);
             // A finished download's own `item.json` over the index's copy, which is the item as
             // it was queued: one that finished with no frame to save the index after it (an
@@ -763,7 +790,15 @@ impl Downloads {
                 Ok(episodes) => {
                     let _ = updates.send(Update::Expanded(episodes));
                 }
-                Err(err) => tracing::warn!(series = %item.name, "couldn't list the episodes to download: {err}"),
+                Err(err) => {
+                    // A refused token ends the session through the same path as every other
+                    // 401; the toast says what went wrong either way.
+                    let _ = updates.send(Update::ExpansionFailed {
+                        title: item.name.clone(),
+                        message: describe_error(&err),
+                        unauthorized: matches!(err, jellyfin::Error::Unauthorized),
+                    });
+                }
             }
         });
         self.expanding.push(task);
@@ -780,6 +815,10 @@ impl Downloads {
     fn queue_source(&mut self, items: Vec<BaseItemDto>, media_source_id: Option<String>) {
         let mut added = false;
         for item in items {
+            if item.id.trim().is_empty() {
+                tracing::warn!(item = %item.name, "item has no id; skipped");
+                continue;
+            }
             if !item.can_download {
                 tracing::info!(item = %item.name, "not downloadable for this account; skipped");
                 continue;
@@ -810,6 +849,9 @@ impl Downloads {
     /// hasn't kept its abort handle yet is off the list all the same, and claims nothing when it
     /// runs: `Queue::take` finds it gone.
     fn stop_transfer(&mut self, item_id: &str) {
+        if item_id.is_empty() {
+            return;
+        }
         let abort = {
             let mut queue = lock(&self.queue);
             queue.waiting.retain(|waiting| waiting.item.id != item_id);
@@ -831,6 +873,9 @@ impl Downloads {
     /// Stops a transfer and deletes what it wrote. For a finished download that's
     /// [`Downloads::remove`].
     pub fn cancel(&mut self, item_id: &str) {
+        if item_id.is_empty() {
+            return;
+        }
         self.stop_transfer(item_id);
         self.entries.retain(|entry| entry.item.id != item_id);
         delete_dir(item_dir(&self.account, item_id));
@@ -842,6 +887,9 @@ impl Downloads {
     /// file in place (the rename committed, its `Update::Done` still on its way) settles as
     /// finished: pausing it would strand a whole file as paused, and Resume would start it again.
     pub fn pause_item(&mut self, item_id: &str) {
+        if item_id.is_empty() {
+            return;
+        }
         let pausable = self.entries.iter().any(|entry| {
             entry.item.id == item_id && matches!(entry.state, DownloadState::Queued | DownloadState::Downloading { .. })
         });
@@ -866,6 +914,9 @@ impl Downloads {
     /// file in place while the pause settled (the rename landed after the pause looked) settles as
     /// finished here rather than starting over from nothing.
     pub fn resume_item(&mut self, item_id: &str) {
+        if item_id.is_empty() {
+            return;
+        }
         let Some(entry) = self.entries.iter_mut().find(|entry| entry.item.id == item_id) else {
             return;
         };
@@ -886,6 +937,7 @@ impl Downloads {
         {
             // Its old transfer may have put it back in the queue as it wound down: it waits once.
             let mut queue = lock(&self.queue);
+            queue.next_generation(item_id);
             if !queue.waiting.iter().any(|waiting| waiting.item.id == item_id) {
                 queue.waiting.push_back(waiting);
             }
@@ -900,15 +952,27 @@ impl Downloads {
 
     /// Queues a failed download again.
     pub fn retry(&mut self, item_id: &str) {
+        if item_id.is_empty() {
+            return;
+        }
         let Some(entry) = self.entries.iter_mut().find(|entry| entry.item.id == item_id) else {
             return;
         };
-        if matches!(entry.state, DownloadState::Failed(_)) {
+        let waiting = if matches!(entry.state, DownloadState::Failed(_)) {
             entry.state = DownloadState::Queued;
-            lock(&self.queue).waiting.push_back(Waiting {
+            Some(Waiting {
                 item: entry.item.clone(),
                 media_source_id: entry.media_source_id.clone(),
-            });
+            })
+        } else {
+            None
+        };
+        if let Some(waiting) = waiting {
+            {
+                let mut queue = lock(&self.queue);
+                queue.next_generation(item_id);
+                queue.waiting.push_back(waiting);
+            }
             self.save();
         }
     }
@@ -1027,55 +1091,91 @@ impl Downloads {
         for update in updates {
             match update {
                 Update::Expanded(items) => self.queue(items),
+                Update::ExpansionFailed {
+                    title,
+                    message,
+                    unauthorized,
+                } => {
+                    tracing::warn!(series = %title, %message, "couldn't list the episodes to download");
+                    notices.push(Notice::ExpansionFailed {
+                        title,
+                        message,
+                        unauthorized,
+                    });
+                }
                 // A transfer paused or cancelled a moment ago may still have reports on their
                 // way, and a finished one's can land after it settled: none of them turns the row
-                // back — not its progress, and not a failure from the transfer that was stopped.
-                Update::Started { item_id }
-                | Update::Waiting { item_id }
-                | Update::Progress { item_id, .. }
-                | Update::Failed { item_id, .. }
-                    if matches!(
-                        self.state(&item_id),
-                        Some(DownloadState::Paused | DownloadState::Done { .. })
-                    ) => {}
-                Update::Started { item_id } => {
-                    if let Some(entry) = self.entry_mut(&item_id) {
-                        let total = source_size(&entry.item);
-                        entry.state = DownloadState::Downloading { done: 0, total };
+                // back. The report carries the generation it was sent at, checked against the
+                // item's current transfer under the queue's lock together with applying it, so a
+                // stop, pause, re-queue or fresh worker that happened after the send can't be
+                // overwritten by the old transfer's last words.
+                worker => {
+                    let (item_id, generation) = match &worker {
+                        Update::Started { item_id, generation }
+                        | Update::Waiting { item_id, generation }
+                        | Update::Progress {
+                            item_id, generation, ..
+                        }
+                        | Update::Done {
+                            item_id, generation, ..
+                        }
+                        | Update::Failed {
+                            item_id, generation, ..
+                        } => (item_id.as_str(), *generation),
+                        Update::Expanded(_) | Update::ExpansionFailed { .. } => unreachable!(),
+                    };
+                    let queue = lock(&self.queue);
+                    if !queue.current_generation(item_id, generation) {
+                        continue;
                     }
-                }
-                Update::Waiting { item_id } => {
-                    if let Some(entry) = self.entry_mut(&item_id) {
-                        entry.state = DownloadState::Queued;
-                    }
-                }
-                Update::Progress { item_id, done, total } => {
-                    if let Some(entry) = self.entry_mut(&item_id) {
-                        entry.state = DownloadState::Downloading { done, total };
-                    }
-                }
-                Update::Done { item_id, size, poster } => {
-                    let Some(entry) = self.entry_mut(&item_id) else {
+                    let Some(entry) = self.entries.iter_mut().find(|entry| entry.item.id == item_id) else {
                         continue;
                     };
-                    entry.state = DownloadState::Done { size };
-                    entry.poster = poster;
-                    notices.push(Notice::Downloaded {
-                        title: playback::title(&entry.item),
-                    });
-                    settled = true;
-                }
-                Update::Failed { item_id, message } => {
-                    let Some(entry) = self.entry_mut(&item_id) else {
-                        continue;
-                    };
-                    tracing::warn!(item = %entry.item.name, %message, "download failed");
-                    entry.state = DownloadState::Failed(message.clone());
-                    notices.push(Notice::Failed {
-                        title: playback::title(&entry.item),
-                        message,
-                    });
-                    settled = true;
+                    match worker {
+                        Update::Started { .. } => {
+                            if matches!(entry.state, DownloadState::Paused | DownloadState::Done { .. }) {
+                                continue;
+                            }
+                            let total = source_size(&entry.item);
+                            entry.state = DownloadState::Downloading { done: 0, total };
+                        }
+                        Update::Waiting { .. } => {
+                            if matches!(entry.state, DownloadState::Paused | DownloadState::Done { .. }) {
+                                continue;
+                            }
+                            entry.state = DownloadState::Queued;
+                        }
+                        Update::Progress { done, total, .. } => {
+                            if matches!(entry.state, DownloadState::Paused | DownloadState::Done { .. }) {
+                                continue;
+                            }
+                            entry.state = DownloadState::Downloading { done, total };
+                        }
+                        Update::Done { size, poster, .. } => {
+                            entry.state = DownloadState::Done { size };
+                            entry.poster = poster;
+                            notices.push(Notice::Downloaded {
+                                title: playback::title(&entry.item),
+                            });
+                            settled = true;
+                        }
+                        Update::Failed {
+                            message, unauthorized, ..
+                        } => {
+                            if matches!(entry.state, DownloadState::Paused | DownloadState::Done { .. }) {
+                                continue;
+                            }
+                            tracing::warn!(item = %entry.item.name, %message, "download failed");
+                            entry.state = DownloadState::Failed(message.clone());
+                            notices.push(Notice::Failed {
+                                title: playback::title(&entry.item),
+                                message,
+                                unauthorized,
+                            });
+                            settled = true;
+                        }
+                        Update::Expanded(_) | Update::ExpansionFailed { .. } => unreachable!(),
+                    }
                 }
             }
         }
@@ -1092,11 +1192,18 @@ impl Downloads {
     /// starts it again, from its `.part` when there is one.
     pub fn pause(&mut self) {
         self.stopped = true;
-        let aborts: Vec<_> = lock(&self.queue)
-            .workers
-            .drain(..)
-            .filter_map(|worker| worker.abort)
-            .collect();
+        let aborts: Vec<_> = {
+            let mut queue = lock(&self.queue);
+            let running: Vec<String> = queue
+                .workers
+                .iter()
+                .filter_map(|worker| worker.current.as_ref().map(|current| current.item_id.clone()))
+                .collect();
+            for item_id in running {
+                queue.next_generation(&item_id);
+            }
+            queue.workers.drain(..).filter_map(|worker| worker.abort).collect()
+        };
         // Outside the lock, which each worker's guard takes as it goes (and tells the notice
         // there's nothing left).
         for abort in aborts {
@@ -1265,13 +1372,33 @@ impl Drop for Downloads {
 impl Services {
     pub(crate) fn tick_downloads(&mut self) {
         for notice in self.downloads.tick() {
-            let toast = match notice {
-                Notice::Downloaded { title } => Toast::success(tr!("downloads-toast-downloaded", title = title)),
-                Notice::Failed { title, message } => {
-                    Toast::error(tr!("downloads-toast-failed", title = title, message = message))
+            let (toast, unauthorized) = match notice {
+                Notice::Downloaded { title } => {
+                    (Toast::success(tr!("downloads-toast-downloaded", title = title)), false)
                 }
+                Notice::Failed {
+                    title,
+                    message,
+                    unauthorized,
+                } => (
+                    Toast::error(tr!("downloads-toast-failed", title = title, message = message)),
+                    unauthorized,
+                ),
+                Notice::ExpansionFailed {
+                    title,
+                    message,
+                    unauthorized,
+                } => (
+                    Toast::error(tr!("downloads-toast-expand-failed", title = title, message = message)),
+                    unauthorized,
+                ),
             };
+            // The toast goes first: a 401 ends the session on the next event, and the
+            // toast is what says which series failed.
             self.toast(toast);
+            if unauthorized {
+                self.handle_error(&jellyfin::Error::Unauthorized);
+            }
         }
     }
 }
@@ -1534,6 +1661,7 @@ async fn work(
         };
         reporter.send(Update::Started {
             item_id: item.id.clone(),
+            generation,
         });
         let dir = item_dir(&account, &item.id);
         let failed = tokio::select! {
@@ -1552,7 +1680,7 @@ async fn work(
             // Leaving Wi-Fi breaks the connection a moment before the phone says the network
             // changed: a failure with Wi-Fi only on waits that moment out, and is the queue
             // waiting for Wi-Fi rather than a failure if the network turns out metered.
-            Some(Failure::Error(message)) => {
+            Some(Failure::Error(err)) => {
                 let left_wifi = *wifi_only.borrow()
                     && matches!(
                         tokio::time::timeout(NETWORK_SETTLE, until_held(true, &mut wifi_only, &mut unmetered)).await,
@@ -1561,7 +1689,9 @@ async fn work(
                 if !left_wifi {
                     reporter.send(Update::Failed {
                         item_id: item.id.clone(),
-                        message,
+                        generation,
+                        message: err.message,
+                        unauthorized: err.unauthorized,
                     });
                 }
                 left_wifi
@@ -1572,7 +1702,7 @@ async fn work(
             let requeued = lock(&queue).return_to_waiting(id, waiting);
             if requeued {
                 tracing::info!(item = %item_id, "off Wi-Fi: the download waits");
-                reporter.send(Update::Waiting { item_id });
+                reporter.send(Update::Waiting { item_id, generation });
             }
         }
         let mut queue = lock(&queue);
@@ -1615,12 +1745,37 @@ fn set_held(queue: &Mutex<Queue>, held: bool) {
     queue.tell(true);
 }
 
+/// Why a download failed: a refused token ends the signed-in session like any other 401;
+/// anything else is only a message for the item and its toast.
+struct DownloadError {
+    message: String,
+    unauthorized: bool,
+}
+
+impl DownloadError {
+    fn api(err: &jellyfin::Error) -> Self {
+        Self {
+            message: describe_error(err),
+            unauthorized: matches!(err, jellyfin::Error::Unauthorized),
+        }
+    }
+}
+
+impl From<String> for DownloadError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            unauthorized: false,
+        }
+    }
+}
+
 /// Why a worker's transfer ended without the file.
 enum Failure {
     /// The network went metered under it, with Wi-Fi only on.
     OffWifi,
     /// What went wrong, for the user.
-    Error(String),
+    Error(DownloadError),
 }
 
 /// Downloads one item; `None` once it's done. A failure is one message: the transfer's own
@@ -1639,8 +1794,8 @@ async fn transfer(
         .await;
     match result {
         Ok(Ok(())) => None,
-        Ok(Err(message)) => Some(Failure::Error(message)),
-        Err(_) => Some(Failure::Error(tr!("downloads-error-stopped"))),
+        Ok(Err(err)) => Some(Failure::Error(err)),
+        Err(_) => Some(Failure::Error(tr!("downloads-error-stopped").into())),
     }
 }
 
@@ -1653,7 +1808,7 @@ async fn download(
     media_source_id: Option<&str>,
     dir: &Path,
     updates: &Reporter,
-) -> Result<(), String> {
+) -> Result<(), DownloadError> {
     tokio::fs::create_dir_all(dir)
         .await
         .map_err(|err| tr!("downloads-error-folder", error = err.to_string()))?;
@@ -1669,7 +1824,7 @@ async fn download(
             },
         )
         .await
-        .map_err(|err| describe_error(&err))?;
+        .map_err(|err| DownloadError::api(&err))?;
     let source = info
         .media_sources
         .into_iter()
@@ -1687,7 +1842,7 @@ async fn download(
             ],
         )
         .await
-        .map_err(|err| describe_error(&err))?;
+        .map_err(|err| DownloadError::api(&err))?;
     let file = format!("media.{}", extension(source.container.as_deref()));
     let size = source.size.unwrap_or_default().max(0) as u64;
 
@@ -1728,8 +1883,8 @@ async fn download(
     loop {
         match fetch_media(client, &local, dir, stall, updates).await {
             Ok(()) => return Ok(()),
-            Err(Fetch::Failed(message)) => return Err(message),
-            Err(Fetch::Stalled(message)) if stalls >= STALL_RETRIES => return Err(message),
+            Err(Fetch::Failed(err)) => return Err(err),
+            Err(Fetch::Stalled(message)) if stalls >= STALL_RETRIES => return Err(message.into()),
             Err(Fetch::Stalled(_)) => {
                 stalls += 1;
                 tracing::info!(item = %item.name, attempt = stalls, "the download stalled; trying again shortly");
@@ -1744,20 +1899,19 @@ async fn download(
 enum Fetch {
     /// The server went quiet ([`jellyfin::Error::Stalled`]): worth another attempt.
     Stalled(String),
-    Failed(String),
+    Failed(DownloadError),
 }
 
 impl From<String> for Fetch {
     fn from(message: String) -> Self {
-        Self::Failed(message)
+        Self::Failed(message.into())
     }
 }
 
 fn fetch_error(err: &jellyfin::Error) -> Fetch {
-    let message = describe_error(err);
     match err {
-        jellyfin::Error::Stalled => Fetch::Stalled(message),
-        _ => Fetch::Failed(message),
+        jellyfin::Error::Stalled => Fetch::Stalled(describe_error(err)),
+        _ => Fetch::Failed(DownloadError::api(err)),
     }
 }
 
@@ -1789,7 +1943,9 @@ async fn save_item(dir: &Path, local: LocalItem) -> Result<LocalItem, String> {
 /// into place once all of its bytes are here.
 ///
 /// What the `.part` holds decides where to ask from, and the server's answer whether that
-/// holds: `bytes=N-` for N bytes, where a 206 carries on and a 200 or 416 starts the file over.
+/// holds: `bytes=N-` for N bytes, where a 206 carries on only if its `Content-Range` starts at
+/// N (one from anywhere else, or with no `Content-Range`, starts the file over) and a 200 or 416
+/// starts the file over.
 /// The size `PlaybackInfo` gave (`local.size`) is what the server's library believes, which its
 /// file can differ from, so it only feeds the free-space check and the progress bar.
 ///
@@ -1829,12 +1985,34 @@ async fn fetch_media(
             tracing::info!(item = %local.item.name, "the server has nothing past the `.part`; starting over");
             offset = 0;
             restart = true;
-            request_media(client, url, 0, None, stall)
+            request_media(client, url.clone(), 0, None, stall)
                 .await
                 .map_err(|err| fetch_error(&err))?
         }
         other => other.map_err(|err| fetch_error(&err))?,
     };
+    // A `206` has to start at the byte the `.part` ends at. One that starts elsewhere (a proxy's
+    // range, or a server that clamped it) would splice its bytes in at the wrong place, and one
+    // without `Content-Range` doesn't say where they start: the file starts over rather than
+    // taking the response's word for the offset.
+    if offset > 0 && download.partial && download.start != Some(offset) {
+        tracing::warn!(
+            item = %local.item.name,
+            asked = offset,
+            start = ?download.start,
+            "the server's range doesn't start where the `.part` ends; starting over"
+        );
+        offset = 0;
+        restart = true;
+        download = request_media(client, url, 0, None, stall)
+            .await
+            .map_err(|err| fetch_error(&err))?;
+        // The answer to a request with no range still starting further in is a server whose
+        // bytes can't be placed: fail rather than write them at the front of the file.
+        if download.partial && download.start.is_some_and(|start| start != 0) {
+            return Err(tr!("downloads-error-range").into());
+        }
+    }
     // The server's own word for the file's length ends the transfer when the bytes reach it;
     // `PlaybackInfo`'s only stands in for it on the bar.
     let total = download.total;
@@ -1876,6 +2054,7 @@ async fn fetch_media(
     }
     updates.send(Update::Progress {
         item_id: item_id.clone(),
+        generation: updates.generation,
         done,
         total: shown,
     });
@@ -1889,6 +2068,7 @@ async fn fetch_media(
             reported = Instant::now();
             updates.send(Update::Progress {
                 item_id: item_id.clone(),
+                generation: updates.generation,
                 done,
                 total: shown,
             });
@@ -1956,6 +2136,7 @@ async fn finish(
     }
     updates.send(Update::Done {
         item_id: item_id.to_owned(),
+        generation: updates.generation,
         size,
         poster,
     });
@@ -2072,11 +2253,13 @@ fn item_dir(account_key: &str, item_id: &str) -> PathBuf {
 }
 
 fn safe_name(value: &str) -> String {
-    // No dots either: `..` would name the parent folder.
-    value
+    // No dots either: `..` would name the parent folder. A value that sanitises to nothing
+    // (an empty id or account key) still names a child of the parent, never the parent itself.
+    let name: String = value
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
-        .collect()
+        .collect();
+    if name.is_empty() { "unknown".to_owned() } else { name }
 }
 
 /// A finished download as its folder holds it: the item as `item.json` has it, the media
@@ -2814,6 +2997,87 @@ mod tests {
         assert_eq!(find_dir_contents(&dir(ITEM)), b"hello");
     }
 
+    /// A `206` whose body starts at another byte than the `.part` ends at is refused: appending
+    /// it would splice its bytes in at the wrong place, so the file starts over from the start.
+    #[test]
+    fn a_range_starting_at_another_byte_starts_the_file_over() {
+        let _config = ConfigDir::new("downloads-wrong-range-start");
+        let server = start();
+        serve_item(&server, ITEM);
+        std::fs::create_dir_all(dir(ITEM)).expect("the item's folder");
+        std::fs::write(dir(ITEM).join("media.mkv.part"), b"hel").expect("a partial file");
+        let route = format!("/Items/{ITEM}/Download");
+        mount(
+            &server,
+            Mock::given(method("GET"))
+                .and(path(route.clone()))
+                .and(wiremock::matchers::header("range", "bytes=3-"))
+                .respond_with(
+                    ResponseTemplate::new(206)
+                        .insert_header("content-range", "bytes 1-4/5")
+                        .set_body_bytes(b"ello"),
+                )
+                .expect(1),
+        );
+        mount(
+            &server,
+            Mock::given(method("GET"))
+                .and(path(route))
+                .respond_with(ResponseTemplate::new(200).set_body_bytes(b"hello"))
+                .expect(1),
+        );
+        let ctx = egui::Context::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        downloads.request(&item(ITEM)).expect("queued");
+        let notices = tick_until(&mut downloads, |downloads| {
+            matches!(
+                downloads.state(ITEM),
+                Some(DownloadState::Done { .. } | DownloadState::Failed(_))
+            )
+        });
+        assert!(matches!(notices[..], [Notice::Downloaded { .. }]), "{notices:?}");
+        assert_eq!(find_dir_contents(&dir(ITEM)), b"hello");
+        let server = server.clone();
+        block_on(async move { server.verify().await });
+    }
+
+    /// A `206` without `Content-Range` doesn't say where its body starts, so a resume mustn't
+    /// take it for the rest of the `.part`: the file starts over.
+    #[test]
+    fn a_range_without_content_range_starts_the_file_over() {
+        let _config = ConfigDir::new("downloads-range-no-header");
+        let server = start();
+        serve_item(&server, ITEM);
+        std::fs::create_dir_all(dir(ITEM)).expect("the item's folder");
+        std::fs::write(dir(ITEM).join("media.mkv.part"), b"hel").expect("a partial file");
+        let route = format!("/Items/{ITEM}/Download");
+        mount(
+            &server,
+            Mock::given(method("GET"))
+                .and(path(route.clone()))
+                .and(wiremock::matchers::header("range", "bytes=3-"))
+                .respond_with(ResponseTemplate::new(206).set_body_bytes(b"lo"))
+                .expect(1),
+        );
+        mount(
+            &server,
+            Mock::given(method("GET"))
+                .and(path(route))
+                .respond_with(ResponseTemplate::new(200).set_body_bytes(b"hello"))
+                .expect(1),
+        );
+        let ctx = egui::Context::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        downloads.request(&item(ITEM)).expect("queued");
+        tick_until(&mut downloads, |downloads| {
+            matches!(downloads.state(ITEM), Some(DownloadState::Done { .. }))
+        });
+        assert_eq!(find_dir_contents(&dir(ITEM)), b"hello");
+        assert_eq!(media_requests(&server), 2, "the range and the whole file");
+        let server = server.clone();
+        block_on(async move { server.verify().await });
+    }
+
     /// Signing out pauses a transfer; what it didn't finish is saved as queued, and the
     /// account's next sign-in (a new `Downloads`) starts it again.
     #[test]
@@ -2851,6 +3115,170 @@ mod tests {
             matches!(downloads.state(ITEM), Some(DownloadState::Done { .. }))
         });
         assert_eq!(find_dir_contents(&dir(ITEM)), b"hello");
+    }
+
+    /// A series whose episodes can't be listed reports why instead of silently queueing
+    /// nothing.
+    #[test]
+    fn a_failed_expansion_is_reported() {
+        let _config = ConfigDir::new("downloads-expansion-failed");
+        let server = start();
+        mount(
+            &server,
+            Mock::given(method("GET"))
+                .and(path("/Shows/series/Episodes"))
+                .respond_with(ResponseTemplate::new(500)),
+        );
+        let ctx = egui::Context::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        let mut series = item("series");
+        series.kind = BaseItemKind::Series;
+        series.name = "Show".into();
+        downloads.request(&series).expect("the series is asked for");
+        let start = Instant::now();
+        let notices = loop {
+            let notices = downloads.tick();
+            if !notices.is_empty() {
+                break notices;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "the expansion never reported"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert!(
+            matches!(
+                &notices[..],
+                [Notice::ExpansionFailed { title, message, unauthorized: false }]
+                    if title == "Show" && !message.is_empty()
+            ),
+            "{notices:?}"
+        );
+        assert_eq!(downloads.entries().count(), 0, "nothing was queued");
+    }
+
+    /// A series' episodes refused with a 401 end the session through `Services::handle_error`
+    /// after the toast saying which series failed is queued, so the toast isn't lost with the
+    /// session.
+    #[test]
+    fn a_refused_expansion_queues_the_toast_then_ends_the_session() {
+        let _config = ConfigDir::new("downloads-expand-401");
+        let server = crate::ui_tests::FixtureServer::start();
+        server.status("GET", "/Shows/series/Episodes", 401);
+        let ctx = egui::Context::default();
+        let mut services = Services::new(crate::ui_tests::session(&server), &ctx);
+        let mut series = item("series");
+        series.kind = BaseItemKind::Series;
+        services.downloads.request(&series).expect("the series is asked for");
+        let start = Instant::now();
+        while !services
+            .events
+            .iter()
+            .any(|event| matches!(event, crate::services::AppEvent::SessionExpired))
+        {
+            assert!(start.elapsed() < Duration::from_secs(10), "the session never ended");
+            services.tick(&ctx);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let kinds: Vec<_> = services
+            .events
+            .iter()
+            .map(|event| match event {
+                crate::services::AppEvent::Toast(_) => "toast",
+                crate::services::AppEvent::SessionExpired => "expired",
+                _ => "other",
+            })
+            .collect();
+        let toast = kinds.iter().position(|kind| *kind == "toast");
+        let expired = kinds.iter().position(|kind| *kind == "expired");
+        assert!(
+            matches!((toast, expired), (Some(toast), Some(expired)) if toast < expired),
+            "the toast comes before the expiry: {kinds:?}"
+        );
+    }
+
+    /// A transfer refused with a 401 at `PlaybackInfo` tags its failure, so `Services` ends the
+    /// session after the toast naming the item.
+    #[test]
+    fn a_refused_download_queues_the_toast_then_ends_the_session() {
+        let _config = ConfigDir::new("downloads-start-401");
+        let server = crate::ui_tests::FixtureServer::start();
+        server.status("POST", "/Items/0123456789abcdef0123456789abcdef/PlaybackInfo", 401);
+        let ctx = egui::Context::default();
+        let mut services = Services::new(crate::ui_tests::session(&server), &ctx);
+        services.downloads.request(&item(ITEM)).expect("queued");
+        let start = Instant::now();
+        while !services
+            .events
+            .iter()
+            .any(|event| matches!(event, crate::services::AppEvent::SessionExpired))
+        {
+            assert!(start.elapsed() < Duration::from_secs(10), "the session never ended");
+            services.tick(&ctx);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let kinds: Vec<_> = services
+            .events
+            .iter()
+            .map(|event| match event {
+                crate::services::AppEvent::Toast(_) => "toast",
+                crate::services::AppEvent::SessionExpired => "expired",
+                _ => "other",
+            })
+            .collect();
+        let toast = kinds.iter().position(|kind| *kind == "toast");
+        let expired = kinds.iter().position(|kind| *kind == "expired");
+        assert!(
+            matches!((toast, expired), (Some(toast), Some(expired)) if toast < expired),
+            "the toast comes before the expiry: {kinds:?}"
+        );
+    }
+
+    /// The item fetch's 401 is tagged too, not erased to the failure message.
+    #[test]
+    fn a_refused_item_fetch_is_tagged_unauthorized() {
+        let _config = ConfigDir::new("downloads-item-401");
+        let server = start();
+        let playback = json!({"MediaSources": [{"Id": "source", "Container": "mkv", "MediaStreams": []}]});
+        mount(
+            &server,
+            Mock::given(method("POST"))
+                .and(path(format!("/Items/{ITEM}/PlaybackInfo")))
+                .respond_with(ResponseTemplate::new(200).set_body_json(&playback)),
+        );
+        mount(
+            &server,
+            Mock::given(method("GET"))
+                .and(path(format!("/Items/{ITEM}")))
+                .respond_with(ResponseTemplate::new(401)),
+        );
+        let ctx = egui::Context::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        downloads.request(&item(ITEM)).expect("queued");
+        let notices = tick_until(&mut downloads, |downloads| {
+            matches!(downloads.state(ITEM), Some(DownloadState::Failed(_)))
+        });
+        assert!(
+            matches!(
+                &notices[..],
+                [Notice::Failed { title, message, unauthorized: true }]
+                    if title == "Downloaded" && !message.is_empty()
+            ),
+            "{notices:?}"
+        );
+    }
+
+    #[test]
+    fn a_refused_media_fetch_is_tagged_unauthorized() {
+        assert!(matches!(
+            fetch_error(&jellyfin::Error::Unauthorized),
+            Fetch::Failed(err) if err.unauthorized
+        ));
+        assert!(matches!(
+            fetch_error(&jellyfin::Error::Forbidden),
+            Fetch::Failed(err) if !err.unauthorized
+        ));
     }
 
     #[test]
@@ -2895,6 +3323,7 @@ mod tests {
         // A report of the transfer's still on its way can't turn the row back to downloading.
         let _ = downloads.updates_from.send(Update::Progress {
             item_id: ITEM.to_owned(),
+            generation: 0,
             done: 4,
             total: Some(5),
         });
@@ -2962,10 +3391,13 @@ mod tests {
         // What the transfer it stopped reports as it ends: none of it turns the row back.
         let _ = downloads.updates_from.send(Update::Failed {
             item_id: ITEM.to_owned(),
+            generation: 0,
             message: "connection reset".into(),
+            unauthorized: false,
         });
         let _ = downloads.updates_from.send(Update::Progress {
             item_id: ITEM.to_owned(),
+            generation: 0,
             done: 4,
             total: Some(5),
         });
@@ -3019,17 +3451,22 @@ mod tests {
         downloads.resume_item(ITEM);
         assert_eq!(downloads.state(ITEM), Some(DownloadState::Queued));
 
+        let generation = reporter.generation;
         reporter.send(Update::Progress {
             item_id: ITEM.to_owned(),
+            generation,
             done: 4,
             total: Some(5),
         });
         reporter.send(Update::Failed {
             item_id: ITEM.to_owned(),
+            generation,
             message: "connection reset".into(),
+            unauthorized: false,
         });
         reporter.send(Update::Done {
             item_id: ITEM.to_owned(),
+            generation,
             size: 5,
             poster: None,
         });
@@ -3039,6 +3476,108 @@ mod tests {
             Some(DownloadState::Queued),
             "the queued download is untouched by the stopped transfer"
         );
+    }
+
+    /// A worker's reports sent before its item was stopped and queued again, but drained by
+    /// tick only afterwards, carry a generation that is no longer the item's: tick drops them
+    /// atomically with the check, so they can't turn the queued download back into downloading,
+    /// failed or done after the stop/re-queue.
+    #[test]
+    fn a_queued_workers_report_is_ignored_after_a_stop_and_requeue() {
+        let _config = ConfigDir::new("downloads-stale-report");
+        let ctx = egui::Context::default();
+        let mut downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &ctx, false);
+        downloads.seed(
+            item(ITEM),
+            DownloadState::Downloading {
+                done: 1,
+                total: Some(5),
+            },
+        );
+        let reporter = {
+            let mut queue = lock(&downloads.queue);
+            queue.waiting.push_back(waiting(item(ITEM)));
+            queue.workers.push(Worker {
+                id: 3,
+                abort: None,
+                current: None,
+            });
+            let (_, generation) = queue.take(3).expect("the worker takes the item");
+            Reporter {
+                updates: downloads.updates_from.clone(),
+                queue: downloads.queue.clone(),
+                worker: 3,
+                item_id: ITEM.to_owned(),
+                generation,
+            }
+        };
+        // Sent while the transfer is still current, but not drained until after the stop.
+        let generation = reporter.generation;
+        reporter.send(Update::Progress {
+            item_id: ITEM.to_owned(),
+            generation,
+            done: 4,
+            total: Some(5),
+        });
+        reporter.send(Update::Failed {
+            item_id: ITEM.to_owned(),
+            generation,
+            message: "connection reset".into(),
+            unauthorized: false,
+        });
+        reporter.send(Update::Done {
+            item_id: ITEM.to_owned(),
+            generation,
+            size: 5,
+            poster: None,
+        });
+
+        downloads.pause_item(ITEM);
+        downloads.resume_item(ITEM);
+        assert_eq!(downloads.state(ITEM), Some(DownloadState::Queued));
+        let notices = downloads.tick();
+        assert!(
+            notices.is_empty(),
+            "no failure or finish notice from the stale transfer"
+        );
+        assert_eq!(
+            downloads.state(ITEM),
+            Some(DownloadState::Queued),
+            "the requeued download is untouched by the stopped transfer's queued reports"
+        );
+        downloads.pause();
+    }
+
+    /// An empty item id sanitises to nothing, which used to make its folder the account root:
+    /// queueing skips it, cancel/remove refuse it, and the account's downloads stay put.
+    #[test]
+    fn empty_item_ids_never_touch_the_account_folder() {
+        let _config = ConfigDir::new("downloads-empty-id");
+        let ctx = egui::Context::default();
+        let mut downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &ctx, false);
+        let root = account_dir(ACCOUNT);
+        std::fs::create_dir_all(&root).expect("the account folder");
+        let sentinel = root.join("keep.txt");
+        std::fs::write(&sentinel, b"keep").expect("the sentinel file");
+
+        downloads.queue_source(vec![item("")], None);
+        assert_eq!(downloads.state(""), None, "an item with no id isn't queued");
+        assert!(lock(&downloads.queue).waiting.is_empty());
+        assert_ne!(
+            item_dir(ACCOUNT, ""),
+            root,
+            "an empty id never names the account folder"
+        );
+        assert_eq!(safe_name(""), "unknown");
+        assert!(!safe_name("").is_empty());
+
+        downloads.cancel("");
+        downloads.remove("");
+        downloads.pause_item("");
+        downloads.resume_item("");
+        downloads.retry("");
+        downloads.tick();
+        assert!(sentinel.exists(), "the account's downloads folder was left alone");
     }
 
     #[test]
@@ -3202,6 +3741,7 @@ mod tests {
         for (done, total) in [(4, Some(5)), (5, Some(5)), (7, Some(5)), (7, None)] {
             reporter.send(Update::Progress {
                 item_id: ITEM.into(),
+                generation,
                 done,
                 total,
             });

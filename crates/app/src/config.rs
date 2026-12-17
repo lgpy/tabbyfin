@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::Context;
 use directories::ProjectDirs;
@@ -512,13 +513,38 @@ fn sign_ins_path() -> PathBuf {
     dir().join("accounts.toml")
 }
 
+/// Serializes writes to the config files, so a synchronous `save` and a background `store`
+/// never interleave their temp file write/rename.
+static WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// Gives every write its own temp file name: nothing can share or overwrite another writer's
+/// half-written file.
+static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+
 /// Writes `text` aside and renames it over `path`, so a crash mid-write can't leave half a file
-/// (which would read as unreadable).
-fn write_atomic(path: &std::path::Path, text: &str) -> anyhow::Result<()> {
+/// (which would read as unreadable). Caller holds `WRITE_LOCK`.
+fn write_atomic_locked(path: &std::path::Path, text: &str) -> anyhow::Result<()> {
     std::fs::create_dir_all(dir()).context("creating config dir")?;
-    let temp = path.with_extension("toml.tmp");
+    let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("config.toml");
+    let seq = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+    let temp = path.with_file_name(format!(".{name}.{}.{seq}.tmp", std::process::id()));
     std::fs::write(&temp, text).with_context(|| format!("writing {}", temp.display()))?;
-    std::fs::rename(&temp, path).with_context(|| format!("replacing {}", path.display()))
+    if let Err(err) = std::fs::rename(&temp, path) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(err).with_context(|| format!("replacing {}", path.display()));
+    }
+    Ok(())
+}
+
+/// Takes the config write lock, recovering a poisoned mutex: every writer only touches files.
+fn lock_writes() -> std::sync::MutexGuard<'static, ()> {
+    WRITE_LOCK.lock().unwrap_or_else(|err| err.into_inner())
+}
+
+/// Writes `text` as the newest version of `path`: bumps the file's generation so an older
+/// background `store` snapshot that hasn't started writing is skipped. Caller holds `WRITE_LOCK`.
+fn write_latest_locked(generation: &AtomicU64, path: &std::path::Path, text: &str) -> anyhow::Result<()> {
+    generation.fetch_add(1, Ordering::SeqCst);
+    write_atomic_locked(path, text)
 }
 
 impl Config {
@@ -579,6 +605,12 @@ impl Config {
 
     /// Loads the config, creating it (with a fresh device id) if missing or unreadable.
     pub fn load() -> Self {
+        let _guard = lock_writes();
+        Self::load_locked()
+    }
+
+    /// Loads the config while holding `WRITE_LOCK`. Saves only through the locked writers.
+    fn load_locked() -> Self {
         let mut config = match std::fs::read_to_string(path()) {
             Ok(text) => toml::from_str(&text).unwrap_or_else(|err| {
                 // The defaults get saved over it soon (a new device id at once), so keep a copy:
@@ -615,16 +647,15 @@ impl Config {
             config.device_id = uuid::Uuid::new_v4().simple().to_string();
         }
         if (needs_device_id || seeded_languages)
-            && let Err(err) = config.save()
+            && let Err(err) = config.save_locked()
         {
             tracing::warn!("failed to save config: {err:#}");
         }
-        // The sign-ins' file is written only when it's missing and the settings have sign-ins to
-        // move, so the next reset of the settings can't sign the app out. A fresh install writes
-        // nothing: an empty file would shadow the accounts an older build leaves in the settings.
+        // Moves the settings' sign-ins to their own file once. A fresh install writes nothing: an
+        // empty file would shadow the accounts an older build leaves in the settings.
         if !sign_ins_kept
             && !config.accounts.is_empty()
-            && let Err(err) = config.save_sign_ins()
+            && let Err(err) = config.save_sign_ins_locked()
         {
             tracing::warn!("failed to save sign-ins: {err:#}");
         }
@@ -708,25 +739,276 @@ impl Config {
         }
     }
 
+    /// Writes the settings file synchronously: for tests and barriers that need a write to land
+    /// at once. The app saves through [`Config::update`] and [`Config::update_store`], which
+    /// write under `WRITE_LOCK`; [`Config::store`] is for background saves of a fresh snapshot.
     pub fn save(&self) -> anyhow::Result<()> {
-        write_atomic(&path(), &toml::to_string_pretty(self)?)
+        let _guard = lock_writes();
+        self.save_locked()
     }
 
-    /// Writes the sign-ins' own file. Called when they change (signing in, signing out), not from
-    /// [`Config::save`]: a settings copy that's lost its way mustn't take them with it.
+    /// [`Config::save`] with `WRITE_LOCK` held.
+    fn save_locked(&self) -> anyhow::Result<()> {
+        write_latest_locked(&SETTINGS_WRITE_GEN, &path(), &toml::to_string_pretty(self)?)
+    }
+
+    /// Loads the settings fresh, applies `change`, and writes the result synchronously, all
+    /// while holding `WRITE_LOCK`, so overlapping fresh-load cycles can't lose each other's
+    /// changes. Pending background stores are written into the loaded file first, so their
+    /// changes aren't overwritten by the update.
+    pub fn update(change: impl FnOnce(&mut Self)) -> anyhow::Result<Self> {
+        let _guard = lock_writes();
+        Self::drain_stores_locked()?;
+        let mut config = Self::load_locked();
+        change(&mut config);
+        config.save_locked()?;
+        Ok(config)
+    }
+
+    /// Loads the settings fresh, applies `change`, and stores the result off the UI thread.
+    /// For saves from launch-time state (zoom, window placement), so settings and playback
+    /// preferences saved since launch are kept instead of overwritten by a stale copy.
+    pub fn update_store(change: impl FnOnce(&mut Self)) -> Self {
+        let _guard = lock_writes();
+        if let Err(err) = Self::drain_stores_locked() {
+            tracing::warn!("couldn't flush the pending config store: {err:#}");
+        }
+        let mut config = Self::load_locked();
+        change(&mut config);
+        config.store_locked();
+        config
+    }
+
+    /// [`Config::update`] synchronously, for the close hook's final save.
+    pub fn update_save(change: impl FnOnce(&mut Self)) -> anyhow::Result<Self> {
+        Self::update(change)
+    }
+
+    /// Writes the settings file atomically, off the UI thread: serialize here, write there. The
+    /// frame loop does no file I/O: on Windows every open and the `MoveFileExW` rename behind
+    /// `write_atomic_locked` runs antivirus filter callbacks and can fail with a sharing violation.
+    /// Latest-wins, single-flight: one writer per file, and a newer store replaces the text it
+    /// will write next, so superseded writes never land after the newer one. A store made just
+    /// before the process exits may not land — the close hook's save is the synchronous one.
+    ///
+    /// The app's saves all go through [`Config::update`] or [`Config::update_store`] (fresh
+    /// load, drain pending stores, write), rather than through a stale copy.
+    pub fn store(&self) {
+        self.store_locked();
+    }
+
+    /// [`Config::store`], also callable while `WRITE_LOCK` is held (the async writer blocks on
+    /// the lock until the update releases it).
+    fn store_locked(&self) {
+        match toml::to_string_pretty(self) {
+            Ok(text) => store_text(&SETTINGS_WRITE, &SETTINGS_WRITE_GEN, path(), text),
+            Err(err) => tracing::warn!("couldn't serialize the config: {err}"),
+        }
+    }
+
+    /// Writes the sign-ins' own file at once. The app stores sign-in changes off the UI thread;
+    /// a settings copy that's lost its way mustn't take them with it.
     pub fn save_sign_ins(&self) -> anyhow::Result<()> {
+        let _guard = lock_writes();
+        self.save_sign_ins_locked()
+    }
+
+    fn save_sign_ins_locked(&self) -> anyhow::Result<()> {
         let sign_ins = SignIns {
             device_id: self.device_id.clone(),
             server: self.server.clone(),
             accounts: self.accounts.clone(),
         };
-        write_atomic(&sign_ins_path(), &toml::to_string_pretty(&sign_ins)?)
+        write_latest_locked(
+            &SIGN_INS_WRITE_GEN,
+            &sign_ins_path(),
+            &toml::to_string_pretty(&sign_ins)?,
+        )
     }
+
+    /// Writes any pending settings and sign-ins snapshots to their files before a fresh-load
+    /// update reads them. Caller holds `WRITE_LOCK`; a background writer's in-flight snapshot is
+    /// included too and is superseded by the update's final write. Draining sign-ins first keeps
+    /// `load_locked`'s adoption from reading an older `accounts.toml` than the one just queued.
+    fn drain_stores_locked() -> anyhow::Result<()> {
+        Self::drain_sign_ins_stores_locked()?;
+        Self::drain_settings_stores_locked()?;
+        Ok(())
+    }
+
+    /// Drains the SETTINGS_WRITE slot to `config.toml`.
+    fn drain_settings_stores_locked() -> anyhow::Result<()> {
+        Self::drain_store_locked(&SETTINGS_WRITE, &path())
+    }
+
+    /// Drains the SIGN_INS_WRITE slot to `accounts.toml`.
+    fn drain_sign_ins_stores_locked() -> anyhow::Result<()> {
+        Self::drain_store_locked(&SIGN_INS_WRITE, &sign_ins_path())
+    }
+
+    fn drain_store_locked(
+        slot: &'static std::sync::Mutex<Option<StoreWrite>>,
+        path: &std::path::Path,
+    ) -> anyhow::Result<()> {
+        loop {
+            let next = {
+                let mut guard = slot.lock().unwrap_or_else(|err| err.into_inner());
+                let Some(write) = guard.as_mut() else {
+                    return Ok(());
+                };
+                let pending = write.pending.take();
+                let inflight = write.inflight.take();
+                match (pending, inflight) {
+                    (Some((pv, pt)), Some((iv, it))) => {
+                        if pv >= iv {
+                            Some((pv, pt, false))
+                        } else {
+                            Some((iv, it, true))
+                        }
+                    }
+                    (Some((v, text)), None) => Some((v, text, false)),
+                    (None, Some((v, text))) => Some((v, text, true)),
+                    (None, None) => None,
+                }
+            };
+            let Some((version, text, from_inflight)) = next else {
+                return Ok(());
+            };
+            if let Err(err) = write_atomic_locked(path, &text) {
+                let mut guard = slot.lock().unwrap_or_else(|err| err.into_inner());
+                if let Some(write) = guard.as_mut() {
+                    if from_inflight {
+                        write.inflight = Some((version, text));
+                    } else {
+                        write.pending = Some((version, text));
+                    }
+                }
+                return Err(err);
+            }
+        }
+    }
+
+    /// [`Config::store`], for the sign-ins' own file.
+    pub fn store_sign_ins(&self) {
+        let sign_ins = SignIns {
+            device_id: self.device_id.clone(),
+            server: self.server.clone(),
+            accounts: self.accounts.clone(),
+        };
+        match toml::to_string_pretty(&sign_ins) {
+            Ok(text) => store_text(&SIGN_INS_WRITE, &SIGN_INS_WRITE_GEN, sign_ins_path(), text),
+            Err(err) => tracing::warn!("couldn't serialize the sign-ins: {err}"),
+        }
+    }
+
+    /// Waits for the `store` writers and the ordered credential writes, bounded, so that an older
+    /// config still being written can't replace the close hook's final save and a sign-in token
+    /// still being stored isn't lost on the way out.
+    pub fn flush_stores() {
+        for slot in [&SETTINGS_WRITE, &SIGN_INS_WRITE] {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            loop {
+                let busy = slot
+                    .lock()
+                    .unwrap_or_else(|err| err.into_inner())
+                    .as_ref()
+                    .is_some_and(|write| write.writing || write.pending.is_some() || write.inflight.is_some());
+                if !busy || std::time::Instant::now() >= deadline {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        }
+        crate::credentials::flush();
+    }
+}
+
+/// One file's writer state behind the `store` methods: the newest text waiting to be written,
+/// the snapshot a writer has taken and is trying to write, and whether a writer is out.
+struct StoreWrite {
+    pending: Option<(u64, String)>,
+    inflight: Option<(u64, String)>,
+    writing: bool,
+}
+
+static SETTINGS_WRITE: std::sync::Mutex<Option<StoreWrite>> = std::sync::Mutex::new(None);
+static SIGN_INS_WRITE: std::sync::Mutex<Option<StoreWrite>> = std::sync::Mutex::new(None);
+static SETTINGS_WRITE_GEN: AtomicU64 = AtomicU64::new(0);
+static SIGN_INS_WRITE_GEN: AtomicU64 = AtomicU64::new(0);
+
+/// Queues `text` for `path`: replaces what the running writer will write next, or starts one.
+fn store_text(
+    slot: &'static std::sync::Mutex<Option<StoreWrite>>,
+    generation: &'static AtomicU64,
+    path: std::path::PathBuf,
+    text: String,
+) {
+    let version = generation.fetch_add(1, Ordering::SeqCst) + 1;
+    {
+        let mut guard = slot.lock().unwrap_or_else(|err| err.into_inner());
+        let write = guard.get_or_insert_with(|| StoreWrite {
+            pending: None,
+            inflight: None,
+            writing: false,
+        });
+        write.pending = Some((version, text));
+        if write.writing {
+            return;
+        }
+        write.writing = true;
+    }
+    crate::runtime::detach(async move {
+        loop {
+            // Take the newest pending text, and stop once nothing is left to write.
+            let (version, text) = {
+                let mut guard = slot.lock().unwrap_or_else(|err| err.into_inner());
+                match guard.as_mut().and_then(|write| {
+                    let taken = write.pending.take()?;
+                    write.inflight = Some(taken.clone());
+                    Some(taken)
+                }) {
+                    Some(pending) => pending,
+                    None => {
+                        if let Some(write) = guard.as_mut() {
+                            write.writing = false;
+                        }
+                        return;
+                    }
+                }
+            };
+            let write = tokio::task::spawn_blocking({
+                let path = path.clone();
+                move || -> anyhow::Result<()> {
+                    let _guard = lock_writes();
+                    // A newer store or synchronous save superseded this snapshot before it
+                    // got the write lock: don't let it land after the newer text.
+                    if generation.load(Ordering::SeqCst) != version {
+                        return Ok(());
+                    }
+                    write_atomic_locked(&path, &text)
+                }
+            })
+            .await;
+            {
+                let mut guard = slot.lock().unwrap_or_else(|err| err.into_inner());
+                if let Some(write) = guard.as_mut()
+                    && write.inflight.as_ref().is_some_and(|(v, _)| *v == version)
+                {
+                    write.inflight = None;
+                }
+            }
+            match write {
+                Ok(Ok(())) => {}
+                Ok(Err(err)) => tracing::warn!("couldn't save {}: {err:#}", path.display()),
+                Err(err) => tracing::warn!("the config save task didn't run: {err}"),
+            }
+        }
+    });
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Config, LibraryView, SavedServer, SkipAction};
+    use super::{Config, LibraryView, SavedServer, SkipAction, ThemePreference};
     use crate::markers::SegmentKind;
     use crate::track_languages::Preference;
     use crate::ui_tests::ConfigDir;
@@ -972,6 +1254,149 @@ volume = 80.0
         config.use_account(account("s1", "u1"));
         config.save().unwrap();
         assert_eq!(Config::load().accounts, [account("s1", "u1")]);
+    }
+
+    #[test]
+    fn an_earlier_async_store_cannot_overwrite_a_newer_save() {
+        let _config_dir = ConfigDir::new("config-store-save-race");
+        let mut old = Config::load();
+        old.volume = Some(10.0);
+        old.store();
+        let mut fresh = Config::load();
+        fresh.volume = Some(90.0);
+        fresh.save().unwrap();
+        Config::flush_stores();
+        assert_eq!(Config::load().volume, Some(90.0));
+        assert!(
+            !std::fs::read_dir(super::dir())
+                .unwrap()
+                .flatten()
+                .any(|entry| entry.file_name().to_string_lossy().ends_with(".tmp")),
+            "atomic writes clean up their unique temp files"
+        );
+    }
+
+    #[test]
+    fn a_later_stale_store_cannot_overwrite_a_fresh_setting() {
+        let _config_dir = ConfigDir::new("config-stale-later-store");
+        // A fresh setting and playback volume saved after this launch's state was loaded.
+        let mut fresh = Config::load();
+        fresh.volume = Some(90.0);
+        fresh.animations = Some(false);
+        fresh.save().unwrap();
+        // A later placement save from the launch-time state merges with the file.
+        let placement = super::WindowGeometry {
+            x: 10.0,
+            y: 20.0,
+            width: 800.0,
+            height: 600.0,
+            scale: Some(1.0),
+        };
+        Config::update_store(|config| {
+            config.window_bounds = Some(placement);
+            config.window_maximized = true;
+        });
+        Config::flush_stores();
+        let loaded = Config::load();
+        assert_eq!(loaded.volume, Some(90.0));
+        assert_eq!(loaded.animations, Some(false));
+        assert_eq!(loaded.window_bounds, Some(placement));
+        assert!(loaded.window_maximized);
+        // And the close hook's synchronous zoom save also keeps them.
+        Config::update_save(|config| config.ui_zoom = Some(1.5)).unwrap();
+        let loaded = Config::load();
+        assert_eq!(loaded.volume, Some(90.0));
+        assert_eq!(loaded.animations, Some(false));
+        assert_eq!(loaded.window_bounds, Some(placement));
+        assert!(loaded.window_maximized);
+        assert_eq!(loaded.ui_zoom, Some(1.5));
+    }
+
+    #[test]
+    fn overlapping_updates_keep_every_change() {
+        let _config_dir = ConfigDir::new("config-update-atomic");
+        let mut initial = Config::load();
+        initial.update_checked_at = Some(0);
+        initial.save().unwrap();
+
+        let workers = 4;
+        let bumps = 25;
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(workers));
+        let handles: Vec<_> = (0..workers)
+            .map(|_| {
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    for _ in 0..bumps {
+                        Config::update(|config| {
+                            config.update_checked_at = Some(config.update_checked_at.unwrap_or(0) + 1);
+                        })
+                        .unwrap();
+                    }
+                })
+            })
+            .collect();
+        for handle in handles {
+            handle.join().unwrap();
+        }
+        assert_eq!(Config::load().update_checked_at, Some((workers * bumps) as u64));
+    }
+
+    #[test]
+    fn an_update_keeps_a_pending_background_store() {
+        let _config_dir = ConfigDir::new("config-update-pending-store");
+        let mut config = Config::load();
+        config.volume = Some(10.0);
+        config.save().unwrap();
+
+        let mut pending = Config::load();
+        pending.volume = Some(45.0);
+        pending.animations = Some(false);
+        pending.store();
+
+        Config::update(|config| config.theme = ThemePreference::Dark).unwrap();
+        let loaded = Config::load();
+        assert_eq!(loaded.volume, Some(45.0), "the queued volume store wasn't overwritten");
+        assert_eq!(
+            loaded.animations,
+            Some(false),
+            "the queued animation store wasn't overwritten"
+        );
+        assert_eq!(loaded.theme, ThemePreference::Dark, "the update landed too");
+        Config::flush_stores();
+    }
+
+    #[test]
+    fn updates_drain_a_pending_sign_ins_store_before_adopting_it() {
+        let _config_dir = ConfigDir::new("config-update-pending-sign-ins");
+        let mut base = Config::load();
+        base.use_account(account("s1", "u1"));
+        base.save_sign_ins().unwrap();
+        base.save().unwrap();
+
+        // A just-remembered account is queued but not written yet when an update runs: the
+        // settings save must adopt it, not the older accounts.toml on disk.
+        let mut remembered = Config::load();
+        remembered.use_account(account("s2", "u2"));
+        remembered.store_sign_ins();
+        let updated = Config::update(|config| config.theme = ThemePreference::Dark).unwrap();
+        assert_eq!(updated.accounts.first(), Some(&account("s2", "u2")));
+        let loaded = Config::load();
+        assert_eq!(loaded.accounts, [account("s2", "u2"), account("s1", "u1")]);
+        assert_eq!(loaded.server, Some(account("s2", "u2")));
+        assert_eq!(loaded.theme, ThemePreference::Dark);
+
+        // A just-forgotten account is queued the same way: update_store mustn't bring it back.
+        let mut forgotten = Config::load();
+        forgotten.forget_account(&account("s2", "u2").credential_account());
+        forgotten.store_sign_ins();
+        let stored = Config::update_store(|config| config.animations = Some(false));
+        assert_eq!(stored.accounts, [account("s1", "u1")]);
+        Config::flush_stores();
+        let loaded = Config::load();
+        assert_eq!(loaded.accounts, [account("s1", "u1")]);
+        assert_eq!(loaded.server, None);
+        assert_eq!(loaded.animations, Some(false));
     }
 
     #[test]

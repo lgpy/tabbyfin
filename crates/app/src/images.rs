@@ -46,8 +46,11 @@ pub struct ImageCache {
     /// A trim waiting for recently used images to age, while over the budget.
     trim: Deadline,
     /// Loads that failed in a row, by image, for the backoff. Kept apart from `entries`, since
-    /// the retry replaces the entry. A success clears it.
-    failures: HashMap<Key, u32>,
+    /// the retry replaces the entry; a success clears it. Bounded in entries like every cache
+    /// (the keys embed the request's fill size, so every distinct card size is a distinct
+    /// image): past the cap the oldest count goes, which only costs that image a shorter
+    /// backoff once it's asked for again.
+    failures: Lru<Key, u32>,
     /// Images waiting to load, with when each was last asked for.
     queue: HashMap<Key, Instant>,
     /// When any image was last asked for: queued ones asked for well before it are stale.
@@ -60,8 +63,9 @@ pub struct ImageCache {
     loaded: Receiver<Loaded>,
     loading_from: Sender<Loaded>,
     /// Logos measured as white when they loaded ([`is_white_logo`]): the light theme draws those
-    /// in its ink, since a white logo would disappear on it.
-    white_logos: HashMap<Key, bool>,
+    /// in its ink, since a white logo would disappear on it. Bounded in entries: one per logo
+    /// seen, and a long session through a big library sees many.
+    white_logos: Lru<Key, bool>,
 }
 
 /// Downloads and decodes at once.
@@ -82,8 +86,18 @@ const PLACEHOLDER_LIMIT: usize = 2048;
 /// Images used this recently are never dropped, even over the budget: they're likely on
 /// screen, and dropping them would only reload them.
 const KEEP_RECENT: Duration = Duration::from_secs(10);
+/// Backoff counts and white-logo measurements kept at a time (see the fields): both are one
+/// small entry per distinct image, but a session is long and libraries are big, so past the
+/// cap the least recently asked-for goes, like the placeholder cap below.
+const FAILURES_KEPT: usize = 4096;
+const WHITE_LOGOS_KEPT: usize = 4096;
 /// Blurhash previews are decoded at this size and scaled up (they're blurry by design).
 const PLACEHOLDER_SIZE: u32 = 32;
+/// The largest source dimension decoded: far more than a server sends, but small enough that a
+/// malformed header can't make the decoder allocate an enormous buffer.
+const MAX_DECODE_SIDE: u32 = 16384;
+/// The most a single decode may allocate, in bytes.
+const MAX_DECODE_ALLOC: u64 = 512 << 20;
 
 /// Posters are drawn smaller than their pixels, so they're filtered down rather than sampled.
 /// egui_glow builds the mip chain; egui-wgpu 0.37 gives each texture one level, so it only
@@ -169,14 +183,14 @@ impl ImageCache {
             entries: Lru::new(MEMORY_BUDGET),
             placeholders: Lru::with_limit(PLACEHOLDER_BUDGET, PLACEHOLDER_LIMIT),
             trim: Deadline::default(),
-            failures: HashMap::new(),
+            failures: Lru::with_limit(0, FAILURES_KEPT),
             queue: HashMap::new(),
             newest_want: Instant::now(),
             running: 0,
             pump_scheduled: false,
             loaded,
             loading_from,
-            white_logos: HashMap::new(),
+            white_logos: Lru::with_limit(0, WHITE_LOGOS_KEPT),
         }
     }
 
@@ -220,7 +234,9 @@ impl ImageCache {
     /// grey pixels. `None` until it has (or if it failed). The hero draws a white logo in the
     /// light theme's ink, where white art would be lost on the pale backdrop.
     pub fn is_white_logo(&self, req: &ImageRequest) -> Option<bool> {
-        self.white_logos.get(&Key::Server(req.clone())).copied()
+        // peek, not get: a measurement read (the hero asks while drawing) must not count as
+        // a use and keep the entry alive.
+        self.white_logos.peek(&Key::Server(req.clone())).copied()
     }
 
     fn get_key(&mut self, key: Key) -> Option<TextureHandle> {
@@ -275,13 +291,14 @@ impl ImageCache {
                     self.failures.remove(&key);
                     if matches!(&key, Key::Server(req) if req.image_type == ImageType::Logo) {
                         let white = mostly_white(&image);
-                        self.white_logos.insert(key.clone(), white);
+                        self.white_logos.insert(key.clone(), white, 0);
                     }
                     (Entry::Ready(self.ctx.load_texture(name, image, TEXTURE_OPTIONS)), size)
                 }
                 Err(err) => {
                     tracing::warn!(image = %key.label(), "image load failed: {err:#}");
-                    *self.failures.entry(key.clone()).or_default() += 1;
+                    let failures = self.failures.remove(&key).unwrap_or(0) + 1;
+                    self.failures.insert(key.clone(), failures, 0);
                     (Entry::Failed(Instant::now()), 0)
                 }
             };
@@ -436,9 +453,32 @@ async fn load(client: &Client, key: &Key, path: &Path, max_side: usize) -> anyho
     tokio::task::spawn_blocking(move || decode(&bytes, max_side)).await?
 }
 
+/// Decode limits applied before the pixels are allocated: dimensions from the header and the
+/// allocator's budget are both checked by the decoder (see `image::Limits`).
+fn decode_limits() -> image::Limits {
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_DECODE_SIDE);
+    limits.max_image_height = Some(MAX_DECODE_SIDE);
+    limits.max_alloc = Some(MAX_DECODE_ALLOC);
+    limits
+}
+
 fn decode(bytes: &[u8], max_side: usize) -> anyhow::Result<ColorImage> {
     let format = sniff_format(bytes).context("unrecognized image format")?;
-    let pixels = image::load_from_memory_with_format(bytes, format)?.into_rgba8();
+    let limits = decode_limits();
+    // Check the header's dimensions before decoding: a small malformed file must not get as
+    // far as a huge allocation.
+    let mut probe = image::ImageReader::with_format(std::io::Cursor::new(bytes), format);
+    probe.limits(limits.clone());
+    let (width, height) = probe
+        .into_dimensions()
+        .context("couldn't read the image's dimensions")?;
+    limits
+        .check_dimensions(width, height)
+        .with_context(|| format!("image is {width}x{height}, over the {MAX_DECODE_SIDE}x{MAX_DECODE_SIDE} limit"))?;
+    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), format);
+    reader.limits(limits);
+    let pixels = reader.decode().context("couldn't decode the image")?.into_rgba8();
     let pixels = fit(pixels, max_side);
     let size = [pixels.width() as usize, pixels.height() as usize];
     Ok(ColorImage::from_rgba_unmultiplied(size, pixels.as_raw()))
@@ -492,6 +532,15 @@ impl<K: Hash + Eq + Clone, V> Lru<K, V> {
         Some(value)
     }
 
+    /// The value at `key` without moving it in the eviction order.
+    fn peek<Q>(&self, key: &Q) -> Option<&V>
+    where
+        K: std::borrow::Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        Some(&self.entries.get(key)?.0)
+    }
+
     /// Inserts or replaces an entry of `size` bytes and returns what was dropped to make room.
     fn insert(&mut self, key: K, value: V, size: usize) -> Vec<V> {
         self.insert_at(key, value, size, Instant::now())
@@ -509,9 +558,16 @@ impl<K: Hash + Eq + Clone, V> Lru<K, V> {
         self.total > self.budget
     }
 
+    #[cfg(test)]
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
     /// Drops the entries used longest ago, until under the budget or only recently used ones
     /// are left, and returns them. Over the count cap, the oldest entries go even if they're
-    /// recent: the cap is what keeps many small values from piling up.
+    /// recent: the cap is what keeps many small values from piling up. Entries with no bytes
+    /// of their own (a `Failed` image, a `Loading` one) are evictable like any other once
+    /// they've aged past `KEEP_RECENT`.
     fn trim(&mut self, now: Instant) -> Vec<V> {
         let mut evicted = Vec::new();
         while self.total > self.budget || self.entries.len() > self.max_entries {
@@ -519,7 +575,7 @@ impl<K: Hash + Eq + Clone, V> Lru<K, V> {
             let oldest = self
                 .entries
                 .iter()
-                .filter(|(_, (_, size, used))| over_count || (*size > 0 && now.duration_since(*used) >= KEEP_RECENT))
+                .filter(|(_, (_, _, used))| over_count || now.duration_since(*used) >= KEEP_RECENT)
                 .min_by_key(|(_, (_, _, used))| *used)
                 .map(|(key, _)| key.clone());
             let Some(key) = oldest else { break };
@@ -562,15 +618,35 @@ impl<K: Hash + Eq + Clone, V> Lru<K, V> {
 /// The longest id or tag kept in a file name; real ones are 32 hex digits.
 const NAME_PART_MAX: usize = 64;
 
+/// A stable FNV-1a hash of a whole value, so distinct long or sanitized ids and tags that share
+/// a prefix still get different cache files.
+fn hash_part(value: &str) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in value.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
 /// A server's id or tag as one safe piece of a file name. The server controls both, so a
 /// `../` or a drive letter in one must not reach outside the cache folder: only ASCII letters,
 /// digits and `-` stay (real ids and tags are hex), no dots either since `..` names the parent.
+/// A short value that is already safe keeps its own name (so existing cache files stay found);
+/// anything sanitized or longer is shortened and gets a hash of the full original value, so two
+/// distinct values don't collide just because they share their first characters.
 fn name_part(value: &str) -> String {
-    value
+    let clean: String = value
         .chars()
-        .take(NAME_PART_MAX)
         .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
-        .collect()
+        .collect();
+    if value.len() <= NAME_PART_MAX && clean == value {
+        return clean;
+    }
+    const HASH_DIGITS: usize = 16;
+    let prefix_len = NAME_PART_MAX - HASH_DIGITS - 1;
+    let prefix: String = clean.chars().take(prefix_len).collect();
+    format!("{prefix}-{:016x}", hash_part(value))
 }
 
 /// The image tag changes whenever the image does, so it's part of the file name and stale
@@ -691,6 +767,23 @@ mod tests {
     }
 
     #[test]
+    fn long_and_sanitized_ids_do_not_collide_after_truncation() {
+        let dir = std::path::Path::new("cache-root");
+        let req = |id: &str| jellyfin::ImageRequest::new(id, ImageType::Primary, Some("tag".into()));
+        let long_a = format!("{}a", "a".repeat(64));
+        let long_b = format!("{}b", "a".repeat(64));
+        assert_ne!(cache_path(dir, &req(&long_a)), cache_path(dir, &req(&long_b)));
+        assert_ne!(cache_path(dir, &req("a/b")), cache_path(dir, &req("a_b")));
+        assert_ne!(cache_path(dir, &req("a/b")), cache_path(dir, &req("a\\b")));
+        let tag = |tag: &str| jellyfin::ImageRequest::new("0123", ImageType::Primary, Some(tag.into()));
+        let tag_a = format!("{}a", "t".repeat(64));
+        let tag_b = format!("{}b", "t".repeat(64));
+        assert_ne!(cache_path(dir, &tag(&tag_a)), cache_path(dir, &tag(&tag_b)));
+        let name = parts_below(dir, &req(&long_a)).pop().expect("a name");
+        assert!(name.len() < 200, "a long id gave a {} character name", name.len());
+    }
+
+    #[test]
     fn a_well_formed_request_keeps_its_old_path() {
         let id = "0123456789abcdef0123456789abcdef";
         let tag = "fedcba9876543210fedcba9876543210";
@@ -726,6 +819,40 @@ mod tests {
         assert_eq!(decoded.size, [2, 1]);
         assert_eq!(decoded.pixels[0], egui::Color32::from_rgb(255, 0, 0));
         assert_eq!(decoded.pixels[1], egui::Color32::from_rgb(0, 0, 255));
+    }
+
+    /// Standard PNG CRC32, for patching a header in a test.
+    fn crc32(bytes: &[u8]) -> u32 {
+        let mut crc = 0xFFFF_FFFFu32;
+        for &byte in bytes {
+            crc ^= u32::from(byte);
+            for _ in 0..8 {
+                crc = if crc & 1 == 0 {
+                    crc >> 1
+                } else {
+                    (crc >> 1) ^ 0xEDB8_8320
+                };
+            }
+        }
+        !crc
+    }
+
+    #[test]
+    fn absurd_dimensions_are_rejected_before_decoding() {
+        // A tiny PNG whose IHDR claims an absurd size, with a matching CRC so the header itself
+        // is valid: the dimension check must reject it before any pixels are allocated.
+        let pixels = image::RgbaImage::from_raw(1, 1, vec![255; 4]).expect("1x1");
+        let mut png = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut png)
+            .write_image(pixels.as_raw(), 1, 1, image::ExtendedColorType::Rgba8)
+            .expect("encode");
+        png[16..20].copy_from_slice(&50_000u32.to_be_bytes());
+        png[20..24].copy_from_slice(&50_000u32.to_be_bytes());
+        let crc = crc32(&png[12..29]);
+        png[29..33].copy_from_slice(&crc.to_be_bytes());
+        let err = decode(&png, 4096).expect_err("the header is over the decode limit");
+        let text = format!("{err:#}");
+        assert!(text.contains("limit"), "{text}");
     }
 
     #[test]
@@ -950,6 +1077,19 @@ mod tests {
         assert_eq!(evicted, ['b']);
         assert_eq!(lru.total, 80);
         assert!(lru.entries.contains_key("a") && lru.entries.contains_key("c"));
+    }
+
+    #[test]
+    fn aged_zero_size_entries_are_evictable() {
+        // A Failed image holds no bytes of its own, but must not be pinned by that.
+        let now = Instant::now();
+        let long_ago = now - KEEP_RECENT * 2;
+        let mut lru = Lru::new(10);
+        lru.insert_at("failed", 'f', 0, long_ago);
+        let evicted = lru.insert_at("big", 'b', 80, now);
+        assert_eq!(evicted, ['f']);
+        assert_eq!(lru.total, 80);
+        assert!(lru.entries.contains_key("big"));
     }
 
     #[test]

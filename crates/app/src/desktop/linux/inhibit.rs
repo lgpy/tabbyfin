@@ -9,6 +9,7 @@ use zbus::zvariant::{OwnedObjectPath, Value};
 use zbus::{Connection, Proxy};
 
 use super::super::Inhibit;
+use super::retry_delay;
 
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
@@ -57,22 +58,80 @@ enum Held {
 }
 
 /// Applies the requests in order until the [`Inhibitor`] is dropped, which drops the
-/// connection and with it whatever is still held.
+/// connection and with it whatever is still held. A failed connection or inhibit is retried
+/// with backoff while the display is still wanted, rather than giving up for the session.
 async fn hold(mut wanted: mpsc::UnboundedReceiver<bool>) {
-    let connection = match Connection::session().await {
-        Ok(connection) => connection,
-        Err(err) => {
-            tracing::info!("no session bus, so the display isn't kept awake: {err}");
-            return;
-        }
-    };
+    let mut desired = false;
+    let mut connection: Option<Connection> = None;
     let mut held: Option<Held> = None;
-    while let Some(want) = wanted.recv().await {
-        match (want, held.take()) {
-            (true, None) => held = inhibit(&connection).await,
-            (true, Some(current)) => held = Some(current),
-            (false, Some(current)) => release(&connection, current).await,
-            (false, None) => {}
+    let mut failures: u32 = 0;
+    let mut retry: Option<tokio::time::Instant> = None;
+
+    loop {
+        // The connection can die without us using it (the bus went away): drop it so the next
+        // attempt opens a new one, and forget the inhibition that ended with it.
+        if connection.as_ref().is_some_and(Connection::is_closed) {
+            connection = None;
+            held = None;
+        }
+        if !desired {
+            retry = None;
+            if let Some(current) = held.take()
+                && let Some(connection) = &connection
+            {
+                release(connection, current).await;
+            }
+        } else if held.is_none() && retry.is_none_or(|at| tokio::time::Instant::now() >= at) {
+            if connection.is_none() {
+                match Connection::session().await {
+                    Ok(new) => connection = Some(new),
+                    Err(err) => {
+                        if failures == 0 {
+                            tracing::info!("no session bus, will retry keeping the display awake: {err}");
+                        } else {
+                            tracing::debug!("no session bus, retrying the display hold: {err}");
+                        }
+                        failures = failures.saturating_add(1);
+                        retry = Some(tokio::time::Instant::now() + retry_delay(failures));
+                    }
+                }
+            }
+            if let Some(conn) = connection.take() {
+                match inhibit(&conn).await {
+                    Some(current) => {
+                        held = Some(current);
+                        failures = 0;
+                        retry = None;
+                        connection = Some(conn);
+                    }
+                    None => {
+                        if failures == 0 {
+                            tracing::info!("couldn't keep the display awake yet; retrying");
+                        }
+                        // `conn` drops here; the next try opens a fresh connection in case this
+                        // one is dead.
+                        failures = failures.saturating_add(1);
+                        retry = Some(tokio::time::Instant::now() + retry_delay(failures));
+                    }
+                }
+            }
+        }
+
+        let sleep_at = if desired && held.is_none() { retry } else { None };
+        tokio::select! {
+            message = wanted.recv() => {
+                let Some(want) = message else { break };
+                if want != desired {
+                    desired = want;
+                    failures = 0;
+                    retry = None;
+                }
+            }
+            _ = async {
+                if let Some(at) = sleep_at {
+                    tokio::time::sleep_until(at).await;
+                }
+            }, if sleep_at.is_some() => {}
         }
     }
 }
@@ -85,7 +144,7 @@ async fn inhibit(connection: &Connection) -> Option<Held> {
     match inhibit_with_screensaver(connection).await {
         Ok(cookie) => Some(Held::ScreenSaver(cookie)),
         Err(err) => {
-            tracing::info!("couldn't keep the display awake: {err}");
+            tracing::debug!("couldn't keep the display awake: {err}");
             None
         }
     }

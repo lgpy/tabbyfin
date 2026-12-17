@@ -27,12 +27,30 @@ pub struct ClientInfo {
 #[derive(Clone)]
 pub struct Client {
     http: reqwest::Client,
+    /// A separate pool for the session websocket: upgrades need HTTP/1.1 and no overall
+    /// request timeout, but follow the same redirect policy as the API client. Built once
+    /// per `Client` so reconnects share its connections.
+    socket_http: reqwest::Client,
     base: Url,
     info: Arc<ClientInfo>,
     token: Option<Arc<str>>,
 }
 
 const MAX_REDIRECTS: usize = 10;
+
+/// Follows redirects only within the server (see [`stays`]) and only a bounded number.
+fn redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        let within_server = attempt.previous().last().is_some_and(|from| stays(from, attempt.url()));
+        if !within_server {
+            attempt.error("a redirect that leaves the server")
+        } else if attempt.previous().len() >= MAX_REDIRECTS {
+            attempt.error("too many redirects")
+        } else {
+            attempt.follow()
+        }
+    })
+}
 
 /// Whether a redirect from `from` to `to` is still the server: the same host, and either the same
 /// scheme and port or the step up from HTTP to HTTPS that a proxy asks for. A 307 or 308 carries
@@ -46,23 +64,22 @@ fn stays(from: &Url, to: &Url) -> bool {
 impl Client {
     pub fn new(server_url: &str, info: ClientInfo) -> Result<Self> {
         let base = parse_server_url(server_url)?;
+        let user_agent = format!("{}/{}", info.client, info.version);
         let http = reqwest::Client::builder()
-            .user_agent(format!("{}/{}", info.client, info.version))
+            .user_agent(&user_agent)
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(30))
-            .redirect(reqwest::redirect::Policy::custom(|attempt| {
-                let within_server = attempt.previous().last().is_some_and(|from| stays(from, attempt.url()));
-                if !within_server {
-                    attempt.error("a redirect that leaves the server")
-                } else if attempt.previous().len() >= MAX_REDIRECTS {
-                    attempt.error("too many redirects")
-                } else {
-                    attempt.follow()
-                }
-            }))
+            .redirect(redirect_policy())
+            .build()?;
+        let socket_http = reqwest::Client::builder()
+            .http1_only()
+            .user_agent(&user_agent)
+            .connect_timeout(Duration::from_secs(10))
+            .redirect(redirect_policy())
             .build()?;
         Ok(Self {
             http,
+            socket_http,
             base,
             info: Arc::new(info),
             token: None,
@@ -160,6 +177,12 @@ impl Client {
     /// download outlives the shared 30 s limit, and a resume adds a `Range`).
     pub(crate) fn http(&self) -> &reqwest::Client {
         &self.http
+    }
+
+    /// The HTTP/1.1 client for the session websocket, sharing the same redirect policy and
+    /// connection pool across reconnects.
+    pub(crate) fn socket_http(&self) -> &reqwest::Client {
+        &self.socket_http
     }
 
     pub(crate) async fn get_bytes(&self, url: Url) -> Result<Vec<u8>> {

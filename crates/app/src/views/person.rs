@@ -13,13 +13,14 @@
 //!
 //! The person's item comes from `/Items/{id}` (the biography in `Overview`, the birth date in
 //! `PremiereDate`, the birth place in `ProductionLocations`); what they're in is a query over
-//! the library by person, newest first.
+//! the library by person, newest first, a page of the shelf at a time.
 
 use egui::epaint::Shadow;
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
+use std::collections::HashSet;
 use std::sync::Arc;
 
-use egui::{Align2, CornerRadius, Galley, Label, Rect, RichText, Sense, Ui, pos2, vec2};
+use egui::{Align2, CornerRadius, Galley, Label, Rect, Response, RichText, Sense, Ui, pos2, vec2};
 use jellyfin::models::{BaseItemDto, BaseItemKind, ImageType, ItemField, ItemSortBy};
 use jellyfin::{Client, ItemsQuery, SortOrder};
 
@@ -33,8 +34,8 @@ use crate::task::Task;
 use crate::theme::{self, text};
 use crate::views::dialogs::AddToPlaylist;
 use crate::views::{Page, PageCx};
-use crate::widgets::text::{Load, POSTER_W};
-use crate::widgets::{avatar, backdrop, card, hero, image, menu, shelf, state};
+use crate::widgets::text::{Load, POSTER_H, POSTER_W};
+use crate::widgets::{avatar, backdrop, button, card, focus, hero, image, menu, shelf, state, surface};
 
 /// The top's height; the portrait's size and place, and the words beside it.
 const HERO_H: f32 = 400.;
@@ -73,33 +74,98 @@ const PHONE_POSTER_GAP: f32 = 10.;
 struct PersonData {
     person: BaseItemDto,
     works: Vec<BaseItemDto>,
+    /// How many works the person has altogether: the shelf mounts [`WORKS_LIMIT`] at a time and
+    /// its *Show more* tile asks for the next page, so the heading never claims the shelf holds
+    /// them all.
+    works_total: usize,
     /// The film or show the page was opened from, which heads a phone's page.
     from: Option<BaseItemDto>,
+}
+
+impl PersonData {
+    /// Whether the server has more works than the shelf has loaded: its *Show more* tile shows,
+    /// and the heading counts what's shown against the total.
+    fn has_more(&self) -> bool {
+        self.works.len() < self.works_total
+    }
+}
+
+/// How many of the person's works a page of the shelf mounts: every card of a page mounts
+/// eagerly, so a person with hundreds of credits arrives a page at a time.
+const WORKS_LIMIT: u32 = 24;
+
+/// One page of the works shelf: its items, and how many works the person has altogether.
+type WorksPage = (Vec<BaseItemDto>, u32);
+
+/// A page of the person's works, newest first, from `start`: the page's first and the *Show
+/// more* tile's next.
+fn works_query(id: &str, start: usize) -> ItemsQuery {
+    ItemsQuery {
+        person_ids: vec![id.to_owned()],
+        include_item_types: vec![BaseItemKind::Movie, BaseItemKind::Series],
+        recursive: true,
+        sort_by: vec![ItemSortBy::PremiereDate, ItemSortBy::SortName],
+        sort_order: Some(SortOrder::Descending),
+        fields: vec![ItemField::PrimaryImageAspectRatio, ItemField::CanDownload],
+        start_index: (start > 0).then_some(start as u32),
+        limit: Some(WORKS_LIMIT),
+        ..Default::default()
+    }
+}
+
+/// The next page of the person's works, for the shelf's *Show more* tile: the items and the
+/// server's count of them all.
+async fn works_page(client: Client, id: String, start: usize) -> jellyfin::Result<WorksPage> {
+    let result = client.items(&works_query(&id, start)).await?;
+    Ok((result.items, result.total_record_count))
+}
+
+/// What one load returned: the person's data, and whatever part of it failed (the raw errors:
+/// the show turns the first into the notice's message, and the person itself is what makes the
+/// page fail — a works-only failure leaves the person and biography up).
+struct PersonLoad {
+    data: PersonData,
+    failures: Vec<jellyfin::Error>,
 }
 
 /// The person and what they're in, newest first, and the item it was opened from where that's one
 /// of the works (no request of its own). An item that isn't among them arrives separately
 /// (`PersonPage::request_from`), so neither the biography nor the works wait for it, and no layout
 /// but the phone asks for it.
-async fn load(client: Client, id: String, from: Option<String>) -> jellyfin::Result<PersonData> {
-    let person = client
-        .item(
-            &id,
-            &[ItemField::Overview, ItemField::ProductionLocations, ItemField::Tags],
-        )
-        .await?;
-    let query = ItemsQuery {
-        person_ids: vec![id],
-        include_item_types: vec![BaseItemKind::Movie, BaseItemKind::Series],
-        recursive: true,
-        sort_by: vec![ItemSortBy::PremiereDate, ItemSortBy::SortName],
-        sort_order: Some(SortOrder::Descending),
-        fields: vec![ItemField::PrimaryImageAspectRatio, ItemField::CanDownload],
-        ..Default::default()
+async fn load(client: Client, id: String, from: Option<String>) -> jellyfin::Result<PersonLoad> {
+    let person = client.item(
+        &id,
+        &[ItemField::Overview, ItemField::ProductionLocations, ItemField::Tags],
+    );
+    let query = works_query(&id, 0);
+    let works = client.items(&query);
+    // The person and the first works page settle separately: a works-only failure leaves the
+    // person and biography on screen, with the notice and Retry under the top.
+    let (person, works) = tokio::join!(person, works);
+    let person = person?;
+    let mut failures = Vec::new();
+    let (works, works_total) = match works {
+        Ok(result) => {
+            let works = result.items;
+            // The server's count can be missing or short (a fixture): what came is the floor.
+            let works_total = (result.total_record_count as usize).max(works.len());
+            (works, works_total)
+        }
+        Err(err) => {
+            failures.push(err);
+            (Vec::new(), 0)
+        }
     };
-    let works = client.items(&query).await?.items;
     let from = from.and_then(|from| works.iter().find(|work| work.id == from).cloned());
-    Ok(PersonData { person, works, from })
+    Ok(PersonLoad {
+        data: PersonData {
+            person,
+            works,
+            works_total,
+            from,
+        },
+        failures,
+    })
 }
 
 pub struct PersonPage {
@@ -109,7 +175,14 @@ pub struct PersonPage {
     /// The top bar's title: the route's name until the person loads.
     name: String,
     data: Load<PersonData>,
-    loading: Option<Task<jellyfin::Result<PersonData>>>,
+    loading: Option<Task<jellyfin::Result<PersonLoad>>>,
+    /// The next page of the works shelf, while its *Show more* tile loads it.
+    works_load: Option<Task<jellyfin::Result<WorksPage>>>,
+    /// The works' *Show more* was pressed: the next show asks for the next page.
+    more_requested: bool,
+    /// What the last load couldn't fetch (the works' next page, or the refresh itself), for the
+    /// notice under the person's top. The page keeps drawing what it has.
+    notice: Option<String>,
     /// The item a phone's band heads with, when it isn't among the works: asked for after the
     /// page shows, so the biography and works don't wait for it.
     from_load: Option<Task<jellyfin::Result<BaseItemDto>>>,
@@ -136,6 +209,9 @@ impl PersonPage {
             name,
             data: Load::Loading,
             loading: None,
+            works_load: None,
+            more_requested: false,
+            notice: None,
             from_load: None,
             from_requested: false,
             loaded_at: None,
@@ -150,6 +226,7 @@ impl PersonPage {
         self.loaded_at = Some(cx.services.user_data);
         self.from_load = None;
         self.from_requested = false;
+        self.works_load = None;
         let client = cx.services.session.client.clone();
         self.loading = Some(Task::spawn(cx.ctx, load(client, self.id.clone(), self.from.clone())));
     }
@@ -198,8 +275,11 @@ impl PersonPage {
         let selected = self.cursor.selected();
         let bio_open = &mut self.bio_open;
         let show_more = &mut self.show_more;
+        let notice = self.notice.clone();
         let mut open = None;
         let mut chosen = None;
+        let mut more_requested = false;
+        let mut notice_retry = false;
         let services = &mut *cx.services;
         let images = &mut services.images;
         let downloads = &services.downloads;
@@ -214,6 +294,11 @@ impl PersonPage {
                 true => phone_top(ui, data, images, bio_open, show_more, on_more),
                 false => top(ui, data, images, bio_open, show_more, on_more),
             }
+            if let Some(message) = notice.as_deref()
+                && notice_row(ui, message, margin)
+            {
+                notice_retry = true;
+            }
             egui::Frame::NONE
                 .inner_margin(egui::Margin {
                     left: margin as i8,
@@ -226,7 +311,17 @@ impl PersonPage {
                     let works_section = usize::from(*show_more);
                     let mut row = None;
                     if !data.works.is_empty() {
-                        let title = tr!("person-in-library", count = data.works.len());
+                        // Truncated: say how many of them the shelf shows, rather than the total
+                        // alone.
+                        let title = if data.has_more() {
+                            tr!(
+                                "person-in-library-of",
+                                shown = data.works.len(),
+                                count = data.works_total
+                            )
+                        } else {
+                            tr!("person-in-library", count = data.works_total)
+                        };
                         row = Some(shelf::shelf_with_gaps(
                             ui,
                             "person-works",
@@ -255,6 +350,23 @@ impl PersonPage {
                                         chosen = Some((action, work.clone()));
                                     }
                                 }
+                                // The works come a page at a time (every card mounts eagerly): the
+                                // tile at the end asks for the next one.
+                                if data.has_more() {
+                                    let index = data.works.len();
+                                    let is_selected = selected
+                                        == Some(Position {
+                                            section: works_section,
+                                            index,
+                                        });
+                                    let response = more_card(ui, is_selected);
+                                    if is_selected && moved {
+                                        response.scroll_to_me(None);
+                                    }
+                                    if response.clicked() {
+                                        more_requested = true;
+                                    }
+                                }
                             },
                         ));
                     }
@@ -267,6 +379,15 @@ impl PersonPage {
                 });
         });
         backdrop::note_scroll(ui, &area);
+        if notice_retry {
+            self.notice = None;
+            self.loaded_at = None;
+            cx.ctx.request_repaint();
+        }
+        if more_requested {
+            self.more_requested = true;
+            cx.ctx.request_repaint();
+        }
         if let Some(route) = open {
             cx.nav.push(NavRequest::Push(route));
         }
@@ -302,13 +423,55 @@ impl Page for PersonPage {
         if let Some(result) = self.loading.as_mut().and_then(Task::poll) {
             self.loading = None;
             match result {
-                Ok(data) => {
+                Ok(PersonLoad { data, failures }) => {
                     if !data.person.name.is_empty() {
                         self.name = data.person.name.clone();
                     }
                     self.data = Load::Loaded(data);
+                    self.notice = failures
+                        .first()
+                        .map(|err| tr!("page-parts-failed", message = cx.services.handle_error(err)));
                 }
-                Err(err) => self.data = Load::Failed(cx.services.handle_error(&err)),
+                Err(err) => {
+                    let message = cx.services.handle_error(&err);
+                    if matches!(self.data, Load::Loaded(_)) {
+                        // A refresh that failed keeps the person on screen; its notice (with
+                        // Retry) says the new data didn't land.
+                        self.notice = Some(tr!("page-refresh-failed", message = message));
+                    } else {
+                        self.data = Load::Failed(message);
+                    }
+                }
+            }
+        }
+        // The works shelf's next page, from its *Show more* tile.
+        if std::mem::take(&mut self.more_requested) && self.works_load.is_none() {
+            let next = match &self.data {
+                Load::Loaded(data) if data.has_more() => Some(data.works.len()),
+                _ => None,
+            };
+            if let Some(start) = next {
+                let client = cx.services.session.client.clone();
+                let id = self.id.clone();
+                self.works_load = Some(Task::spawn(cx.ctx, works_page(client, id, start)));
+            }
+        }
+        if let Some(result) = self.works_load.as_mut().and_then(Task::poll) {
+            self.works_load = None;
+            match result {
+                Ok((items, total)) => {
+                    if let Load::Loaded(data) = &mut self.data {
+                        let known: HashSet<String> = data.works.iter().map(|work| work.id.clone()).collect();
+                        data.works
+                            .extend(items.into_iter().filter(|work| !known.contains(&work.id)));
+                        data.works_total = data.works_total.max(total as usize).max(data.works.len());
+                    }
+                }
+                Err(err) => {
+                    // The shelf keeps the works it has; the notice says the next page didn't
+                    // come, and its Retry loads the page again.
+                    self.notice = Some(tr!("page-parts-failed", message = cx.services.handle_error(&err)));
+                }
             }
         }
         browse::hide_on_click(&mut self.cursor, ui);
@@ -318,6 +481,7 @@ impl Page for PersonPage {
                 let retry = state::error(ui, message.clone());
                 if retry {
                     self.data = Load::Loading;
+                    self.notice = None;
                     self.loaded_at = None;
                 }
             }
@@ -350,7 +514,8 @@ impl Browse for PersonPage {
         if self.show_more {
             sections.push(Section::row(1));
         }
-        sections.push(Section::row(data.works.len()));
+        // The *Show more* tile is one more stop at the end of the works.
+        sections.push(Section::row(data.works.len() + usize::from(data.has_more())));
         sections
     }
 
@@ -367,10 +532,75 @@ impl Browse for PersonPage {
         if position.section != works_section {
             return;
         }
+        if position.index >= data.works.len() {
+            // The *Show more* tile: the next show asks for the shelf's next page.
+            self.more_requested = true;
+            cx.ctx.request_repaint();
+            return;
+        }
         if let Some(work) = data.works.get(position.index) {
             cx.nav.push(NavRequest::Push(Route::for_item(work)));
         }
     }
+}
+
+/// The notice under the person's top: what the last load couldn't fetch (the works' next page,
+/// or the whole refresh), with a *Retry* that loads the page again. It never replaces what did
+/// load. Returns whether Retry was pressed.
+fn notice_row(ui: &mut Ui, message: &str, margin: f32) -> bool {
+    let mut retry = false;
+    ui.add_space(12.);
+    ui.horizontal(|ui| {
+        ui.add_space(margin);
+        ui.spacing_mut().item_spacing.x = 12.;
+        let button_w = 96.;
+        let gap = 12.;
+        let notice_w = (ui.available_width() - margin - button_w - gap).max(0.);
+        ui.allocate_ui_with_layout(vec2(notice_w, 0.), egui::Layout::top_down(egui::Align::Min), |ui| {
+            surface::notice(ui, surface::Kind::Danger, message)
+        });
+        if button::quiet(
+            ui,
+            &tr!("widget-retry"),
+            button_w,
+            button::State::Ready,
+            button::Focus::Skip,
+        )
+        .clicked()
+        {
+            retry = true;
+        }
+    });
+    ui.add_space(12.);
+    retry
+}
+
+/// The *Show more* tile at the end of the works shelf: a poster's cell that asks for the next
+/// page of the person's works (the cursor stops on it as it does a card).
+fn more_card(ui: &mut Ui, selected: bool) -> Response {
+    let tokens = theme::tokens_of(ui);
+    let label = tr!("item-show-more");
+    let poster = vec2(POSTER_W * POSTER_SCALE, POSTER_H * POSTER_SCALE);
+    let (rect, response) = ui.allocate_exact_size(vec2(poster.x, poster.y + card::text_height(ui)), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Button, true, &label));
+    // The same image cell as a poster card, top-aligned with its picture; the text block under
+    // it stays empty so the row's cards keep their height.
+    let tile = Rect::from_min_size(rect.min, poster);
+    ui.painter().rect_filled(tile, image::RADIUS, tokens.inset_hover);
+    let mut job = LayoutJob::simple(label, text::font(ui, "xs"), tokens.ink, (tile.width() - 16.).max(1.));
+    job.halign = egui::Align::Center;
+    job.wrap.max_rows = 2;
+    job.wrap.overflow_character = Some('…');
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    ui.painter().galley(
+        pos2(tile.center().x, tile.center().y - galley.size().y / 2.),
+        galley,
+        tokens.ink,
+    );
+    if selected {
+        focus::ring(ui, tile, image::RADIUS as f32, focus::Place::Inside);
+    }
+    response
 }
 
 /// The page's top: the film of theirs washed down, the portrait beside the name, the born line
@@ -742,7 +972,7 @@ fn month_name(month: u32) -> Option<String> {
 mod tests {
     use jellyfin::models::BaseItemDto;
 
-    use super::film_with_a_picture;
+    use super::{PersonData, WORKS_LIMIT, film_with_a_picture, works_query};
 
     fn film(id: &str, backdrop: bool) -> BaseItemDto {
         let mut film: BaseItemDto = serde_json::from_value(serde_json::json!({
@@ -765,5 +995,43 @@ mod tests {
         assert_eq!(film_with_a_picture(&works).map(|film| film.id.as_str()), Some("two"));
         assert!(film_with_a_picture(&[film("one", false)]).is_none());
         assert!(film_with_a_picture(&[]).is_none());
+    }
+
+    /// The works shelf is paginated: the heading counts what it shows against the server's total
+    /// only while there is more to ask for.
+    #[test]
+    fn the_works_shelf_knows_when_it_has_more() {
+        let person: BaseItemDto = serde_json::from_value(serde_json::json!({
+            "Id": "person",
+            "Name": "Someone",
+            "Type": "Person",
+        }))
+        .expect("a person");
+        let mut data = PersonData {
+            person,
+            works: vec![film("one", false)],
+            works_total: 2,
+            from: None,
+        };
+        assert!(data.has_more(), "one of two shown");
+        data.works.push(film("two", false));
+        assert!(!data.has_more(), "the whole library is up");
+        // A server that under-reports its total still shows what came, with nothing to ask for.
+        data.works_total = 1;
+        assert!(!data.has_more());
+    }
+
+    /// The works query asks for one page at a time, using the start only past the first page.
+    #[test]
+    fn the_works_shelf_asks_for_a_page_at_a_time() {
+        let first = works_query("person", 0);
+        assert_eq!(first.person_ids, vec!["person".to_owned()]);
+        assert!(first.recursive);
+        assert_eq!(first.start_index, None);
+        assert_eq!(first.limit, Some(WORKS_LIMIT));
+        let next = works_query("person", WORKS_LIMIT as usize);
+        assert_eq!(next.start_index, Some(WORKS_LIMIT));
+        assert_eq!(next.limit, Some(WORKS_LIMIT));
+        assert_eq!(next.person_ids, vec!["person".to_owned()]);
     }
 }

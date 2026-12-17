@@ -231,6 +231,20 @@ impl Client {
             .await
     }
 
+    /// A playlist's entries, in playlist order, one `limit`-sized page from `start_index`,
+    /// for pages that load a long playlist as it scrolls.
+    pub async fn playlist_items_page(
+        &self,
+        playlist_id: &str,
+        fields: &[ItemField],
+        start_index: u32,
+        limit: u32,
+    ) -> Result<QueryResult<BaseItemDto>> {
+        let mut q = fields_query(fields);
+        q.push("startIndex", start_index).push("limit", limit);
+        self.get(&format!("/Playlists/{playlist_id}/Items"), &q).await
+    }
+
     /// Creates a private playlist of videos owned by the signed-in user, with `ids` in it, and
     /// returns its id. (Left out, `IsPublic` defaults to shared with everyone on 10.11 and 12.2.)
     pub async fn create_playlist(&self, name: &str, ids: &[String]) -> Result<String> {

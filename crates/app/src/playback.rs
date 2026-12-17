@@ -393,9 +393,9 @@ enum SessionUpdate {
     /// The player's answer to [`UiCommand::PollInfo`].
     Stats(Box<Stats>),
     Player(PlayerEvent),
-    /// `run_session` returned: the last message of a session. A panic in it is raised again on
-    /// the UI thread, as a [`crate::task::Task`]'s is.
-    Finished(std::thread::Result<Result<Ended, String>>),
+    /// `run_session` returned: the last message of a session. A panic in it is a failed
+    /// session, with the reason in the log, never one raised on the UI thread.
+    Finished(std::thread::Result<Result<Ended, PlaybackError>>),
 }
 
 /// How the session's stream was set up, for switching tracks.
@@ -1329,7 +1329,12 @@ impl Services {
     /// to the TV. Stop with no session to send it to (waiting to reconnect, or the next one
     /// still loading) stops that instead.
     pub fn control(&mut self, command: UiCommand) {
-        if matches!(command, UiCommand::Stop) {
+        let stop = matches!(command, UiCommand::Stop);
+        if stop {
+            // A local or remote stop ends whatever remote control asked to play: a request
+            // whose items are still arriving mustn't start after it, whichever output (cast,
+            // SyncPlay group, local session or none) the stop goes to.
+            self.remote.cancel_pending();
             self.playback.drop_end_timer();
         }
         if self.is_casting() {
@@ -1337,7 +1342,7 @@ impl Services {
             return;
         }
         let Some(state) = self.playback.current() else {
-            if matches!(command, UiCommand::Stop) {
+            if stop {
                 self.stop_playback();
             }
             return;
@@ -1348,21 +1353,29 @@ impl Services {
             self.group_request(request);
             return;
         }
-        let stop = matches!(command, UiCommand::Stop);
         state.send(command);
         if stop {
             self.playback.note_stop();
         }
     }
 
-    /// Stops the current session, if any, or a pending reconnect (closing the player).
+    /// Stops the current session, if any, or a pending reconnect (closing the player). Also
+    /// cancels a remote play whose items are still arriving: it mustn't start after the stop.
     pub fn stop_playback(&mut self) {
+        self.remote.cancel_pending();
         if self.playback.stop() {
             self.events.push(AppEvent::PlaybackEnded);
         }
     }
 
     pub fn play(&mut self, item: &BaseItemDto, options: PlayOptions) {
+        self.play_fenced(item, options, true);
+    }
+
+    fn play_fenced(&mut self, item: &BaseItemDto, options: PlayOptions, fence: bool) {
+        if fence {
+            self.remote.cancel_pending();
+        }
         if self.is_casting() {
             self.cast_play(std::slice::from_ref(item), &options);
             return;
@@ -1374,7 +1387,12 @@ impl Services {
 
     /// Plays an item from its resume point, with default tracks (e.g. the next episode).
     pub fn play_from_resume(&mut self, item: &BaseItemDto) {
-        self.play(item, resume_options(item));
+        self.play_fenced(item, resume_options(item), true);
+    }
+
+    /// [`Self::play_from_resume`] without the remote fence, for a remote client's own skip.
+    fn play_from_resume_unfenced(&mut self, item: &BaseItemDto) {
+        self.play_fenced(item, resume_options(item), false);
     }
 
     /// Plays `items` in order: the first now, the rest as a queue.
@@ -1393,6 +1411,14 @@ impl Services {
     /// Plays `items` in order, the first with `options`. A SyncPlay group gets them as its
     /// new queue instead, from the start; a cast plays them on the TV.
     pub fn play_all_with(&mut self, items: Vec<BaseItemDto>, options: PlayOptions) {
+        // Something played here outranks a remote play still fetching its items.
+        self.remote.cancel_pending();
+        self.place_all(items, options);
+    }
+
+    /// [`Self::play_all_with`] without the fence: what a remote play places once its items
+    /// arrived, so the requests sent right behind it still follow it.
+    pub(crate) fn place_all(&mut self, items: Vec<BaseItemDto>, options: PlayOptions) {
         if self.is_casting() {
             self.cast_play(&items, &options);
             return;
@@ -1412,6 +1438,12 @@ impl Services {
     /// Adds `items` to the queue: right after the playing item with `next`, otherwise at the
     /// end. With nothing playing they play now.
     pub fn enqueue(&mut self, items: Vec<BaseItemDto>, next: bool) {
+        self.remote.cancel_pending();
+        self.enqueue_placed(items, next);
+    }
+
+    /// [`Self::enqueue`] without the fence, for a remote play's `PlayNext`/`PlayLast`.
+    pub(crate) fn enqueue_placed(&mut self, items: Vec<BaseItemDto>, next: bool) {
         if self.is_casting() {
             self.cast_enqueue(&items, next);
             return;
@@ -1423,7 +1455,7 @@ impl Services {
         let playback = &mut self.playback;
         // A reconnect that waits is the playback going on: its queue is the one to add to.
         if !playback.active && playback.reconnect.is_none() {
-            self.play_all(items);
+            self.place_all(items, PlayOptions::default());
             return;
         }
         let was_next = playback.next_id();
@@ -1535,7 +1567,7 @@ impl Services {
     }
 
     #[cfg(test)]
-    fn end_session_for_test(&mut self, result: Result<Ended, String>, options: PlayOptions) -> Option<String> {
+    fn end_session_for_test(&mut self, result: Result<Ended, PlaybackError>, options: PlayOptions) -> Option<String> {
         let state = self.playback.now_playing()?;
         let generation = self.playback.generation;
         let (commands, _) = mpsc::unbounded_channel();
@@ -1612,6 +1644,7 @@ impl Services {
         let Some(item) = self.playback.queue.jump(index, previous.as_ref()) else {
             return;
         };
+        self.remote.cancel_pending();
         self.play_now(&item, resume_options(&item));
     }
 
@@ -1635,6 +1668,21 @@ impl Services {
     /// Plays the next episode (or queued item, or movie of the collection) now; in a SyncPlay
     /// group, moves the group to the next entry of its queue.
     pub fn play_next(&mut self) {
+        self.play_next_fenced(true);
+    }
+
+    /// Remote control's Next: it belongs to the same client's pending PlayNow, so it mustn't
+    /// fence that request while its items are still arriving.
+    pub(crate) fn play_next_unfenced(&mut self) {
+        self.play_next_fenced(false);
+    }
+
+    fn play_next_fenced(&mut self, fence: bool) {
+        // Skipping is a choice made here and now: a remote play still fetching its items is
+        // stale and mustn't start over or after it.
+        if fence {
+            self.remote.cancel_pending();
+        }
         if self.is_casting() {
             self.cast_skip(true);
             return;
@@ -1645,7 +1693,11 @@ impl Services {
             return;
         }
         if let Some(next) = self.playback.now_playing().and_then(|state| state.next.clone()) {
-            self.play_from_resume(&next);
+            if fence {
+                self.play_from_resume(&next);
+            } else {
+                self.play_from_resume_unfenced(&next);
+            }
         }
     }
 
@@ -1653,6 +1705,19 @@ impl Services {
     /// keeping the queue (this item is next again), or else the previous episode (or movie of
     /// the collection). In a SyncPlay group, moves the group to the previous entry of its queue.
     pub fn play_previous(&mut self) {
+        self.play_previous_fenced(true);
+    }
+
+    /// Remote control's Previous, unfenced for the same reason as [`Self::play_next_unfenced`].
+    pub(crate) fn play_previous_unfenced(&mut self) {
+        self.play_previous_fenced(false);
+    }
+
+    fn play_previous_fenced(&mut self, fence: bool) {
+        // As play_next: a remote play still on its way is stale once the user skips.
+        if fence {
+            self.remote.cancel_pending();
+        }
         if self.is_casting() {
             self.cast_skip(false);
             return;
@@ -1669,7 +1734,11 @@ impl Services {
             return;
         }
         if let Some(previous) = self.playback.now_playing().and_then(|state| state.previous.clone()) {
-            self.play_from_resume(&previous);
+            if fence {
+                self.play_from_resume(&previous);
+            } else {
+                self.play_from_resume_unfenced(&previous);
+            }
         }
     }
 
@@ -2055,6 +2124,8 @@ impl Services {
     /// (`SyncPlay::reload`), rather than the group getting a new queue as when something new is
     /// played.
     pub fn reload(&mut self, mut options: PlayOptions) {
+        // Reloading here outranks a remote play still fetching its items.
+        self.remote.cancel_pending();
         if self.is_casting() {
             self.cast_reload(options);
             return;
@@ -2236,7 +2307,17 @@ impl Services {
                 }
             }
             SessionUpdate::Finished(result) => {
-                let result = result.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+                let result = result.unwrap_or_else(|panic| {
+                    // A session must not take the window down with it: its panic is a failed
+                    // session, and the log holds why.
+                    let reason = panic
+                        .downcast_ref::<&str>()
+                        .copied()
+                        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+                        .unwrap_or("(no message)");
+                    tracing::error!("the playback session panicked: {reason}");
+                    Err(PlaybackError::Message(tr!("player-session-failed")))
+                });
                 let Some(index) = playback.sessions.iter().position(|s| s.generation == generation) else {
                     return;
                 };
@@ -2256,7 +2337,7 @@ impl Services {
         }
     }
 
-    fn session_ended(&mut self, running: Running, result: Result<Ended, String>) {
+    fn session_ended(&mut self, running: Running, result: Result<Ended, PlaybackError>) {
         self.playback.save_preferences();
         // A downloaded file's playback writes its new watch state to the item's `item.json` on
         // its way out; the Downloads page's own copy follows.
@@ -2317,7 +2398,9 @@ impl Services {
             Ok(Ended::Finished) if !matches!(after, AfterEnd::Stop) => match after {
                 AfterEnd::Replay => {
                     tracing::info!(item = %running.item.name, "repeating the item");
-                    // Not `play`: the queue stays, even holding this item next.
+                    // Not `play`: the queue stays, even holding this item next. A remote play
+                    // still fetching its items is stale now that playback moved on.
+                    self.remote.cancel_pending();
                     self.play_now(&running.item, replay);
                 }
                 AfterEnd::Next(next) => {
@@ -2328,6 +2411,7 @@ impl Services {
                 // asking the queue to move on.
                 AfterEnd::Restart(first) => {
                     tracing::info!(first = %first.name, "repeating the queue");
+                    self.remote.cancel_pending();
                     self.play_now(&first, PlayOptions::default());
                 }
                 AfterEnd::Stop => self.events.push(AppEvent::PlaybackEnded),
@@ -2378,9 +2462,19 @@ impl Services {
             // session's end can come after the user played something on the TV). Its page stays up.
             Ok(_) if self.cast.owns_player() => {}
             Ok(_) => self.events.push(AppEvent::PlaybackEnded),
-            Err(message) => {
+            Err(err) => {
+                let unauthorized = matches!(err, PlaybackError::Unauthorized);
+                let message = match err {
+                    PlaybackError::Unauthorized => describe_error(&jellyfin::Error::Unauthorized),
+                    PlaybackError::Message(message) => message,
+                };
                 tracing::warn!("playback failed: {message}");
+                // The toast goes first: a 401 ends the session on the next event, and the
+                // toast is what says why playback stopped.
                 self.toast(Toast::error(message));
+                if unauthorized {
+                    self.handle_error(&jellyfin::Error::Unauthorized);
+                }
                 self.events.push(AppEvent::PlaybackEnded);
                 // The group's item never started: this member would stay "buffering".
                 if let Some(group_item) = &group_item {
@@ -2405,6 +2499,44 @@ fn resume_options(item: &BaseItemDto) -> PlayOptions {
     }
 }
 
+/// Why a session failed: a refused token ends the signed-in session like any other 401,
+/// anything else is only a message to show.
+#[derive(Debug)]
+enum PlaybackError {
+    Unauthorized,
+    Message(String),
+}
+
+impl PlaybackError {
+    fn message(&self) -> String {
+        match self {
+            Self::Unauthorized => describe_error(&jellyfin::Error::Unauthorized),
+            Self::Message(message) => message.clone(),
+        }
+    }
+}
+
+impl std::fmt::Display for PlaybackError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message())
+    }
+}
+
+impl From<String> for PlaybackError {
+    fn from(message: String) -> Self {
+        Self::Message(message)
+    }
+}
+
+/// Keeps a refused token typed so the session can end through [`Services::handle_error`].
+fn playback_error(err: &jellyfin::Error) -> PlaybackError {
+    if matches!(err, jellyfin::Error::Unauthorized) {
+        PlaybackError::Unauthorized
+    } else {
+        PlaybackError::Message(describe_error(err))
+    }
+}
+
 /// How a session ended without an error.
 enum Ended {
     /// Played to the end.
@@ -2423,7 +2555,7 @@ enum Ended {
 /// How a session's end counts: one the user stopped is a stop, whatever the stream was doing
 /// when it quit. Without it a lost stream would reconnect, and the end of a file would play the
 /// next episode, after the user had left.
-fn settle(result: Result<Ended, String>, stopped: bool) -> Result<Ended, String> {
+fn settle(result: Result<Ended, PlaybackError>, stopped: bool) -> Result<Ended, PlaybackError> {
     match result {
         Ok(Ended::Finished | Ended::Lost { .. }) if stopped => Ok(Ended::Stopped),
         result => result,
@@ -3022,7 +3154,7 @@ async fn negotiate_tracks(
     req: PlaybackInfoRequest,
     info: PlaybackInfoResponse,
     choose_tracks: impl FnOnce(&MediaSourceInfo) -> LanguageTracks,
-) -> Result<(NegotiatedStream, LanguageTracks), String> {
+) -> Result<(NegotiatedStream, LanguageTracks), PlaybackError> {
     let (source, session) = playback_source(info, req.media_source_id.as_deref())?;
     let selected = choose_tracks(&source);
     // An override that already matches the server's choice needs no second request, but it is
@@ -3057,12 +3189,12 @@ async fn negotiate_tracks(
         subtitle_stream_index: req.subtitle_stream_index.or(subtitle),
         ..req
     };
-    let negotiated = client
-        .playback_info(item_id, &preferred)
-        .await
-        .map_err(|err| describe_error(&err))
-        .and_then(|info| playback_source(info, preferred.media_source_id.as_deref()))
-        .and_then(|(source, session)| NegotiatedStream::from_source(client, item_id, source, session));
+    let negotiated = match client.playback_info(item_id, &preferred).await {
+        Ok(info) => playback_source(info, preferred.media_source_id.as_deref())
+            .and_then(|(source, session)| NegotiatedStream::from_source(client, item_id, source, session))
+            .map_err(PlaybackError::from),
+        Err(err) => Err(playback_error(&err)),
+    };
     match negotiated {
         Ok(stream) => {
             let delivered = selected.delivered(&stream.source, &stream.url, stream.method);
@@ -3075,6 +3207,8 @@ async fn negotiate_tracks(
             }
             tracing::debug!("preferred tracks were not delivered");
         }
+        // A refused token ends the session rather than falling back to the first offer.
+        Err(PlaybackError::Unauthorized) => return Err(PlaybackError::Unauthorized),
         Err(err) => tracing::debug!("couldn't negotiate preferred tracks: {err}"),
     }
     // The retry-dependent picks are gone, but one that matched the first offer's default is
@@ -3095,7 +3229,7 @@ async fn run_session(
     import: VideoImport,
     (repeat_mode, playback_order): (RepeatMode, PlaybackOrder),
     mut channels: Channels,
-) -> Result<Ended, String> {
+) -> Result<Ended, PlaybackError> {
     // Offline, nothing goes to the server: each call would only wait to fail.
     let send = |result| {
         if online {
@@ -3164,7 +3298,7 @@ async fn run_session(
                 }
             };
             let (info, media) = tokio::join!(client.playback_info(&item.id, &req), languages);
-            let info = info.map_err(|err| describe_error(&err))?;
+            let info = info.map_err(|err| playback_error(&err))?;
             let (
                 NegotiatedStream {
                     source,
@@ -3544,7 +3678,7 @@ async fn run_session(
             crashed: message.ends_with(player::HOST_CRASHED),
             message,
         }),
-        Some(error) => Err(error),
+        Some(error) => Err(error.into()),
         None if finished && ended_early => Ok(Ended::Lost {
             position: report.position,
             message: "the stream ended early".into(),
@@ -3838,9 +3972,9 @@ mod tests {
     use jellyfin::models::BaseItemDto;
 
     use super::{
-        Adjustments, Ended, Outgoing, PlayOptions, PlaybackManager, Reporting, StepQuiet, SubtitleChoice, UiCommand,
-        VOLUME_REPORT_AFTER, added_subtitle, adjacent, mpv_subtitle_id, mpv_track_id, reconnect_options, settle,
-        step_volume, volume_level,
+        Adjustments, Ended, Outgoing, PlayOptions, PlaybackError, PlaybackManager, Reporting, StepQuiet,
+        SubtitleChoice, UiCommand, VOLUME_REPORT_AFTER, added_subtitle, adjacent, mpv_subtitle_id, mpv_track_id,
+        playback_error, reconnect_options, settle, step_volume, volume_level,
     };
 
     #[tokio::test]
@@ -4687,7 +4821,7 @@ mod tests {
         assert_eq!(options.subtitle, SubtitleChoice::Off);
     }
 
-    fn lost() -> Result<Ended, String> {
+    fn lost() -> Result<Ended, PlaybackError> {
         Ok(Ended::Lost {
             position: Ticks(1),
             message: "gone".into(),
@@ -4703,7 +4837,58 @@ mod tests {
         assert!(matches!(settle(lost(), false), Ok(Ended::Lost { .. })));
         assert!(matches!(settle(Ok(Ended::Finished), false), Ok(Ended::Finished)));
         // A failure is still shown.
-        assert!(settle(Err("no".into()), true).is_err());
+        assert!(settle(Err("no".to_owned().into()), true).is_err());
+    }
+
+    #[test]
+    fn a_refused_token_during_playback_is_not_erased_to_a_message() {
+        assert!(matches!(
+            playback_error(&jellyfin::Error::Unauthorized),
+            PlaybackError::Unauthorized
+        ));
+        assert!(matches!(
+            playback_error(&jellyfin::Error::Forbidden),
+            PlaybackError::Message(_)
+        ));
+    }
+
+    /// A 401 from `PlaybackInfo` on start ends the signed-in session after the toast saying why.
+    #[test]
+    fn a_refused_playback_start_queues_the_toast_then_ends_the_session() {
+        let _config = crate::ui_tests::ConfigDir::new("playback-start-401");
+        let server = crate::ui_tests::FixtureServer::start();
+        server.status("POST", "/Items/movie/PlaybackInfo", 401);
+        let ctx = egui::Context::default();
+        let mut services = crate::services::Services::offline(crate::ui_tests::session(&server), &ctx);
+        services.play(&item("movie"), PlayOptions::default());
+        let start = std::time::Instant::now();
+        loop {
+            services.tick(&ctx);
+            if services
+                .events
+                .iter()
+                .any(|event| matches!(event, crate::services::AppEvent::SessionExpired))
+            {
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "the session never ended");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let kinds: Vec<_> = services
+            .events
+            .iter()
+            .map(|event| match event {
+                crate::services::AppEvent::Toast(_) => "toast",
+                crate::services::AppEvent::SessionExpired => "expired",
+                _ => "other",
+            })
+            .collect();
+        let toast = kinds.iter().position(|kind| *kind == "toast");
+        let expired = kinds.iter().position(|kind| *kind == "expired");
+        assert!(
+            matches!((toast, expired), (Some(toast), Some(expired)) if toast < expired),
+            "the toast comes before the expiry: {kinds:?}"
+        );
     }
 
     #[test]

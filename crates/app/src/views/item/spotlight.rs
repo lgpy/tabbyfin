@@ -81,13 +81,13 @@ pub(super) fn top(
             .fade(140.)
             .picture_item(first_art(data))
             .overline(tr!("item-collection"))
-            .tail(collection_meta(&data.children)),
+            .tail(collection_meta(data)),
         BaseItemKind::Playlist => build
             .overview_lines(0)
             .fade(120.)
             .picture_item(first_art(data))
             .overline(tr!("item-playlist-overline"))
-            .tail(playlist_meta(&data.children)),
+            .tail(playlist_meta(data)),
         BaseItemKind::Episode => {
             let label = episode_label(item);
             let name = match label.is_empty() {
@@ -150,14 +150,15 @@ pub(super) fn selected_source(item: &BaseItemDto, version: usize) -> Option<&Med
 }
 
 /// The item whose picture heads a collection's or a playlist's hero: its own backdrop where it has
-/// one, else the first of its entries with a backdrop, else none at all (the window's gradient
-/// shows).
+/// one, else the first of its loaded entries with a backdrop (a paged list's pages past the first
+/// haven't arrived when the hero first draws; the hero falls back to its own picture until one
+/// does), else none at all (the window's gradient shows).
 pub(super) fn first_art(data: &ItemData) -> &BaseItemDto {
     if data.item.backdrop_image().is_some() {
         return &data.item;
     }
-    data.children
-        .iter()
+    data.loaded_children()
+        .into_iter()
         .find(|child| child.backdrop_image().is_some())
         .unwrap_or(&data.item)
 }
@@ -269,41 +270,45 @@ pub(super) fn toggled_off(ui: &mut Ui, icon: MaterialIcon, label: &str, ringed: 
     button::frosted_round(ui, icon, label, button::OVER_PICTURE, button::ICON_SIZE, None, ringed)
 }
 
-/// A collection's line: `7 films · 1993–2023 · 15h 40m`.
-pub(super) fn collection_meta(children: &[BaseItemDto]) -> String {
-    let mut parts = vec![count_line(children)];
-    let years: Vec<i32> = children.iter().filter_map(|child| child.production_year).collect();
+/// A collection's line: `7 films · 1993–2023 · 15h 40m`. The count is the whole list (a paged
+/// collection counts the entries whose pages haven't loaded); the years and the runtime come from
+/// the entries that have.
+pub(super) fn collection_meta(data: &ItemData) -> String {
+    let loaded = data.loaded_children();
+    let mut parts = vec![count_line(&loaded, data.children_total())];
+    let years: Vec<i32> = loaded.iter().filter_map(|child| child.production_year).collect();
     match (years.iter().min(), years.iter().max()) {
         (Some(first), Some(last)) if first == last => parts.push(first.to_string()),
         (Some(first), Some(last)) => parts.push(format!("{first}–{last}")),
         _ => {}
     }
-    if let Some(total) = total_runtime(children) {
+    if let Some(total) = total_runtime(&loaded) {
         parts.push(total);
     }
     parts.join(" · ")
 }
 
-/// A playlist's line: `5 films · 10h 25m`.
-pub(super) fn playlist_meta(children: &[BaseItemDto]) -> String {
-    let mut parts = vec![count_line(children)];
-    if let Some(total) = total_runtime(children) {
+/// A playlist's line: `5 films · 10h 25m`, counting the entries whose pages haven't loaded too.
+pub(super) fn playlist_meta(data: &ItemData) -> String {
+    let loaded = data.loaded_children();
+    let mut parts = vec![count_line(&loaded, data.children_total())];
+    if let Some(total) = total_runtime(&loaded) {
         parts.push(total);
     }
     parts.join(" · ")
 }
 
 /// "7 films" when everything in it is a film, "7 items" otherwise.
-fn count_line(children: &[BaseItemDto]) -> String {
+fn count_line(children: &[&BaseItemDto], total: usize) -> String {
     let films = children.iter().all(|child| child.kind == BaseItemKind::Movie);
     match films {
-        true => tr!("item-film-count", count = children.len()),
-        false => tr!("library-item-count", count = children.len()),
+        true => tr!("item-film-count", count = total),
+        false => tr!("library-item-count", count = total),
     }
 }
 
 /// What the items run for together, `15h 40m`.
-fn total_runtime(items: &[BaseItemDto]) -> Option<String> {
+fn total_runtime(items: &[&BaseItemDto]) -> Option<String> {
     let total: i64 = items
         .iter()
         .filter_map(|item| item.run_time_ticks)
@@ -336,6 +341,7 @@ mod tests {
         ItemData {
             item,
             children,
+            children_paged: None,
             extras: Vec::new(),
             similar: Vec::new(),
             up_next: None,

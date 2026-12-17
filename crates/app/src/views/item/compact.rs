@@ -129,11 +129,11 @@ pub(super) fn header(
         BaseItemKind::BoxSet => build
             .overline(tr!("item-collection"))
             .picture_item(spotlight::first_art(data))
-            .tail(spotlight::collection_meta(&data.children)),
+            .tail(spotlight::collection_meta(data)),
         BaseItemKind::Playlist => build
             .overline(tr!("item-playlist-overline"))
             .picture_item(spotlight::first_art(data))
-            .tail(spotlight::playlist_meta(&data.children)),
+            .tail(spotlight::playlist_meta(data)),
         BaseItemKind::Episode => {
             let label = episode_label(item);
             let name = match label.is_empty() {

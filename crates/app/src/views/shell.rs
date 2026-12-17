@@ -2439,6 +2439,7 @@ impl Shell {
         let width = ui.available_width();
         let radius = theme::tokens_of(ui).radius_control as f32;
         let mut chosen = None;
+        let mut retry_groups = false;
         match &state.group {
             Some(group) => {
                 let (status, dot) = group_status(ui, group.state);
@@ -2467,34 +2468,56 @@ impl Shell {
                 let description = tr!("shell-syncplay-description");
                 popup::panel_heading(ui, &tr!("shell-syncplay-title"), None, &description);
                 ui.add_space(surface::GAP_GROUP);
-                if state.groups.is_empty() {
-                    state::icon_message(ui, ICON_GROUPS, &tr!("shell-syncplay-empty"));
-                } else {
-                    popup::panel_section(ui, &tr!("shell-syncplay-join-section"), QUEUE_TOGGLE, |_| {});
-                }
-                for (index, group) in state.groups.iter().enumerate() {
-                    if index > 0 {
-                        ui.add_space(surface::GAP_ITEM);
-                    }
-                    if join_row(ui, group, highlight).clicked() {
-                        chosen = Some(MenuEntry::JoinGroup(group.group_id.clone()));
-                    }
-                }
-                ui.add_space(surface::GAP_GROUP);
-                // Joining is the main action while there are groups to join (each row's own
-                // `brand` Join); with none, starting one is.
-                let new_group = if state.groups.is_empty() {
-                    button::brand(ui, &tr!("shell-syncplay-new-group"), width, State::Ready, Focus::Skip)
-                } else {
-                    button::quiet(ui, &tr!("shell-syncplay-new-group"), width, State::Ready, Focus::Skip)
-                };
-                if matches!(highlight, Some(MenuEntry::NewGroup)) {
-                    focus::ring(ui, new_group.rect, radius, Place::Outside);
-                }
-                if new_group.clicked() {
-                    chosen = Some(MenuEntry::NewGroup);
-                }
+                // The join list and New group share a capped scroll column under the heading, as
+                // the in-group queue does, so a short window (or a long error notice) can still
+                // reach every group and New group instead of clipping them.
+                let max_h = (ui.ctx().content_rect().bottom() - ui.cursor().top() - popup::PANEL_PAD).max(80.);
+                egui::ScrollArea::vertical()
+                    .id_salt("syncplay_join_scroll")
+                    .max_height(max_h)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.;
+                        if let Some(error) = &state.groups_error {
+                            // The listing failed: the toast said so once, so the open panel says it
+                            // too, with a way to ask again instead of showing "no groups" as if there
+                            // were none.
+                            let message = tr!("shell-syncplay-groups-error", message = error.as_str());
+                            if groups_error_row(ui, &message) {
+                                retry_groups = true;
+                            }
+                        } else if state.groups.is_empty() {
+                            state::icon_message(ui, ICON_GROUPS, &tr!("shell-syncplay-empty"));
+                        } else {
+                            popup::panel_section(ui, &tr!("shell-syncplay-join-section"), QUEUE_TOGGLE, |_| {});
+                        }
+                        for (index, group) in state.groups.iter().enumerate() {
+                            if index > 0 {
+                                ui.add_space(surface::GAP_ITEM);
+                            }
+                            if join_row(ui, group, highlight).clicked() {
+                                chosen = Some(MenuEntry::JoinGroup(group.group_id.clone()));
+                            }
+                        }
+                        ui.add_space(surface::GAP_GROUP);
+                        // Joining is the main action while there are groups to join (each row's own
+                        // `brand` Join); with none, starting one is.
+                        let new_group = if state.groups.is_empty() {
+                            button::brand(ui, &tr!("shell-syncplay-new-group"), width, State::Ready, Focus::Skip)
+                        } else {
+                            button::quiet(ui, &tr!("shell-syncplay-new-group"), width, State::Ready, Focus::Skip)
+                        };
+                        if matches!(highlight, Some(MenuEntry::NewGroup)) {
+                            focus::ring(ui, new_group.rect, radius, Place::Outside);
+                        }
+                        if new_group.clicked() {
+                            chosen = Some(MenuEntry::NewGroup);
+                        }
+                    });
             }
+        }
+        if retry_groups {
+            cx.services.syncplay.refresh_groups();
         }
         chosen
     }
@@ -2951,6 +2974,25 @@ fn group_status(ui: &Ui, state: GroupState) -> (String, Color32) {
         GroupState::Paused => (tr!("shell-group-status-paused"), tokens.ink_muted),
         GroupState::Idle => (tr!("shell-group-status-idle"), tokens.ink_muted),
     }
+}
+
+/// The join list's failed-listing notice with *Retry* beside it; returns whether Retry was
+/// pressed.
+fn groups_error_row(ui: &mut Ui, message: &str) -> bool {
+    let mut retry = false;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.;
+        let retry_width = 96.;
+        let notice_width = (ui.available_width() - retry_width - 12.).max(1.);
+        ui.allocate_ui_with_layout(vec2(notice_width, 0.), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(notice_width);
+            surface::notice(ui, surface::Kind::Danger, message);
+        });
+        if button::quiet(ui, &tr!("widget-retry"), retry_width, State::Ready, Focus::Skip).clicked() {
+            retry = true;
+        }
+    });
+    retry
 }
 
 /// A group to join: its members' avatars, its name, who's in it and what it's doing, and a

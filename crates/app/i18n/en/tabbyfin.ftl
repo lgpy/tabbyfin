@@ -984,3 +984,13 @@ settings-subtitle-position-detail = Shared with the player's settings menu. Goes
 settings-subtitle-position-unset = Bottom
 settings-subtitle-position-bottom = Bottom
 settings-subtitle-position-raised = { $percent } % higher
+
+cast-toast-handover-failed = Playback here didn't stop, so it couldn't be handed to { $device }. Stop it and cast again.
+item-subload-failed = Some parts of this page couldn't load: { $message }
+player-session-failed = Playback stopped unexpectedly. The log may say why.
+downloads-error-range = the server sent the wrong part of the file
+downloads-toast-expand-failed = Couldn't list the episodes of { $title }: { $message }
+shell-syncplay-groups-error = Couldn't list groups: { $message }
+page-parts-failed = Some parts of this page couldn't load: { $message }
+page-refresh-failed = Couldn't refresh: { $message }
+person-in-library-of = In your library · { $shown } of { $count }

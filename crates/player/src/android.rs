@@ -11,7 +11,7 @@
 use std::ffi::{CStr, c_void};
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use jni_sys::{JNI_OK, JNI_VERSION_1_6, JNIEnv, JavaVM, jclass, jint, jobject, jvalue};
 
@@ -39,8 +39,19 @@ fn context() -> Result<(*mut JavaVM, jobject)> {
         .ok_or_else(|| Error::Host("the Android context isn't set".into()))
 }
 
+/// Detaches this thread when it goes, however the call around it ends, so a panic in the closure
+/// doesn't leave a pooled thread attached (ART aborts when an attached native thread exits).
+struct Detach(*mut JavaVM);
+
+impl Drop for Detach {
+    fn drop(&mut self) {
+        // SAFETY: a valid JavaVM, and this thread is attached to it.
+        unsafe { ((**self.0).v1_1.DetachCurrentThread)(self.0) };
+    }
+}
+
 /// Runs `f` with this thread's JNIEnv, attaching the thread for the call if it isn't (ART aborts
-/// when an attached native thread exits, so it's detached again after).
+/// when an attached native thread exits, so it's detached again after, even on a panic).
 pub(crate) fn with_env<T>(f: impl FnOnce(*mut JNIEnv, jobject) -> Result<T>) -> Result<T> {
     let (vm, activity) = context()?;
     // SAFETY: a valid JavaVM; the env is only used on this thread.
@@ -50,12 +61,17 @@ pub(crate) fn with_env<T>(f: impl FnOnce(*mut JNIEnv, jobject) -> Result<T>) -> 
         if !attached && ((**vm).v1_1.AttachCurrentThread)(vm, &mut env, ptr::null_mut()) != JNI_OK {
             return Err(Error::Host("couldn't attach to the JavaVM".into()));
         }
-        let result = f(env as *mut JNIEnv, activity);
-        if !attached {
-            ((**vm).v1_1.DetachCurrentThread)(vm);
-        }
-        result
+        let _detach = (!attached).then(|| Detach(vm));
+        f(env as *mut JNIEnv, activity)
     }
+}
+
+/// A lock on one of the statics below, or on the Media3 player's pending state.
+///
+/// A panic elsewhere leaves these poisoned. What they hold is replaced whole, never edited into
+/// an inconsistent half-state, so recovering the guard beats failing (or panicking on) the call.
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Turns a pending Java exception into an error (and describes it in logcat).
@@ -72,33 +88,71 @@ pub(crate) unsafe fn check(env: *mut JNIEnv, what: &str) -> Result<()> {
 }
 
 /// One of the app's classes, through the activity's class loader. A local reference.
+///
+/// Every lookup here can come back null (a name or signature the class doesn't have), and calling
+/// through a null id or class takes the process with it, so each is checked. The local references
+/// made on the way are deleted before an error returns: they last until the thread detaches, and
+/// this one goes on to do other work.
 pub(crate) unsafe fn load_class(env: *mut JNIEnv, activity: jobject, name: &CStr) -> Result<jclass> {
     // SAFETY: a valid env for this thread and a valid activity reference.
     unsafe {
         let f = &**env;
+        // A lookup that came back null: clear (and describe) the exception it left, and say which
+        // one it was.
+        let null = |what: &str| -> Error {
+            let _ = check(env, what);
+            Error::Host(format!("{what} came back null"))
+        };
+
         let activity_class = (f.v1_1.GetObjectClass)(env, activity);
-        let get_loader = (f.v1_1.GetMethodID)(
-            env,
-            activity_class,
-            c"getClassLoader".as_ptr(),
-            c"()Ljava/lang/ClassLoader;".as_ptr(),
-        );
-        let loader = (f.v1_1.CallObjectMethodA)(env, activity, get_loader, ptr::null());
-        check(env, "getClassLoader")?;
-        let loader_class = (f.v1_1.GetObjectClass)(env, loader);
-        let load = (f.v1_1.GetMethodID)(
-            env,
-            loader_class,
-            c"loadClass".as_ptr(),
-            c"(Ljava/lang/String;)Ljava/lang/Class;".as_ptr(),
-        );
-        let jname = (f.v1_1.NewStringUTF)(env, name.as_ptr());
-        let class = (f.v1_1.CallObjectMethodA)(env, loader, load, [jvalue { l: jname }].as_ptr()) as jclass;
-        check(env, "loadClass")?;
-        for local in [activity_class, loader, loader_class, jname] {
+        if activity_class.is_null() {
+            return Err(null("the activity's class"));
+        }
+        let mut locals = vec![activity_class];
+        let result = (|| -> Result<jclass> {
+            let get_loader = (f.v1_1.GetMethodID)(
+                env,
+                activity_class,
+                c"getClassLoader".as_ptr(),
+                c"()Ljava/lang/ClassLoader;".as_ptr(),
+            );
+            if get_loader.is_null() {
+                return Err(null("Class.getClassLoader"));
+            }
+            let loader = (f.v1_1.CallObjectMethodA)(env, activity, get_loader, ptr::null());
+            if loader.is_null() {
+                return Err(null("getClassLoader's result"));
+            }
+            locals.push(loader);
+            let loader_class = (f.v1_1.GetObjectClass)(env, loader);
+            if loader_class.is_null() {
+                return Err(null("the class loader's class"));
+            }
+            locals.push(loader_class);
+            let load = (f.v1_1.GetMethodID)(
+                env,
+                loader_class,
+                c"loadClass".as_ptr(),
+                c"(Ljava/lang/String;)Ljava/lang/Class;".as_ptr(),
+            );
+            if load.is_null() {
+                return Err(null("ClassLoader.loadClass"));
+            }
+            let jname = (f.v1_1.NewStringUTF)(env, name.as_ptr());
+            if jname.is_null() {
+                return Err(null("the class name"));
+            }
+            locals.push(jname);
+            let class = (f.v1_1.CallObjectMethodA)(env, loader, load, [jvalue { l: jname }].as_ptr()) as jclass;
+            if class.is_null() {
+                return Err(null("ClassLoader.loadClass's result"));
+            }
+            Ok(class)
+        })();
+        for local in locals {
             (f.v1_1.DeleteLocalRef)(env, local);
         }
-        Ok(class)
+        result
     }
 }
 
@@ -117,6 +171,12 @@ fn call_video_surface(method: &CStr, signature: &CStr, args: &[jvalue]) -> Resul
     with_video_surface(|env, class, _| unsafe {
         let f = &**env;
         let id = (f.v1_1.GetStaticMethodID)(env, class, method.as_ptr(), signature.as_ptr());
+        // A method the class doesn't have leaves it null, and calling through null takes the
+        // process with it.
+        if id.is_null() {
+            let _ = check(env, "VideoSurface method lookup");
+            return Err(Error::Host(format!("VideoSurface has no {}", method.to_string_lossy())));
+        }
         (f.v1_1.CallStaticVoidMethodA)(env, class, id, args.as_ptr());
         check(env, "VideoSurface")
     })
@@ -132,11 +192,18 @@ fn call_app_static(class: &CStr, method: &CStr, signature: &CStr, args: &[jvalue
         let id = (f.v1_1.GetStaticMethodID)(env, class, method.as_ptr(), signature.as_ptr());
         // Before calling it: a name or signature the class doesn't have leaves it null, and
         // calling through null takes the process with it.
-        let mut result = check(env, "the app's Java");
-        if result.is_ok() {
-            (f.v1_1.CallStaticVoidMethodA)(env, class, id, args.as_ptr());
-            result = check(env, "the app's Java");
-        }
+        let result = if id.is_null() {
+            let _ = check(env, "the app's Java method lookup");
+            Err(Error::Host(format!(
+                "the app's Java has no {}",
+                method.to_string_lossy()
+            )))
+        } else {
+            check(env, "the app's Java").and_then(|()| {
+                (f.v1_1.CallStaticVoidMethodA)(env, class, id, args.as_ptr());
+                check(env, "the app's Java")
+            })
+        };
         (f.v1_1.DeleteLocalRef)(env, class);
         result
     })
@@ -206,6 +273,10 @@ pub fn brightness() -> Option<f32> {
             c"brightness".as_ptr(),
             c"(Landroid/app/Activity;)F".as_ptr(),
         );
+        if id.is_null() {
+            let _ = check(env, "VideoSurface.brightness lookup");
+            return Err(Error::Host("VideoSurface has no brightness".into()));
+        }
         let value = (f.v1_1.CallStaticFloatMethodA)(env, class, id, [jvalue { l: activity }].as_ptr());
         check(env, "VideoSurface.brightness")?;
         Ok(value)
@@ -231,7 +302,7 @@ pub(crate) type SurfaceRef = i64;
 
 /// Told when the video surface comes (`Some`) and goes (`None`). It must stop drawing into a
 /// surface before returning from `None`; the reference is deleted after.
-type Sink = Box<dyn Fn(Option<SurfaceRef>) + Send + Sync>;
+type Sink = Arc<dyn Fn(Option<SurfaceRef>) + Send + Sync>;
 
 /// The player the surface goes to (one at a time), and the reference it was last given.
 static SINK: Mutex<Option<Sink>> = Mutex::new(None);
@@ -248,15 +319,18 @@ static TOKENS: AtomicU64 = AtomicU64::new(1);
 /// surface last may hide it.
 pub(crate) fn show_surface(sink: impl Fn(Option<SurfaceRef>) + Send + Sync + 'static) -> Result<u64> {
     let (_, activity) = context()?;
-    let mut owner = OWNER.lock().unwrap();
-    {
-        let mut slot = SINK.lock().unwrap();
-        if let Some(old) = slot.take() {
-            old(None);
-        }
-        *slot = Some(Box::new(sink));
+    // The previous player's sink is told the surface is gone before the new one takes it, with no
+    // lock held: it's a player's callback, it can take its time (Media3 waits on its own thread to
+    // let go), and it can call back in here.
+    let old = lock(&SINK).replace(Arc::new(sink));
+    if let Some(old) = old {
+        old(None);
     }
     let token = TOKENS.fetch_add(1, Ordering::Relaxed);
+    // Held across the call into Java: a show and a hide reach the UI thread in the order they were
+    // checked, so a hide for the old player can't land after this one's show. Nothing Java calls
+    // back into (`native_surface`) takes this lock.
+    let mut owner = lock(&OWNER);
     *owner = token;
     // If the view is already up (the previous player's), `show` hands its surface to the new sink.
     call_video_surface(c"show", c"(Landroid/app/Activity;)V", &[jvalue { l: activity }])?;
@@ -266,7 +340,8 @@ pub(crate) fn show_surface(sink: impl Fn(Option<SurfaceRef>) + Send + Sync + 'st
 /// Takes the video surface away, if `owner` (what [`show_surface`] returned) is still the player
 /// it's shown for; the sink is told first. A player replaced by the next one hides nothing.
 pub(crate) fn hide_surface(owner: u64) {
-    let mut current = OWNER.lock().unwrap();
+    // Held across `hide`, for the ordering `show_surface` describes.
+    let mut current = lock(&OWNER);
     if *current != owner {
         return;
     }
@@ -310,12 +385,23 @@ extern "system" fn native_surface(env: *mut JNIEnv, _class: jclass, surface: job
     let new = if surface.is_null() {
         0
     } else {
-        unsafe { (f.v1_1.NewGlobalRef)(env, surface) as SurfaceRef }
+        let new = unsafe { (f.v1_1.NewGlobalRef)(env, surface) as SurfaceRef };
+        if new == 0 {
+            // OOM leaves a pending exception on this thread: describe and clear it before
+            // returning to the Java UI thread, as the app's own NewGlobalRef does.
+            if let Err(err) = unsafe { check(env, "NewGlobalRef(VideoSurface)") } {
+                tracing::warn!("couldn't keep the video surface: {err}");
+            }
+        }
+        new
     };
-    if let Some(sink) = SINK.lock().unwrap().as_ref() {
+    // The sink is cloned out and called with no lock held: it hands the surface to the player
+    // (a JNI call, for Media3, which can wait on its own thread) and mustn't stop the UI thread's
+    // next surface event or a player swapping its sink.
+    if let Some(sink) = lock(&SINK).clone() {
         sink((new != 0).then_some(new));
     }
-    let old = std::mem::replace(&mut *CURRENT.lock().unwrap(), new);
+    let old = std::mem::replace(&mut *lock(&CURRENT), new);
     if old != 0 {
         unsafe { (f.v1_1.DeleteGlobalRef)(env, old as jobject) };
     }

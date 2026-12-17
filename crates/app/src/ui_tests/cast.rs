@@ -577,7 +577,7 @@ fn a_play_made_while_connecting_replaces_the_handover() {
     let mut casting = Casting::new();
     let first = movie();
     play_here(&mut casting, &first);
-    casting.device.set_launch_delay(Duration::from_millis(300));
+    casting.device.set_launch_delay(Duration::from_millis(50));
     casting.services.start_cast("fake-tv");
     assert_eq!(
         handover(&casting).map(|(item, ..)| item),
@@ -613,9 +613,74 @@ fn a_play_made_while_connecting_replaces_the_handover() {
     // Connected, but the local session hasn't reported its stop: nothing goes to the TV, and
     // in particular not the first item at its position, which would play over the new one.
     casting.connect();
-    casting.tick_for(Duration::from_millis(200));
+    casting.tick_for(Duration::from_millis(100));
     assert!(!played(&casting).contains(&first.id));
     assert_eq!(handover(&casting).map(|(item, ..)| item).as_deref(), Some("other-item"));
+}
+
+/// Another track or version chosen while the handover waits changes what the TV is sent, rather
+/// than reloading something it hasn't started.
+#[test]
+fn a_track_switch_during_a_handover_changes_what_goes_to_the_tv() {
+    let _config = ConfigDir::new("cast-handover-reload");
+    let mut casting = Casting::new();
+    let first = movie();
+    play_here(&mut casting, &first);
+    casting.services.playback.start_loading_for_test(first.clone());
+    casting.device.set_launch_delay(Duration::from_millis(50));
+    casting.services.start_cast("fake-tv");
+    let at = Ticks::from(Duration::from_secs(12 * 60)).0;
+    casting.services.change_audio(2);
+    casting.services.change_subtitle(SubtitleChoice::Stream(3));
+    let session = casting.services.cast.session.as_ref().expect("casting");
+    let (_, request) = session.handover.as_ref().expect("handover");
+    assert_eq!(request.start_position_ticks, Some(at));
+    assert_eq!(request.audio_stream_index, Some(2));
+    assert_eq!(request.subtitle_stream_index, Some(3));
+    assert_eq!(session.casting.audio, Some(2));
+    assert_eq!(session.casting.subtitle, Some(3));
+    assert!(
+        !casting.commands().iter().any(|command| command == "Stop"),
+        "nothing reloads what the TV hasn't started"
+    );
+    casting.connect();
+    casting.services.end_loading_for_test();
+    casting.wait_for("PlayNow");
+    let play = casting
+        .device
+        .envelopes()
+        .into_iter()
+        .rev()
+        .find(|envelope| envelope["command"] == "PlayNow")
+        .expect("the handover's PlayNow");
+    assert_eq!(play["options"]["audioStreamIndex"], 2);
+    assert_eq!(play["options"]["subtitleStreamIndex"], 3);
+    assert_eq!(play["options"]["startPositionTicks"], at);
+}
+
+/// Local playback that never reports its stop mustn't hold the TV forever.
+#[test]
+fn a_handover_gives_up_when_local_playback_never_stops() {
+    let _config = ConfigDir::new("cast-handover-timeout");
+    let mut casting = Casting::new();
+    let first = movie();
+    play_here(&mut casting, &first);
+    casting.services.playback.start_loading_for_test(first.clone());
+    casting.services.start_cast("fake-tv");
+    casting.connect();
+    casting.events();
+    casting.until("the handover to give up", |this| !this.services.is_casting());
+    assert_eq!(played(&casting), Vec::<String>::new());
+    assert!(
+        casting.events().iter().any(|event| matches!(event, AppEvent::Toast(_))),
+        "the failure is a notice"
+    );
+    casting.until("the receiver to stop", |this| {
+        this.device
+            .messages()
+            .iter()
+            .any(|message| message.payload["type"] == "STOP")
+    });
 }
 
 /// Starting a cast while local playback is still loading has nothing to hand over; the cast
@@ -1073,7 +1138,7 @@ fn an_enqueue_during_a_handover_follows_it() {
     let first = movie();
     play_here(&mut casting, &first);
     casting.services.playback.start_loading_for_test(first.clone());
-    casting.device.set_launch_delay(Duration::from_millis(200));
+    casting.device.set_launch_delay(Duration::from_millis(50));
     casting.services.start_cast("fake-tv");
     let at = Ticks::from(Duration::from_secs(12 * 60)).0;
     let pending = Some((first.id.clone(), first.id.clone(), Some(at)));
@@ -1091,7 +1156,7 @@ fn an_enqueue_during_a_handover_follows_it() {
     );
     // Connected, but the local session hasn't reported its stop: nothing goes out yet.
     casting.connect();
-    casting.tick_for(Duration::from_millis(200));
+    casting.tick_for(Duration::from_millis(100));
     assert_eq!(casting.commands(), ["Identify"]);
     assert_eq!(handover(&casting), pending);
 

@@ -50,6 +50,18 @@ const APP_NAME: &str = "Tabbyfin";
 const REFRESH: Duration = Duration::from_secs(5);
 /// How far the position may be from where it was expected before it counts as a seek.
 const JUMP: Duration = Duration::from_millis(1500);
+/// The first wait before trying to start the OS media controls again after a failure.
+const CONTROLS_RETRY_MIN: Duration = Duration::from_millis(250);
+/// A failed controls start is retried at most this long apart during one playback.
+const CONTROLS_RETRY_MAX: Duration = Duration::from_secs(5);
+
+/// How long to wait after the given number of failed controls starts: 250 ms, doubling, up to
+/// [`CONTROLS_RETRY_MAX`]. A window that arrives a little late is picked up quickly, while a
+/// permanent refusal isn't retried every frame.
+fn controls_retry_delay(failures: u32) -> Duration {
+    let shift = failures.saturating_sub(1).min(5);
+    CONTROLS_RETRY_MIN.saturating_mul(1 << shift).min(CONTROLS_RETRY_MAX)
+}
 
 /// Something the OS asked the player to do.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -327,6 +339,7 @@ pub trait Controls {
 
 /// What the OS side is handed to start: where its commands go, and a way to wake the UI when
 /// one arrives (they come from another thread).
+#[derive(Clone)]
 pub struct Link {
     pub commands: mpsc::Sender<Command>,
     pub ctx: egui::Context,
@@ -344,8 +357,10 @@ impl Link {
 pub struct Desktop {
     awake: Awake<os::Inhibitor>,
     controls: Option<Box<dyn Controls>>,
-    /// Starting the controls failed during this playback: it isn't tried again until the next.
-    controls_failed: bool,
+    /// Failed controls starts in a row during this playback, for the retry backoff.
+    controls_failures: u32,
+    /// When to try starting the controls again after a failed start.
+    controls_retry: Option<Instant>,
     reporter: Reporter,
     link: Link,
     commands: mpsc::Receiver<Command>,
@@ -358,7 +373,8 @@ impl Desktop {
         Self {
             awake: Awake::new(os::Inhibitor::new()),
             controls: None,
-            controls_failed: false,
+            controls_failures: 0,
+            controls_retry: None,
             reporter: Reporter::default(),
             link: Link {
                 commands: commands_tx,
@@ -400,25 +416,46 @@ impl Desktop {
         let Some(snapshot) = snapshot else {
             // Nothing plays: nothing stays registered with the OS.
             self.controls = None;
-            self.controls_failed = false;
+            self.controls_failures = 0;
+            self.controls_retry = None;
             self.reporter = Reporter::default();
             return;
         };
-        if self.controls.is_none() && !self.controls_failed {
-            self.controls = os::controls(frame, &self.link);
-            self.controls_failed = self.controls.is_none();
+        if self.controls.is_none() && self.controls_retry.is_none_or(|at| now >= at) {
+            match os::controls(frame, &self.link) {
+                Some(controls) => {
+                    self.controls = Some(controls);
+                    self.controls_failures = 0;
+                    self.controls_retry = None;
+                }
+                None => {
+                    // The window or the OS's service may not be ready yet: try again later in
+                    // this same playback, backing off so a permanent refusal isn't hammered.
+                    self.controls_failures = self.controls_failures.saturating_add(1);
+                    let delay = controls_retry_delay(self.controls_failures);
+                    self.controls_retry = Some(now + delay);
+                }
+            }
         }
         let Some(controls) = &mut self.controls else {
+            if let Some(at) = self.controls_retry {
+                ctx.request_repaint_after(at.saturating_duration_since(now));
+            }
             return;
         };
+        let mut told = false;
         for report in self.reporter.next(&snapshot, now) {
             match report {
                 Report::Metadata(info) => controls.set_metadata(&info),
-                Report::Playback(state) => controls.set_playback(&state),
+                Report::Playback(state) => {
+                    controls.set_playback(&state);
+                    told = true;
+                }
             }
         }
-        // The position is told again every few seconds while it plays.
-        if snapshot.state.transport == Transport::Playing {
+        // The position is told again every few seconds while it plays: wake once per telling,
+        // not per frame.
+        if told && snapshot.state.transport == Transport::Playing {
             ctx.request_repaint_after(REFRESH);
         }
     }
@@ -427,6 +464,8 @@ impl Desktop {
     pub fn shut_down(&mut self) {
         self.awake.set(false);
         self.controls = None;
+        self.controls_failures = 0;
+        self.controls_retry = None;
     }
 }
 
@@ -486,6 +525,14 @@ mod tests {
         assert_eq!(does(Command::SeekStep(false)), "Control(SeekBy(-15.0))");
         assert_eq!(does(Command::SeekStep(true)), "Control(SeekBy(15.0))");
         assert_eq!(does(Command::SeekTo(Duration::from_secs(90))), "Control(SeekTo(90s))");
+    }
+
+    #[test]
+    fn failed_controls_starts_back_off_up_to_a_cap() {
+        assert_eq!(controls_retry_delay(1), CONTROLS_RETRY_MIN);
+        assert_eq!(controls_retry_delay(2), CONTROLS_RETRY_MIN * 2);
+        assert_eq!(controls_retry_delay(3), CONTROLS_RETRY_MIN * 4);
+        assert_eq!(controls_retry_delay(40), CONTROLS_RETRY_MAX);
     }
 
     #[test]

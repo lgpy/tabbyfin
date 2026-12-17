@@ -161,6 +161,12 @@ impl Services {
                 // One refresh per burst. Other messages keep flowing meanwhile (SyncPlay
                 // commands often arrive right after a playback report's UserDataChanged).
                 SocketEvent::Message(ServerMessage::UserDataChanged { .. }) => self.live.note_user_data(),
+                // A revoked token ends the session through the same 401 path as REST calls;
+                // while anything plays or casts, the app holds the expiry until it ends.
+                SocketEvent::Unauthorized => {
+                    let message = self.handle_error(&jellyfin::Error::Unauthorized);
+                    tracing::warn!("session websocket rejected the session: {message}");
+                }
                 SocketEvent::Disconnected | SocketEvent::Message(_) => {}
             }
         }

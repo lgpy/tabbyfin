@@ -35,6 +35,8 @@ mod series;
 mod shelves;
 mod spotlight;
 
+use std::collections::HashSet;
+
 use egui::{Align, Id, Margin, Rect, RectAlign, Response, Ui};
 use egui_material_icons::icons::{
     ICON_CHECK, ICON_CHECK_CIRCLE, ICON_DELETE, ICON_EDIT, ICON_FAVORITE, ICON_INFO, ICON_PLAYLIST_ADD, ICON_REPLAY,
@@ -65,7 +67,7 @@ use crate::widgets::episode_card;
 use crate::widgets::menu::{MenuAction, RefusedMarks};
 use crate::widgets::popup::{Entry, Opened, PopupMenu};
 use crate::widgets::text::{Load, POSTER_W, episode_label, runtime_text};
-use crate::widgets::{backdrop, media_row, state};
+use crate::widgets::{backdrop, button, media_row, state, surface};
 use crate::{motion, theme};
 use children::{band_reveal, with_gap_above};
 use header::version_label;
@@ -96,6 +98,98 @@ pub async fn collection_items(
         ..Default::default()
     };
     Ok(client.items(&query).await?.items)
+}
+
+/// How many of a collection's or a playlist's children one page of the item page fetches: the
+/// library grid's page size.
+const CHILDREN_PAGE: u32 = 100;
+
+/// One page of a collection's children, in the order [`collection_items`] lists them.
+async fn collection_items_page(
+    client: &Client,
+    collection_id: &str,
+    fields: &[ItemField],
+    start_index: u32,
+    limit: u32,
+) -> jellyfin::Result<jellyfin::models::QueryResult<BaseItemDto>> {
+    let query = ItemsQuery {
+        parent_id: Some(collection_id.to_owned()),
+        sort_by: vec![ItemSortBy::PremiereDate, ItemSortBy::SortName],
+        fields: fields.to_vec(),
+        start_index: Some(start_index),
+        limit: Some(limit),
+        ..Default::default()
+    };
+    client.items(&query).await
+}
+
+/// Page `page` (`CHILDREN_PAGE` entries) of a collection's or a playlist's children, in the
+/// whole list's order.
+async fn children_page(
+    client: &Client,
+    kind: BaseItemKind,
+    id: &str,
+    page: usize,
+) -> jellyfin::Result<Vec<BaseItemDto>> {
+    let start = (page as u32) * CHILDREN_PAGE;
+    let result = match kind {
+        BaseItemKind::BoxSet => {
+            collection_items_page(
+                client,
+                id,
+                &[ItemField::PrimaryImageAspectRatio, ItemField::CanDownload],
+                start,
+                CHILDREN_PAGE,
+            )
+            .await?
+        }
+        BaseItemKind::Playlist => {
+            client
+                .playlist_items_page(id, &[ItemField::Overview], start, CHILDREN_PAGE)
+                .await?
+        }
+        _ => return Ok(Vec::new()),
+    };
+    Ok(result.items)
+}
+
+/// Every child of a collection or playlist from `start` on: what a *Play all* (or a *Play from
+/// here* past the loaded pages) plays. Stops at the first short page, so a server that
+/// under-reports its count still ends.
+async fn all_children(
+    client: &Client,
+    kind: BaseItemKind,
+    id: &str,
+    start: usize,
+) -> jellyfin::Result<Vec<BaseItemDto>> {
+    let mut out = Vec::new();
+    let mut at = start;
+    loop {
+        let result = match kind {
+            BaseItemKind::BoxSet => {
+                collection_items_page(
+                    client,
+                    id,
+                    &[ItemField::PrimaryImageAspectRatio, ItemField::CanDownload],
+                    at as u32,
+                    CHILDREN_PAGE,
+                )
+                .await?
+            }
+            BaseItemKind::Playlist => {
+                client
+                    .playlist_items_page(id, &[ItemField::Overview], at as u32, CHILDREN_PAGE)
+                    .await?
+            }
+            _ => return Ok(out),
+        };
+        let came = result.items.len();
+        out.extend(result.items);
+        if came < CHILDREN_PAGE as usize {
+            return Ok(out);
+        }
+        at += came;
+    }
 }
 
 /// `2024 · 1h 42m · PG-13 · ★ 7.8`
@@ -257,8 +351,13 @@ pub fn more_actions(item: &BaseItemDto, subtitles: bool, hero: bool) -> Vec<Item
 /// What the page loads for an item: the item itself, what's under it, and the shelves below.
 struct ItemData {
     item: BaseItemDto,
-    /// Seasons of a series, episodes of a season, a collection's or playlist's entries.
+    /// Seasons of a series, episodes of a season: the kinds whose children are short enough
+    /// to load whole. A collection's or a playlist's children live in [`Self::children_paged`].
     children: Vec<BaseItemDto>,
+    /// A collection's or a playlist's children, fetched a page at a time as their rows come
+    /// into view (the library grid's pattern): `total` slots, the loaded ones filled, the
+    /// rest placeholders until their page lands. `None` for every other kind.
+    children_paged: Option<PagedChildren>,
     /// Local trailers, then featurettes and other special features.
     extras: Vec<BaseItemDto>,
     /// "More like this".
@@ -272,6 +371,35 @@ struct ItemData {
     seasons: Vec<BaseItemDto>,
 }
 
+/// A paged list of children: a slot per child (the loaded ones filled), so the cursor's
+/// positions and the rows' keys don't shift as a page arrives.
+#[derive(Clone)]
+struct PagedChildren {
+    slots: Vec<Option<BaseItemDto>>,
+    total: usize,
+}
+
+impl PagedChildren {
+    /// `total` slots, the first page's entries in them. A server that under-reports its
+    /// count (or a fixture without one) still shows what came.
+    fn first_page(result: jellyfin::models::QueryResult<BaseItemDto>) -> Self {
+        let total = (result.total_record_count as usize).max(result.items.len());
+        let mut slots = vec![None; total];
+        for (slot, item) in slots.iter_mut().zip(result.items) {
+            *slot = Some(item);
+        }
+        Self { slots, total }
+    }
+
+    /// Whether any slot past `from` on is still waiting for its page.
+    fn missing_after(&self, from: usize) -> bool {
+        let end = self.total.min(self.slots.len());
+        self.slots
+            .get(from..end)
+            .is_some_and(|tail| tail.iter().any(|slot| slot.is_none()))
+    }
+}
+
 impl ItemData {
     /// The show a page leads with: a season's series, or the item itself.
     fn series_item(&self) -> &BaseItemDto {
@@ -283,6 +411,31 @@ impl ItemData {
         match self.item.kind {
             BaseItemKind::Series => &self.children,
             _ => &self.seasons,
+        }
+    }
+
+    /// The child at `index`, when it has loaded; `None` for a placeholder (a collection's
+    /// or a playlist's page that hasn't arrived) or past the end.
+    fn child_at(&self, index: usize) -> Option<&BaseItemDto> {
+        match &self.children_paged {
+            Some(paged) => paged.slots.get(index).and_then(|slot| slot.as_ref()),
+            None => self.children.get(index),
+        }
+    }
+
+    /// How many children the item has, counting the ones whose pages haven't loaded.
+    fn children_total(&self) -> usize {
+        match &self.children_paged {
+            Some(paged) => paged.total,
+            None => self.children.len(),
+        }
+    }
+
+    /// The children that have loaded, in order.
+    fn loaded_children(&self) -> Vec<&BaseItemDto> {
+        match &self.children_paged {
+            Some(paged) => paged.slots.iter().flatten().collect(),
+            None => self.children.iter().collect(),
         }
     }
 }
@@ -415,6 +568,24 @@ enum EntryAction {
     Remove,
 }
 
+/// A play waiting for pages not loaded yet: the rest is fetched first and the poll plays it.
+/// A later press replaces it (dropping the task cancels the request).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PendingPlay {
+    /// Every child, shuffled where the Shuffle button was pressed.
+    All { shuffle: bool },
+    /// A playlist's entries from the pressed one on.
+    FromHere,
+}
+
+/// What a row's *Play from here* plays: the entries the page already holds, or (a playlist
+/// whose later pages haven't loaded) a request that fetches the rest from `from` first.
+#[derive(Clone, Debug)]
+enum PlayFromHere {
+    Entries(Vec<BaseItemDto>),
+    Rest { from: usize },
+}
+
 /// When the Watched and Favorite toggles last turned on.
 #[derive(Default)]
 struct Fills {
@@ -468,6 +639,24 @@ pub struct ItemPage {
     /// The `services.user_data` the data was loaded at; `None` before the first load or after
     /// Retry.
     loaded_at: Option<u64>,
+    /// A paged children list's pages being fetched: generation, page and result.
+    children_requests: Vec<Task<(u64, usize, jellyfin::Result<Vec<BaseItemDto>>)>>,
+    /// The pages asked for, including those still in flight: a row only asks once.
+    children_pages_requested: HashSet<usize>,
+    /// Pages whose request failed, waiting for their rows to leave the screen and come back.
+    children_failed: HashSet<usize>,
+    /// Why a paged children request failed, for the page's notice with Retry.
+    children_error: Option<String>,
+    /// Why the last refresh failed while the page already had its item. What's on screen stays
+    /// up and the notice carries Retry; only a page with nothing loaded shows the error state.
+    refresh_failed: Option<String>,
+    /// The pages on screen in the last frame, for retrying a failed page once its rows return.
+    children_visible: HashSet<usize>,
+    /// Bumped whenever the item's data is replaced, so a page landing from the data before it
+    /// is dropped rather than filled into the new slots.
+    children_generation: u64,
+    /// A play of the item's children waiting for the pages it needs.
+    play_request: Option<(PendingPlay, Task<jellyfin::Result<Vec<BaseItemDto>>>)>,
     /// The Watched and Favorite icons fill in when the item turns watched or favorite.
     fills: Fills,
     /// The chosen media source, an index into the item's versions. Used only when there is
@@ -531,6 +720,14 @@ impl ItemPage {
             loading: None,
             prefetched: false,
             loaded_at: None,
+            children_requests: Vec::new(),
+            children_pages_requested: HashSet::new(),
+            children_failed: HashSet::new(),
+            children_error: None,
+            refresh_failed: None,
+            children_visible: HashSet::new(),
+            children_generation: 0,
+            play_request: None,
             fills: Fills::default(),
             version: 0,
             cursor: Cursor::default(),
@@ -571,6 +768,72 @@ impl ItemPage {
         self.loading = Some(started.unwrap_or_else(|| {
             let client = cx.services.session.client.clone();
             Task::spawn(cx.ctx, load(client, self.item_id.clone()))
+        }));
+    }
+
+    /// The pages of a paged children list whose rows were on screen this frame: ask for the
+    /// ones missing, retrying a failed page once its rows left the screen and came back.
+    fn note_children_visible(&mut self, visible: HashSet<usize>, cx: &mut PageCx) {
+        let total = match &self.data {
+            Load::Loaded(data) => data.children_paged.as_ref().map(|paged| paged.total),
+            _ => None,
+        };
+        let Some(total) = total else {
+            self.children_visible.clear();
+            return;
+        };
+        if total == 0 {
+            self.children_visible.clear();
+            return;
+        }
+        let previous = std::mem::take(&mut self.children_visible);
+        for page in visible {
+            self.children_visible.insert(page);
+            let start = page * CHILDREN_PAGE as usize;
+            let end = (start + CHILDREN_PAGE as usize).min(total);
+            if start >= end {
+                continue;
+            }
+            let filled = match &self.data {
+                Load::Loaded(data) => data.children_paged.as_ref().is_some_and(|paged| {
+                    paged
+                        .slots
+                        .get(start..end)
+                        .is_some_and(|slots| slots.iter().all(|slot| slot.is_some()))
+                }),
+                _ => false,
+            };
+            if filled {
+                continue;
+            }
+            if self.children_failed.contains(&page) && previous.contains(&page) {
+                continue;
+            }
+            self.children_failed.remove(&page);
+            self.request_children_page(page, cx);
+        }
+    }
+
+    /// Starts a page's request, once per page per data (the data's replacement resets the
+    /// sets).
+    fn request_children_page(&mut self, page: usize, cx: &mut PageCx) {
+        if !self.children_pages_requested.insert(page) {
+            return;
+        }
+        let kind = match &self.data {
+            Load::Loaded(data) if data.children_paged.is_some() => Some(data.item.kind),
+            _ => None,
+        };
+        let Some(kind) = kind else {
+            self.children_pages_requested.remove(&page);
+            return;
+        };
+        let id = self.item_id.clone();
+        let client = cx.services.session.client.clone();
+        let generation = self.children_generation;
+        self.children_requests.push(Task::spawn(cx.ctx, async move {
+            let result = children_page(&client, kind, &id, page).await;
+            (generation, page, result)
         }));
     }
 
@@ -638,10 +901,17 @@ impl ItemPage {
             Some(Load::Loaded(episodes)) => Some(episodes),
             _ => None,
         };
+        // A collection's or a playlist's loaded children live in the paged slots, not in
+        // `children`: chain them too, so a Watched toggle lands on a card that's on screen.
+        let paged = data
+            .children_paged
+            .iter_mut()
+            .flat_map(|paged| paged.slots.iter_mut().flatten());
         for item in std::iter::once(&mut data.item)
             .chain(data.children.iter_mut())
             .chain(data.seasons.iter_mut())
             .chain(episodes.into_iter().flatten())
+            .chain(paged)
             .filter(|item| item.id == item_id)
         {
             if !undo {
@@ -834,9 +1104,12 @@ impl ItemPage {
             return Section::row(data.seasons().len());
         }
         match data.item.kind {
-            BaseItemKind::Series | BaseItemKind::BoxSet => Section::grid(data.children.len(), self.columns),
+            // A collection's and a playlist's children count the pages not yet loaded: the
+            // cursor walks their placeholders too, so a card's place doesn't shift as its
+            // page lands.
+            BaseItemKind::Series | BaseItemKind::BoxSet => Section::grid(data.children_total(), self.columns),
             BaseItemKind::Season => Section::grid(data.children.len(), self.episode_columns),
-            BaseItemKind::Playlist => Section::grid(data.children.len(), 1),
+            BaseItemKind::Playlist => Section::grid(data.children_total(), 1),
             _ => Section::row(0),
         }
     }
@@ -849,18 +1122,24 @@ impl ItemPage {
             return None;
         };
         let children = Slots::of(self.hero_page).children;
-        if data.item.kind != BaseItemKind::Playlist || index >= data.children.len() {
+        // A playlist's entries live in the paged slots: an edit moves (or removes) the slot,
+        // keeping every other entry's place, so only the rows the edit touches move. An
+        // unloaded placeholder has no entry id to send, so there's nothing to do with it.
+        let paged = data.children_paged.as_mut()?;
+        if data.item.kind != BaseItemKind::Playlist || index >= paged.total {
             return None;
         }
-        let entry_id = data.children[index].playlist_item_id.clone()?;
+        let entry_id = paged.slots.get(index)?.as_ref()?.playlist_item_id.clone()?;
+        let len = paged.total;
         let to = match action {
             EntryAction::Up if index > 0 => index - 1,
-            EntryAction::Down if index + 1 < data.children.len() => index + 1,
+            EntryAction::Down if index + 1 < len => index + 1,
             EntryAction::Up | EntryAction::Down => return None,
             EntryAction::Remove => {
-                data.children.remove(index);
+                paged.slots.remove(index);
+                paged.total -= 1;
                 // The cursor stays on the row that took this one's place.
-                let len = data.children.len();
+                let len = paged.total;
                 if self.cursor.is_selected(children, index) && len > 0 {
                     self.cursor.show_at(Position {
                         section: children,
@@ -870,8 +1149,8 @@ impl ItemPage {
                 return Some(PlaylistEdit::Remove { entry_id });
             }
         };
-        let entry = data.children.remove(index);
-        data.children.insert(to, entry);
+        let entry = paged.slots.remove(index);
+        paged.slots.insert(to, entry);
         if self.cursor.is_selected(children, index) {
             self.cursor.show_at(Position {
                 section: children,
@@ -927,7 +1206,7 @@ impl ItemPage {
             // or entries.
             let child = match series::heads(data.item.kind) {
                 true => data.seasons().get(position.index),
-                false => data.children.get(position.index),
+                false => data.child_at(position.index),
             };
             let Some(child) = child else {
                 return false;
@@ -1001,9 +1280,22 @@ impl ItemPage {
                 }
             }
             ItemAction::PlayAll | ItemAction::Shuffle => {
+                // A paged list still missing pages can't be played from what's loaded: fetch the
+                // rest first and let the poll play it.
+                if data.children_paged.as_ref().is_some_and(|paged| paged.missing_after(0)) {
+                    let shuffle = matches!(action, ItemAction::Shuffle);
+                    let client = cx.services.session.client.clone();
+                    let kind = data.item.kind;
+                    let id = data.item.id.clone();
+                    self.play_request = Some((
+                        PendingPlay::All { shuffle },
+                        Task::spawn(cx.ctx, async move { all_children(&client, kind, &id, 0).await }),
+                    ));
+                    return;
+                }
                 let mut items: Vec<BaseItemDto> = data
-                    .children
-                    .iter()
+                    .loaded_children()
+                    .into_iter()
                     .filter(|child| is_playable(child))
                     .cloned()
                     .collect();
@@ -1177,6 +1469,14 @@ impl ItemPage {
         let mut target = None;
         // The closing band has folded away.
         let mut folded = false;
+        // A refresh that failed left the whole page as it was: say that, rather than that
+        // parts of it are missing. A later children page that failed gets the parts notice.
+        let notice = match (&self.refresh_failed, &self.children_error) {
+            (Some(message), _) => Some(tr!("page-refresh-failed", message = message.clone())),
+            (None, Some(message)) => Some(tr!("item-subload-failed", message = message.clone())),
+            (None, None) => None,
+        };
+        let mut notice_retry = false;
 
         // A fling, from a shelf or the page, goes on here (`smooth_scroll::Coast`).
         let area = crate::smooth_scroll::page(ui, egui::ScrollArea::vertical(), |ui| {
@@ -1217,6 +1517,10 @@ impl ItemPage {
                     let mut people_row = None;
                     let mut extras_row = None;
                     let mut similar_row = None;
+                    if let Some(message) = notice.as_deref() {
+                        ui.add_space(SECTION_GAP);
+                        notice_retry = notice_row(ui, message);
+                    }
                     if compact {
                         compact::summary(ui, data, overview_open, &mut asked);
                     }
@@ -1302,13 +1606,24 @@ impl ItemPage {
                                             downloads,
                                             &mut asked,
                                         ),
-                                        kind => {
-                                            let playlist = kind == BaseItemKind::Playlist;
+                                        BaseItemKind::Playlist => {
+                                            children::playlist_rows(
+                                                ui,
+                                                data,
+                                                slots.children,
+                                                cursor,
+                                                images,
+                                                downloads,
+                                                &mut asked,
+                                            )
+                                            .selected
+                                        }
+                                        _ => {
                                             let rows = children::rows(
                                                 ui,
                                                 &data.children,
                                                 slots.children,
-                                                playlist,
+                                                false,
                                                 episode_columns,
                                                 None,
                                                 cursor,
@@ -1531,6 +1846,23 @@ impl ItemPage {
             self.more_requested = None;
         }
 
+        // The rows on screen ask for their pages, and a failed one's Retry asks for it again.
+        let visible_children = std::mem::take(&mut asked.children_pages);
+        self.note_children_visible(visible_children, cx);
+        if notice_retry {
+            let refresh = self.refresh_failed.take().is_some();
+            let failed: Vec<usize> = self.children_failed.drain().collect();
+            self.children_error = None;
+            for page in failed {
+                self.children_pages_requested.remove(&page);
+                self.request_children_page(page, cx);
+            }
+            if refresh {
+                self.loaded_at = None;
+                cx.ctx.request_repaint();
+            }
+        }
+
         if let Some(action) = asked.action {
             // A second click on More closes its menu, as its trigger does.
             if action == ItemAction::More && more_was_open {
@@ -1544,8 +1876,20 @@ impl ItemPage {
         {
             self.add_to_playlist = Some(AddToPlaylist::new(cx, &item));
         }
-        if let Some(items) = asked.play_from_here {
-            cx.services.play_from_here(items);
+        if let Some(play) = asked.play_from_here {
+            match play {
+                PlayFromHere::Entries(items) => cx.services.play_from_here(items),
+                PlayFromHere::Rest { from } => {
+                    let client = cx.services.session.client.clone();
+                    let id = self.item_id.clone();
+                    self.play_request = Some((
+                        PendingPlay::FromHere,
+                        Task::spawn(cx.ctx, async move {
+                            all_children(&client, BaseItemKind::Playlist, &id, from).await
+                        }),
+                    ));
+                }
+            }
         }
         if let Some(route) = asked.hovered {
             cx.services.prefetch.hover(route);
@@ -1618,7 +1962,9 @@ struct Asked {
     /// A card's context menu was used.
     menu: Option<(MenuAction, BaseItemDto)>,
     /// *Play from here* on a row: it and the rows after it, to play in order.
-    play_from_here: Option<Vec<BaseItemDto>>,
+    play_from_here: Option<PlayFromHere>,
+    /// The pages of a paged children list whose rows were drawn on screen this frame.
+    children_pages: HashSet<usize>,
     /// A season card was clicked: its episodes open under the seasons, or close.
     season: Option<BaseItemDto>,
     /// A playlist entry's buttons were used: move or remove the entry at the index.
@@ -1631,6 +1977,50 @@ struct Asked {
     version_picker: Option<Response>,
     /// A phone's *More* (or *Less*) under the synopsis was tapped.
     toggle_overview: bool,
+}
+
+impl Asked {
+    /// A row of paged children covering `start..end` is on screen: remember its pages, so the
+    /// page can fetch the ones still missing.
+    fn see_children_rows(&mut self, start: usize, end: usize) {
+        if start >= end {
+            return;
+        }
+        let per_page = CHILDREN_PAGE as usize;
+        for page in start / per_page..=(end - 1) / per_page {
+            self.children_pages.insert(page);
+        }
+    }
+}
+
+/// The page's notice row: what the last load or children page couldn't fetch, with a *Retry*
+/// that asks again. Returns whether Retry was pressed.
+fn notice_row(ui: &mut Ui, message: &str) -> bool {
+    let mut retry = false;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.;
+        let button_w = 96.;
+        let gap = 12.;
+        let notice_w = (ui.available_width() - button_w - gap).max(0.);
+        ui.allocate_ui_with_layout(
+            egui::vec2(notice_w, 0.),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| surface::notice(ui, surface::Kind::Danger, message),
+        );
+        if button::quiet(
+            ui,
+            &tr!("widget-retry"),
+            button_w,
+            button::State::Ready,
+            button::Focus::Skip,
+        )
+        .clicked()
+        {
+            retry = true;
+        }
+    });
+    ui.add_space(12.);
+    retry
 }
 
 /// A More menu row. Deleting a playlist can't be taken back, so it's set apart and in red.
@@ -1721,6 +2111,7 @@ impl Page for ItemPage {
                         if !data.item.name.is_empty() {
                             self.name = data.item.name.clone();
                         }
+                        self.refresh_failed = None;
                         // Its episodes' watched state and progress may have changed too; a
                         // season page's own episodes came with the page.
                         let reload_episodes = self
@@ -1731,9 +2122,110 @@ impl Page for ItemPage {
                         if reload_episodes {
                             self.load_episodes(cx);
                         }
+                        // The new data's children start over; pages still in flight are
+                        // dropped by the generation check below.
+                        self.children_generation += 1;
+                        self.children_requests.clear();
+                        self.children_pages_requested.clear();
+                        self.children_failed.clear();
+                        self.children_error = None;
+                        self.children_visible.clear();
                     }
                     Err(_) if self.prefetched => self.reload(cx),
-                    Err(err) => self.data = Load::Failed(cx.services.handle_error(&err)),
+                    Err(err) => {
+                        let message = cx.services.handle_error(&err);
+                        if matches!(self.data, Load::Loaded(_)) {
+                            // The refresh didn't land: keep the item on screen (it was good a
+                            // moment ago) and say so in the page's notice, whose Retry asks
+                            // again. Only a page with nothing loaded shows the error state.
+                            self.refresh_failed = Some(message);
+                        } else {
+                            self.data = Load::Failed(message);
+                        }
+                    }
+                }
+            }
+        }
+        // A paged children list's pages: fill the ones that came into their slots, and hold a
+        // failed one back for the next frame's visible rows to retry.
+        {
+            let mut arrived: Vec<(usize, Vec<BaseItemDto>)> = Vec::new();
+            let mut failed: Vec<usize> = Vec::new();
+            let mut still_pending = Vec::new();
+            for mut task in std::mem::take(&mut self.children_requests) {
+                match task.poll() {
+                    Some((generation, page, Ok(items))) => {
+                        if generation == self.children_generation {
+                            arrived.push((page, items));
+                        }
+                    }
+                    Some((generation, page, Err(err))) => {
+                        if generation == self.children_generation {
+                            let message = cx.services.handle_error(&err);
+                            tracing::warn!("couldn't load the item's children page {page}: {message}");
+                            self.children_error = Some(message);
+                            failed.push(page);
+                        }
+                    }
+                    None => still_pending.push(task),
+                }
+            }
+            self.children_requests = still_pending;
+            let had_arrived = !arrived.is_empty();
+            let had_failed = !failed.is_empty();
+            if had_arrived || had_failed {
+                for (page, items) in arrived {
+                    self.children_failed.remove(&page);
+                    if let Load::Loaded(data) = &mut self.data
+                        && let Some(paged) = data.children_paged.as_mut()
+                    {
+                        let start = page * CHILDREN_PAGE as usize;
+                        for (offset, item) in items.into_iter().enumerate() {
+                            // A shorter page than its range means the list shrank; the
+                            // slots past it stay empty and the total still counts them,
+                            // so the cursor doesn't walk into a wall.
+                            if let Some(slot) = paged.slots.get_mut(start + offset) {
+                                *slot = Some(item);
+                            }
+                        }
+                    }
+                }
+                for page in failed {
+                    self.children_failed.insert(page);
+                    // A failed page's rows are still on screen; drop it from `requested`
+                    // so the retry after they leave and come back can ask again.
+                    self.children_pages_requested.remove(&page);
+                }
+                if had_arrived && !had_failed && self.children_failed.is_empty() {
+                    self.children_error = None;
+                }
+            }
+        }
+        // A play that waited for its pages.
+        if let Some((pending, result)) = self
+            .play_request
+            .as_mut()
+            .and_then(|(pending, task)| task.poll().map(|result| (*pending, result)))
+        {
+            self.play_request = None;
+            match result {
+                Ok(items) => {
+                    let mut items: Vec<BaseItemDto> = items.into_iter().filter(is_playable).collect();
+                    if pending == (PendingPlay::All { shuffle: true }) {
+                        shuffle(&mut items);
+                    }
+                    if items.is_empty() {
+                        cx.services.toast(Toast::info(tr!("item-nothing-to-play")));
+                    } else {
+                        match pending {
+                            PendingPlay::All { .. } => cx.services.play_all(items),
+                            PendingPlay::FromHere => cx.services.play_from_here(items),
+                        }
+                    }
+                }
+                Err(err) => {
+                    let message = cx.services.handle_error(&err);
+                    cx.services.toast(Toast::info(message));
                 }
             }
         }
@@ -1770,6 +2262,7 @@ impl Page for ItemPage {
                 let retry = state::error(ui, message.clone());
                 if retry {
                     self.data = Load::Loading;
+                    self.refresh_failed = None;
                     self.loaded_at = None;
                 }
             }
@@ -1959,7 +2452,7 @@ impl Browse for ItemPage {
                             false => self.activate_season(&season, cx),
                         }
                     }
-                } else if let Some(child) = data.children.get(position.index) {
+                } else if let Some(child) = data.child_at(position.index) {
                     if child.kind == BaseItemKind::Season {
                         let child = child.clone();
                         // The band opens below the fold at the default window size: the key
@@ -2020,22 +2513,36 @@ async fn load(client: Client, item_id: String) -> jellyfin::Result<ItemData> {
             ],
         )
         .await?;
-    let children = match item.kind {
-        BaseItemKind::Series => client.seasons(&item.id, &[]).await?.items,
+    // A series' seasons and a season's episodes are short and load whole. A collection's and a
+    // playlist's children can run to thousands: only their first page loads here.
+    let (children, children_paged) = match item.kind {
+        BaseItemKind::Series => (client.seasons(&item.id, &[]).await?.items, None),
         BaseItemKind::Season => {
             let series_id = item.series_id.as_deref().unwrap_or_default();
-            season_episodes(&client, series_id, &item.id).await?
+            (season_episodes(&client, series_id, &item.id).await?, None)
         }
-        BaseItemKind::BoxSet => {
-            collection_items(
-                &client,
-                &item.id,
-                &[ItemField::PrimaryImageAspectRatio, ItemField::CanDownload],
-            )
-            .await?
-        }
-        BaseItemKind::Playlist => client.playlist_items(&item.id, &[ItemField::Overview]).await?.items,
-        _ => Vec::new(),
+        BaseItemKind::BoxSet => (
+            Vec::new(),
+            Some(PagedChildren::first_page(
+                collection_items_page(
+                    &client,
+                    &item.id,
+                    &[ItemField::PrimaryImageAspectRatio, ItemField::CanDownload],
+                    0,
+                    CHILDREN_PAGE,
+                )
+                .await?,
+            )),
+        ),
+        BaseItemKind::Playlist => (
+            Vec::new(),
+            Some(PagedChildren::first_page(
+                client
+                    .playlist_items_page(&item.id, &[ItemField::Overview], 0, CHILDREN_PAGE)
+                    .await?,
+            )),
+        ),
+        _ => (Vec::new(), None),
     };
     let (extras, similar, up_next) = tokio::join!(
         extras(&client, &item),
@@ -2076,6 +2583,7 @@ async fn load(client: Client, item_id: String) -> jellyfin::Result<ItemData> {
     Ok(ItemData {
         item,
         children,
+        children_paged,
         extras,
         similar,
         up_next,
@@ -2166,8 +2674,8 @@ mod tests {
     use jellyfin::models::BaseItemDto;
 
     use super::{
-        EntryAction, ItemAction, ItemData, ItemPage, Slots, band_reveal, hero_actions, item_actions, more_actions,
-        own_episodes,
+        EntryAction, ItemAction, ItemData, ItemPage, PagedChildren, Slots, band_reveal, hero_actions, item_actions,
+        more_actions, own_episodes,
     };
     use crate::browse::{self, Position, Section};
     use crate::item_menu::{Mark, PlaylistEdit, is_favorite, is_played};
@@ -2326,6 +2834,7 @@ mod tests {
         page.data = Load::Loaded(ItemData {
             item,
             children: Vec::new(),
+            children_paged: None,
             extras: Vec::new(),
             similar: Vec::new(),
             up_next: None,
@@ -2374,7 +2883,8 @@ mod tests {
         assert_eq!(many.sequence(), (REFUSED_MARKS_KEPT + 5) as u64);
     }
 
-    /// A page whose item is of `kind`, with `children` under it.
+    /// A page whose item is of `kind`, with `children` under it. A playlist's (or a
+    /// collection's) children ride the paged slots, as the page's own loads put them.
     fn page_with_children(kind: &str, children: Vec<BaseItemDto>) -> ItemPage {
         let item: BaseItemDto = serde_json::from_value(serde_json::json!({
             "Id": "item",
@@ -2382,10 +2892,16 @@ mod tests {
             "Type": kind,
         }))
         .expect("item");
+        let paged = matches!(kind, "Playlist" | "BoxSet").then(|| PagedChildren {
+            total: children.len(),
+            slots: children.iter().cloned().map(Some).collect(),
+        });
+        let children = if paged.is_some() { Vec::new() } else { children };
         let mut page = ItemPage::new("item".into(), "Item".into(), 0);
         page.data = Load::Loaded(ItemData {
             item,
             children,
+            children_paged: paged,
             extras: Vec::new(),
             similar: Vec::new(),
             up_next: None,
@@ -2414,7 +2930,11 @@ mod tests {
     }
 
     fn order(page: &ItemPage) -> Vec<&str> {
-        data(page).children.iter().map(|entry| entry.id.as_str()).collect()
+        data(page)
+            .loaded_children()
+            .into_iter()
+            .map(|entry| entry.id.as_str())
+            .collect()
     }
 
     /// Jellyfin lists a special that airs within Season 1 among Season 1's episodes; the page
@@ -2540,5 +3060,61 @@ mod tests {
         // W toggles watched, on any children row; the move keys are the playlist's alone.
         assert_eq!(ItemPage::entry_action(Action::ToggleWatched), None);
         assert_eq!(ItemPage::entry_action(Action::Move(browse::Move::Up)), None);
+    }
+
+    /// A paged list keeps a slot per child, so the children total counts the pages not yet
+    /// loaded and the loaded ones stay at their places.
+    #[test]
+    fn a_paged_list_counts_unloaded_slots_as_children() {
+        let result: jellyfin::models::QueryResult<BaseItemDto> = serde_json::from_value(serde_json::json!({
+            "Items": [{ "Id": "a", "Name": "A", "Type": "Movie" }],
+            "TotalRecordCount": 150,
+        }))
+        .expect("a page");
+        let paged = PagedChildren::first_page(result);
+        assert_eq!(paged.total, 150);
+        assert_eq!(paged.slots.len(), 150);
+        assert!(paged.missing_after(0));
+        let item: BaseItemDto = serde_json::from_value(serde_json::json!({
+            "Id": "item", "Name": "Item", "Type": "BoxSet",
+        }))
+        .expect("item");
+        let data = ItemData {
+            item,
+            children: Vec::new(),
+            children_paged: Some(paged),
+            extras: Vec::new(),
+            similar: Vec::new(),
+            up_next: None,
+            series: None,
+            seasons: Vec::new(),
+        };
+        assert_eq!(data.children_total(), 150);
+        assert_eq!(data.child_at(0).map(|child| child.id.as_str()), Some("a"));
+        assert!(data.child_at(1).is_none(), "the second page is a placeholder");
+        assert_eq!(data.loaded_children().len(), 1);
+    }
+
+    /// A playlist's move or remove needs the entry's id: a placeholder has none, so the key
+    /// isn't sent and the loaded entries keep their places.
+    #[test]
+    fn a_playlist_edit_skips_an_unloaded_entry() {
+        let mut page = page_with_children("Playlist", vec![entry("a")]);
+        if let Load::Loaded(data) = &mut page.data {
+            let paged = data.children_paged.as_mut().expect("a paged playlist");
+            paged.total = 2;
+            paged.slots.push(None);
+        }
+        assert_eq!(page.move_entry(1, EntryAction::Down), None);
+        assert_eq!(page.move_entry(1, EntryAction::Remove), None);
+        assert_eq!(order(&page), ["a"]);
+    }
+
+    /// A Watched or Favorite change lands on the loaded children in their paged slots too.
+    #[test]
+    fn a_mark_updates_a_loaded_paged_child() {
+        let mut page = page_with_children("BoxSet", vec![entry("a")]);
+        page.show_mark("a", Mark::Played(true), false, 0.);
+        assert!(is_played(data(&page).child_at(0).expect("the loaded child")));
     }
 }

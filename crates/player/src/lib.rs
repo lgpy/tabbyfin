@@ -31,6 +31,17 @@ use tokio::sync::mpsc;
 pub use audio::{AudioDevice, AudioSettings, Channels, MAX_VOLUME, Passthrough};
 pub use events::{Cue, CueImage, Cues, EndReason, PlayerEvent};
 
+/// How long the player host process may take to answer the start request (and how long the host
+/// waits for the app to send that request before exiting).
+pub(crate) const START_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long the player host may take to answer a request before it is treated as wedged: the
+/// waiting caller gets an error (property queries get `None` values), the host is killed, and
+/// everything else waiting on it is released.
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long the embedded render thread may take to create its render context and report
+/// ready before starting the player fails.
+pub(crate) const RENDER_READY_TIMEOUT: Duration = Duration::from_secs(10);
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("failed to start a player thread: {0}")]
@@ -47,6 +58,9 @@ pub enum Error {
     /// The player host process failed (see [`remote`]).
     #[error("player process: {0}")]
     Host(String),
+    /// The player host or embedded video output didn't answer or become ready in time.
+    #[error("player timed out: {0}")]
+    Timeout(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

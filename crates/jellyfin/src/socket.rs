@@ -25,6 +25,9 @@ pub enum SocketEvent {
     /// Connected, or reconnected after a drop: anything pushed in between was missed.
     Connected,
     Disconnected,
+    /// The server rejected the session's token (401 on the handshake). The socket stops
+    /// reconnecting; the app ends the session like any other `Error::Unauthorized`.
+    Unauthorized,
     Message(ServerMessage),
 }
 
@@ -129,10 +132,21 @@ impl Client {
                         if tx.send(SocketEvent::Connected).is_err() {
                             break;
                         }
-                        if let Err(err) = run(socket, &tx).await {
-                            tracing::warn!("session websocket dropped: {err}");
+                        match run(socket, &tx).await {
+                            Ok(()) => {}
+                            Err(Error::Unauthorized) => {
+                                tracing::warn!("session websocket was rejected as unauthorized");
+                                let _ = tx.send(SocketEvent::Unauthorized);
+                                break;
+                            }
+                            Err(err) => tracing::warn!("session websocket dropped: {err}"),
                         }
                         let _ = tx.send(SocketEvent::Disconnected);
+                    }
+                    Err(Error::Unauthorized) => {
+                        tracing::warn!("session websocket was rejected as unauthorized");
+                        let _ = tx.send(SocketEvent::Unauthorized);
+                        break;
                     }
                     Err(err) => tracing::warn!("session websocket couldn't connect: {err}"),
                 }
@@ -150,13 +164,10 @@ impl Client {
         let mut url = self.url("/socket");
         let scheme = if url.scheme() == "https" { "wss" } else { "ws" };
         url.set_scheme(scheme).expect("ws and wss are valid schemes");
-        // The upgrade needs HTTP/1.1 and no overall timeout, so not the shared client.
-        let http = reqwest::Client::builder()
-            .http1_only()
-            .connect_timeout(Duration::from_secs(10))
-            .user_agent(format!("{}/{}", self.info().client, self.info().version))
-            .build()?;
-        let response = http
+        // The upgrade needs HTTP/1.1 and no overall timeout, so its own pooled client with
+        // the same same-server redirect policy as the API client.
+        let response = self
+            .socket_http()
             .get(url)
             .header(header::AUTHORIZATION, self.authorization_header())
             .upgrade()
