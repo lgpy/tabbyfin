@@ -845,12 +845,13 @@ impl PlayerPage {
     }
 
     /// Switches the clock between the time played and the time left, and remembers the choice.
+    /// The page follows the file: a save that fails leaves the clock as it was, so the two don't
+    /// disagree until the next launch.
     fn toggle_remaining(&mut self) {
-        self.show_remaining = !self.show_remaining;
-        let mut config = crate::config::Config::load();
-        config.show_remaining_time = Some(self.show_remaining);
-        if let Err(err) = config.save() {
-            tracing::warn!("failed to save config: {err:#}");
+        let show_remaining = !self.show_remaining;
+        match crate::config::Config::update(|config| config.show_remaining_time = Some(show_remaining)) {
+            Ok(_) => self.show_remaining = show_remaining,
+            Err(err) => tracing::warn!("failed to save config: {err:#}"),
         }
     }
 

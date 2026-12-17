@@ -37,6 +37,10 @@ impl Casting {
     /// (`rs`), which is where a reconnect offer comes from.
     fn with_running_app(running_app: Option<&str>) -> Self {
         let server = FixtureServer::start();
+        // The cast fetches the playing item's versions and chapters as soon as the receiver
+        // reports playback, so serve both test movies rather than letting the fetch 404.
+        server.json("GET", "/Items/d265861eae31cee1d44b13adac305eac", "item_movie");
+        server.json("GET", "/Items/other-item", "item_movie");
         let ctx = egui::Context::default();
         super::assert_config_dir();
         let mut services = Services::new(session(&server), &ctx);

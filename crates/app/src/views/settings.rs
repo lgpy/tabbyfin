@@ -1412,10 +1412,8 @@ impl SettingsPage {
     /// changes doesn't pile up identical toasts. Passwords and tokens never go through here;
     /// they're in `credentials`.
     fn save(&mut self, change: impl FnOnce(&mut Config)) -> bool {
-        let mut config = Config::load();
-        change(&mut config);
-        match config.save() {
-            Ok(()) => {
+        match Config::update(change) {
+            Ok(config) => {
                 self.config = config;
                 self.save_failed = false;
                 true

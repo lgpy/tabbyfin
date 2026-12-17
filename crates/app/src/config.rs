@@ -741,7 +741,8 @@ impl Config {
 
     /// Writes the settings file synchronously: for tests and barriers that need a write to land
     /// at once. The app saves through [`Config::update`] and [`Config::update_store`], which
-    /// write under `WRITE_LOCK`; [`Config::store`] is for background saves of a fresh snapshot.
+    /// write under `WRITE_LOCK`; [`Config::store`] is the tests' stale-snapshot helper.
+    #[cfg(test)]
     pub fn save(&self) -> anyhow::Result<()> {
         let _guard = lock_writes();
         self.save_locked()
@@ -792,7 +793,9 @@ impl Config {
     /// before the process exits may not land — the close hook's save is the synchronous one.
     ///
     /// The app's saves all go through [`Config::update`] or [`Config::update_store`] (fresh
-    /// load, drain pending stores, write), rather than through a stale copy.
+    /// load, drain pending stores, write), never through a stale copy: only the tests' generation
+    /// checks still need this one.
+    #[cfg(test)]
     pub fn store(&self) {
         self.store_locked();
     }
@@ -806,8 +809,9 @@ impl Config {
         }
     }
 
-    /// Writes the sign-ins' own file at once. The app stores sign-in changes off the UI thread;
-    /// a settings copy that's lost its way mustn't take them with it.
+    /// Writes the sign-ins' own file at once, for tests. The app stores sign-in changes off the
+    /// UI thread; a settings copy that's lost its way mustn't take them with it.
+    #[cfg(test)]
     pub fn save_sign_ins(&self) -> anyhow::Result<()> {
         let _guard = lock_writes();
         self.save_sign_ins_locked()

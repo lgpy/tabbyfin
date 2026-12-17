@@ -61,9 +61,7 @@ pub async fn check() -> Option<Update> {
         }
     };
     // Reloaded: the user may have changed settings while the request was out.
-    let mut config = Config::load();
-    config.update_checked_at = Some(now);
-    if let Err(err) = config.save() {
+    if let Err(err) = Config::update(|config| config.update_checked_at = Some(now)) {
         tracing::warn!("failed to save config: {err:#}");
     }
     let current = env!("CARGO_PKG_VERSION");

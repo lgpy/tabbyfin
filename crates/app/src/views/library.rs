@@ -723,13 +723,14 @@ impl LibraryPage {
         }
     }
 
-    /// The sort or filter changed: remember it and load the grid again from the top.
+    /// The sort or filter changed: remember it and load the grid again from the top. A fresh
+    /// load-and-store (`Config::update_store`) keeps a settings change saved since this page
+    /// read its copy, writing off the thread and coalescing (latest wins) so a burst of changes
+    /// costs one write and never blocks the view.
     fn change_view(&mut self, cx: &mut PageCx) {
-        let mut config = Config::load();
-        config.library_views.insert(self.view_key.clone(), self.view.clone());
-        if let Err(err) = config.save() {
-            tracing::warn!("failed to save config: {err:#}");
-        }
+        Config::update_store(|config| {
+            config.library_views.insert(self.view_key.clone(), self.view.clone());
+        });
         self.apply_view();
         self.generation += 1;
         self.total = None;

@@ -1098,9 +1098,11 @@ fn a_config_that_cant_be_written_says_so() {
     let mut ui = settings_harness(&server);
     ui.step();
 
-    // A folder where the file is written aside before the rename: the write fails.
-    let aside = crate::config::dir().join("config.toml.tmp");
-    std::fs::create_dir_all(&aside).expect("a folder in the file's place");
+    // Put a folder where the settings file is written so writing it fails.
+    let aside = crate::config::dir().join("config.toml");
+    let original = std::fs::read(&aside).expect("the config file exists");
+    std::fs::remove_file(&aside).expect("the config file goes");
+    std::fs::create_dir(&aside).expect("a folder in the file's place");
 
     let failures = |ui: &PageHarness| {
         ui.toasts()
@@ -1135,6 +1137,7 @@ fn a_config_that_cant_be_written_says_so() {
 
     // Once the folder is gone a save works again, and the same change takes effect.
     std::fs::remove_dir_all(&aside).expect("the folder goes");
+    std::fs::write(&aside, &original).expect("the config file is back");
     ui.harness().get_by_role_and_label(Role::Switch, "Animations").click();
     ui.step();
     ui.step();

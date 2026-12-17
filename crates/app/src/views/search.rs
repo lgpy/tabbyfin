@@ -241,23 +241,18 @@ impl SearchPage {
         }));
     }
 
-    /// Keeps `term` first among the recent searches.
+    /// Keeps `term` first among the recent searches. `Config::update_store` merges into the
+    /// latest settings (so a store queued elsewhere isn't overwritten) and writes off the
+    /// thread, so a submit doesn't block the view.
     fn remember(&mut self, term: &str) {
-        let mut config = Config::load();
-        config.remember_search(term);
-        if let Err(err) = config.save() {
-            tracing::warn!("failed to save config: {err:#}");
-        }
+        let config = Config::update_store(|config| config.remember_search(term));
         self.recent = config.recent_searches;
     }
 
-    /// Forgets every recent search, in the config and on the page.
+    /// Forgets every recent search, in the config and on the page. `Config::update_store`
+    /// merges into the latest settings and writes off the thread, so this never blocks the view.
     fn clear_recent(&mut self, cx: &mut PageCx) {
-        let mut config = Config::load();
-        config.recent_searches.clear();
-        if let Err(err) = config.save() {
-            tracing::warn!("failed to save config: {err:#}");
-        }
+        Config::update_store(|config| config.recent_searches.clear());
         self.recent.clear();
         self.cursor.hide();
         cx.ctx.request_repaint();

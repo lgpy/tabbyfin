@@ -349,26 +349,33 @@ impl Placement {
         (position.x > UNPLACED && position.y > UNPLACED).then_some(state)
     }
 
-    /// On close: saves a change that's still waiting.
-    pub fn save_now(&mut self) {
+    /// Takes a placement change that's still waiting, for the close hook's synchronous
+    /// final save, or nothing when what's remembered is already saved.
+    pub fn take_pending(&mut self) -> Option<(WindowGeometry, bool)> {
         self.save.cancel();
         if !std::mem::take(&mut self.unsaved) {
-            return;
+            return None;
         }
-        let Some(placed) = self.remembered else {
-            return;
-        };
-        let mut config = Config::load();
-        config.window_bounds = Some(WindowGeometry {
-            x: placed.position.x,
-            y: placed.position.y,
-            width: placed.size.x,
-            height: placed.size.y,
-            scale: Some(placed.scale),
-        });
-        config.window_maximized = placed.maximized;
-        if let Err(err) = config.save() {
-            tracing::warn!("failed to save config: {err:#}");
+        let placed = self.remembered?;
+        Some((
+            WindowGeometry {
+                x: placed.position.x,
+                y: placed.position.y,
+                width: placed.size.x,
+                height: placed.size.y,
+                scale: Some(placed.scale),
+            },
+            placed.maximized,
+        ))
+    }
+
+    /// The debounced save while running: fresh load, change, store off the UI thread.
+    fn save_now(&mut self) {
+        if let Some((geometry, maximized)) = self.take_pending() {
+            Config::update_store(|config| {
+                config.window_bounds = Some(geometry);
+                config.window_maximized = maximized;
+            });
         }
     }
 }

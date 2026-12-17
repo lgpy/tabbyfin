@@ -344,16 +344,18 @@ impl App {
             username: session.user.name.clone(),
             server_name: session.server.server_name.clone(),
         };
-        // Re-read the file so settings changed elsewhere aren't overwritten.
-        let mut config = Config::load();
-        config.use_account(saved.clone());
-        // The sign-ins' own file first: it's what a settings file that gets reset can't lose,
-        // so it must be written even when the settings write fails.
-        if let Err(err) = config.save_sign_ins() {
-            tracing::error!("failed to save sign-ins: {err:#}");
-        }
-        if let Err(err) = config.save() {
-            tracing::error!("failed to save config: {err:#}");
+        // Merge into the latest settings rather than writing back a stale copy: settings and
+        // playback saves made since launch would otherwise be overwritten.
+        match Config::update(|config| config.use_account(saved.clone())) {
+            Ok(config) => config.store_sign_ins(),
+            Err(err) => {
+                tracing::warn!("failed to save config: {err:#}");
+                // A settings write that fails mustn't lose the sign-in: the sign-ins' own file
+                // is what carries it to the next launch.
+                let mut config = Config::load();
+                config.use_account(saved.clone());
+                config.store_sign_ins();
+            }
         }
         self.saved = Some(saved);
     }
@@ -413,15 +415,18 @@ impl App {
     /// stored is revoked on the server too (best effort).
     fn forget_account(&mut self, account: &SavedServer) {
         let key = account.credential_account();
-        let mut config = Config::load();
-        config.forget_account(&key);
-        // Both files: a settings file that's lost its way mustn't bring the account back, and
-        // the sign-ins' own file is what carries the removal to the next launch.
-        if let Err(err) = config.save_sign_ins() {
-            tracing::error!("failed to save sign-ins: {err:#}");
-        }
-        if let Err(err) = config.save() {
-            tracing::error!("failed to save config: {err:#}");
+        // Merge into the latest settings so forgetting an account doesn't overwrite settings or
+        // playback choices saved since launch.
+        match Config::update(|config| config.forget_account(&key)) {
+            Ok(config) => config.store_sign_ins(),
+            Err(err) => {
+                tracing::warn!("failed to save config: {err:#}");
+                // A settings write that fails mustn't bring the account back: the sign-ins' own
+                // file is what carries the removal to the next launch.
+                let mut config = Config::load();
+                config.forget_account(&key);
+                config.store_sign_ins();
+            }
         }
         if self
             .saved
@@ -432,21 +437,17 @@ impl App {
             self.saved = None;
         }
         let (url, device_id) = (account.url.clone(), self.device_id.clone());
-        runtime::detach(async move {
-            let token = tokio::task::spawn_blocking(move || {
-                let token = credentials::load(&key);
-                credentials::delete(&key);
-                token
-            })
-            .await
-            .ok()
-            .flatten();
+        // Load and delete in the ordered credential queue, so a sign-in still storing its token
+        // finishes first and can't leave a token behind after the account is gone.
+        credentials::take_and_delete_ordered(key, move |token| {
             let Some(token) = token else { return };
-            if let Ok(client) = Client::new(&url, client_info(&device_id))
-                && let Err(err) = client.with_token(token).logout().await
-            {
-                tracing::debug!("couldn't revoke a forgotten account's token: {err}");
-            }
+            runtime::detach(async move {
+                if let Ok(client) = Client::new(&url, client_info(&device_id))
+                    && let Err(err) = client.with_token(token).logout().await
+                {
+                    tracing::debug!("couldn't revoke a forgotten account's token: {err}");
+                }
+            });
         });
     }
 
@@ -469,14 +470,11 @@ impl App {
         self.show_login(ctx, prefill);
     }
 
-    /// Deletes the current account's stored token (off the UI thread: the keychain blocks),
-    /// keeping the account in the list for signing in again.
+    /// Deletes the current account's stored token through the ordered credential queue, off
+    /// the UI thread: the keychain blocks, and a pending sign-in store must not land afterwards.
     fn forget_token(&self) {
         if let Some(saved) = &self.saved {
-            let account = saved.credential_account();
-            runtime::detach(async move {
-                let _ = tokio::task::spawn_blocking(move || credentials::delete(&account)).await;
-            });
+            credentials::delete_ordered(saved.credential_account());
         }
     }
 
@@ -528,14 +526,8 @@ impl App {
             self.end_session();
         }
         if let Some(token) = session.client.token().map(str::to_owned) {
-            let account = session.account_key();
-            runtime::detach(async move {
-                match tokio::task::spawn_blocking(move || credentials::store(&account, &token)).await {
-                    Ok(Ok(())) => {}
-                    Ok(Err(err)) => tracing::error!("failed to store access token: {err:#}"),
-                    Err(err) => tracing::error!("failed to store access token: {err}"),
-                }
-            });
+            // Queued in order with later deletes, and flushed by `Config::flush_stores` on close.
+            credentials::store_ordered(session.account_key(), token);
         }
         self.remember(&session);
         self.show_signed_in(ctx, frame, session);
@@ -917,7 +909,9 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self) {
-        self.placement.save_now();
+        let pending_placement = self.placement.take_pending();
+        // Settle stores already queued so shutdown's fresh loads see them.
+        Config::flush_stores();
         #[cfg(not(target_os = "android"))]
         self.desktop.shut_down();
         // Ending a session drops its services, which stops playback in the background; quitting
@@ -928,6 +922,18 @@ impl eframe::App for App {
         };
         let parked = self.parked.as_mut().map(|parked| &mut parked.services);
         Services::shut_down(current.into_iter().chain(parked));
+        // Shutdown saves playback preferences in the background; let them land before the final
+        // placement save, which merges with the fresh file so it preserves them.
+        Config::flush_stores();
+        if let Some((geometry, maximized)) = pending_placement {
+            // Synchronous: the process ends right after this hook.
+            if let Err(err) = Config::update_save(|config| {
+                config.window_bounds = Some(geometry);
+                config.window_maximized = maximized;
+            }) {
+                tracing::warn!("couldn't save the window placement: {err}");
+            }
+        }
     }
 }
 

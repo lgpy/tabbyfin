@@ -102,11 +102,7 @@ fn choose_zoom(ctx: &egui::Context, current: f32, zoom: f32) -> f32 {
         return zoom;
     }
     ctx.set_zoom_factor(zoom);
-    let mut config = Config::load();
-    config.ui_zoom = (zoom != 1.).then_some(zoom);
-    if let Err(err) = config.save() {
-        tracing::warn!("couldn't save the zoom: {err}");
-    }
+    Config::update_store(|config| config.ui_zoom = (zoom != 1.).then_some(zoom));
     zoom
 }
 

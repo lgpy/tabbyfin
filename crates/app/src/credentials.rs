@@ -127,6 +127,7 @@ pub fn load(account: &str) -> Option<String> {
     receive.recv().ok().flatten()
 }
 
+#[allow(dead_code)]
 pub fn store(account: &str, token: &str) -> anyhow::Result<()> {
     let account = account.to_owned();
     let token = token.to_owned();
@@ -142,6 +143,7 @@ pub fn store(account: &str, token: &str) -> anyhow::Result<()> {
     }
 }
 
+#[allow(dead_code)]
 pub fn delete(account: &str) {
     let account = account.to_owned();
     let (send, receive) = std::sync::mpsc::sync_channel(1);

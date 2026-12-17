@@ -1306,19 +1306,22 @@ impl Drop for PlaybackManager {
     }
 }
 
-/// Remembers the volume and subtitle size for the next launch.
+/// Remembers the volume and subtitle size for the next launch. The update merges into the
+/// latest settings, so a store queued since launch (volume, a playback choice) isn't overwritten
+/// with the launch copy; the write itself stays off the UI thread. Nothing to change writes
+/// nothing, so a session ending at the same volume touches no file.
 fn save_preferences(volume: f64, adjustments: Adjustments) {
-    let mut config = Config::load();
     let scale = Some(adjustments.subtitle_scale).filter(|&scale| scale != 1.);
     let position = Some(adjustments.subtitle_position).filter(|&position| position != Adjustments::BOTTOM);
-    if config.volume != Some(volume) || config.subtitle_scale != scale || config.subtitle_position != position {
+    let config = Config::load();
+    if config.volume == Some(volume) && config.subtitle_scale == scale && config.subtitle_position == position {
+        return;
+    }
+    Config::update_store(|config| {
         config.volume = Some(volume);
         config.subtitle_scale = scale;
         config.subtitle_position = position;
-        if let Err(err) = config.save() {
-            tracing::warn!("failed to save config: {err:#}");
-        }
-    }
+    });
 }
 
 /// Playing, and the controls: these may go to a SyncPlay group or a cast instead of the local
@@ -3914,15 +3917,14 @@ async fn apply_command(
 /// Remembers the running playback in the config (or forgets it when it ends), so a crash
 /// can be reported on the next launch.
 fn save_unfinished(report: Option<&PlaybackReport>, account: &str) {
-    let mut config = Config::load();
-    config.unfinished_playback = report.map(|report| UnfinishedPlayback {
+    let unfinished_playback = report.map(|report| UnfinishedPlayback {
         account: Some(account.to_owned()),
         item_id: report.item_id.clone(),
         media_source_id: report.media_source_id.clone(),
         play_session_id: report.play_session_id.clone(),
         position_ticks: report.position.0,
     });
-    if let Err(err) = config.save() {
+    if let Err(err) = Config::update(|config| config.unfinished_playback = unfinished_playback) {
         tracing::warn!("failed to save config: {err:#}");
     }
 }
@@ -3931,16 +3933,21 @@ fn save_unfinished(report: Option<&PlaybackReport>, account: &str) {
 /// so the resume point is right and the session doesn't look like it's still playing. Only
 /// the account that was playing reports it; it waits for that one to sign in otherwise.
 pub fn report_unfinished(client: &Client, account: &str) {
-    let mut config = Config::load();
-    let Some(unfinished) = config
-        .unfinished_playback
-        .take_if(|unfinished| unfinished.account.as_deref().is_none_or(|a| a == account))
-    else {
+    // Only the account that was playing has anything to report: another account's launch leaves
+    // the file alone. (The value is saved synchronously, so a read-only load sees it.)
+    let matches = |unfinished: &UnfinishedPlayback| unfinished.account.as_deref().is_none_or(|a| a == account);
+    if !Config::load().unfinished_playback.as_ref().is_some_and(&matches) {
+        return;
+    }
+    // The update merges into the latest settings, so a store queued since launch isn't
+    // overwritten with the copy this launch read; the write stays off the UI thread.
+    let mut unfinished = None;
+    Config::update_store(|config| {
+        unfinished = config.unfinished_playback.take_if(|unfinished| matches(unfinished));
+    });
+    let Some(unfinished) = unfinished else {
         return;
     };
-    if let Err(err) = config.save() {
-        tracing::warn!("failed to save config: {err:#}");
-    }
     let report = PlaybackReport {
         item_id: unfinished.item_id,
         media_source_id: unfinished.media_source_id,

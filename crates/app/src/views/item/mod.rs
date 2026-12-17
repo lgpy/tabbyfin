@@ -627,6 +627,9 @@ impl Fill {
     }
 }
 
+/// A paged children list's pages being fetched: generation, page and result.
+type ChildrenRequest = (u64, usize, jellyfin::Result<Vec<BaseItemDto>>);
+
 pub struct ItemPage {
     /// The top bar's title: the route's name until the item loads.
     name: String,
@@ -640,7 +643,7 @@ pub struct ItemPage {
     /// Retry.
     loaded_at: Option<u64>,
     /// A paged children list's pages being fetched: generation, page and result.
-    children_requests: Vec<Task<(u64, usize, jellyfin::Result<Vec<BaseItemDto>>)>>,
+    children_requests: Vec<Task<ChildrenRequest>>,
     /// The pages asked for, including those still in flight: a row only asks once.
     children_pages_requested: HashSet<usize>,
     /// Pages whose request failed, waiting for their rows to leave the screen and come back.
