@@ -32,6 +32,10 @@ run = "cargo run -p tabbyfin"
 description = "Build the workspace"
 run = "cargo build --workspace"
 
+[tasks.gallery]
+description = "Build and launch the standalone component gallery executable"
+run = "cargo run -p gallery"
+
 [tasks.check]
 description = "Lint like CI: clippy with warnings as errors"
 run = "cargo clippy --workspace --all-targets -- -D warnings"

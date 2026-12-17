@@ -14,6 +14,8 @@ mod debug;
 #[cfg(not(target_os = "android"))]
 mod desktop;
 mod downloads;
+#[cfg(feature = "gallery")]
+pub mod gallery;
 mod i18n;
 mod images;
 mod info;
@@ -27,6 +29,7 @@ mod localtime;
 mod markers;
 mod motion;
 mod nav;
+mod pip;
 mod playback;
 mod remote;
 mod runtime;

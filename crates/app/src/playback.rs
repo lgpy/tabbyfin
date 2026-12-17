@@ -3936,7 +3936,7 @@ pub fn report_unfinished(client: &Client, account: &str) {
     // Only the account that was playing has anything to report: another account's launch leaves
     // the file alone. (The value is saved synchronously, so a read-only load sees it.)
     let matches = |unfinished: &UnfinishedPlayback| unfinished.account.as_deref().is_none_or(|a| a == account);
-    if !Config::load().unfinished_playback.as_ref().is_some_and(&matches) {
+    if !Config::load().unfinished_playback.as_ref().is_some_and(matches) {
         return;
     }
     // The update merges into the latest settings, so a store queued since launch isn't

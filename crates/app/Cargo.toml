@@ -113,6 +113,9 @@ android_system_properties = "0.1"
 [features]
 # Compiles a disposable mockup file into the UI tests (`src/ui_tests/mod.rs`).
 mockup = ["egui_kittest/wgpu", "egui_kittest/snapshot"]
+# Compiles the standalone component gallery (`src/gallery/`), launched by the separate
+# `crates/gallery` executable. Off by default: the main app never links or routes to it.
+gallery = []
 
 [dev-dependencies]
 # The UI tests (`src/ui_tests/`): egui driven headless through AccessKit, no GPU and no

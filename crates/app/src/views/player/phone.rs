@@ -1,8 +1,8 @@
 //! The player's controls on a touch screen: a phone in landscape, full screen (docs/android.md,
 //! *Touch UI*; docs/DESIGN.md has the layout).
 //!
-//! Along the top, Back with the title and the episode line beside it, and at the right the
-//! chapters, a subtitles toggle and the settings. In the middle, play/pause on a soft disc with
+//! Along the top, Back with the title and the episode line beside it, and at the right
+//! picture-in-picture, the chapters, a subtitles toggle and the settings. In the middle, play/pause on a soft disc with
 //! the 10-second skips beside it and the previous and next episode further out. Along the
 //! bottom, the clock over the seek bar's left end, and the seek bar across the safe area. The
 //! menus open as a side sheet at the right ([`Sheet`]): the settings menu's tabs and rows, with
@@ -16,8 +16,8 @@ use egui::{
     Align, Align2, CornerRadius, Id, Layout, Rect, RichText, ScrollArea, Sense, Stroke, UiBuilder, Vec2, pos2, vec2,
 };
 use egui_material_icons::icons::{
-    ICON_ARROW_BACK, ICON_CLOSE, ICON_CLOSED_CAPTION, ICON_PAUSE, ICON_PLAY_ARROW, ICON_SKIP_NEXT, ICON_SKIP_PREVIOUS,
-    ICON_TUNE, ICON_VIEW_LIST,
+    ICON_ARROW_BACK, ICON_CLOSE, ICON_CLOSED_CAPTION, ICON_PAUSE, ICON_PICTURE_IN_PICTURE_ALT, ICON_PLAY_ARROW,
+    ICON_SKIP_NEXT, ICON_SKIP_PREVIOUS, ICON_TUNE, ICON_VIEW_LIST,
 };
 use jellyfin::ImageRequest;
 use jellyfin::models::ImageType;
@@ -150,6 +150,12 @@ impl PlayerPage {
                     let chapters = tr!("player-chapters");
                     if control(ICON_VIEW_LIST, BUTTON, &chapters).on(open).show(ui).clicked() {
                         self.toggle_sheet(Sheet::Chapters);
+                    }
+                }
+                if view.picture.is_some() && view.cast.is_none() {
+                    let tip = tr!("player-pip");
+                    if control(ICON_PICTURE_IN_PICTURE_ALT, BUTTON, &tip).show(ui).clicked() {
+                        self.enter_pip(cx);
                     }
                 }
                 for name in view.badges().iter().rev() {

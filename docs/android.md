@@ -19,7 +19,7 @@ Both players, as [Findroid](https://github.com/jarnedemeulemeester/findroid) has
 
 **First release:** sign-in (password and Quick Connect, several accounts), Home, libraries, search, item pages, playback with server reporting, resume, audio and subtitle tracks, and Settings. Portrait and landscape on phones and tablets.
 
-**Later:** SyncPlay and remote control (they compile as-is, but need care around the app going to the background), Android TV, picture-in-picture, background audio.
+**Later:** SyncPlay and remote control (they compile as-is, but need care around the app going to the background), Android TV, background audio.
 
 **Chromecast** is built, through Jellyfin's own receiver app (the one the web client and Jellyfin's Android app cast to) rather than Google's Default Media Receiver: the receiver negotiates, transcodes and reports to the server itself. It's driven over the cast channel only (it opens no websocket, so the server can't forward remote control to it), with the same Rust sender as the desktop. On a phone that means a Wi-Fi multicast lock while mDNS discovery runs, the hardware volume keys for the TV while casting, and a connection that carries on while the app is in the background. Plan in [`chromecast.md`](chromecast.md). A phone casting to a real Chromecast or Google TV is still to be tried.
 
@@ -87,7 +87,7 @@ The cozy look stays. What changes is everything that assumes a mouse, a keyboard
 - **Text input:** done: the platform (above); the keyboard's kind per field (`keyboard.rs`'s `Kind`: the URL layout for a server address, no suggestions for a name, a Search action key in a search box, and a password keyboard); and the field the keyboard has just opened or grown over scrolling itself back into view, through the scroll area it sits in.
 - **Back:** done (above); left: predictive Back's animation.
 - **Safe areas:** the insets are applied (above), and the status and navigation bar icons follow the theme: dark on the light one and light on the dark one, still so when the player closes and they come back. The player draws the video edge to edge, under the hidden bars and the display cutout (`VideoSurface.watching` asks for `SHORT_EDGES` on Android 9 to 14; 15 and newer draw there anyway), and keeps its controls inside the insets, as far in on both sides so they stay centred on the picture.
-- **Player page:** done (`views/player/touch.rs` for the gestures, `phone.rs` for the controls). A tap shows or hides the controls; a double tap on the left or right third skips 10 s, and further taps there in quick succession skip again; a sideways drag seeks, with the time and the trickplay thumbnail in the middle; an up and down drag sets the brightness (left half) or the volume (right half). The controls are the phone's own with touch (`layout::touch`, at any size): Back and the title along the top, with the chapters, a subtitles toggle (a long press opens the subtitle tracks) and the settings at the right; play/pause in the middle between the 10-second skips and the previous and next episode; the clock over the seek bar along the bottom. There's no volume slider or fullscreen button. The menus open as a side sheet at the right, the full height (an `egui::Modal`, so Back or a tap beside it closes it): the settings menu's tabs, with the versions under General, or the chapters. While the player is open the window stays on, in landscape, with the system bars hidden (`VideoSurface.watching`), and the brightness goes back to the system's when it closes. Left: picture-in-picture and a `MediaSession`.
+- **Player page:** done (`views/player/touch.rs` for the gestures, `phone.rs` for the controls). A tap shows or hides the controls; a double tap on the left or right third skips 10 s, and further taps there in quick succession skip again; a sideways drag seeks, with the time and the trickplay thumbnail in the middle; an up and down drag sets the brightness (left half) or the volume (right half). The controls are the phone's own with touch (`layout::touch`, at any size): Back and the title along the top, with picture-in-picture, the chapters, a subtitles toggle (a long press opens the subtitle tracks) and the settings at the right; play/pause in the middle between the 10-second skips and the previous and next episode; the clock over the seek bar along the bottom. There's no volume slider or fullscreen button. The menus open as a side sheet at the right, the full height (an `egui::Modal`, so Back or a tap beside it closes it): the settings menu's tabs, with the versions under General, or the chapters. While the player is open the window stays on, in landscape, with the system bars hidden (`VideoSurface.watching`), and the brightness goes back to the system's when it closes. Picture-in-picture is the system's (`MainActivity`, `supportsPictureInPicture`): its button, or leaving the app while a video plays (by itself on Android 12 and newer, `onUserLeaveHint` before), shows the video alone with back, play/pause and forward buttons; closing the picture pauses. Left: a `MediaSession`.
 
 ## Video spike
 
@@ -161,7 +161,7 @@ The phone's build hides app logs from logcat, so the app's log file and `files/s
   - `profile=fast` and a 64 MiB demuxer cache.
   - `hwdec-codecs` limited to the main codecs.
   - An audio session ID, audio focus (pausing when another app takes it), and `audio-set-media-role`.
-- **Around the player** (whichever it is): the screen kept on while playing, immersive mode, cutout insets for the controls, picture-in-picture, a `MediaSession`, and touch gestures (`PlayerGestureHelper`).
+- **Around the player** (whichever it is): the screen kept on while playing, immersive mode, cutout insets for the controls, picture-in-picture (done, the system's), a `MediaSession`, and touch gestures (`PlayerGestureHelper`).
 - **Direct play only** (`static=true`): it posts playback info with a device profile, but doesn't transcode.
 
 ### Measured again, with Findroid's settings
@@ -199,7 +199,7 @@ Three runs each, alternating the players. A fourth round stalled on Wi-Fi (Media
 | **Touch layout** | L | Layout sizes, Spotlight's frame and Home on a phone, touch targets, long-press menus, insets and the soft keyboard. Frame and Home done; the other pages get theirs. |
 | **Release** | M | A release-signed APK per ABI on each GitHub release. `build.sh --sign` makes them and CI signs them on tags; left: the real key in CI's secrets and the first release. Stores (above) after that. |
 
-After that: Android TV, picture-in-picture, background audio.
+After that: Android TV, background audio.
 
 ## Testing
 

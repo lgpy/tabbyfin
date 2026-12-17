@@ -1,7 +1,15 @@
 package io.github.lgpy.tabbyfin;
 
 import android.app.Activity;
+import android.app.PendingIntent;
+import android.app.PictureInPictureParams;
+import android.app.RemoteAction;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.res.Configuration;
+import android.graphics.drawable.Icon;
 import android.graphics.PixelFormat;
 import android.net.ConnectivityManager;
 import android.net.Network;
@@ -11,19 +19,24 @@ import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.Selection;
+import android.util.Rational;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.InputMethodManager;
 import androidx.activity.OnBackPressedCallback;
+import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.google.androidgamesdk.GameActivity;
 import com.google.androidgamesdk.gametextinput.InputConnection;
+import androidx.lifecycle.Lifecycle;
 import com.google.androidgamesdk.gametextinput.State;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * The app's one activity. All of the app is Rust (`crates/app`), started from `android_main`;
@@ -57,6 +70,29 @@ public class MainActivity extends GameActivity {
      * moves a step. Answers whether the app took the press, which is also whether it's casting.
      */
     private static native boolean nativeCastVolume(int direction);
+
+    /**
+     * The activity went into picture-in-picture (`inPip`) or came out of it; `dismissed` when
+     * the user closed the picture rather than opening the app again.
+     */
+    private static native void nativePip(boolean inPip, boolean dismissed);
+
+    /** One of the picture's buttons: 0 is play/pause, 1 back and 2 forward. */
+    private static native void nativePipAction(int action);
+
+    /** The broadcast the picture's buttons send, to this app only. */
+    private static final String PIP_ACTION = "io.github.lgpy.tabbyfin.PIP_ACTION";
+    private static final String PIP_EXTRA = "action";
+
+    /** What the player offers for picture-in-picture (`pipParams`): whether there's a video, its aspect, whether it plays. */
+    private boolean pipEnabled;
+    private Rational pipAspect = new Rational(16, 9);
+    private boolean pipPlaying;
+    /** The buttons' names, in the app's language: back, play, pause, forward. */
+    private String[] pipNames = {"Back", "Play", "Pause", "Forward"};
+    private BroadcastReceiver pipButtons;
+    /** The app is closing the picture itself (`closePip`), which isn't the user dismissing it. */
+    private boolean closingPip;
 
     private ConnectivityManager connectivity;
     private ConnectivityManager.NetworkCallback networks;
@@ -101,6 +137,162 @@ public class MainActivity extends GameActivity {
             }
         };
         connectivity.registerDefaultNetworkCallback(networks);
+
+        pipButtons = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                nativePipAction(intent.getIntExtra(PIP_EXTRA, -1));
+            }
+        };
+        ContextCompat.registerReceiver(this, pipButtons, new IntentFilter(PIP_ACTION),
+                ContextCompat.RECEIVER_NOT_EXPORTED);
+    }
+
+    /**
+     * What the player page offers for picture-in-picture, whenever it changes: `enabled` while
+     * it shows a video, its aspect as `width` over `height`, and whether it plays, with the
+     * picture's buttons' names. While it plays, Android 12 and newer go into a picture by
+     * themselves when the user leaves the app (older ones through `onUserLeaveHint`). Called by
+     * Rust (`crates/app/src/android.rs`).
+     */
+    static void pipParams(Activity activity, String back, String play, String pause, String forward,
+            int enabled, int width, int height, int playing) {
+        MainActivity main = (MainActivity) activity;
+        main.runOnUiThread(() -> {
+            main.pipNames = new String[] {back, play, pause, forward};
+            main.pipEnabled = enabled != 0;
+            // Android refuses a picture wider or taller than 2.39:1.
+            float aspect = Math.max(1 / 2.39f, Math.min(2.39f, width / (float) Math.max(height, 1)));
+            main.pipAspect = new Rational(Math.round(aspect * 1000), 1000);
+            main.pipPlaying = playing != 0;
+            main.applyPipParams();
+        });
+    }
+
+    /**
+     * Closes the picture, when the player closes while it's up (the video ended): the app's pages
+     * don't belong in it. The app goes to the background, as it was before the picture opened.
+     * Called by Rust.
+     */
+    static void closePip(Activity activity) {
+        MainActivity main = (MainActivity) activity;
+        main.runOnUiThread(() -> {
+            if (!main.isInPictureInPictureMode()) return;
+            main.closingPip = true;
+            main.moveTaskToBack(true);
+        });
+    }
+
+    /** Goes into a picture now: the player's button. Called by Rust. */
+    static void enterPip(Activity activity) {
+        MainActivity main = (MainActivity) activity;
+        main.runOnUiThread(main::enterPipNow);
+    }
+
+    private PictureInPictureParams pipParamsNow() {
+        PictureInPictureParams.Builder params = new PictureInPictureParams.Builder()
+                .setAspectRatio(pipAspect)
+                .setActions(pipActions());
+        if (Build.VERSION.SDK_INT >= 31) {
+            params.setAutoEnterEnabled(pipEnabled && pipPlaying);
+            // A video's picture is redrawn at the new size; a crossfade would blur it.
+            params.setSeamlessResizeEnabled(false);
+        }
+        return params.build();
+    }
+
+    private void applyPipParams() {
+        try {
+            setPictureInPictureParams(pipParamsNow());
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            // A device without picture-in-picture, or one that turned it off for the app.
+        }
+    }
+
+    private void enterPipNow() {
+        if (!pipEnabled || isInPictureInPictureMode()) return;
+        try {
+            enterPictureInPictureMode(pipParamsNow());
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            // As above: the picture just doesn't open.
+        }
+    }
+
+    /** The picture's buttons: back, play or pause, forward, by the player's skip step. */
+    private List<RemoteAction> pipActions() {
+        List<RemoteAction> actions = new ArrayList<>();
+        actions.add(pipAction(1, android.R.drawable.ic_media_rew, pipNames[0]));
+        if (pipPlaying) {
+            actions.add(pipAction(0, android.R.drawable.ic_media_pause, pipNames[2]));
+        } else {
+            actions.add(pipAction(0, android.R.drawable.ic_media_play, pipNames[1]));
+        }
+        actions.add(pipAction(2, android.R.drawable.ic_media_ff, pipNames[3]));
+        return actions;
+    }
+
+    private RemoteAction pipAction(int action, int icon, String title) {
+        Intent intent = new Intent(PIP_ACTION).setPackage(getPackageName()).putExtra(PIP_EXTRA, action);
+        PendingIntent pending = PendingIntent.getBroadcast(this, action, intent,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        return new RemoteAction(Icon.createWithResource(this, icon), title, title, pending);
+    }
+
+    /** Leaving the app while a video plays, before Android 12 (which enters by itself). */
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (Build.VERSION.SDK_INT < 31 && pipEnabled && pipPlaying) {
+            enterPipNow();
+        }
+    }
+
+    /**
+     * A picture pauses the activity, and winit stops drawing and hears no resize while it's
+     * paused, so the app would stay laid out for the full screen with the system showing its
+     * corner, and the picture's buttons would wait for the app to come back. The app is still on
+     * screen in a picture: it's told it's running again.
+     */
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (isInPictureInPictureMode()) {
+            resumeNative();
+        }
+    }
+
+    /**
+     * Tells the Rust app the activity runs, as GameActivity's own onResume does. Through the
+     * handle's field: GameActivity 4.4.0's `getGameActivityNativeHandle` answers 0 while the
+     * native side is alive (its check is the wrong way round).
+     */
+    private void resumeNative() {
+        try {
+            java.lang.reflect.Field handle = GameActivity.class.getDeclaredField("nativeHandle");
+            handle.setAccessible(true);
+            long value = handle.getLong(null);
+            if (value != 0) onResumeNative(value);
+        } catch (ReflectiveOperationException e) {
+            // A GameActivity without the field: the picture stays as the app last drew it.
+        }
+    }
+
+    /**
+     * Into a picture or out of it. Closing the picture stops the activity before it comes out,
+     * where opening the app again resumes it first, which is how the two are told apart.
+     */
+    @Override
+    public void onPictureInPictureModeChanged(boolean inPip, Configuration newConfig) {
+        super.onPictureInPictureModeChanged(inPip, newConfig);
+        // Most devices pause before they report the picture, when onPause can't tell yet: the
+        // app is told it's running again here. Telling an app that runs is harmless.
+        if (inPip) {
+            resumeNative();
+        }
+        boolean dismissed = !inPip && !closingPip
+                && !getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED);
+        if (!inPip) closingPip = false;
+        nativePip(inPip, dismissed);
     }
 
     /** Whether the network in use is unmetered now; no network counts as metered. */
@@ -199,6 +391,8 @@ public class MainActivity extends GameActivity {
     protected void onDestroy() {
         if (networks != null) connectivity.unregisterNetworkCallback(networks);
         networks = null;
+        if (pipButtons != null) unregisterReceiver(pipButtons);
+        pipButtons = null;
         System.exit(0);
     }
 

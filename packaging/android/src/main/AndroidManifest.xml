@@ -42,11 +42,13 @@
              language only when it applies its appearance (at launch and when Settings changes
              it), so a change of either shows the next launch, and the layout direction follows
              the app's language. The last four (touchscreen, colour mode, mobile codes, grammatical
-             gender) change rarely and need nothing either. -->
+             gender) change rarely and need nothing either. Picture-in-picture resizes the
+             window the same way, so it needs nothing more here. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:supportsPictureInPicture="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode|fontScale|locale|layoutDirection|touchscreen|colorMode|mcc|mnc|grammaticalGender|fontWeightAdjustment"
             android:windowSoftInputMode="adjustResize">
             <meta-data android:name="android.app.lib_name" android:value="tabbyfin" />

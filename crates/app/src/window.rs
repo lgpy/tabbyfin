@@ -6,7 +6,8 @@
 //! winit converts a position given in points with the scale factor of the monitor the window is
 //! created on, which needn't be the one it was saved on; the content size stays in OS points,
 //! which the UI zoom doesn't touch. A maximized window keeps its last windowed size and changes
-//! only the flag, and fullscreen playback leaves the placement alone, since it's transient.
+//! only the flag, and fullscreen playback and picture-in-picture leave the placement alone, since
+//! they're transient.
 //!
 //! Whether a saved spot is still on a display is settled before the window opens on Windows,
 //! where the app places its own window and the OS can be asked ([`placed_bounds`]). A spot on no
@@ -107,7 +108,9 @@ struct Placed {
 struct WindowState {
     /// Where the window is, at the scale factor of the monitor it's on.
     placed: Placed,
-    fullscreen: bool,
+    /// The window is fullscreen or the picture-in-picture (`pip`), or just stopped being the
+    /// picture: neither is a placement to keep.
+    transient: bool,
 }
 
 /// The saved placement the window opens with.
@@ -225,12 +228,12 @@ fn sane(saved: &WindowGeometry) -> bool {
         && saved.height >= MIN_SIDE
 }
 
-/// Folds one window state into the remembered placement. Fullscreen keeps the previous
-/// placement, because playback fullscreen is transient. A maximized window keeps its last
+/// Folds one window state into the remembered placement. Fullscreen and picture-in-picture
+/// keep the previous placement, because both are transient. A maximized window keeps its last
 /// windowed bounds and changes only the flag: Windows and Wayland report the restore bounds
 /// while maximized, but X11 reports the maximized rect.
 fn remember(previous: Placed, state: WindowState) -> Placed {
-    if state.fullscreen {
+    if state.transient {
         return previous;
     }
     if state.placed.maximized {
@@ -309,6 +312,7 @@ impl Placement {
         }
         let previous = self.remembered.unwrap_or(state.placed);
         let placement = remember(previous, state);
+        ctx.data_mut(|data| data.insert_temp(windowed_id(), placement));
         if self.remembered != Some(placement) {
             self.remembered = Some(placement);
             self.unsaved = true;
@@ -330,6 +334,7 @@ impl Placement {
         }
         self.zoom = ctx.zoom_factor();
         let zoom = self.measured_zoom;
+        let pip = crate::pip::settling(ctx);
         let state = ctx.input(|input| {
             let viewport = input.viewport();
             let outer = viewport.outer_rect?;
@@ -342,7 +347,7 @@ impl Placement {
                     scale,
                     maximized: viewport.maximized.unwrap_or(false),
                 },
-                fullscreen: viewport.fullscreen.unwrap_or(false),
+                transient: pip || viewport.fullscreen.unwrap_or(false),
             })
         })?;
         let position = state.placed.position;
@@ -378,6 +383,23 @@ impl Placement {
             });
         }
     }
+}
+
+fn windowed_id() -> egui::Id {
+    egui::Id::unique("window_windowed")
+}
+
+/// The window's windowed bounds, in egui points: the frame's top-left and the content's size,
+/// as the placement last remembered them. Maximized or fullscreen, they're the bounds it had
+/// before; picture-in-picture (`pip`) puts them back. `None` until the platform has reported
+/// where the window is (never, on Wayland).
+pub fn windowed(ctx: &egui::Context) -> Option<Rect> {
+    let placed: Placed = ctx.data(|data| data.get_temp(windowed_id()))?;
+    let zoom = ctx.zoom_factor();
+    Some(Rect::from_min_size(
+        placed.position / (zoom * placed.scale),
+        placed.size / zoom,
+    ))
 }
 
 /// Puts right what the platform didn't do with the launch placement, once the window is up,
@@ -449,7 +471,7 @@ mod tests {
     fn windowed(x: f32, y: f32, width: f32, height: f32) -> WindowState {
         WindowState {
             placed: placement(x, y, width, height, false),
-            fullscreen: false,
+            transient: false,
         }
     }
 
@@ -467,7 +489,7 @@ mod tests {
         let previous = placement(10., 20., 800., 600., false);
         let state = WindowState {
             placed: placement(0., 0., 1920., 1080., true),
-            fullscreen: false,
+            transient: false,
         };
         let remembered = remember(previous, state);
         assert!(remembered.maximized);
@@ -483,10 +505,10 @@ mod tests {
     }
 
     #[test]
-    fn fullscreen_leaves_the_placement_alone() {
+    fn a_transient_window_leaves_the_placement_alone() {
         let previous = placement(10., 20., 800., 600., false);
         let state = WindowState {
-            fullscreen: true,
+            transient: true,
             ..windowed(0., 0., 1920., 1080.)
         };
         assert_eq!(remember(previous, state), previous);

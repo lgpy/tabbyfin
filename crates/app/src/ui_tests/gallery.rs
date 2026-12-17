@@ -1,5 +1,7 @@
-// The component gallery: every shared widget in `crates/app/src/widgets/`, in each of its states,
-// in both themes, on the window's backdrop the way a page draws it. One section per family of
+// The headless snapshot mockup gallery for the `ui-mockup` skill (the interactive standalone
+// gallery is `mise run gallery`, `crates/gallery`): every shared widget in
+// `crates/app/src/widgets/`, in each of its states, in both themes, on the window's backdrop.
+// One section per family of
 // widgets, one mockup per part of a family, and a caption naming the call each widget comes from.
 //
 // It's the catalogue `docs/DESIGN.md` points to: a new widget, or a new state of one, is added

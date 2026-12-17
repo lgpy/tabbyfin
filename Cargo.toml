@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/jellyfin", "crates/player", "crates/cast", "crates/app"]
+members = ["crates/jellyfin", "crates/player", "crates/cast", "crates/app", "crates/gallery"]
 default-members = ["crates/app"]
 
 [workspace.package]

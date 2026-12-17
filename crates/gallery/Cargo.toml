@@ -1,0 +1,13 @@
+[package]
+name = "gallery"
+description = "Standalone Tabbyfin component gallery executable"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# Only the `gallery` feature compiles the gallery module; the main `tabbyfin` binary never
+# enables it and never links the gallery's code.
+tabbyfin = { path = "../app", features = ["gallery"] }

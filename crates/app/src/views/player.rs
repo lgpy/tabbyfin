@@ -38,6 +38,7 @@
 
 mod controller;
 mod phone;
+mod pip;
 mod queue;
 mod touch;
 
@@ -51,9 +52,9 @@ use egui_material_icons::MaterialIcon;
 use egui_material_icons::icons::{
     ICON_ARROW_BACK, ICON_AUDIOTRACK, ICON_CAST, ICON_CAST_CONNECTED, ICON_CLOSED_CAPTION, ICON_FAST_FORWARD,
     ICON_FAST_REWIND, ICON_FORWARD_5, ICON_FORWARD_10, ICON_FORWARD_30, ICON_FULLSCREEN, ICON_FULLSCREEN_EXIT,
-    ICON_PAUSE, ICON_PLAY_ARROW, ICON_PLAYLIST_PLAY, ICON_REPLAY_5, ICON_REPLAY_10, ICON_REPLAY_30, ICON_RESTART_ALT,
-    ICON_SEARCH, ICON_SETTINGS, ICON_SKIP_NEXT, ICON_SKIP_PREVIOUS, ICON_SYNC, ICON_UNDO, ICON_VIEW_LIST,
-    ICON_VOLUME_OFF, ICON_VOLUME_UP,
+    ICON_PAUSE, ICON_PICTURE_IN_PICTURE_ALT, ICON_PLAY_ARROW, ICON_PLAYLIST_PLAY, ICON_REPLAY_5, ICON_REPLAY_10,
+    ICON_REPLAY_30, ICON_RESTART_ALT, ICON_SEARCH, ICON_SETTINGS, ICON_SKIP_NEXT, ICON_SKIP_PREVIOUS, ICON_SYNC,
+    ICON_UNDO, ICON_VIEW_LIST, ICON_VOLUME_OFF, ICON_VOLUME_UP,
 };
 use jellyfin::ImageRequest;
 use jellyfin::models::{BaseItemKind, ImageType, MediaStreamType};
@@ -250,6 +251,8 @@ pub struct PlayerPage {
     /// The minutes the sleep timer last counted, which a step from "off" or the end of the item
     /// goes back to.
     sleep_minutes: u64,
+    /// Picture-in-picture, which the player leaves when it closes.
+    pip: crate::pip::Pip,
 }
 
 impl PlayerPage {
@@ -290,6 +293,7 @@ impl PlayerPage {
             info_shown: false,
             info_poll: task::Deadline::default(),
             sleep_minutes: SLEEP_MINUTES[0],
+            pip: crate::pip::Pip::default(),
         };
         this.show_controls();
         this
@@ -307,10 +311,22 @@ impl PlayerPage {
             self.show_controls();
         }
         self.subtitle_sync(cx);
+        self.pip_buttons(cx);
         if cx.services.is_casting() {
+            // The TV has the picture now.
+            self.pip.leave();
+            self.pip.offer(None);
             self.show_casting(ui, cx);
             return;
         }
+        let offer = cx.services.playback.now_playing().and_then(|state| {
+            Some(crate::pip::Offer {
+                aspect: crate::pip::aspect(&state.source)?,
+                playing: !state.paused,
+                commands: state.commands(),
+            })
+        });
+        self.pip.offer(offer);
         self.subtitle_search(cx);
         self.sync_video(cx);
         self.queue_keys(cx);
@@ -357,6 +373,11 @@ impl PlayerPage {
         // cutout, while the controls keep to the safe area (`phone::safe_area`). Elsewhere both
         // are the page's rectangle.
         let rect = ui.max_rect();
+        let pip = self.pip.active();
+        if self.pip.just_left() {
+            // The controls were the picture's; back in the full player they show again.
+            self.show_controls();
+        }
         let (window, safe) = if touch {
             let window = ui.ctx().viewport_rect();
             (window, phone::safe_area(window, ui.ctx().content_rect()))
@@ -365,7 +386,7 @@ impl PlayerPage {
         };
         let top = Rect::from_min_size(safe.min, vec2(safe.width(), TOP_BAR_H));
         let bottom = Rect::from_min_max(pos2(rect.left(), rect.bottom() - BOTTOM_BAR_H), rect.right_bottom());
-        let (response, has_frame, import_failed) = self.draw_video(ui, window);
+        let (response, has_frame, import_failed) = self.draw_video(ui, window, pip);
         if import_failed {
             cx.services.fall_back_to_pixels();
         }
@@ -376,6 +397,13 @@ impl PlayerPage {
             let position = state.adjustments.subtitle_position;
             self.subtitles
                 .show(ui, safe, &state.cues, state.cues_changed, scale, position);
+        }
+        if pip {
+            if view.as_ref().is_none_or(|view| view.loading) || !has_frame {
+                loader(ui, window);
+            }
+            self.pip_overlay(ui, view.as_ref(), cx, window, response);
+            return;
         }
         let Some(view) = view else {
             // Between sessions (a reconnect, or the next item still loading): the last frame
@@ -435,13 +463,19 @@ impl PlayerPage {
 
     /// Draws the video (or the last session's last frame) into `window`, reporting whether a
     /// frame shows and whether a GPU frame couldn't be imported.
-    fn draw_video(&mut self, ui: &mut egui::Ui, window: Rect) -> (Option<Response>, bool, bool) {
+    /// In a desktop picture-in-picture (`pip`) the video is dragged to move the window.
+    fn draw_video(&mut self, ui: &mut egui::Ui, window: Rect, pip: bool) -> (Option<Response>, bool, bool) {
         let Some((_, video)) = &mut self.video else {
             return (None, false, false);
         };
         let mut area = ui.new_child(UiBuilder::new().max_rect(window));
         area.set_clip_rect(window);
-        let response = video.show(&mut area, touch::sense(ui.ctx()));
+        let sense = if pip {
+            Sense::CLICK | Sense::DRAG
+        } else {
+            touch::sense(ui.ctx())
+        };
+        let response = video.show(&mut area, sense);
         (Some(response), video.has_frame(), video.import_failed())
     }
 
@@ -810,10 +844,12 @@ impl PlayerPage {
         self.show_controls();
     }
 
-    /// Esc (or Back): leave fullscreen first, then dismiss the up-next card, then stop playback
-    /// (which closes the player).
+    /// Esc (or Back): leave picture-in-picture or fullscreen first, then dismiss the up-next
+    /// card, then stop playback (which closes the player).
     fn exit(&mut self, cx: &mut PageCx) {
-        if fullscreen(cx.ctx) {
+        if self.pip.active() {
+            self.pip.leave();
+        } else if fullscreen(cx.ctx) {
             cx.ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
         } else if cx.services.is_casting() {
             // The cast goes on; the now-casting bar brings the player back.
@@ -858,6 +894,16 @@ impl PlayerPage {
     /// The player's keys (`keys::Scope::Player`), acting on the running session. Returns whether
     /// the key was used.
     pub fn on_key(&mut self, action: Action, cx: &mut PageCx) -> bool {
+        if self.pip.active()
+            && matches!(
+                action,
+                Action::ExitPlayer | Action::ToggleFullscreen | Action::TogglePip
+            )
+        {
+            self.pip.leave();
+            self.show_controls();
+            return true;
+        }
         if let Some(keys) = cx.services.cast.casting().map(Keys::read_cast) {
             return self.casting_key(action, keys, cx);
         }
@@ -928,6 +974,7 @@ impl PlayerPage {
                 }
             }
             Action::ToggleFullscreen => toggle_fullscreen(cx.ctx),
+            Action::TogglePip => self.enter_pip(cx),
             Action::ToggleInfo => self.set_info(!self.info_shown, cx.ctx),
             Action::ExitPlayer => self.exit(cx),
             // Q: the queue panel, for the solo player (a group's queue is in its own panel).
@@ -1152,6 +1199,11 @@ impl PlayerPage {
                     };
                     if control(icon, CONTROL, &tip).show(ui).clicked() {
                         toggle_fullscreen(ui.ctx());
+                    }
+                    let tip = tr!("player-pip");
+                    if view.picture.is_some() && control(ICON_PICTURE_IN_PICTURE_ALT, CONTROL, &tip).show(ui).clicked()
+                    {
+                        self.enter_pip(cx);
                     }
                 }
                 let open = egui::Popup::is_id_open(ui.ctx(), settings_id());
@@ -1900,6 +1952,8 @@ struct View {
     subtitle_default: Option<i32>,
     /// What's casting, while the page draws a cast.
     cast: Option<CastView>,
+    /// The video's aspect, when there's a picture to put in picture-in-picture.
+    picture: Option<f32>,
 }
 
 /// What the page shows of a cast beyond the controls.
@@ -2202,6 +2256,7 @@ impl View {
                         .map(|stream| stream.index)
                 }),
             cast: None,
+            picture: crate::pip::aspect(&state.source),
         }
     }
 
@@ -2344,6 +2399,7 @@ impl View {
                 subtitle: subtitle_label,
                 chapter: markers::current_chapter(&chapters, position).and_then(|chapter| chapter.name.clone()),
             }),
+            picture: None,
         }
     }
 

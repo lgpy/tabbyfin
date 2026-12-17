@@ -4,5 +4,8 @@
 # so none of them may be renamed or removed.
 -keep class io.github.lgpy.tabbyfin.** { *; }
 
+# MainActivity reads GameActivity's native handle by name (resumeNative, for picture-in-picture).
+-keepclassmembers class com.google.androidgamesdk.GameActivity { long nativeHandle; }
+
 # File and line numbers, so stack traces in logcat stay readable.
 -keepattributes SourceFile,LineNumberTable

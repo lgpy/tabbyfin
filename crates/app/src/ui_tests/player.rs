@@ -1249,3 +1249,56 @@ fn in_a_group_next_and_previous_follow_the_groups_queue() {
         "the series' next episode isn't the group's"
     );
 }
+
+/// P shrinks the window to an always-on-top picture of the video, the keys still play and
+/// pause it, and Esc puts the window back.
+#[test]
+fn p_puts_the_video_in_a_picture_and_esc_takes_it_out() {
+    let _config = ConfigDir::new("player-pip");
+    let server = FixtureServer::start();
+    let mut harness = desktop_player(&server);
+    harness.state_mut().commands();
+    assert!(
+        harness.query_by_label("Picture in picture").is_some(),
+        "a video offers a picture"
+    );
+
+    plain(&mut harness, egui::Key::P);
+    assert!(crate::pip::settling(&harness.ctx));
+    assert!(
+        viewport_commands(&harness).contains(&egui::ViewportCommand::WindowLevel(egui::WindowLevel::AlwaysOnTop)),
+        "{:?}",
+        viewport_commands(&harness)
+    );
+    // The full player's controls are gone; the picture's own are there.
+    harness.step();
+    assert!(harness.query_by_label("Picture in picture").is_none());
+
+    plain(&mut harness, egui::Key::Space);
+    let sent = harness.state_mut().commands();
+    assert!(matches!(sent.as_slice(), [UiCommand::TogglePause]), "{sent:?}");
+
+    plain(&mut harness, egui::Key::Escape);
+    let commands = viewport_commands(&harness);
+    assert!(
+        commands.contains(&egui::ViewportCommand::WindowLevel(egui::WindowLevel::Normal))
+            && commands.contains(&egui::ViewportCommand::Decorations(true)),
+        "{commands:?}"
+    );
+    // Esc left the picture rather than the player.
+    let sent = harness.state_mut().commands();
+    assert!(
+        !sent.iter().any(|command| matches!(command, UiCommand::Stop)),
+        "{sent:?}"
+    );
+}
+
+/// The window commands the last frame sent.
+fn viewport_commands(harness: &Harness<'static, PlayerRun>) -> Vec<egui::ViewportCommand> {
+    harness
+        .output()
+        .viewport_output
+        .values()
+        .flat_map(|output| output.commands.iter().cloned())
+        .collect()
+}

@@ -4,7 +4,8 @@
 //! reports them; [`raw_input`] applies them each frame. Also whether the network is metered,
 //! for the downloads, and their notification ([`downloads_notice`]); the Wi-Fi multicast lock
 //! discovery needs ([`multicast_lock`]); and the volume keys while casting, which go to the TV
-//! ([`take_volume_steps`]).
+//! ([`take_volume_steps`]). And picture-in-picture (`crate::pip`): what the player offers the
+//! system, whether the app is in a picture, and what its buttons asked for.
 //!
 //! The state is process-wide because Java calls in through plain functions with no handle to the
 //! app. It's set once, by `android_main`, before eframe starts.
@@ -49,6 +50,18 @@ static EDITOR_INFO: Mutex<(keyboard::Kind, bool)> = Mutex::new((keyboard::Kind::
 /// Whether the status bar's icons were last set for a light theme, so the bars are told only when
 /// the theme changes.
 static LIGHT_BARS: Mutex<Option<bool>> = Mutex::new(None);
+/// Whether the activity is in picture-in-picture, from `onPictureInPictureModeChanged`.
+static IN_PIP: AtomicBool = AtomicBool::new(false);
+/// What the picture's buttons asked for since the last frame: presses of play/pause and skips
+/// (forward positive).
+static PIP_TOGGLES: AtomicI32 = AtomicI32::new(0);
+static PIP_SEEKS: AtomicI32 = AtomicI32::new(0);
+/// What the system was last offered for picture-in-picture (`pip_params`), so Java hears only
+/// of changes: the video's aspect in thousandths and whether it plays, or nothing.
+static PIP_OFFER: Mutex<Option<(i32, bool)>> = Mutex::new(None);
+/// The offered session's commands: closing the picture pauses it from Java's thread, since the
+/// app draws no frame (and so runs no page) once it's out of sight.
+static PIP_COMMANDS: Mutex<Option<tokio::sync::mpsc::UnboundedSender<crate::playback::UiCommand>>> = Mutex::new(None);
 static KEYBOARD: Mutex<Keyboard> = Mutex::new(Keyboard {
     finished: String::new(),
     word: String::new(),
@@ -359,6 +372,84 @@ pub fn take_volume_steps() -> i32 {
     VOLUME_STEPS.swap(0, Ordering::Relaxed)
 }
 
+/// Whether the app is in picture-in-picture.
+pub fn in_pip() -> bool {
+    IN_PIP.load(Ordering::Relaxed)
+}
+
+/// Offers the system a picture of the playing video: its aspect (width over height) and whether
+/// it plays, which lets the app go into one by itself when the user leaves it while it plays;
+/// `None` takes the offer back. Only a change is passed on to Java.
+pub fn pip_params(video: Option<crate::pip::Offer>) {
+    let offer = video
+        .as_ref()
+        .map(|video| ((video.aspect * 1000.).round() as i32, video.playing));
+    *PIP_COMMANDS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = video.map(|video| video.commands);
+    let mut last = PIP_OFFER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if *last == offer {
+        return;
+    }
+    *last = offer;
+    drop(last);
+    let (enabled, width, playing) = match offer {
+        Some((width, playing)) => (1, width, i32::from(playing)),
+        None => (0, 1000, 0),
+    };
+    let names = [
+        crate::i18n::tr!("player-pip-back"),
+        crate::i18n::tr!("player-pip-play"),
+        crate::i18n::tr!("player-pip-pause"),
+        crate::i18n::tr!("player-pip-forward"),
+    ];
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let result = player::android::call_with_context(
+        c"io.github.lgpy.tabbyfin.MainActivity",
+        c"pipParams",
+        c"(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIII)V",
+        &names,
+        &[enabled, width, 1000, playing],
+    );
+    if let Err(err) = result {
+        tracing::warn!("couldn't offer picture-in-picture: {err}");
+    }
+}
+
+/// Puts the app in picture-in-picture now, as offered last.
+pub fn enter_pip() {
+    let result = player::android::call_with_context(
+        c"io.github.lgpy.tabbyfin.MainActivity",
+        c"enterPip",
+        c"(Landroid/app/Activity;)V",
+        &[],
+        &[],
+    );
+    if let Err(err) = result {
+        tracing::warn!("couldn't enter picture-in-picture: {err}");
+    }
+}
+
+/// Closes the picture-in-picture window, if the app is in one: the player closed in it.
+pub fn close_pip() {
+    let result = player::android::call_with_context(
+        c"io.github.lgpy.tabbyfin.MainActivity",
+        c"closePip",
+        c"(Landroid/app/Activity;)V",
+        &[],
+        &[],
+    );
+    if let Err(err) = result {
+        tracing::warn!("couldn't close picture-in-picture: {err}");
+    }
+}
+
+/// What the picture's buttons asked for since the last frame, taken.
+pub fn take_pip_actions() -> crate::pip::Actions {
+    crate::pip::Actions {
+        toggles: PIP_TOGGLES.swap(0, Ordering::Relaxed).max(0) as u32,
+        seeks: PIP_SEEKS.swap(0, Ordering::Relaxed),
+    }
+}
+
 /// The phone's model ("Pixel 7"), which Jellyfin shows as the device's name.
 pub fn device_name() -> Option<String> {
     android_system_properties::AndroidSystemProperties::new()
@@ -472,5 +563,49 @@ extern "system" fn Java_io_github_lgpy_tabbyfin_MainActivity_nativeBack(
     _class: *mut std::ffi::c_void,
 ) {
     BACK.store(true, Ordering::Relaxed);
+    repaint();
+}
+
+/// The activity went into picture-in-picture or out of it; `dismissed` when the user closed the
+/// picture rather than opening the app again.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_lgpy_tabbyfin_MainActivity_nativePip(
+    _env: *mut std::ffi::c_void,
+    _class: *mut std::ffi::c_void,
+    in_pip: u8,
+    dismissed: u8,
+) {
+    tracing::info!(in_pip = in_pip != 0, dismissed = dismissed != 0, "picture-in-picture");
+    IN_PIP.store(in_pip != 0, Ordering::Relaxed);
+    if dismissed != 0 {
+        // Straight to the session: the app is out of sight and draws no frame to do it in. The
+        // player hears it as a local pause, not a SyncPlay group's.
+        let commands = PIP_COMMANDS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(commands) = commands.as_ref() {
+            let _ = commands.send(crate::playback::UiCommand::SetPause(true));
+        }
+    }
+    repaint();
+}
+
+/// One of the picture's buttons: 0 is play/pause, 1 back and 2 forward.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_lgpy_tabbyfin_MainActivity_nativePipAction(
+    _env: *mut std::ffi::c_void,
+    _class: *mut std::ffi::c_void,
+    action: i32,
+) {
+    match action {
+        0 => {
+            PIP_TOGGLES.fetch_add(1, Ordering::Relaxed);
+        }
+        1 => {
+            PIP_SEEKS.fetch_sub(1, Ordering::Relaxed);
+        }
+        2 => {
+            PIP_SEEKS.fetch_add(1, Ordering::Relaxed);
+        }
+        _ => return,
+    }
     repaint();
 }
