@@ -163,6 +163,8 @@ fn enter_remembers_the_search() {
     ui.step();
     type_text(&mut ui, "heat");
     ui.press(Key::Enter);
+    // The page saves off the UI thread, so wait for the queued write before reading it back.
+    Config::flush_stores();
     assert_eq!(Config::load().recent_searches, ["heat"]);
 
     // Another term goes first; the same one again, whatever its case, doesn't repeat.
@@ -171,6 +173,7 @@ fn enter_remembers_the_search() {
     ui.step();
     type_text(&mut ui, "Pat");
     ui.press(Key::Enter);
+    Config::flush_stores();
     assert_eq!(Config::load().recent_searches, ["Pat", "heat"]);
     let mut config = Config::load();
     config.remember_search("HEAT");
