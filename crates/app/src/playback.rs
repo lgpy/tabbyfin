@@ -44,6 +44,8 @@ const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
 /// How long after a volume or mute change its progress report goes out. A wheel spin or held
 /// key changes the volume many times a second; one report covers them all.
 const VOLUME_REPORT_AFTER: Duration = Duration::from_secs(1);
+/// The remembered player volume when there isn't one; Android follows the system volume instead.
+#[cfg(not(target_os = "android"))]
 const DEFAULT_VOLUME: f64 = 100.;
 
 /// Where a volume step of `delta` from `volume` lands, within 0 and `max` (`Config::volume_max`):
