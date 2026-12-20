@@ -4993,6 +4993,7 @@ dependencies = [
  "serde_json",
  "souvlaki",
  "sys-locale",
+ "tabbyfin-core",
  "tokio",
  "tokio-rustls",
  "toml 1.1.8+spec-1.1.0",
@@ -5006,6 +5007,15 @@ dependencies = [
  "winresource",
  "wiremock",
  "zbus",
+]
+
+[[package]]
+name = "tabbyfin-core"
+version = "0.4.0"
+dependencies = [
+ "jellyfin",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]

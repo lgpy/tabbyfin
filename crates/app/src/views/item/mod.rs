@@ -72,17 +72,7 @@ use crate::{motion, theme};
 use children::{band_reveal, with_gap_above};
 use header::version_label;
 
-/// Fisher-Yates with a random seed (uuid's v4 is the randomness the app already has).
-pub fn shuffle<T>(items: &mut [T]) {
-    let mut state = uuid::Uuid::new_v4().as_u128() as u64 | 1;
-    for i in (1..items.len()).rev() {
-        // xorshift64
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
-        items.swap(i, (state % (i as u64 + 1)) as usize);
-    }
-}
+pub use tabbyfin_core::shuffle;
 
 /// A collection's movies (and shows) by release date, as its page lists them. Playback's
 /// previous and next movie follow the same order.

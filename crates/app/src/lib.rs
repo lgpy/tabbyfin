@@ -24,7 +24,7 @@ mod keyboard;
 mod keys;
 mod layout;
 mod live;
-mod local_queue;
+pub(crate) use tabbyfin_core::local_queue;
 mod localtime;
 mod markers;
 mod motion;

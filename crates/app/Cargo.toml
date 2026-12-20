@@ -14,6 +14,7 @@ name = "tabbyfin"
 
 [dependencies]
 jellyfin.workspace = true
+tabbyfin-core.workspace = true
 player.workspace = true
 # Casting to a Chromecast (`cast.rs`, docs/chromecast.md).
 cast.workspace = true

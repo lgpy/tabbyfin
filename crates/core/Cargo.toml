@@ -1,0 +1,15 @@
+[package]
+name = "tabbyfin-core"
+description = "UI-independent Tabbyfin domain logic shared by the desktop and Android apps"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+jellyfin.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

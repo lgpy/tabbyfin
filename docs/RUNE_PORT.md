@@ -1,0 +1,135 @@
+# Rune desktop + shared Rust core + Kotlin Android/TV port
+
+Execution plan for the active full-port goal. This is a living checklist: record evidence and update it as slices land. Do not mark a gate complete from source inspection alone.
+
+## Status
+
+- **Base:** `78ea3fcbe75002f044a1a456305558c0b0d31319` (local `main` when the port started). The port branch was fast-forwarded from the older `512e3a09` research base before implementation.
+- **Current phase:** **0 — feasibility spikes**, with **phase 1 core extraction started** in a small independent slice.
+- **Production implementation:** the UI-independent `local_queue` and shuffle helper now live in `tabbyfin-core`; egui remains the reference shell through re-exports. The Rune UI/video spike remains isolated in its own worktree.
+- **Research:** Tabbyfin originally inspected at `512e3a09`; Rune inspected at `e11cb372b9c51fd4b1597d4051a27e47ce9ac736`. The current-base core interface report is `C:/Users/lgpy/AppData/Local/Temp/tabbyfin-port-planning/core-interface-78ea3fcb.md`; its line references predate the queue extraction and must be re-checked before editing those files.
+
+## Non-negotiables
+
+1. Preserve current behavior per target; no silently dropped feature. A beta may defer named features only with explicit approval, but must not replace the current app.
+2. Keep the current egui desktop and Android apps buildable and releasable until their replacements pass parity and rollback checks.
+3. Preserve user data without a one-time migration: `config.toml`, `accounts.toml`, device ID, credential account keys/service names, download indexes/metadata, and `.part` resume state must remain compatible.
+4. Keep the Jellyfin 10.11 minimum and current 12.x behavior, including authentication/origin checks and the session websocket.
+5. Preserve the loopback `StreamProxy`: player stream requests must not leak the server token to another origin or put it in a player-visible URL.
+6. Preserve newer base behavior, including desktop/Android PiP, AV1 transcode selection, the standalone gallery, current Android volume/PiP fixes, and current UI-test coverage.
+7. Core modules return structured errors and message IDs/arguments, not prelocalized strings or tokens. Bridge models use explicit units and legal-state enums.
+8. Video frames and decoded image bitmaps do not cross the Kotlin FFI. Playback/download/SyncPlay work continues without a UI frame or event subscriber.
+9. No global tool installation, Docker dev tasks, project-named Android AVDs, or emulator use during a large build. Use the existing kiri Jellyfin server and shared `pixel` AVD; real hardware gates remain explicit.
+10. Do not claim unrun checks passed. macOS, real Linux/NVIDIA/Intel GPUs, physical phones, Google TV, casting hardware, and signing/notarization require real environments or an explicit user waiver before the goal can be complete.
+
+## Target architecture
+
+```text
+Rune desktop shell --\
+                      >-- tabbyfin-core --+--> jellyfin / cast
+Kotlin phone/TV -----/                    +--> PlaybackEngine port
+                                          +--> Platform port
+```
+
+- Shells depend on `tabbyfin-core`; core depends on neither Rune nor a player implementation.
+- Desktop injects libmpv. Kotlin injects Media3/mpv through the same semantic playback interface.
+- Platform adapters own credential stores, paths, network callbacks, multicast locks, foreground downloads, and OS integration.
+- Core owns accounts/session/domain state and long-lived Tokio work. Shells own navigation, focus, scroll, dialogs, text editing, and animation.
+- Narrow feature interfaces replace the exported `Services` god-object. Requests carry IDs/cancellation; stale replies are fenced.
+- Video goes libmpv → Rune on desktop and Media3/mpv → `SurfaceView`/`PlayerView` on Android, bypassing core events/FFI.
+- Images share URL/auth/disk-cache policy; Rune and Coil own decoding and memory budgets.
+
+### Disposition
+
+| Area | Disposition |
+|---|---|
+| `crates/jellyfin`, `crates/cast` | Keep, including `StreamProxy`, fixtures, fake-device tests, and server integration coverage. |
+| Pure queue/track/marker/item-menu helpers | Extract mostly unchanged. |
+| Config/accounts/session/download persistence | Extract with paths and credential stores injected; preserve formats. |
+| Playback/downloads/SyncPlay/live/remote/cast controllers | Extract from egui `Services` in vertical slices; replace frame-polled tasks with core events. |
+| Desktop libmpv host/wire/producers | Retain as engine, adapting video negotiation/producers. Do not export raw mpv commands as the shared interface. |
+| Android Media3/JNI/GameActivity/IME/surface glue | Replace with Kotlin adapters after parity; remove only in final cleanup. |
+| Views/widgets/theme/motion/navigation/input | Rewrite per shell using current design tokens/assets and pure logic. |
+| Desktop OS integration | Keep souvlaki/zbus where Rune lacks SMTC/MPRIS/Now Playing; adopt Rune equivalents only after behavior checks. |
+| Localization | Keep Fluent as source initially; core returns message IDs/args and Kotlin resources are generated. `rune-i18n` JSON/ICU migration is separate. |
+
+## Phase gates
+
+### 0. Feasibility spikes — in progress
+
+- [ ] Pin a full Rune rev; reconcile Tabbyfin Rust 1.99.0 with Rune 1.99.1 without unapproved global installs.
+- [ ] Rune headless test and PNG snapshot on all available desktop CI targets.
+- [ ] Cozy light/dark widget and browse-cursor probe: arrows/column, Tab section, Enter, Escape, pointer/keyboard mode.
+- [ ] Custom font/icon and blurhash/image-placeholder feasibility recorded.
+- [ ] libmpv software frames → `NativeSurface::push_bytes` → `El::native_surface`: color, orientation, pause/seek/resize, actual measurements or explicit unrun status.
+- [ ] Windows shared frames: resolve ANGLE RGBA8 versus Rune's CPU-only `Rgbx`/`Bgrx` restriction; WGL BGRA is a candidate. No zero-copy claim without real playback.
+- [ ] Linux producer plan: current Vulkan opaque fd → Rune dmabuf planes, explicit DRM modifiers, and fences. Real GPU verification remains unrun until a Linux GPU environment exists.
+- [ ] Public/API stability audit for handshake and surface APIs, including doc-hidden items.
+- [ ] Tokio/Rune wakeup coexistence using the existing `reqwest-websocket`; no replacement socket stack merely because Rune lacks one.
+- [ ] UniFFI async query/event/foreign-callback/cancellation spike and Android compile. Device installation waits until heavy builds finish and uses only the shared emulator unless separately authorized.
+- [ ] Fluent-to-Kotlin resource generation probe with plural/select coverage.
+
+**Exit:** reviewed go/no-go evidence for UI, video, and bridge. No full UI port before this gate.
+
+### 1. Core extraction behind egui
+
+- [x] First pure slice: move `local_queue` and its Fisher–Yates shuffle helper into `tabbyfin-core`, preserving the old app paths through re-exports. Targeted tests pass; the full app suite has not run.
+- [ ] Extract the remaining pure logic, then config/session and playback/downloads/SyncPlay/live/remote/cast vertical slices.
+- [ ] Before config extraction, move the persisted player-shaped types (`Channels`, `Passthrough`, `AudioSettings`, `AudioDevice`, `MAX_VOLUME`, `Engine`) without changing their serialized representation; add byte-compatibility fixtures.
+- [ ] Introduce semantic `PlaybackEngine` and `Platform` ports plus stable domain/error models. Use the reviewed Shape C direction: core-owned session lifecycle/fencing, narrow semantic engine commands, explicit units and volume ownership; never export raw mpv commands or `Services`.
+- [ ] Migrate egui to consume the core; retain all current tests and add fake-engine/platform contract tests.
+- [ ] Prove playback, downloads, SyncPlay, and reconnect work without UI frames.
+
+**Exit:** current egui behavior/tests green; storage fixtures compatible; core contract tests green.
+
+### 2. Rune browse shell beside egui
+
+- [ ] Restore/sign-in/Quick Connect/multi-account, Home, library, item/person/search, images, basic Settings, keyboard/focus/accessibility, Fluent.
+- [ ] Build the Rune component gallery and headless behavior tests with each screen.
+
+**Exit:** agreed browse/auth flows match egui; large libraries, themes, locales, and sizes pass. No playback claim yet.
+
+### 3. Rune playback and services
+
+- [ ] Selected video adapter, reporting/resume/tracks/subtitles/queue/transcode (including AV1)/reconnect and stream proxy.
+- [ ] Downloads/offline, remote control, SyncPlay, casting, full Settings, update, OS integration, and desktop PiP.
+
+**Exit:** current desktop parity checklist passes or every gap has explicit approval; real GPU/player-host/network/cast checks and Rune headless coverage pass.
+
+### 4. Desktop cutover
+
+- [ ] Rune becomes default; egui remains as rollback for one release.
+- [ ] Keep existing Inno/AppImage/Flatpak/macOS packaging and libmpv/ANGLE pins; freeze Rune rev for release.
+
+**Exit:** identical data works in both versions with no migration; rollback, packages, accessibility, performance, and hardware matrix pass. Remove egui only after the rollback window.
+
+### 5. Kotlin phone/tablet
+
+- [ ] Compose Material3 adaptive UI and ViewModels over UniFFI core.
+- [ ] Media3 default plus optional mpv, Coil, Android Keystore with plaintext-token migration, Kotlin FGS/network/multicast adapters, normal activity/process lifecycle, MediaSession and system PiP.
+- [ ] Keep legacy Android until parity.
+
+**Exit:** emulator-suitable checks pass on shared `pixel`; real-phone video/background/IME/cutout/gesture checks pass, including process death, offline downloads, ASS, HLS, casting, PiP/MediaSession, and the known Media3 stereo-TrueHD issue.
+
+### 6. Android TV and final cleanup
+
+- [ ] Confirm the full TV feature scope before cutover. Recommended first vertical slice: browse, local playback, resume, tracks, and Jellyfin remote control; then SyncPlay/downloads. Hide casting where meaningless.
+- [ ] Design TV mockups first; Compose for TV with leanback launcher/banner, overscan-safe 10-foot layouts, D-pad/remote keys, and MediaSession.
+- [ ] Share feature modules with phone rather than duplicating them.
+- [ ] Remove legacy UI/bridges and update CI/docs/screenshots only after all target gates pass.
+
+**Exit:** every agreed TV screen works by D-pad alone and playback works on real Google TV. A TV emulator is used only if the user approves extending the shared emulator setup.
+
+## Evidence log
+
+| Gate | Evidence | Status |
+|---|---|---|
+| Base update | Port branch fast-forwarded to `78ea3fcb`; spike worktree initially created at `512e3a09` and corrected before edits. | Done |
+| Rune UI | Pending isolated spike report. | Not run |
+| Rune video | Pending isolated spike report. | Not run |
+| UniFFI/Android | Pending bridge spike. | Not run |
+| Core extraction | `cargo test -p tabbyfin-core`: 15 passed, 2 suites. `cargo test -p tabbyfin ui_tests::queue`: 20 passed. `cargo test -p tabbyfin queue`: 57 passed. `cargo fmt --all -- --check` and `git diff --check`: clean. These are targeted checks, not the full app suite. | Targeted slice done |
+| Core architecture | Current-base report reviewed: config persists `player` types; playback/downloads have a call cycle; `NowPlaying` mixes domain state with video/command handles; core candidates contain localized strings. Shape C and fixture/contract-test order recorded above. | Research done; implementation pending |
+| Desktop parity/cutover | Not started. | Not run |
+| Kotlin phone/tablet | Not started. | Not run |
+| Android TV | Not started; full TV scope needs confirmation before cutover. | Not run |

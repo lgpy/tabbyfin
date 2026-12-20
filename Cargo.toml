@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/jellyfin", "crates/player", "crates/cast", "crates/app", "crates/gallery"]
+members = ["crates/jellyfin", "crates/player", "crates/cast", "crates/core", "crates/app", "crates/gallery"]
 default-members = ["crates/app"]
 
 [workspace.package]
@@ -14,6 +14,7 @@ publish = false
 jellyfin = { path = "crates/jellyfin" }
 player = { path = "crates/player" }
 cast = { path = "crates/cast" }
+tabbyfin-core = { path = "crates/core" }
 
 # The UI. egui, eframe and egui-wgpu are released together; bump them together, along with
 # egui_material_icons (built for one egui version).

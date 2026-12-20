@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use jellyfin::models::BaseItemDto;
 use jellyfin::{PlaybackOrder, RepeatMode};
 
-use crate::views::item::shuffle;
+use crate::shuffle;
 
 /// What follows an item that played to its end ([`LocalQueue::after_end`]).
 #[derive(Debug)]
