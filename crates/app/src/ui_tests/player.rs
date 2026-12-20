@@ -1,10 +1,13 @@
-//! The desktop player page driven by its keys: the bindings of `keys::Scope::Player`, taken from
-//! egui and handled by the page as the shell routes them, over a session with no player behind it
-//! whose commands the test reads back.
+//! The desktop player page driven by its keys and its pointer: the bindings of `keys::Scope::Player`,
+//! taken from egui and handled by the page as the shell routes them, and the buttons, menus and bars
+//! a mouse works, over a session with no player behind it whose commands the test reads back. The
+//! video surface itself draws no frame headless (there is no render state), so its own clicks —
+//! pause, double-click fullscreen, the wheel — stay in `docs/TESTING.md`.
 
 use egui::Modifiers;
+use egui::accesskit::Role;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT as _, Queryable};
 
 use crate::keys::{self, Scope};
 use crate::playback::UiCommand;
@@ -1321,4 +1324,310 @@ fn viewport_commands(harness: &Harness<'static, PlayerRun>) -> Vec<egui::Viewpor
         .values()
         .flat_map(|output| output.commands.iter().cloned())
         .collect()
+}
+
+/// An episode of the fixtures, by its place in their list.
+fn episode(index: usize) -> jellyfin::models::BaseItemDto {
+    let episodes: serde_json::Value = crate::ui_tests::fixture_json("episodes");
+    serde_json::from_value(episodes["Items"][index].clone()).expect("an episode")
+}
+
+/// The labels of the nodes with `role`, in the order the access tree has them.
+fn labels(harness: &Harness<'static, PlayerRun>, role: Role) -> Vec<String> {
+    harness
+        .query_all_by_role(role)
+        .filter_map(|node| node.accesskit_node().label())
+        .collect()
+}
+
+/// A click on the node with `role` and `label`, and the frames a menu takes around it: the
+/// click's own, one for its sizing pass, one to draw the result.
+fn click_role(harness: &mut Harness<'static, PlayerRun>, role: Role, label: &str) {
+    harness.get_by_role_and_label(role, label).click();
+    for _ in 0..3 {
+        harness.step();
+    }
+}
+
+/// The chapters button opens the menu of chapters, a row seeks to its start and closes it, and
+/// the button toggles the menu shut again.
+#[test]
+fn the_chapters_button_opens_the_menu_and_a_row_seeks() {
+    let _config = ConfigDir::new("player-pointer-chapters");
+    let server = FixtureServer::start();
+    let mut harness = desktop_player(&server);
+    harness.state_mut().commands();
+
+    click_role(&mut harness, Role::Button, "Chapters");
+    for label in ["Cold open, 0:00", "The wreck, 15:00", "Night boat, 30:00"] {
+        harness.get_by_label(label);
+    }
+
+    click_role(&mut harness, Role::Button, "The wreck, 15:00");
+    let sent = harness.state_mut().commands();
+    assert!(
+        matches!(sent.as_slice(), [UiCommand::SeekTo(at)] if at.as_secs() == 15 * 60),
+        "{sent:?}"
+    );
+    assert!(
+        harness.query_by_label("Cold open, 0:00").is_none(),
+        "picking a chapter closes the menu"
+    );
+
+    click_role(&mut harness, Role::Button, "Chapters");
+    harness.get_by_label("Cold open, 0:00");
+    click_role(&mut harness, Role::Button, "Chapters");
+    assert!(
+        harness.query_by_label("Cold open, 0:00").is_none(),
+        "the button closes the menu again"
+    );
+}
+
+/// The settings gear opens the menu on the tab the page remembers; the tabs switch it, a track
+/// row picks its track, and Esc closes the menu with the key staying in egui, as it does while
+/// a popup is open.
+#[test]
+fn the_settings_button_opens_the_menu_and_its_tabs_and_tracks_work() {
+    let _config = ConfigDir::new("player-pointer-settings");
+    let server = FixtureServer::start();
+    let mut harness = desktop_player(&server);
+    harness.state_mut().commands();
+
+    click_role(&mut harness, Role::Button, "Playback settings");
+    // The General tab: its two selects, the sleep timer's stepper, and the tabs under the rows.
+    for label in ["Speed", "Aspect ratio"] {
+        harness.get_by_role_and_label(Role::ComboBox, label);
+    }
+    harness.get_by_role_and_label(Role::Button, "Increase sleep timer");
+    assert_eq!(labels(&harness, Role::Tab), ["Audio", "Subtitles", "General"]);
+
+    // The Audio tab lists the source's tracks, the default one selected.
+    click_role(&mut harness, Role::Tab, "Audio");
+    assert_eq!(
+        labels(&harness, Role::RadioButton),
+        ["English - AAC - Mono - Default", "Japanese - AAC - Mono"]
+    );
+    let rows: Vec<_> = harness.query_all_by_role(Role::RadioButton).collect();
+    assert_eq!(
+        rows[0].accesskit_node().toggled(),
+        Some(egui::accesskit::Toggled::True),
+        "the default track is the selected one"
+    );
+    drop(rows);
+
+    // A row picks its track, and the menu stays open on the tab.
+    click_role(&mut harness, Role::RadioButton, "Japanese - AAC - Mono");
+    let sent = harness.state_mut().commands();
+    assert!(matches!(sent.as_slice(), [UiCommand::Audio(2)]), "{sent:?}");
+    assert_eq!(labels(&harness, Role::Tab), ["Audio", "Subtitles", "General"]);
+
+    // The Subtitles tab: Off, then the source's subtitle.
+    click_role(&mut harness, Role::Tab, "Subtitles");
+    assert_eq!(labels(&harness, Role::RadioButton), ["Off", "English - SUBRIP"]);
+
+    // Esc closes the menu: with a popup open egui keeps the keys, so the player never sees it
+    // and nothing stops.
+    plain(&mut harness, egui::Key::Escape);
+    harness.step();
+    assert!(labels(&harness, Role::Tab).is_empty(), "Esc closed the menu");
+    assert!(harness.state_mut().commands().is_empty(), "the key stayed in egui");
+}
+
+/// The queue button appears once something is queued and opens the panel; its repeat toggle,
+/// its rows' remove handles and a row's click work with the pointer as they do with the keys.
+#[test]
+fn the_queue_button_opens_the_panel_and_its_controls_click() {
+    use jellyfin::RepeatMode;
+
+    use crate::playback::title;
+
+    let _config = ConfigDir::new("player-pointer-queue");
+    let server = FixtureServer::start();
+    let mut harness = desktop_player(&server);
+    assert!(
+        harness.query_by_label("Queue").is_none(),
+        "no button with nothing queued"
+    );
+
+    let (first, second) = (episode(0), episode(2));
+    harness
+        .state_mut()
+        .services()
+        .enqueue(vec![first.clone(), second.clone()], false);
+    harness.step();
+    harness.step();
+    harness.state_mut().commands();
+
+    click_role(&mut harness, Role::Button, "Queue");
+    assert_eq!(
+        labels(&harness, Role::MenuItem),
+        [
+            format!("{}, playing", title(&episode(1))),
+            title(&first),
+            title(&second)
+        ]
+    );
+
+    // The repeat toggle cycles the mode, as its key does.
+    click_role(&mut harness, Role::Button, "Repeat is off");
+    let sent = harness.state_mut().commands();
+    assert!(
+        matches!(sent.as_slice(), [UiCommand::SetQueueModes(RepeatMode::RepeatAll, _)]),
+        "{sent:?}"
+    );
+    harness.get_by_label("Repeating the queue");
+
+    // A row's handles show while the pointer is over it: hovering the first queued row shows
+    // its remove handle, which takes the entry out, and the panel stays up.
+    harness.get_by_role_and_label(Role::MenuItem, &title(&first)).hover();
+    harness.step();
+    harness.get_by_role_and_label(Role::Button, "Remove (Delete)").click();
+    for _ in 0..3 {
+        harness.step();
+    }
+    assert_eq!(
+        labels(&harness, Role::MenuItem),
+        [format!("{}, playing", title(&episode(1))), title(&second)]
+    );
+
+    // A row plays its entry: the negotiation's first request goes out for it.
+    let id = second.id.clone();
+    click_role(&mut harness, Role::MenuItem, &title(&second));
+    let asked = |server: &FixtureServer| server.requests("POST", &format!("/Items/{id}/PlaybackInfo"));
+    let start = std::time::Instant::now();
+    while asked(&server) == 0 {
+        assert!(
+            start.elapsed() < crate::ui_tests::TIMEOUT,
+            "the queued item was never asked for"
+        );
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+/// The version picker appears when the item has versions, opens the menu with the playing one
+/// selected, and picking another restarts the stream as that version.
+#[test]
+fn the_version_picker_lists_the_versions_and_picks_one() {
+    use crate::playback::Version;
+
+    let _config = ConfigDir::new("player-pointer-versions");
+    let server = FixtureServer::start();
+    let mut harness = desktop_player(&server);
+    {
+        let state = harness.state_mut().now_playing_mut().expect("the session");
+        let current = state.source.id.clone();
+        state.versions = vec![
+            Version {
+                id: current,
+                name: "1080p".into(),
+            },
+            Version {
+                id: "other".into(),
+                name: "4K HEVC".into(),
+            },
+        ];
+    }
+    harness.step();
+    harness.step();
+
+    click_role(&mut harness, Role::ComboBox, "Version");
+    assert_eq!(labels(&harness, Role::MenuItemRadio), ["1080p", "4K HEVC"]);
+    let rows: Vec<_> = harness.query_all_by_role(Role::MenuItemRadio).collect();
+    assert_eq!(rows[0].accesskit_node().toggled(), Some(egui::accesskit::Toggled::True));
+    assert_eq!(
+        rows[1].accesskit_node().toggled(),
+        Some(egui::accesskit::Toggled::False)
+    );
+    drop(rows);
+
+    click_role(&mut harness, Role::MenuItemRadio, "4K HEVC");
+    assert!(
+        labels(&harness, Role::MenuItemRadio).is_empty(),
+        "picking a version closes the menu"
+    );
+    let started = harness
+        .state_mut()
+        .services_mut()
+        .expect("the services")
+        .last_started_for_test();
+    assert_eq!(
+        started.1.and_then(|options| options.media_source_id),
+        Some("other".to_owned()),
+        "the stream restarts as the version picked"
+    );
+}
+
+/// The fullscreen button asks the window to go fullscreen; with the window fullscreen the
+/// button offers to leave, and Esc leaves fullscreen rather than stopping playback.
+#[test]
+fn the_fullscreen_button_asks_the_window_and_esc_leaves_fullscreen_first() {
+    let _config = ConfigDir::new("player-pointer-fullscreen");
+    let server = FixtureServer::start();
+    let mut harness = desktop_player(&server);
+    harness.state_mut().commands();
+
+    // One step runs the click's events, the last of which presses the button, so the command
+    // is in that frame's output.
+    harness.get_by_role_and_label(Role::Button, "Fullscreen").click();
+    harness.step();
+    assert!(
+        viewport_commands(&harness).contains(&egui::ViewportCommand::Fullscreen(true)),
+        "{:?}",
+        viewport_commands(&harness)
+    );
+
+    // The window reports it is fullscreen (the headless harness doesn't apply the command):
+    // the button offers to leave.
+    harness
+        .input_mut()
+        .viewports
+        .get_mut(&egui::ViewportId::ROOT)
+        .expect("the root viewport")
+        .fullscreen = Some(true);
+    harness.step();
+    harness.get_by_label("Exit fullscreen");
+    harness.state_mut().commands();
+
+    plain(&mut harness, egui::Key::Escape);
+    assert!(
+        viewport_commands(&harness).contains(&egui::ViewportCommand::Fullscreen(false)),
+        "{:?}",
+        viewport_commands(&harness)
+    );
+    let sent = harness.state_mut().commands();
+    assert!(
+        !sent.iter().any(|command| matches!(command, UiCommand::Stop)),
+        "Esc left fullscreen, not the player: {sent:?}"
+    );
+}
+
+/// The seek and volume bars take clicks: the seek goes to where the bar was clicked, and the
+/// volume to the level of the click.
+#[test]
+fn the_seek_and_volume_bars_take_clicks() {
+    let _config = ConfigDir::new("player-pointer-bars");
+    let server = FixtureServer::start();
+    let mut harness = desktop_player(&server);
+    harness.state_mut().commands();
+
+    // Half way along the seek bar is half the duration: 24 minutes of the episode's 48.
+    harness.get_by_role_and_label(Role::Slider, "Seek").click();
+    harness.step();
+    let sent = harness.state_mut().commands();
+    assert!(
+        matches!(sent.as_slice(), [UiCommand::SeekTo(at)] if at.as_secs() == 24 * 60),
+        "{sent:?}"
+    );
+
+    // The volume bar at its middle is half the maximum, sent on the press and again on the
+    // release.
+    harness.state_mut().commands();
+    harness.get_by_role_and_label(Role::Slider, "Volume").click();
+    harness.step();
+    let sent = harness.state_mut().commands();
+    assert!(
+        matches!(sent.as_slice(), [UiCommand::SetVolume(a), UiCommand::SetVolume(b)] if *a == 50. && *b == 50.),
+        "{sent:?}"
+    );
 }
