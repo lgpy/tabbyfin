@@ -63,6 +63,7 @@ use crate::keys::{self, Action, Press, Scope};
 use crate::layout;
 use crate::motion;
 use crate::nav::{NavRequest, Route};
+#[cfg(debug_assertions)]
 use crate::playback;
 use crate::services::AppEvent;
 use crate::session::Session;
@@ -459,10 +460,10 @@ fn next_serial() -> u64 {
 
 impl Shell {
     pub fn new(cx: &mut PageCx) -> Self {
-        // `mut` is for the debug build's `debug_start` below.
-        #[cfg_attr(not(debug_assertions), allow(unused_mut))]
         let online = cx.services.online;
         let root = if online { Route::Home } else { Route::Downloads };
+        // `mut` is for the debug build's `debug_start` below.
+        #[cfg_attr(not(debug_assertions), allow(unused_mut))]
         let mut shell = Self {
             stack: vec![StackEntry {
                 covered: false,
