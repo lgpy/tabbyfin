@@ -479,7 +479,13 @@ mod tests {
             .expect(0)
             .mount(&server)
             .await;
-        let client = Client::new(&server.uri(), crate::session::client_info("track-defaults")).unwrap();
+        let info = jellyfin::ClientInfo {
+            client: "Tabbyfin".into(),
+            device: "test".into(),
+            device_id: "track-defaults".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+        };
+        let client = Client::new(&server.uri(), info).unwrap();
         let item: BaseItemDto = serde_json::from_value(json!({
             "Id": "movie", "Type": "Movie", "Tags": ["Anime"], "OriginalLanguage": "ja"
         }))

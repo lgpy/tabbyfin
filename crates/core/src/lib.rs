@@ -5,5 +5,6 @@
 
 pub mod local_queue;
 mod shuffle;
+pub mod track_languages;
 
 pub use shuffle::shuffle;

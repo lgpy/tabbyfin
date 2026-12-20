@@ -6,7 +6,7 @@ Execution plan for the active full-port goal. This is a living checklist: record
 
 - **Base:** `78ea3fcbe75002f044a1a456305558c0b0d31319` (local `main` when the port started). The port branch was fast-forwarded from the older `512e3a09` research base before implementation.
 - **Current phase:** **0 — feasibility spikes**, with **phase 1 core extraction started** in a small independent slice.
-- **Production implementation:** the UI-independent `local_queue` and shuffle helper now live in `tabbyfin-core`; egui remains the reference shell through re-exports. The Rune UI/video spike remains isolated in its own worktree.
+- **Production implementation:** the UI-independent `local_queue`, shuffle helper, and track-language domain module now live in `tabbyfin-core`; egui remains the reference shell through re-exports. The Rune UI/video spike remains isolated in its own worktree.
 - **Research:** Tabbyfin originally inspected at `512e3a09`; Rune inspected at `e11cb372b9c51fd4b1597d4051a27e47ce9ac736`. The current-base core interface report is `C:/Users/lgpy/AppData/Local/Temp/tabbyfin-port-planning/core-interface-78ea3fcb.md`; its line references predate the queue extraction and must be re-checked before editing those files.
 
 ## Non-negotiables
@@ -74,8 +74,9 @@ Kotlin phone/TV -----/                    +--> PlaybackEngine port
 ### 1. Core extraction behind egui
 
 - [x] First pure slice: move `local_queue` and its Fisher–Yates shuffle helper into `tabbyfin-core`, preserving the old app paths through re-exports. Targeted tests pass; the full app suite has not run.
+- [x] Second pure slice: move `track_languages` and its byte-identical language catalog into core. Its persisted types remain available at the old app path; the only source change is a test constructing its own `ClientInfo` instead of using app session code.
 - [ ] Extract the remaining pure logic, then config/session and playback/downloads/SyncPlay/live/remote/cast vertical slices.
-- [ ] Before config extraction, move the persisted player-shaped types (`Channels`, `Passthrough`, `AudioSettings`, `AudioDevice`, `MAX_VOLUME`, `Engine`) without changing their serialized representation; add byte-compatibility fixtures.
+- [ ] Before config extraction, move the player-shaped audio/engine types out of config's public API (`Channels` is serialized; the other types are returned by config), without changing serialized representations. Keep mpv property-name/value translation in the player adapter and add byte-compatibility fixtures.
 - [ ] Introduce semantic `PlaybackEngine` and `Platform` ports plus stable domain/error models. Use the reviewed Shape C direction: core-owned session lifecycle/fencing, narrow semantic engine commands, explicit units and volume ownership; never export raw mpv commands or `Services`.
 - [ ] Migrate egui to consume the core; retain all current tests and add fake-engine/platform contract tests.
 - [ ] Prove playback, downloads, SyncPlay, and reconnect work without UI frames.
@@ -127,9 +128,10 @@ Kotlin phone/TV -----/                    +--> PlaybackEngine port
 | Base update | Port branch fast-forwarded to `78ea3fcb`; spike worktree initially created at `512e3a09` and corrected before edits. | Done |
 | Rune UI | Pending isolated spike report. | Not run |
 | Rune video | Pending isolated spike report. | Not run |
-| UniFFI/Android | Pending bridge spike. | Not run |
-| Core extraction | `cargo test -p tabbyfin-core`: 15 passed, 2 suites. `cargo test -p tabbyfin ui_tests::queue`: 20 passed. `cargo test -p tabbyfin queue`: 57 passed. `cargo fmt --all -- --check` and `git diff --check`: clean. These are targeted checks, not the full app suite. | Targeted slice done |
-| Core architecture | Current-base report reviewed: config persists `player` types; playback/downloads have a call cycle; `NowPlaying` mixes domain state with video/command handles; core candidates contain localized strings. Shape C and fixture/contract-test order recorded above. | Research done; implementation pending |
+| UniFFI/Android | Prepared report: `C:/Users/lgpy/.vibe/worktrees/tabbyfin-b5accc2c29f2/uniffi-android-bridge-spike/spikes/uniffi/REPORT.md`, with exact `uniffi = "=0.33.0"` pin and host/Android plans. Parent spot-checks confirmed the installed-target gap and the Kotlin `finally { freeFunc(...) }` / Rust future-drop path. No spike build has run. | Prepared; build pending |
+| Core queue extraction | `cargo test -p tabbyfin-core`: 15 passed, 2 suites. `cargo test -p tabbyfin ui_tests::queue`: 20 passed. `cargo test -p tabbyfin queue`: 57 passed. | Targeted slice done |
+| Core track-language extraction | `cargo test -p tabbyfin-core`: 23 passed, 2 suites. App regressions: `config::tests` 19 passed, `ui_tests::settings` 40 passed, `playback::tests` 33 passed. `cargo fmt --all -- --check` and `git diff --check`: clean. Full app suite not run. | Targeted slice done |
+| Core architecture | Current-base report reviewed: config exposes `player` audio types (`Channels` is serialized); playback/downloads have a call cycle; `NowPlaying` mixes domain state with video/command handles; core candidates contain localized strings. Shape C and fixture/contract-test order recorded above. | Research done; implementation pending |
 | Desktop parity/cutover | Not started. | Not run |
 | Kotlin phone/tablet | Not started. | Not run |
 | Android TV | Not started; full TV scope needs confirmation before cutover. | Not run |
