@@ -304,6 +304,8 @@ fn clear_recent_searches_is_a_cursor_stop() {
     ui.press(Key::Tab);
     ui.press(Key::Enter);
     ui.step();
+    // The clear saves off the UI thread, so wait for the queued write before reading it back.
+    Config::flush_stores();
     assert!(Config::load().recent_searches.is_empty());
     assert!(ui.harness().query_by_label("heat").is_none());
 }
