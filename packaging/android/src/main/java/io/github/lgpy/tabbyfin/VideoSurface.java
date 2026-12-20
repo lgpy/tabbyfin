@@ -7,6 +7,7 @@ import android.view.Gravity;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
@@ -29,17 +30,28 @@ final class VideoSurface implements SurfaceHolder.Callback {
     private static VideoSurface shown;
     /** Where it goes, in window pixels: left, top, width, height. Kept across show/hide. */
     private static int[] place = {0, 0, 1, 1};
-    /**
-     * The video's width over its height, to fit the view inside the place at; 0 fills the place.
-     * mpv letterboxes the video itself, while Media3 stretches it over the whole surface.
-     */
-    private static float aspect;
+    /** How the picture is fitted into the place when Media3 draws into this surface. */
+    static final int ASPECT_FIT = 0, ASPECT_FILL = 1, ASPECT_STRETCH = 2, ASPECT_WIDESCREEN = 3, ASPECT_STANDARD = 4;
+    /** The source video's display size in pixels, its pixel ratio and rotation applied; 0 until Media3 reports it. */
+    private static int videoWidth, videoHeight;
+    private static int aspectMode = ASPECT_FIT;
+    /** Whether the activity is in picture-in-picture: the surface lays out in that window's content. */
+    private static boolean pip;
 
     private final SurfaceView view;
+    private final ViewGroup parent;
+    private final View.OnLayoutChangeListener parentLayout = (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+        if (pip) relayout();
+    };
 
     private VideoSurface() {
         view = new SurfaceView(activity);
         view.getHolder().addCallback(this);
+        View content = activity.findViewById(android.R.id.content);
+        parent = content instanceof ViewGroup ? (ViewGroup) content : null;
+        if (parent != null) {
+            parent.addOnLayoutChangeListener(parentLayout);
+        }
         activity.addContentView(view, layout());
     }
 
@@ -52,11 +64,15 @@ final class VideoSurface implements SurfaceHolder.Callback {
     static void show(Activity activity) {
         VideoSurface.activity = activity;
         activity.runOnUiThread(() -> {
+            // A new player starts at Fit, with no video size yet and no fixed buffer left over.
+            videoWidth = 0;
+            videoHeight = 0;
+            aspectMode = ASPECT_FIT;
             if (shown == null) {
                 shown = new VideoSurface();
                 return;
             }
-            aspect = 0;
+            applyBufferSize();
             relayout();
             Surface surface = shown.view.getHolder().getSurface();
             if (surface.isValid()) nativeSurface(surface);
@@ -67,8 +83,15 @@ final class VideoSurface implements SurfaceHolder.Callback {
     static void hide() {
         if (activity == null) return;
         activity.runOnUiThread(() -> {
-            aspect = 0;
+            videoWidth = 0;
+            videoHeight = 0;
+            aspectMode = ASPECT_FIT;
+            pip = false;
             if (shown == null) return;
+            applyBufferSize();
+            if (shown.parent != null) {
+                shown.parent.removeOnLayoutChangeListener(shown.parentLayout);
+            }
             if (shown.view.getParent() instanceof ViewGroup) {
                 ((ViewGroup) shown.view.getParent()).removeView(shown.view);
             }
@@ -153,22 +176,99 @@ final class VideoSurface implements SurfaceHolder.Callback {
         });
     }
 
-    /** The video's width over its height, or 0 to fill the place. Called by Media3Bridge. */
-    static void setAspect(float ratio) {
+    /** The source video's display size in pixels, pixel ratio and rotation applied. Called by Media3Bridge. */
+    static void setVideoSize(int width, int height) {
         if (activity == null) return;
         activity.runOnUiThread(() -> {
-            aspect = ratio;
+            videoWidth = width;
+            videoHeight = height;
+            applyBufferSize();
             relayout();
         });
+    }
+
+    /** The aspect mode Fit, Fill, Stretch, Widescreen or Standard. Called by Media3Bridge. */
+    static void setAspectMode(int mode) {
+        if (activity == null) return;
+        activity.runOnUiThread(() -> {
+            aspectMode = mode;
+            applyBufferSize();
+            relayout();
+        });
+    }
+
+    /** The activity entered or left picture-in-picture. Called by MainActivity. */
+    static void setPip(boolean on) {
+        if (activity == null) {
+            pip = on;
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            pip = on;
+            relayout();
+        });
+    }
+
+    /** The width over height the surface is fitted at, or 0 to fill the whole place. */
+    private static float targetAspect() {
+        switch (aspectMode) {
+            case ASPECT_FIT:
+                return videoHeight > 0 ? videoWidth / (float) videoHeight : 0;
+            case ASPECT_WIDESCREEN:
+                return 16f / 9f;
+            case ASPECT_STANDARD:
+                return 4f / 3f;
+            default:
+                return 0f;
+        }
+    }
+
+    /**
+     * The buffer Media3 scales the picture into. The modes that stretch the picture to the
+     * view's shape (Stretch, and the forced 16:9 and 4:3) keep the buffer at the video's own
+     * size: ScaleToFit then fills the buffer exactly, and the compositor's scaling of the
+     * buffer to the view does the stretching. With the buffer at the view's size instead,
+     * ScaleToFit would fit the picture into the view's shape and letterbox it, which is what
+     * put bars inside the picture-in-picture window. Fit and Fill keep the buffer at the
+     * view's size: Fit's view already has the video's shape, and Fill crops in the buffer.
+     * mpv sets no mode and reports no size, so its buffer stays the view's and it fits the
+     * picture itself, as before.
+     */
+    private static void applyBufferSize() {
+        if (shown == null) return;
+        SurfaceHolder holder = shown.view.getHolder();
+        boolean stretches = aspectMode == ASPECT_STRETCH || aspectMode == ASPECT_WIDESCREEN
+                || aspectMode == ASPECT_STANDARD;
+        if (stretches && videoWidth > 0 && videoHeight > 0) {
+            holder.setFixedSize(videoWidth, videoHeight);
+        } else {
+            holder.setSizeFromLayout();
+        }
     }
 
     private static void relayout() {
         if (shown != null) shown.view.setLayoutParams(layout());
     }
 
-    /** The place, or the largest rectangle of the video's aspect centred in it. */
+    /** The place, or the largest rectangle of the chosen aspect centred in it. */
     private static FrameLayout.LayoutParams layout() {
-        int left = place[0], top = place[1], width = place[2], height = place[3];
+        int left = 0, top = 0, width, height;
+        if (pip && shown != null && shown.parent != null
+                && shown.parent.getWidth() > 0 && shown.parent.getHeight() > 0) {
+            // The picture window sizes itself, not through Rust's place: fill its content, then
+            // fit the chosen aspect inside it.
+            width = shown.parent.getWidth();
+            height = shown.parent.getHeight();
+        } else if (pip) {
+            return new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        } else {
+            left = place[0];
+            top = place[1];
+            width = place[2];
+            height = place[3];
+        }
+        float aspect = targetAspect();
         if (aspect > 0) {
             if (width > height * aspect) {
                 int fitted = Math.max(Math.round(height * aspect), 1);

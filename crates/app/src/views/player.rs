@@ -50,14 +50,14 @@ use egui::{
 };
 use egui_material_icons::MaterialIcon;
 use egui_material_icons::icons::{
-    ICON_ARROW_BACK, ICON_AUDIOTRACK, ICON_CAST, ICON_CAST_CONNECTED, ICON_CLOSED_CAPTION, ICON_FAST_FORWARD,
-    ICON_FAST_REWIND, ICON_FORWARD_5, ICON_FORWARD_10, ICON_FORWARD_30, ICON_FULLSCREEN, ICON_FULLSCREEN_EXIT,
-    ICON_PAUSE, ICON_PICTURE_IN_PICTURE_ALT, ICON_PLAY_ARROW, ICON_PLAYLIST_PLAY, ICON_REPLAY_5, ICON_REPLAY_10,
-    ICON_REPLAY_30, ICON_RESTART_ALT, ICON_SEARCH, ICON_SETTINGS, ICON_SKIP_NEXT, ICON_SKIP_PREVIOUS, ICON_SYNC,
-    ICON_UNDO, ICON_VIEW_LIST, ICON_VOLUME_OFF, ICON_VOLUME_UP,
+    ICON_ARROW_BACK, ICON_ASPECT_RATIO, ICON_AUDIOTRACK, ICON_CAST, ICON_CAST_CONNECTED, ICON_CLOSED_CAPTION,
+    ICON_FAST_FORWARD, ICON_FAST_REWIND, ICON_FORWARD_5, ICON_FORWARD_10, ICON_FORWARD_30, ICON_FULLSCREEN,
+    ICON_FULLSCREEN_EXIT, ICON_PAUSE, ICON_PICTURE_IN_PICTURE_ALT, ICON_PLAY_ARROW, ICON_PLAYLIST_PLAY, ICON_REPLAY_5,
+    ICON_REPLAY_10, ICON_REPLAY_30, ICON_RESTART_ALT, ICON_SEARCH, ICON_SETTINGS, ICON_SKIP_NEXT, ICON_SKIP_PREVIOUS,
+    ICON_SYNC, ICON_UNDO, ICON_VIEW_LIST, ICON_VOLUME_OFF, ICON_VOLUME_UP,
 };
 use jellyfin::ImageRequest;
-use jellyfin::models::{BaseItemKind, ImageType, MediaStreamType};
+use jellyfin::models::{BaseItemDto, BaseItemKind, ImageType, MediaStreamType};
 
 use crate::cast::Casting;
 use crate::i18n::{self, tr};
@@ -82,6 +82,7 @@ use crate::views::subtitle_sync::{self, SubtitleSync};
 use crate::widgets::badge;
 use crate::widgets::button::Focus;
 use crate::widgets::countdown_pill;
+use crate::widgets::image;
 use crate::widgets::label;
 use crate::widgets::mascot;
 use crate::widgets::media_row;
@@ -93,7 +94,7 @@ use crate::widgets::select;
 use crate::widgets::stepper::{self, Step};
 use crate::widgets::subtitles::Subtitles;
 use crate::widgets::tabs;
-use crate::widgets::text::{card_text, episode_label, timestamp};
+use crate::widgets::text::{card_text, episode_label, landscape_image, timestamp};
 use crate::widgets::video::Video;
 
 /// Volume percent per key press, wheel notch or remote volume step.
@@ -146,13 +147,25 @@ const VERSION_H: f32 = 24.;
 /// The chapter marks' height, and the width of the seek-bar preview thumbnail.
 const CHAPTER_MARK_H: f32 = 8.;
 const PREVIEW_W: f32 = 192.;
-/// The prompt's distance from the window's right edge, and from its bottom: above the controls
-/// when they show, near the bottom edge otherwise.
+/// The prompt's distance from the window's right edge, and from its bottom: above the
+/// controls whether or not they show, so toggling them doesn't move it.
 const PROMPT_MARGIN: f32 = 24.;
 const PROMPT_ABOVE_CONTROLS: f32 = 120.;
-const PROMPT_AT_THE_EDGE: f32 = 32.;
-const UP_NEXT_W: f32 = 320.;
-const UP_NEXT_PAD: f32 = 16.;
+const UP_NEXT_W: f32 = 360.;
+const UP_NEXT_PAD: f32 = 12.;
+/// The desktop card's still: its height inside the padding, its corner radius, and the room
+/// between the words or actions and its sides.
+const UP_NEXT_STILL_H: f32 = 168.;
+const UP_NEXT_STILL_RADIUS: u8 = 10;
+const UP_NEXT_INSET: f32 = 14.;
+/// The scrims over the still: down from its top behind the title, and up from its bottom behind
+/// the actions.
+const UP_NEXT_TOP_SCRIM: f32 = 86.;
+const UP_NEXT_BOTTOM_SCRIM: f32 = 96.;
+/// The phone card's still, and its corner radius.
+const PHONE_STILL_W: f32 = 72.;
+const PHONE_STILL_H: f32 = 41.;
+const PHONE_STILL_RADIUS: u8 = 6;
 /// The chapters menu's width, and how tall it scrolls.
 const CHAPTERS_W: f32 = 340.;
 /// The room round the chapters' rows inside their menu, as a `PopupMenu`'s, so a row's radius is
@@ -238,6 +251,8 @@ pub struct PlayerPage {
     touch: touch::Touch,
     /// The phone's sheet that's open: the settings or the chapters (`phone.rs`).
     sheet: Option<phone::Sheet>,
+    /// Whether playback was going when the phone's settings opened; closing resumes it.
+    settings_resume: bool,
     /// The subtitle track the phone's subtitles button last turned off, which it turns back on.
     last_subtitle: Option<i32>,
     /// The queue panel's keyboard highlight.
@@ -286,6 +301,7 @@ impl PlayerPage {
             ),
             touch: touch::Touch::default(),
             sheet: None,
+            settings_resume: false,
             last_subtitle: None,
             queue: queue::QueuePanel::default(),
             subtitle_search: None,
@@ -297,6 +313,12 @@ impl PlayerPage {
         };
         this.show_controls();
         this
+    }
+
+    /// Sets whether the controls are up (for tests).
+    #[cfg(test)]
+    pub(crate) fn set_controls_visible_for_test(&mut self, visible: bool) {
+        self.controls_visible = visible;
     }
 
     /// Draws the player into the whole window and handles its mouse and wheel input.
@@ -311,7 +333,6 @@ impl PlayerPage {
             self.show_controls();
         }
         self.subtitle_sync(cx);
-        self.pip_buttons(cx);
         if cx.services.is_casting() {
             // The TV has the picture now.
             self.pip.leave();
@@ -319,10 +340,12 @@ impl PlayerPage {
             self.show_casting(ui, cx);
             return;
         }
+        let seek_step = cx.services.playback.seek_step();
         let offer = cx.services.playback.now_playing().and_then(|state| {
             Some(crate::pip::Offer {
-                aspect: crate::pip::aspect(&state.source)?,
+                aspect: crate::pip::window_aspect(&state.source, state.aspect)?,
                 playing: !state.paused,
+                seek_step,
                 commands: state.commands(),
             })
         });
@@ -355,7 +378,6 @@ impl PlayerPage {
                 .playback
                 .now_playing()
                 .is_some_and(|state| item_menu::can_search_subtitles(&state.item));
-        let seek_step = cx.services.playback.seek_step();
         let skip = Skip::read(cx.services);
         let mut view = cx
             .services
@@ -417,11 +439,13 @@ impl PlayerPage {
         if view.loading || !has_frame {
             loader(ui, window);
         }
+        let settings_open = self.sheet == Some(phone::Sheet::Settings);
         let mut bars = None;
         // They're drawn while they fade out too (their timer up, `controls_visible` false), and
-        // once they're gone the window takes the click again, as it does today.
+        // once they're gone the window takes the click again, as it does today. The phone's
+        // settings screen replaces the controls and the picture.
         let alpha = self.controls_fade.alpha(ui.ctx(), now, motion::FADE, motion::FADE_OUT);
-        if alpha > 0. {
+        if alpha > 0. && !settings_open {
             motion::faded(ui, alpha, |ui| {
                 if touch {
                     bars = Some(self.phone_controls(ui, &view, cx, window, safe));
@@ -432,13 +456,19 @@ impl PlayerPage {
                 }
             });
         }
-        self.touch_feedback(ui, safe, &view);
-        self.prompt(ui, &view, cx, safe);
-        self.info_panel(ui, cx, safe);
-        if touch {
-            self.phone_sheet(ui, &view, cx);
+        if !settings_open {
+            self.touch_feedback(ui, safe, &view);
+            self.prompt(ui, &view, cx, safe);
+            self.info_panel(ui, cx, safe);
         }
-        if let Some(response) = response {
+        if touch {
+            if settings_open {
+                self.phone_settings(ui, &view, cx);
+            } else {
+                self.phone_sheet(ui, &view, cx);
+            }
+        }
+        if !settings_open && let Some(response) = response {
             self.video_input(&response, ui, &view, cx, bars);
         }
         self.settle(ui, view.paused);
@@ -523,6 +553,7 @@ impl PlayerPage {
         egui::Popup::close_id(ctx, chapters_id());
         egui::Popup::close_id(ctx, versions_id());
         self.sheet = None;
+        self.settings_resume = false;
         self.menu_open = false;
         // The settings belong to the player, not to one item: read them again for a new
         // session.
@@ -844,6 +875,35 @@ impl PlayerPage {
         self.show_controls();
     }
 
+    /// Opens the phone's full-screen settings on `tab`, pausing playback for as long as they
+    /// stay open (see [`Self::close_settings`]).
+    fn open_settings(&mut self, tab: Option<SettingsTab>, cx: &mut PageCx) {
+        self.forget_tap();
+        if let Some(tab) = tab {
+            self.settings_tab = tab;
+        }
+        if self.sheet != Some(phone::Sheet::Settings) {
+            self.sheet = Some(phone::Sheet::Settings);
+            let playing = cx.services.playback.now_playing().is_some_and(|state| !state.paused);
+            self.settings_resume = playing;
+            if playing {
+                cx.services.control(UiCommand::SetPause(true));
+            }
+        }
+        self.show_controls();
+    }
+
+    /// Closes the phone's settings, resuming playback when opening them paused it.
+    fn close_settings(&mut self, cx: &mut PageCx) {
+        if self.sheet == Some(phone::Sheet::Settings) {
+            self.sheet = None;
+            if std::mem::take(&mut self.settings_resume) {
+                cx.services.control(UiCommand::SetPause(false));
+            }
+            self.show_controls();
+        }
+    }
+
     /// Esc (or Back): leave picture-in-picture or fullscreen first, then dismiss the up-next
     /// card, then stop playback (which closes the player).
     fn exit(&mut self, cx: &mut PageCx) {
@@ -906,6 +966,12 @@ impl PlayerPage {
         }
         if let Some(keys) = cx.services.cast.casting().map(Keys::read_cast) {
             return self.casting_key(action, keys, cx);
+        }
+        if self.sheet == Some(phone::Sheet::Settings) {
+            if action == Action::ExitPlayer {
+                self.close_settings(cx);
+            }
+            return true;
         }
         let Some(state) = cx.services.playback.now_playing().map(Keys::read) else {
             // Between sessions or waiting to reconnect: Esc still leaves fullscreen, then stops
@@ -997,7 +1063,7 @@ impl PlayerPage {
                 cx.services.cycle_ab_loop();
                 self.show_controls();
             }
-            Action::CycleAspect if state.mpv => {
+            Action::CycleAspect => {
                 cx.services.set_aspect(state.aspect.next());
                 self.show_controls();
             }
@@ -1186,6 +1252,15 @@ impl PlayerPage {
                 ui.spacing_mut().item_spacing.x = GAP;
                 let casting = view.cast.is_some();
                 if !casting {
+                    let tip = tr!("player-aspect");
+                    if control(ICON_ASPECT_RATIO, CONTROL, &tip)
+                        .on(view.aspect != Aspect::Fit)
+                        .show(ui)
+                        .clicked()
+                    {
+                        cx.services.set_aspect(view.aspect.next());
+                        self.show_controls();
+                    }
                     let fullscreen = fullscreen(ui.ctx());
                     let icon = if fullscreen {
                         ICON_FULLSCREEN_EXIT
@@ -1479,9 +1554,9 @@ impl PlayerPage {
         }
     }
 
-    /// The skip button or the up-next card, bottom right, above the controls when they show.
-    /// Each kind slides in when it appears. On a touch screen it keeps to the controls' `safe`
-    /// area.
+    /// The skip button or the up-next card, bottom right, above the controls whether or not
+    /// they show. Each kind slides in when it appears. On a touch screen it keeps to the
+    /// controls' `safe` area.
     fn prompt(&mut self, ui: &mut egui::Ui, view: &View, cx: &mut PageCx, safe: Rect) {
         let kind = if self.skipped.is_some() {
             PromptKind::Skipped
@@ -1514,12 +1589,12 @@ impl PlayerPage {
         let (right, bottom) = if touch::on(ui.ctx()) {
             // The area's anchor is the content rectangle's corner.
             let content = ui.ctx().content_rect();
-            let above = if self.controls_visible { phone::PROMPT_ABOVE } else { 0. };
-            (content.right() - safe.right(), content.bottom() - safe.bottom() + above)
-        } else if self.controls_visible {
-            (PROMPT_MARGIN, PROMPT_ABOVE_CONTROLS)
+            (
+                content.right() - safe.right(),
+                content.bottom() - safe.bottom() + phone::PROMPT_ABOVE,
+            )
         } else {
-            (PROMPT_MARGIN, PROMPT_AT_THE_EDGE)
+            (PROMPT_MARGIN, PROMPT_ABOVE_CONTROLS)
         };
         egui::Area::new(prompt_id())
             .anchor(Align2::RIGHT_BOTTOM, vec2(-right + slide, -bottom))
@@ -1563,11 +1638,15 @@ impl PlayerPage {
             });
     }
 
-    /// What plays next: its name, Play now (counting down to autoplay with its ring) and Cancel.
-    /// On a phone it's one row, the name beside the buttons, low enough to fit between the
-    /// middle's buttons and the clock.
+    /// What plays next. On a desktop the still spans a 360 × 192 card in a 2:1 crop, the title
+    /// over a scrim at its upper left and Play now and Cancel together at its lower right. On a
+    /// phone it's one row: a small still beside the name and the buttons, low enough to fit
+    /// between the middle's buttons and the clock. Play now counts down to autoplay with its
+    /// ring; the card's still goes through spoiler protection like any card's picture.
     fn up_next_card(&mut self, ui: &mut egui::Ui, view: &View, cx: &mut PageCx) {
-        let Some(label) = &view.next_label else { return };
+        let (Some(label), Some(next)) = (&view.next_label, &view.next) else {
+            return;
+        };
         let phone = touch::on(ui.ctx());
         let pad = if phone { phone::UP_NEXT_PAD } else { UP_NEXT_PAD };
         popup::over_video_frame(pad as i8).show(ui, |ui| {
@@ -1580,18 +1659,20 @@ impl PlayerPage {
                     .color(over_video::FOREGROUND);
                 ui.add(egui::Label::new(name).truncate().selectable(false));
             };
-            let buttons = |ui: &mut egui::Ui, cx: &mut PageCx| {
+            let play_now = |ui: &mut egui::Ui, cx: &mut PageCx| {
                 let play_now = tr!("player-play-now");
                 if countdown_pill::show(ui, &play_now, ICON_PLAY_ARROW, view.autoplay_in, pill_colours()).clicked() {
                     cx.services.play_next();
                 }
-                let quiet = prompt::Quiet {
+            };
+            let dismiss = |ui: &mut egui::Ui, cx: &mut PageCx| {
+                let close = prompt::Close {
                     ink: over_video::FOREGROUND,
                     outline: over_video::QUIET_OUTLINE,
                     hover: over_video::ROUND_HOVER,
                 };
                 let cancel = tr!("player-cancel");
-                if prompt::quiet(ui, &cancel, quiet).clicked()
+                if prompt::close(ui, &cancel, close).clicked()
                     && let Some(state) = cx.services.playback.now_playing_mut()
                 {
                     state.next_cancelled = true;
@@ -1599,19 +1680,68 @@ impl PlayerPage {
             };
             if phone {
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    let (still, _) = ui.allocate_exact_size(vec2(PHONE_STILL_W, PHONE_STILL_H), Sense::hover());
+                    image::show_item(
+                        ui,
+                        &mut cx.services.images,
+                        still,
+                        view.next_image.as_ref(),
+                        next,
+                        PHONE_STILL_RADIUS,
+                    );
                     ui.vertical(|ui| {
                         ui.set_width(phone::UP_NEXT_NAME_W);
                         names(ui);
                     });
-                    ui.add_space(4.);
-                    buttons(ui, cx);
+                    play_now(ui, cx);
+                    dismiss(ui, cx);
                 });
             } else {
                 // The card's width with its padding included.
                 ui.set_width(UP_NEXT_W - 2. * UP_NEXT_PAD);
-                names(ui);
-                ui.add_space(10.);
-                ui.horizontal(|ui| buttons(ui, cx));
+                ui.spacing_mut().item_spacing = vec2(8., 0.);
+                let (still, _) =
+                    ui.allocate_exact_size(vec2(UP_NEXT_W - 2. * UP_NEXT_PAD, UP_NEXT_STILL_H), Sense::hover());
+                image::show_item(
+                    ui,
+                    &mut cx.services.images,
+                    still,
+                    view.next_image.as_ref(),
+                    next,
+                    UP_NEXT_STILL_RADIUS,
+                );
+                gradient(
+                    ui.painter(),
+                    Rect::from_min_max(still.min, pos2(still.right(), still.top() + UP_NEXT_TOP_SCRIM)),
+                    Color32::from_black_alpha(180),
+                    Color32::from_black_alpha(0),
+                );
+                gradient(
+                    ui.painter(),
+                    Rect::from_min_max(pos2(still.left(), still.bottom() - UP_NEXT_BOTTOM_SCRIM), still.max),
+                    Color32::from_black_alpha(0),
+                    Color32::from_black_alpha(205),
+                );
+                let words = Rect::from_min_max(
+                    pos2(still.left() + UP_NEXT_INSET, still.top() + 12.),
+                    pos2(still.right() - UP_NEXT_INSET, still.top() + 52.),
+                );
+                let mut title = ui.new_child(UiBuilder::new().max_rect(words).layout(Layout::top_down(Align::Min)));
+                title.set_width(words.width());
+                title.spacing_mut().item_spacing.y = 2.;
+                names(&mut title);
+                let actions = Rect::from_min_max(
+                    pos2(still.left() + UP_NEXT_INSET, still.bottom() - 12. - prompt::HEIGHT),
+                    pos2(still.right() - UP_NEXT_INSET, still.bottom() - 12.),
+                );
+                let mut row = ui.new_child(
+                    UiBuilder::new()
+                        .max_rect(actions)
+                        .layout(Layout::right_to_left(Align::Center)),
+                );
+                row.spacing_mut().item_spacing = vec2(8., 0.);
+                dismiss(&mut row, cx);
+                play_now(&mut row, cx);
             }
         });
     }
@@ -1718,29 +1848,34 @@ impl PlayerPage {
             && let Some(item) = cx.services.playback.now_playing().map(|state| state.item.clone())
         {
             egui::Popup::close_id(cx.ctx, settings_id());
-            self.sheet = None;
+            self.close_settings(cx);
             self.subtitle_search = Some(SubtitleSearch::new(cx, &item));
         }
         if choice.sync_subtitle
             && subtitle_sync_allowed(cx.services)
-            && let Some(state) = cx.services.playback.now_playing()
+            && let Some((playthrough, item, path)) = cx.services.playback.now_playing().map(|state| {
+                let index = match state.subtitle {
+                    SubtitleChoice::Stream(index) => Some(index),
+                    SubtitleChoice::Auto => state.source.default_subtitle_stream_index,
+                    SubtitleChoice::Off => None,
+                };
+                let path = state
+                    .source
+                    .media_streams
+                    .iter()
+                    .find(|stream| {
+                        Some(stream.index) == index
+                            && stream.kind == MediaStreamType::Subtitle
+                            && stream.is_external_file()
+                    })
+                    .and_then(|stream| stream.path.clone());
+                (state.playthrough, state.item.clone(), path)
+            })
         {
-            let index = match state.subtitle {
-                SubtitleChoice::Stream(index) => Some(index),
-                SubtitleChoice::Auto => state.source.default_subtitle_stream_index,
-                SubtitleChoice::Off => None,
-            };
-            let path = state
-                .source
-                .media_streams
-                .iter()
-                .find(|stream| {
-                    Some(stream.index) == index && stream.kind == MediaStreamType::Subtitle && stream.is_external_file()
-                })
-                .and_then(|stream| stream.path.clone());
+            let sync = SubtitleSync::new(cx, &item, path);
             egui::Popup::close_id(cx.ctx, settings_id());
-            self.sheet = None;
-            self.subtitle_sync = Some((state.playthrough, SubtitleSync::new(cx, &state.item, path)));
+            self.close_settings(cx);
+            self.subtitle_sync = Some((playthrough, sync));
         }
         if let Some(sleep) = choice.sleep {
             self.set_sleep(sleep, cx);
@@ -1859,8 +1994,7 @@ struct Keys {
     resume: Option<Duration>,
     next_chapter: Option<Duration>,
     prev_chapter: Option<Duration>,
-    /// libmpv plays, and how the picture fills the window.
-    mpv: bool,
+    /// How the picture fills the window.
     aspect: Aspect,
 }
 
@@ -1878,7 +2012,6 @@ impl Keys {
             resume: None,
             next_chapter: markers::next_chapter(&chapters, position),
             prev_chapter: markers::prev_chapter(&chapters, position),
-            mpv: false,
             aspect: Aspect::Fit,
         }
     }
@@ -1890,7 +2023,6 @@ impl Keys {
             resume: state.resume_prompt(),
             next_chapter: markers::next_chapter(&state.chapters, state.position),
             prev_chapter: markers::prev_chapter(&state.chapters, state.position),
-            mpv: state.mpv,
             aspect: state.aspect,
         }
     }
@@ -1932,6 +2064,9 @@ struct View {
     skippable: Option<Segment>,
     show_up_next: bool,
     next_label: Option<String>,
+    /// The item that plays next, for the card's still, and its image request.
+    next: Option<BaseItemDto>,
+    next_image: Option<ImageRequest>,
     /// How far the up-next card is through its countdown to autoplay, for *Play now*'s ring;
     /// `None` without autoplay.
     autoplay_in: Option<f32>,
@@ -2008,7 +2143,7 @@ struct SettingsMenu {
     /// The second subtitle shown, and what can be picked for it (empty: no second subtitle here).
     secondary: Option<i32>,
     secondary_choices: Vec<Choice>,
-    /// How the picture fills the window, when libmpv plays (Media3 can't change it).
+    /// How the picture fills the window, on either local player (none while casting).
     aspect: Option<Aspect>,
     /// Deinterlacing on or off, when libmpv plays.
     deinterlace: Option<bool>,
@@ -2188,6 +2323,8 @@ impl View {
             skippable: state.skippable(),
             show_up_next: state.show_up_next(),
             next_label,
+            next: state.next.clone(),
+            next_image: state.next.as_ref().and_then(landscape_image),
             autoplay_in: state
                 .autoplays()
                 .then(|| state.up_next_from().zip(state.duration))
@@ -2225,7 +2362,7 @@ impl View {
                     sleep: SleepChoice::Off,
                     sleep_text: String::new(),
                     secondary: state.secondary_subtitle,
-                    aspect: state.mpv.then_some(state.aspect),
+                    aspect: Some(state.aspect),
                     deinterlace: state.mpv.then_some(state.deinterlace),
                     secondary_choices: if state.mpv {
                         let files = state.is_transcoding().then_some(state.stream.subtitle_files.as_slice());
@@ -2356,6 +2493,8 @@ impl View {
             skippable: None,
             show_up_next: false,
             next_label: None,
+            next: None,
+            next_image: None,
             autoplay_in: None,
             resume: None,
             chapters: menus.chapters.then(|| ChaptersMenu {

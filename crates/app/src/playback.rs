@@ -270,6 +270,17 @@ impl Aspect {
         Self::ALL[(index + 1) % Self::ALL.len()]
     }
 
+    /// The mode Media3's `set_aspect` takes.
+    pub fn media3_mode(self) -> &'static str {
+        match self {
+            Self::Fit => "fit",
+            Self::Fill => "fill",
+            Self::Stretch => "stretch",
+            Self::Widescreen => "16:9",
+            Self::Standard => "4:3",
+        }
+    }
+
     /// The mpv properties that make this mode, all of them, so one mode's leftovers don't stay:
     /// `panscan` crops to fill, `keepaspect` off stretches, `video-aspect-override` retakes the
     /// aspect.
@@ -805,6 +816,11 @@ impl PlaybackManager {
     /// The manager for a signed-in session.
     pub fn new(ctx: &egui::Context, client: Client, account: String) -> Self {
         let config = Config::load();
+        // On Android local playback follows the phone's media stream volume, not a volume of
+        // its own; elsewhere it's the remembered player volume.
+        #[cfg(target_os = "android")]
+        let volume = crate::android::system_volume();
+        #[cfg(not(target_os = "android"))]
         let volume = config.volume.unwrap_or(DEFAULT_VOLUME);
         let adjustments = Adjustments {
             subtitle_scale: config.subtitle_scale.unwrap_or(1.),
@@ -840,6 +856,27 @@ impl PlaybackManager {
 
     /// What the window's renderer can draw (`widgets::video::import`), for the sessions started
     /// from now on.
+    /// The phone's media stream volume changed (Android): local playback follows the system
+    /// stream rather than keeping a second volume, so the player's state and the server's next
+    /// report follow it.
+    #[cfg(target_os = "android")]
+    pub fn system_volume_changed(&mut self, volume: f64) {
+        let volume = volume.clamp(0., 100.);
+        if (self.volume - volume).abs() < 0.01 {
+            return;
+        }
+        self.volume = volume;
+        for session in &mut self.sessions {
+            session.volume = volume;
+        }
+        if let Some(state) = &mut self.now_playing {
+            state.volume = volume;
+            // The session task updates the server report; its player keeps full volume, and
+            // the system stream stays the one that changes.
+            let _ = state.commands.send(UiCommand::SetVolume(volume));
+        }
+    }
+
     /// Stops the sessions from reporting to the server, for offline services.
     pub fn set_offline(&mut self) {
         self.online = false;
@@ -2005,8 +2042,7 @@ impl Services {
         state.send(UiCommand::SetSecondarySubtitle(index));
     }
 
-    /// Sets how the picture fills the window (the player's menu and key). mpv only, and not on
-    /// a TV.
+    /// Sets how the picture fills the window (the player's menu and key). Not on a TV.
     pub fn set_aspect(&mut self, aspect: Aspect) {
         if self.is_casting() {
             return;
@@ -2014,7 +2050,7 @@ impl Services {
         let Some(state) = self.playback.now_playing.as_mut() else {
             return;
         };
-        if !state.mpv || state.aspect == aspect {
+        if state.aspect == aspect {
             return;
         }
         state.aspect = aspect;
@@ -2153,6 +2189,10 @@ impl Services {
     /// Takes in what the sessions sent, and starts a reconnect that's due. From
     /// [`Services::tick`], so it goes on while the window is hidden.
     pub(crate) fn tick_playback(&mut self) {
+        #[cfg(target_os = "android")]
+        if let Some(volume) = crate::android::take_system_volume() {
+            self.playback.system_volume_changed(volume);
+        }
         for (generation, update) in self.playback.drain() {
             self.on_session_update(generation, update);
         }
@@ -2300,12 +2340,19 @@ impl Services {
             SessionUpdate::Player(event) => {
                 if generation == playback.generation {
                     match event {
+                        #[cfg(not(target_os = "android"))]
                         PlayerEvent::Volume(volume) => playback.volume = volume,
                         PlayerEvent::Muted(muted) => playback.muted = muted,
                         _ => {}
                     }
                 }
                 if let Some(state) = playback.state_of(generation) {
+                    // On Android the player's own volume stays at full: the system stream's
+                    // volume is the player's.
+                    #[cfg(target_os = "android")]
+                    if matches!(&event, PlayerEvent::Volume(_)) {
+                        return;
+                    }
                     state.apply(&event);
                 }
             }
@@ -3412,11 +3459,16 @@ async fn run_session(
             .await
             .map_err(|err| err.to_string())?;
     }
-    // The audio output before the volume: `volume-max` sets how far the volume goes.
+    // The audio output before the volume: `volume-max` sets how far the volume goes. On
+    // Android the system's media stream is the volume, so the player stays at full.
     let config = Config::load();
     apply_audio(&player, config.audio_settings()).await;
+    #[cfg(target_os = "android")]
+    let player_volume = 100.;
+    #[cfg(not(target_os = "android"))]
+    let player_volume = volume.clamp(0., config.volume_max());
     player
-        .set_property("volume", volume.clamp(0., config.volume_max()))
+        .set_property("volume", player_volume)
         .await
         .map_err(|err| err.to_string())?;
     player
@@ -3445,13 +3497,11 @@ async fn run_session(
         .set_property("deinterlace", picture.deinterlace)
         .await
         .map_err(|err| err.to_string())?;
-    // A restart of the item keeps how its picture fills the window; a new item has mpv's own.
-    if picture.aspect != Aspect::Fit {
-        for (name, value) in picture.aspect.mpv_properties() {
-            if let Err(err) = player.set_property(name, value).await {
-                tracing::debug!("mpv didn't take {name}: {err}");
-            }
-        }
+    // A restart of the item keeps how its picture fills the window; a new item starts at Fit.
+    if picture.aspect != Aspect::Fit
+        && let Err(err) = apply_aspect(&player, picture.aspect).await
+    {
+        tracing::debug!("couldn't set the aspect {}: {err}", picture.aspect.media3_mode());
     }
     for (name, value) in [
         ("speed", adjustments.speed),
@@ -3523,6 +3573,12 @@ async fn run_session(
             event = events.recv() => {
                 let Some(event) = event else { break };
                 tracing::trace!(?event, "player event");
+                // The player's own volume stays at full on Android; the system stream's volume
+                // is the one the app follows and reports.
+                #[cfg(target_os = "android")]
+                if matches!(&event, PlayerEvent::Volume(_)) {
+                    continue;
+                }
                 let _ = channels.updates.send(SessionUpdate::Player(event.clone()));
                 match &event {
                     // External subtitles go in before the start report.
@@ -3589,6 +3645,11 @@ async fn run_session(
                 }
                 step_quiet.on_command(&command, tokio::time::Instant::now());
                 let send_now = reporting.on_command(&command);
+                #[cfg(target_os = "android")]
+                let android_volume = match &command {
+                    UiCommand::SetVolume(volume) => Some(*volume),
+                    _ => None,
+                };
                 if let UiCommand::AddSubtitle(added) = &command {
                     match player.add_subtitle(added.url.as_str(), &added.title, added.language.as_deref(), true).await {
                         Ok(()) => {
@@ -3601,6 +3662,10 @@ async fn run_session(
                 }
                 if let Err(err) = apply_command(&player, &source, &stream, &mut report, command).await {
                     tracing::warn!("player command failed: {err}");
+                }
+                #[cfg(target_os = "android")]
+                if let Some(volume) = android_volume {
+                    reporting.on_event(&PlayerEvent::Volume(volume), &mut report, tokio::time::Instant::now());
                 }
                 if online && send_now == Outgoing::Progress {
                     send(client.report_playback_progress(&report).await);
@@ -3819,6 +3884,17 @@ fn subtitle_look(color: SubtitleColor, style: SubtitleStyle) -> [(&'static str, 
     ]
 }
 
+/// Sets how the picture fills the window: Media3's own modes, or mpv's properties.
+async fn apply_aspect(player: &Player, aspect: Aspect) -> player::Result<()> {
+    if player.is_media3() {
+        return player.set_aspect(aspect.media3_mode()).await;
+    }
+    for (name, value) in aspect.mpv_properties() {
+        player.set_property(name, value).await?;
+    }
+    Ok(())
+}
+
 /// mpv's volume in percent as the whole number the server's reports expect.
 fn volume_level(volume: f64) -> i32 {
     volume.clamp(0., 100.).round() as i32
@@ -3842,9 +3918,18 @@ async fn apply_command(
                 .await
         }
         UiCommand::SetVolume(volume) => {
-            player
-                .set_property("volume", volume.clamp(0., player::MAX_VOLUME))
-                .await
+            #[cfg(target_os = "android")]
+            {
+                let _ = (player, volume);
+                crate::android::set_system_volume(volume);
+                Ok(())
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                player
+                    .set_property("volume", volume.clamp(0., player::MAX_VOLUME))
+                    .await
+            }
         }
         UiCommand::SetMute(muted) => player.set_property("mute", muted).await,
         UiCommand::SetSubtitleDelay(seconds) => player.set_property("sub-delay", seconds).await,
@@ -3899,12 +3984,7 @@ async fn apply_command(
                 None => Ok(()),
             }
         }
-        UiCommand::SetAspect(aspect) => {
-            for (name, value) in aspect.mpv_properties() {
-                player.set_property(name, value).await?;
-            }
-            Ok(())
-        }
+        UiCommand::SetAspect(aspect) => apply_aspect(player, aspect).await,
         UiCommand::SetDeinterlace(on) => player.set_property("deinterlace", on).await,
         UiCommand::FrameStep(true) => player.command(json!(["frame-step"])).await,
         UiCommand::FrameStep(false) => player.command(json!(["frame-back-step"])).await,

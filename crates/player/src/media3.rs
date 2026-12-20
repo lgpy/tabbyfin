@@ -211,6 +211,11 @@ impl Media3Player {
         }
     }
 
+    /// How the picture fills the window: `fit`, `fill`, `stretch`, `16:9` or `4:3`.
+    pub fn set_aspect(&self, mode: &str) -> Result<()> {
+        self.send(json!({"op": "aspect", "mode": mode}))
+    }
+
     /// An mpv property, as the app sets it.
     pub fn set_property(&self, name: &str, value: &Value) -> Result<()> {
         match name {

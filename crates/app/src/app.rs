@@ -841,8 +841,16 @@ impl eframe::App for App {
         let taken = std::mem::take(&mut self.keys);
         let keys = self.app_keys(&ctx, taken);
         // Screens lay out in the safe area: on Android, clear of the system bars, cutouts and the
-        // soft keyboard; elsewhere the whole window. Backdrops still fill the window.
-        let safe = egui::UiBuilder::new().max_rect(ctx.content_rect());
+        // soft keyboard; elsewhere the whole window. Backdrops still fill the window. The player
+        // is the exception: its picture and scrims cover the whole window, and only its controls
+        // keep to the safe area.
+        let player = matches!(&self.screen, Some(Screen::SignedIn(signed_in)) if signed_in.shell.shows_player());
+        let area = if player {
+            ctx.viewport_rect()
+        } else {
+            ctx.content_rect()
+        };
+        let safe = egui::UiBuilder::new().max_rect(area);
         ui.scope_builder(safe, |ui| {
             match self.screen.as_mut() {
                 Some(Screen::SignedIn(signed_in)) => {

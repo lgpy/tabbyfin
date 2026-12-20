@@ -9,14 +9,19 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.Configuration;
+import android.database.ContentObserver;
 import android.graphics.drawable.Icon;
 import android.graphics.PixelFormat;
+import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
 import android.text.Editable;
 import android.text.Selection;
 import android.util.Rational;
@@ -80,6 +85,9 @@ public class MainActivity extends GameActivity {
     /** One of the picture's buttons: 0 is play/pause, 1 back and 2 forward. */
     private static native void nativePipAction(int action);
 
+    /** The phone's media stream volume changed, in percent 0–100. */
+    private static native void nativeSystemVolume(int percent);
+
     /** The broadcast the picture's buttons send, to this app only. */
     private static final String PIP_ACTION = "io.github.lgpy.tabbyfin.PIP_ACTION";
     private static final String PIP_EXTRA = "action";
@@ -98,6 +106,9 @@ public class MainActivity extends GameActivity {
     private ConnectivityManager.NetworkCallback networks;
     /** Whether a volume key's press went to the TV, so its release goes there too. */
     private boolean castVolume;
+    /** The media stream's volume, which local playback follows instead of its own. */
+    private AudioManager audio;
+    private ContentObserver volumeObserver;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -107,6 +118,20 @@ public class MainActivity extends GameActivity {
         // below the window. Set before the view is attached, which is after onCreate.
         mSurfaceView.getHolder().setFormat(PixelFormat.TRANSLUCENT);
         mSurfaceView.setZOrderMediaOverlay(true);
+        // The player draws its own feedback; nothing on the surface should buzz the phone.
+        mSurfaceView.setHapticFeedbackEnabled(false);
+        // The hardware volume keys adjust the media stream even before a player has focused it,
+        // and the app's own controls move that same stream: no separate player volume.
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        volumeObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
+            @Override
+            public void onChange(boolean selfChange) {
+                reportSystemVolume();
+            }
+        };
+        getContentResolver().registerContentObserver(Settings.System.CONTENT_URI, true, volumeObserver);
+        reportSystemVolume();
         // Back goes back in the app while there's somewhere to go, then puts the app in the
         // background instead of closing it (see onDestroy).
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -141,7 +166,13 @@ public class MainActivity extends GameActivity {
         pipButtons = new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
-                nativePipAction(intent.getIntExtra(PIP_EXTRA, -1));
+                int action = intent.getIntExtra(PIP_EXTRA, -1);
+                // Flip the play/pause icon now, even if the app draws no frame while out of sight.
+                if (action == 0) {
+                    pipPlaying = !pipPlaying;
+                    applyPipParams();
+                }
+                nativePipAction(action);
             }
         };
         ContextCompat.registerReceiver(this, pipButtons, new IntentFilter(PIP_ACTION),
@@ -180,6 +211,29 @@ public class MainActivity extends GameActivity {
             if (!main.isInPictureInPictureMode()) return;
             main.closingPip = true;
             main.moveTaskToBack(true);
+        });
+    }
+
+    /** Reports the media stream's volume to Rust, in percent 0–100. */
+    private void reportSystemVolume() {
+        if (audio == null) return;
+        int max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        if (max <= 0) return;
+        int level = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+        nativeSystemVolume(Math.round(level * 100f / max));
+    }
+
+    /** Sets the media stream's volume from Rust: `percent` is 0–100. */
+    static void setSystemVolume(Activity activity, int percent) {
+        MainActivity main = (MainActivity) activity;
+        main.runOnUiThread(() -> {
+            if (main.audio == null) return;
+            int max = main.audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            if (max <= 0) return;
+            int level = Math.max(0, Math.min(max, Math.round(percent * max / 100f)));
+            if (main.audio.getStreamVolume(AudioManager.STREAM_MUSIC) == level) return;
+            main.audio.setStreamVolume(AudioManager.STREAM_MUSIC, level, 0);
+            main.reportSystemVolume();
         });
     }
 
@@ -284,6 +338,7 @@ public class MainActivity extends GameActivity {
     @Override
     public void onPictureInPictureModeChanged(boolean inPip, Configuration newConfig) {
         super.onPictureInPictureModeChanged(inPip, newConfig);
+        VideoSurface.setPip(inPip);
         // Most devices pause before they report the picture, when onPause can't tell yet: the
         // app is told it's running again here. Telling an app that runs is harmless.
         if (inPip) {
@@ -393,6 +448,8 @@ public class MainActivity extends GameActivity {
         networks = null;
         if (pipButtons != null) unregisterReceiver(pipButtons);
         pipButtons = null;
+        if (volumeObserver != null) getContentResolver().unregisterContentObserver(volumeObserver);
+        volumeObserver = null;
         System.exit(0);
     }
 

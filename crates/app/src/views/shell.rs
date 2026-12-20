@@ -523,6 +523,12 @@ impl Shell {
         self.quick_connect.is_some()
     }
 
+    /// Whether the player is open: it draws over the whole window, under the system bars and
+    /// cutout, rather than inside the shell's safe area.
+    pub(crate) fn shows_player(&self) -> bool {
+        self.player.is_some()
+    }
+
     /// Whether the bar that rides on the scroll has slid out of the window (tests).
     #[cfg(test)]
     pub(crate) fn bar_hidden(&self) -> bool {
@@ -643,17 +649,24 @@ impl Shell {
             self.syncplay_panel_keys(cx);
             self.cast_panel_keys(cx);
             self.account_menu_keys(cx);
+            // A phone's tab root keeps the floating dock and reserves its strip; a pushed page
+            // drops the dock and runs to the bottom. Settings' pages swap the floating row for
+            // a solid bar with their title, and their content starts below it.
+            let solid_bar = compact && self.solid_bar_page();
+            let phone_dock = compact && self.on_tab() && self.online;
+            layout::set_solid_bar(ui.ctx(), solid_bar);
+            layout::set_phone_dock(ui.ctx(), phone_dock);
             // The frame slides out of the way while the page scrolls down: a phone's top row
             // upwards and its dock down, Spotlight's bar upwards, all by last frame's scroll
-            // (the page draws after them). A bar the keyboard is in stays.
+            // (the page draws after them). A bar the keyboard is in stays, as does a solid one.
             let serial = self.stack.last().expect("the page stack is never empty").serial;
             let room = if compact {
-                layout::PHONE_TOP_H + layout::PHONE_DOCK_ROOM
+                layout::PHONE_TOP_H + if phone_dock { layout::PHONE_DOCK_ROOM } else { 0. }
             } else {
                 2. * FLOATING_H
             };
             self.hiding.follow(serial, layout::take_page_scroll(ui.ctx()), room);
-            if self.bar_key.is_some() {
+            if self.bar_key.is_some() || solid_bar {
                 self.hiding.hidden = false;
             }
             let slide = if theme::animations(ui.ctx()) {
@@ -661,30 +674,34 @@ impl Shell {
             } else {
                 0.
             };
-            let shown = ui.ctx().animate_bool_with_time_and_easing(
-                Id::unique(if compact {
-                    "phone_frame_shown"
-                } else {
-                    "floating_bar_shown"
-                }),
-                !self.hiding.hidden,
-                slide,
-                egui::emath::easing::cubic_out,
-            );
+            let shown = if solid_bar {
+                1.
+            } else {
+                ui.ctx().animate_bool_with_time_and_easing(
+                    Id::unique(if compact {
+                        "phone_frame_shown"
+                    } else {
+                        "floating_bar_shown"
+                    }),
+                    !self.hiding.hidden,
+                    slide,
+                    egui::emath::easing::cubic_out,
+                )
+            };
             // While the now-casting bar floats over the page, the page keeps room under its last
-            // row for it, so nothing is left covered at the end of its scroll. A phone's page
-            // runs edge to edge under the dock (and under the top row), keeping its own room at
-            // its end instead, so no strip is left when the dock slides away.
+            // row for it, so nothing is left covered at the end of its scroll. A phone's tab
+            // root runs edge to edge under the dock and keeps its own strip clear of it; a
+            // pushed page has no dock and runs to the bottom.
             let room = if casting::has_bar(cx.services) {
                 casting::room(compact)
             } else {
                 0.
             };
             // A page whose own picture heads it starts at the window's top (Home's hero, an
-            // item's banner, Settings' brand wash); the rest keep clear of the floating bar by
-            // the bar's height, which they add inside their own content (and scroll away with
-            // the page).
-            let top: f32 = 0.;
+            // item's banner); the rest keep clear of the floating bar by the bar's height,
+            // which they add inside their own content (and scroll away with the page). Under a
+            // solid bar the page starts below the bar and clips its scrolling there.
+            let top: f32 = if solid_bar { layout::PHONE_TOP_H + 1. } else { 0. };
             let frame = egui::Frame::NONE.inner_margin(egui::Margin {
                 left: 0,
                 right: 0,
@@ -779,8 +796,8 @@ impl Shell {
             } else {
                 self.floating_bar(ui, shown, cx);
             }
-            // Just above the dock on a phone, where it is now.
-            let floor = if compact {
+            // Just above the dock on a phone, where it is now; the bottom without one.
+            let floor = if phone_dock {
                 ui.ctx().content_rect().bottom() - layout::PHONE_DOCK_ROOM * shown
             } else {
                 ui.ctx().content_rect().bottom()
@@ -854,6 +871,24 @@ impl Shell {
     /// none open.
     fn dock_tab(&self) -> Option<Route> {
         self.tab_under(true)
+    }
+
+    /// Whether the top page is one of the bar's own tabs: a phone shows the dock and the mascot
+    /// only there, and pushed pages get Back and no dock.
+    fn on_tab(&self) -> bool {
+        let Some(entry) = self.stack.last() else {
+            return false;
+        };
+        self.tabs().iter().any(|(_, tab)| same_tab(&entry.route, tab))
+    }
+
+    /// Whether a phone's top page uses the solid top bar with its title rather than the floating
+    /// row: Settings and its section pages, whose rows would otherwise scroll under the back disc.
+    fn solid_bar_page(&self) -> bool {
+        matches!(
+            self.stack.last().map(|entry| &entry.route),
+            Some(Route::Settings | Route::SettingsSection(_))
+        )
     }
 
     /// The open tab, with `people` counting a person's page as one opened from the page below it.
@@ -1853,12 +1888,13 @@ impl Shell {
         }
     }
 
-    /// A phone's frame over the page: its floating top row of a mascot (or Back) and the round
-    /// buttons, and the frosted dock at the bottom. Both slide with `shown`: 1 in place, 0 out of
-    /// the window on the side each leaves by. The dock goes while the soft keyboard is up.
+    /// A phone's frame over the page: its top row of a mascot (or Back) and the round buttons
+    /// (or, on Settings, a solid bar with the page's title), and on a tab root the frosted dock
+    /// at the bottom. Both slide with `shown`: 1 in place, 0 out of the window on the side each
+    /// leaves by. Pushed pages drop the dock; it also goes while the soft keyboard is up.
     fn phone_frame(&mut self, ui: &mut egui::Ui, shown: f32, cx: &mut PageCx) {
         self.phone_top_row(ui, shown, cx);
-        if self.online && !layout::keyboard_open(ui.ctx()) {
+        if self.on_tab() && self.online && !layout::keyboard_open(ui.ctx()) {
             self.phone_dock(ui, shown, cx);
         }
     }
@@ -1866,13 +1902,28 @@ impl Shell {
     /// A phone's top row, floating over the page inside the safe area: the app's icon on a tab,
     /// or a frosted Back disc on a pushed page, at the left, and Search, SyncPlay, the cast
     /// button while there's a TV and the account at the right, frosted round buttons 40 across,
-    /// 8 apart. Over Search, the page has the field; the row only carries its buttons.
+    /// 8 apart. Over Search, the page has the field; the row only carries its buttons. On
+    /// Settings' pages the row is a solid bar with the page's title between Back and the buttons.
     fn phone_top_row(&mut self, ui: &mut egui::Ui, shown: f32, cx: &mut PageCx) {
         let window = ui.ctx().content_rect();
         let rect = Rect::from_min_size(
             egui::pos2(window.left(), window.top() - layout::PHONE_TOP_H * (1. - shown)),
             vec2(window.width(), layout::PHONE_TOP_H),
         );
+        let solid = layout::solid_bar(ui.ctx());
+        let on_tab = self.on_tab();
+        let title = if solid { self.top().title() } else { String::new() };
+        let right_buttons = if self.online {
+            3 + usize::from(cx.services.cast.has_devices())
+        } else {
+            0
+        };
+        let right_w = if self.online {
+            right_buttons as f32 * PHONE_BUTTON + (right_buttons.saturating_sub(1)) as f32 * 8.
+        } else {
+            72.
+        };
+        let title_w = (rect.width() - 2. * PHONE_SIDE - PHONE_BUTTON - 12. - right_w - 8.).max(0.);
         egui::Area::new(Id::unique("phone_top_row"))
             .fixed_pos(rect.min)
             .order(egui::Order::Middle)
@@ -1881,6 +1932,15 @@ impl Shell {
             .show(ui.ctx(), |ui| {
                 ui.set_min_size(rect.size());
                 ui.set_max_size(rect.size());
+                let tokens = theme::tokens_of(ui);
+                if solid {
+                    ui.painter().rect_filled(rect, 0., tokens.backdrop_top);
+                    ui.painter().hline(
+                        rect.x_range(),
+                        rect.bottom(),
+                        egui::Stroke::new(1., tokens.surface_border),
+                    );
+                }
                 let row = Rect::from_min_size(
                     egui::pos2(rect.left() + PHONE_SIDE, rect.top()),
                     vec2(rect.width() - 2. * PHONE_SIDE, layout::PHONE_TOP_H),
@@ -1894,10 +1954,6 @@ impl Shell {
                         // A dock tab's own root shows the mascot; Back is for anything pushed
                         // over one (an item, a folder, Search, a person), as the picked design
                         // has it.
-                        let on_tab = self
-                            .stack
-                            .last()
-                            .is_some_and(|entry| self.tabs().iter().any(|(_, tab)| same_tab(&entry.route, tab)));
                         if self.can_go_back() && !on_tab {
                             let back = tr!("shell-back");
                             let disc = button::frosted_round(
@@ -1920,6 +1976,22 @@ impl Shell {
                                 ui,
                                 self.logo.as_ref(),
                                 Rect::from_center_size(slot.center(), egui::Vec2::splat(FLOATING_LOGO)),
+                            );
+                        }
+                        if solid && !title.is_empty() {
+                            let mut job = egui::text::LayoutJob::single_section(
+                                title.clone(),
+                                egui::TextFormat::simple(text::font(ui, "base"), tokens.ink),
+                            );
+                            job.wrap.max_width = title_w;
+                            job.wrap.max_rows = 1;
+                            job.wrap.break_anywhere = false;
+                            job.wrap.overflow_character = Some('…');
+                            let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+                            ui.painter().galley(
+                                egui::pos2(row.left() + PHONE_BUTTON + 12., row.center().y - galley.size().y / 2.),
+                                galley,
+                                tokens.ink,
                             );
                         }
                         // The results page's field takes the rest of the row, with the buttons

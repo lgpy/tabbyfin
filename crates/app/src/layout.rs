@@ -86,17 +86,56 @@ pub const PHONE_DOCK_LIFT: f32 = 8.;
 /// What a page keeps at its end so its last row clears the dock.
 pub const PHONE_DOCK_ROOM: f32 = PHONE_DOCK_H + PHONE_DOCK_LIFT;
 
+fn phone_dock_id() -> Id {
+    Id::unique("layout_phone_dock")
+}
+
+/// Whether this frame's phone page is a tab root with the floating dock. The shell sets it each
+/// frame before drawing the page; a pushed page has no dock, so its content runs to the bottom.
+pub fn set_phone_dock(ctx: &Context, shown: bool) {
+    ctx.data_mut(|data| data.insert_temp(phone_dock_id(), shown));
+}
+
+pub fn phone_dock(ctx: &Context) -> bool {
+    ctx.data(|data| data.get_temp::<bool>(phone_dock_id()).unwrap_or(true))
+}
+
 /// The room a page keeps at its end so its last row clears a phone's floating dock: the dock's
-/// height and lift on a phone, none on the desktop's layouts (whose bar floats at the top).
+/// height and lift on a tab root, none on a pushed page or the desktop's layouts (whose bar
+/// floats at the top).
 pub fn page_end(ctx: &Context) -> f32 {
-    if compact(ctx) { PHONE_DOCK_ROOM } else { 0. }
+    if compact(ctx) && phone_dock(ctx) {
+        PHONE_DOCK_ROOM
+    } else {
+        0.
+    }
+}
+
+fn solid_bar_id() -> Id {
+    Id::unique("layout_phone_solid_bar")
+}
+
+/// Whether a phone's page has a solid top bar of its own (Settings' list and sections). The shell
+/// sets it each frame before drawing the page; the page then starts below the bar and clips
+/// its content there rather than running under a floating row.
+pub fn set_solid_bar(ctx: &Context, solid: bool) {
+    ctx.data_mut(|data| data.insert_temp(solid_bar_id(), solid));
+}
+
+pub fn solid_bar(ctx: &Context) -> bool {
+    ctx.data(|data| data.get_temp::<bool>(solid_bar_id()).unwrap_or(false))
 }
 
 /// [`SPOTLIGHT_BAR_H`] or [`PHONE_TOP_H`], where the page's own top is free (no picture behind
 /// the bar). A page that scrolls as a whole adds it inside its scroll content, so it goes with
-/// the page's scroll instead of standing empty under a bar that has slid away.
+/// the page's scroll instead of standing empty under a bar that has slid away. A phone page
+/// under a solid top bar starts below it and needs none.
 pub fn bar_room(ctx: &Context) -> f32 {
-    if compact(ctx) { PHONE_TOP_H } else { SPOTLIGHT_BAR_H }
+    if compact(ctx) {
+        if solid_bar(ctx) { 0. } else { PHONE_TOP_H }
+    } else {
+        SPOTLIGHT_BAR_H
+    }
 }
 
 /// How much bigger Spotlight's cards get on a wide window: 1 up to a 1000-point one, then with the

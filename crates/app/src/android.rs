@@ -40,6 +40,10 @@ static CASTING: AtomicBool = AtomicBool::new(false);
 /// The volume steps the hardware keys asked for since the last frame, +1 for each press of up
 /// and -1 for each of down, taken by the frame that moves the TV's volume.
 static VOLUME_STEPS: AtomicI32 = AtomicI32::new(0);
+/// The phone's media stream volume in percent (0–100), as MainActivity's AudioManager reports
+/// it, and whether it changed since the last frame took it.
+static SYSTEM_VOLUME: AtomicI32 = AtomicI32::new(100);
+static SYSTEM_VOLUME_CHANGED: AtomicBool = AtomicBool::new(false);
 /// The keyboard's height as of the last frame, in pixels, and whether it grew since: a focused
 /// field the keyboard now covers scrolls itself into view (`keyboard::reveal`).
 static KEYBOARD_HEIGHT: AtomicI32 = AtomicI32::new(0);
@@ -52,16 +56,16 @@ static EDITOR_INFO: Mutex<(keyboard::Kind, bool)> = Mutex::new((keyboard::Kind::
 static LIGHT_BARS: Mutex<Option<bool>> = Mutex::new(None);
 /// Whether the activity is in picture-in-picture, from `onPictureInPictureModeChanged`.
 static IN_PIP: AtomicBool = AtomicBool::new(false);
-/// What the picture's buttons asked for since the last frame: presses of play/pause and skips
-/// (forward positive).
-static PIP_TOGGLES: AtomicI32 = AtomicI32::new(0);
-static PIP_SEEKS: AtomicI32 = AtomicI32::new(0);
 /// What the system was last offered for picture-in-picture (`pip_params`), so Java hears only
 /// of changes: the video's aspect in thousandths and whether it plays, or nothing.
 static PIP_OFFER: Mutex<Option<(i32, bool)>> = Mutex::new(None);
-/// The offered session's commands: closing the picture pauses it from Java's thread, since the
-/// app draws no frame (and so runs no page) once it's out of sight.
-static PIP_COMMANDS: Mutex<Option<tokio::sync::mpsc::UnboundedSender<crate::playback::UiCommand>>> = Mutex::new(None);
+/// The offered session's controls, for the picture's buttons and for closing it: they run on
+/// Java's thread and need no frame, since the app may draw none while it's out of sight.
+struct PipControls {
+    commands: tokio::sync::mpsc::UnboundedSender<crate::playback::UiCommand>,
+    seek_step: f64,
+}
+static PIP_COMMANDS: Mutex<Option<PipControls>> = Mutex::new(None);
 static KEYBOARD: Mutex<Keyboard> = Mutex::new(Keyboard {
     finished: String::new(),
     word: String::new(),
@@ -372,6 +376,33 @@ pub fn take_volume_steps() -> i32 {
     VOLUME_STEPS.swap(0, Ordering::Relaxed)
 }
 
+/// The phone's media stream volume in percent (0–100), for local playback's starting volume.
+pub fn system_volume() -> f64 {
+    f64::from(SYSTEM_VOLUME.load(Ordering::Relaxed).clamp(0, 100))
+}
+
+/// The media stream volume MainActivity reported changing, if it changed since the last frame.
+pub fn take_system_volume() -> Option<f64> {
+    SYSTEM_VOLUME_CHANGED
+        .swap(false, Ordering::Relaxed)
+        .then(|| f64::from(SYSTEM_VOLUME.load(Ordering::Relaxed).clamp(0, 100)))
+}
+
+/// Sets the phone's media stream volume, in percent (0–100), through AudioManager on the UI
+/// thread. The change comes back through `nativeSystemVolume` with the stream's own step.
+pub fn set_system_volume(percent: f64) {
+    let result = player::android::call_with_context(
+        c"io.github.lgpy.tabbyfin.MainActivity",
+        c"setSystemVolume",
+        c"(Landroid/app/Activity;I)V",
+        &[],
+        &[percent.round().clamp(0., 100.) as i32],
+    );
+    if let Err(err) = result {
+        tracing::warn!("couldn't set the system volume: {err}");
+    }
+}
+
 /// Whether the app is in picture-in-picture.
 pub fn in_pip() -> bool {
     IN_PIP.load(Ordering::Relaxed)
@@ -384,7 +415,10 @@ pub fn pip_params(video: Option<crate::pip::Offer>) {
     let offer = video
         .as_ref()
         .map(|video| ((video.aspect * 1000.).round() as i32, video.playing));
-    *PIP_COMMANDS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = video.map(|video| video.commands);
+    *PIP_COMMANDS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = video.as_ref().map(|video| PipControls {
+        commands: video.commands.clone(),
+        seek_step: video.seek_step,
+    });
     let mut last = PIP_OFFER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if *last == offer {
         return;
@@ -439,14 +473,6 @@ pub fn close_pip() {
     );
     if let Err(err) = result {
         tracing::warn!("couldn't close picture-in-picture: {err}");
-    }
-}
-
-/// What the picture's buttons asked for since the last frame, taken.
-pub fn take_pip_actions() -> crate::pip::Actions {
-    crate::pip::Actions {
-        toggles: PIP_TOGGLES.swap(0, Ordering::Relaxed).max(0) as u32,
-        seeks: PIP_SEEKS.swap(0, Ordering::Relaxed),
     }
 }
 
@@ -524,6 +550,19 @@ extern "system" fn Java_io_github_lgpy_tabbyfin_MainActivity_nativeGoesBack(
     GOES_BACK.load(Ordering::Relaxed).into()
 }
 
+/// The phone's media stream volume changed (a hardware key, the system panel, or the app's own
+/// volume control), in percent 0–100.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_lgpy_tabbyfin_MainActivity_nativeSystemVolume(
+    _env: *mut std::ffi::c_void,
+    _class: *mut std::ffi::c_void,
+    percent: i32,
+) {
+    SYSTEM_VOLUME.store(percent.clamp(0, 100), Ordering::Relaxed);
+    SYSTEM_VOLUME_CHANGED.store(true, Ordering::Relaxed);
+    repaint();
+}
+
 /// A volume key pressed while casting: `direction` is 1 for up and -1 for down, and a held key's
 /// repeats each come as a press. Answers whether the app took it, so Java knows whether to show
 /// its own volume UI.
@@ -580,9 +619,9 @@ extern "system" fn Java_io_github_lgpy_tabbyfin_MainActivity_nativePip(
     if dismissed != 0 {
         // Straight to the session: the app is out of sight and draws no frame to do it in. The
         // player hears it as a local pause, not a SyncPlay group's.
-        let commands = PIP_COMMANDS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(commands) = commands.as_ref() {
-            let _ = commands.send(crate::playback::UiCommand::SetPause(true));
+        let controls = PIP_COMMANDS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(controls) = controls.as_ref() {
+            let _ = controls.commands.send(crate::playback::UiCommand::SetPause(true));
         }
     }
     repaint();
@@ -595,17 +634,17 @@ extern "system" fn Java_io_github_lgpy_tabbyfin_MainActivity_nativePipAction(
     _class: *mut std::ffi::c_void,
     action: i32,
 ) {
-    match action {
-        0 => {
-            PIP_TOGGLES.fetch_add(1, Ordering::Relaxed);
-        }
-        1 => {
-            PIP_SEEKS.fetch_sub(1, Ordering::Relaxed);
-        }
-        2 => {
-            PIP_SEEKS.fetch_add(1, Ordering::Relaxed);
-        }
+    let unlocked = PIP_COMMANDS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(controls) = unlocked.as_ref() else {
+        return;
+    };
+    let command = match action {
+        0 => crate::playback::UiCommand::TogglePause,
+        1 => crate::playback::UiCommand::SeekBy(-controls.seek_step),
+        2 => crate::playback::UiCommand::SeekBy(controls.seek_step),
         _ => return,
-    }
+    };
+    let _ = controls.commands.send(command);
+    drop(unlocked);
     repaint();
 }

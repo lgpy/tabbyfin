@@ -1018,7 +1018,7 @@ fn mockup_cards_items() {
 // `theme::over_video`'s, so both themes draw these the same.
 
 /// The prompts
-/// `countdown_pill::show` counting down and with its mark alone, `prompt::quiet` beside it, and
+/// `countdown_pill::show` counting down and with its mark alone, `prompt::close` beside it, and
 /// `prompt::note` with its action inside the right end.
 #[test]
 fn mockup_player_prompts() {
@@ -1029,18 +1029,18 @@ fn mockup_player_prompts() {
             || (),
             |ui, _| {
                 over_video_page(ui, |ui| {
-                    states(ui, "countdown_pill::show and prompt::quiet", |ui| {
+                    states(ui, "countdown_pill::show and prompt::close", |ui| {
                         shown(ui, "counting down", |ui| {
                             countdown_pill::show(ui, "Skip intro", ICON_SKIP_NEXT, Some(0.35), pill_colours());
                         });
                         shown(ui, "the ring's mark alone", |ui| {
                             countdown_pill::show(ui, "Play now", ICON_PLAY_ARROW, None, pill_colours());
                         });
-                        shown(ui, "prompt::quiet", |ui| {
-                            prompt::quiet(
+                        shown(ui, "prompt::close", |ui| {
+                            prompt::close(
                                 ui,
                                 "Cancel",
-                                prompt::Quiet {
+                                prompt::Close {
                                     ink: over_video::FOREGROUND,
                                     outline: over_video::QUIET_OUTLINE,
                                     hover: over_video::ROUND_HOVER,

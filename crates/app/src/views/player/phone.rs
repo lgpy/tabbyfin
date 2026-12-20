@@ -5,19 +5,20 @@
 //! picture-in-picture, the chapters, a subtitles toggle and the settings. In the middle, play/pause on a soft disc with
 //! the 10-second skips beside it and the previous and next episode further out. Along the
 //! bottom, the clock over the seek bar's left end, and the seek bar across the safe area. The
-//! menus open as a side sheet at the right ([`Sheet`]): the settings menu's tabs and rows, with
-//! the versions under General, or the chapters.
+//! settings open as a full-screen paused view with the tabs down the left ([`PlayerPage::phone_settings`]);
+//! the chapters stay a side sheet at the right ([`Sheet`]).
 //!
 //! The video runs edge to edge, under the display cutout and the gesture bar; the controls keep
 //! to the safe area, inset as far on both sides so they stay centred on the picture
 //! ([`safe_area`]).
 
 use egui::{
-    Align, Align2, CornerRadius, Id, Layout, Rect, RichText, ScrollArea, Sense, Stroke, UiBuilder, Vec2, pos2, vec2,
+    Align, Align2, CornerRadius, Id, Layout, Rect, RichText, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 use egui_material_icons::icons::{
-    ICON_ARROW_BACK, ICON_CLOSE, ICON_CLOSED_CAPTION, ICON_PAUSE, ICON_PICTURE_IN_PICTURE_ALT, ICON_PLAY_ARROW,
-    ICON_SKIP_NEXT, ICON_SKIP_PREVIOUS, ICON_TUNE, ICON_VIEW_LIST,
+    ICON_ARROW_BACK, ICON_ASPECT_RATIO, ICON_CLOSE, ICON_CLOSED_CAPTION, ICON_PAUSE, ICON_PICTURE_IN_PICTURE_ALT,
+    ICON_PLAY_ARROW, ICON_SKIP_NEXT, ICON_SKIP_PREVIOUS, ICON_TUNE, ICON_VIEW_LIST,
 };
 use jellyfin::ImageRequest;
 use jellyfin::models::ImageType;
@@ -31,6 +32,7 @@ use crate::playback::{PlayOptions, SubtitleChoice, UiCommand};
 use crate::theme::{self, over_video};
 use crate::views::PageCx;
 use crate::widgets::popup::{self, Entry};
+use crate::widgets::round_button;
 use crate::widgets::text::timestamp;
 use crate::widgets::{label, media_row};
 
@@ -58,6 +60,19 @@ pub(super) const UP_NEXT_NAME_W: f32 = 160.;
 const SHEET_W: f32 = 360.;
 const SHEET_PAD: f32 = 16.;
 const SHEET_RADIUS: u8 = 16;
+/// The full-screen settings: its margin from the safe area's sides and top/bottom, header
+/// height, left rail's size and the gap to the pane, and the pane's inner padding.
+const SETTINGS_SIDE: f32 = 16.;
+const SETTINGS_TOP: f32 = 12.;
+const SETTINGS_HEADER: f32 = 44.;
+const RAIL_W: f32 = 216.;
+const RAIL_PAD: f32 = 6.;
+const RAIL_TAB_H: f32 = 52.;
+const RAIL_TAB_STEP: f32 = 56.;
+const RAIL_GAP: f32 = 16.;
+const PANE_PAD: f32 = 24.;
+/// One General row's height: four (speed, aspect, sleep timer, playback info) fit the pane.
+const GENERAL_ROW_H: f32 = 60.;
 
 /// A phone's menu, open as a side sheet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,7 +145,11 @@ impl PlayerPage {
                     .show(ui)
                     .clicked()
                 {
-                    self.toggle_sheet(Sheet::Settings);
+                    if settings_open {
+                        self.close_settings(cx);
+                    } else {
+                        self.open_settings(None, cx);
+                    }
                 }
                 if view.subtitles_button {
                     let on = view.subtitle_shown.is_some();
@@ -141,8 +160,7 @@ impl PlayerPage {
                     }
                     // A long press picks which: the settings on their Subtitles tab.
                     if subtitles.long_touched() || subtitles.secondary_clicked() {
-                        self.settings_tab = SettingsTab::Subtitles;
-                        self.sheet = Some(Sheet::Settings);
+                        self.open_settings(Some(SettingsTab::Subtitles), cx);
                     }
                 }
                 if view.chapter_count >= 2 {
@@ -151,6 +169,15 @@ impl PlayerPage {
                     if control(ICON_VIEW_LIST, BUTTON, &chapters).on(open).show(ui).clicked() {
                         self.toggle_sheet(Sheet::Chapters);
                     }
+                }
+                let aspect_tip = tr!("player-aspect");
+                if control(ICON_ASPECT_RATIO, BUTTON, &aspect_tip)
+                    .on(view.aspect != crate::playback::Aspect::Fit)
+                    .show(ui)
+                    .clicked()
+                {
+                    cx.services.set_aspect(view.aspect.next());
+                    self.show_controls();
                 }
                 if view.picture.is_some() && view.cast.is_none() {
                     let tip = tr!("player-pip");
@@ -249,7 +276,7 @@ impl PlayerPage {
     }
 
     /// The clock (played and total, or what's left; a tap switches them) with the speed when
-    /// it isn't 1×, over the seek bar.
+    /// it isn't 1× and the aspect mode when it isn't Fit, over the seek bar.
     fn phone_bottom(&mut self, ui: &mut egui::Ui, view: &View, cx: &mut PageCx, safe: Rect) {
         let seek = Rect::from_min_max(pos2(safe.left(), safe.bottom() - SEEK_ROW), safe.max);
         let clock_row = Rect::from_min_max(
@@ -273,6 +300,9 @@ impl PlayerPage {
                 if (view.speed - 1.).abs() > 1e-6 {
                     label_badge(ui, &speed_text(view.speed));
                 }
+                if view.aspect != crate::playback::Aspect::Fit {
+                    label_badge(ui, &super::aspect_text(view.aspect));
+                }
             },
         );
         self.seek_bar(ui, view, cx, seek);
@@ -280,6 +310,7 @@ impl PlayerPage {
 
     /// Opens `sheet`, or closes it when it's the one open.
     fn toggle_sheet(&mut self, sheet: Sheet) {
+        self.forget_tap();
         self.sheet = if self.sheet == Some(sheet) { None } else { Some(sheet) };
         self.show_controls();
     }
@@ -300,10 +331,194 @@ impl PlayerPage {
         self.show_controls();
     }
 
-    /// The open sheet: the full height at the right, the picture dimmed beside it. A tap beside
-    /// it, its close button or Back closes it.
+    /// The phone's full-screen settings: the whole window in the menu's surface, the tabs down
+    /// the left and the open tab's rows on the right. Back, Escape or the settings button closes
+    /// it; the page pauses on opening and resumes on closing when it was playing.
+    pub(super) fn phone_settings(&mut self, ui: &mut Ui, view: &View, cx: &mut PageCx) {
+        let window = ui.ctx().viewport_rect();
+        let content = ui.ctx().content_rect();
+        ui.painter().rect_filled(window, 0., over_video::MENU);
+        let left = content.left() + SETTINGS_SIDE;
+        let right = content.right() - SETTINGS_SIDE;
+        let top = content.top() + SETTINGS_TOP;
+        let bottom = content.bottom() - SETTINGS_TOP;
+        let mut close = ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        let header_y = top + SETTINGS_HEADER / 2.;
+        let back = control(ICON_ARROW_BACK, BUTTON, &tr!("player-back")).show_at(
+            ui,
+            pos2(left + BUTTON / 2., header_y),
+            Id::unique("player_settings_back"),
+        );
+        if back.clicked() {
+            close = true;
+        }
+        let title_x = left + BUTTON + 8.;
+        let title = ui.painter().layout_no_wrap(
+            tr!("player-settings"),
+            theme::text::font(ui, "xl"),
+            over_video::FOREGROUND,
+        );
+        let aside_text = match &view.title_aside {
+            Some(aside) => format!("{} · {aside}", view.title),
+            None => view.title.clone(),
+        };
+        let aside = ui
+            .painter()
+            .layout_no_wrap(aside_text, theme::text::font(ui, "sm"), over_video::MUTED_FOREGROUND);
+        let title_h = title.size().y;
+        let total = title_h + aside.size().y;
+        let text_top = header_y - total / 2.;
+        ui.painter()
+            .galley(pos2(title_x, text_top), title, over_video::FOREGROUND);
+        ui.painter()
+            .galley(pos2(title_x, text_top + title_h), aside, over_video::MUTED_FOREGROUND);
+
+        let Some(menu) = view.settings.as_ref() else {
+            if close {
+                self.close_settings(cx);
+            }
+            return;
+        };
+        let tabs = menu.tabs();
+        let tab = menu.tab(self.settings_tab);
+        let rail_h = 2. * RAIL_PAD + tabs.len() as f32 * RAIL_TAB_STEP - (RAIL_TAB_STEP - RAIL_TAB_H);
+        let rail = Rect::from_min_size(pos2(left, top + SETTINGS_HEADER + 12.), vec2(RAIL_W, rail_h));
+        ui.painter().rect(
+            rail,
+            CornerRadius::same(18),
+            over_video::TAB_TRACK,
+            Stroke::new(1., over_video::MENU_BORDER),
+            egui::StrokeKind::Inside,
+        );
+        let mut picked_tab = None;
+        for (index, &entry) in tabs.iter().enumerate() {
+            let cell = Rect::from_min_size(
+                pos2(
+                    rail.left() + RAIL_PAD,
+                    rail.top() + RAIL_PAD + index as f32 * RAIL_TAB_STEP,
+                ),
+                vec2(rail.width() - 2. * RAIL_PAD, RAIL_TAB_H),
+            );
+            let selected = entry == tab;
+            let label = entry.label();
+            let response = ui.interact(cell, Id::unique(("player_settings_tab", index)), Sense::CLICK);
+            response.widget_info(|| WidgetInfo::selected(egui::accesskit::Role::Tab, true, selected, &label));
+            if selected {
+                ui.painter()
+                    .rect_filled(cell, CornerRadius::same(14), over_video::MENU_INSET_HOVER);
+            }
+            let colour = if selected {
+                over_video::FOREGROUND
+            } else {
+                over_video::MUTED_FOREGROUND
+            };
+            round_button::glyph(ui, pos2(cell.left() + 28., cell.center().y), entry.icon(), 24., colour);
+            let galley = ui
+                .painter()
+                .layout_no_wrap(label, theme::text::font(ui, "base"), colour);
+            ui.painter().galley(
+                pos2(cell.left() + 52., cell.center().y - galley.size().y / 2.),
+                galley,
+                colour,
+            );
+            if response.clicked() {
+                picked_tab = Some(entry);
+            }
+        }
+
+        let pane = Rect::from_min_max(pos2(rail.right() + RAIL_GAP, rail.top()), pos2(right, bottom));
+        ui.painter().rect(
+            pane,
+            CornerRadius::same(18),
+            over_video::MENU_INSET,
+            Stroke::new(1., over_video::MENU_BORDER),
+            egui::StrokeKind::Inside,
+        );
+        let inner = pane.shrink(PANE_PAD);
+        let mut child = ui.new_child(UiBuilder::new().max_rect(inner).layout(Layout::top_down(Align::Min)));
+        child.set_clip_rect(inner);
+        let mut choice = SettingsChoice::default();
+        let mut version = None;
+        ScrollArea::vertical()
+            .id_salt("player_settings_scroll")
+            .auto_shrink([false, false])
+            .scroll_bar_visibility(egui::containers::scroll_area::ScrollBarVisibility::AlwaysHidden)
+            .show(&mut child, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.;
+                if tab == SettingsTab::General {
+                    let mut adjustments = menu.adjustments;
+                    let mut adjusted = false;
+                    let mut remaining = 1
+                        + usize::from(menu.aspect.is_some())
+                        + usize::from(menu.deinterlace.is_some())
+                        + usize::from(menu.sleep_offered)
+                        + 1;
+                    let more = remaining > 1;
+                    remaining -= 1;
+                    adjusted |= settings_band(ui, GENERAL_ROW_H, more, |ui| {
+                        super::speed_options(ui, menu, &mut adjustments, false)
+                    });
+                    if let Some(aspect) = menu.aspect {
+                        let more = remaining > 1;
+                        remaining -= 1;
+                        let picked = settings_band(ui, GENERAL_ROW_H, more, |ui| super::aspect_row(ui, aspect, false));
+                        if let Some(aspect) = picked {
+                            choice.aspect = Some(aspect);
+                        }
+                    }
+                    if let Some(on) = menu.deinterlace {
+                        let more = remaining > 1;
+                        remaining -= 1;
+                        let picked = settings_band(ui, GENERAL_ROW_H, more, |ui| super::deinterlace_row(ui, on));
+                        if let Some(on) = picked {
+                            choice.deinterlace = Some(on);
+                        }
+                    }
+                    if menu.sleep_offered {
+                        let more = remaining > 1;
+                        remaining -= 1;
+                        let picked = settings_band(ui, GENERAL_ROW_H, more, |ui| super::sleep_row(ui, menu));
+                        if let Some(sleep) = picked {
+                            choice.sleep = Some(sleep);
+                        }
+                    }
+                    let more = remaining > 1;
+                    let info = settings_band(ui, GENERAL_ROW_H, more, |ui| super::info_row(ui, menu, false));
+                    if let Some(shown) = info {
+                        choice.info = Some(shown);
+                    }
+                    if adjusted {
+                        choice.adjustments = Some(adjustments);
+                    }
+                    if view.versions.len() >= 2 {
+                        ui.add_space(8.);
+                        version = versions(ui, view);
+                    }
+                } else {
+                    choice = settings_body(ui, menu, tab, false);
+                }
+            });
+        self.settings_tab = picked_tab.unwrap_or(tab);
+        self.apply_settings(choice, cx);
+        if let Some(id) = version {
+            cx.services.reload(PlayOptions {
+                media_source_id: Some(id),
+                ..Default::default()
+            });
+            self.close_settings(cx);
+        }
+        if close {
+            self.close_settings(cx);
+        }
+    }
+
+    /// The open side sheet: the chapters' rows on the phone player, or the casting controller's
+    /// settings, at the full height at the right with the page dimmed beside it. A tap beside
+    /// it, its close button or Back closes it. (The phone player's own settings are the
+    /// full-screen `phone_settings` above.)
     pub(super) fn phone_sheet(&mut self, ui: &mut egui::Ui, view: &View, cx: &mut PageCx) {
         let Some(sheet) = self.sheet else { return };
+        let window = ui.ctx().viewport_rect();
         let content = ui.ctx().content_rect();
         let height = (content.height() - 2. * SHEET_PAD).max(0.);
         let frame = egui::Frame::NONE
@@ -322,10 +537,11 @@ impl PlayerPage {
         let mut choice = SettingsChoice::default();
         let mut seek_to = None;
         let mut version = None;
+        ui.painter().rect_filled(window, 0., over_video::SHEET_BACKDROP);
         let modal = egui::Modal::new(sheet_id())
             .area(area)
             .frame(frame)
-            .backdrop_color(over_video::SHEET_BACKDROP)
+            .backdrop_color(egui::Color32::TRANSPARENT)
             .show(ui.ctx(), |ui| {
                 ui.style_mut().visuals = egui::Visuals::dark();
                 ui.style_mut().visuals.override_text_color = Some(over_video::FOREGROUND);
@@ -389,6 +605,24 @@ impl PlayerPage {
             self.sheet = None;
         }
     }
+}
+
+/// One full-screen settings row at `height`, its control vertically centred, with a hairline
+/// under it when `divider` is set.
+fn settings_band<R>(ui: &mut Ui, height: f32, divider: bool, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let (band, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    let inner_rect = Rect::from_min_size(pos2(band.left(), band.center().y - 18.), vec2(band.width(), 40.));
+    let mut inner = ui.new_child(
+        UiBuilder::new()
+            .max_rect(inner_rect)
+            .layout(Layout::top_down(Align::Min)),
+    );
+    let out = add(&mut inner);
+    if divider {
+        ui.painter()
+            .hline(band.x_range(), band.bottom(), Stroke::new(1., over_video::MENU_BORDER));
+    }
+    out
 }
 
 /// The versions under the General tab, the playing one ticked. Returns the one picked.

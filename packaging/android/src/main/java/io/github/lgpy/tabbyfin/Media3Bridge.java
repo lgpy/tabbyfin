@@ -197,6 +197,7 @@ public final class Media3Bridge {
                 .setHandleAudioBecomingNoisy(true)
                 .build();
         player.addListener(listener);
+        player.setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT);
         player.setPlayWhenReady(true);
         handler.postDelayed(this::poll, 1000);
     }
@@ -246,6 +247,40 @@ public final class Media3Bridge {
             case "speed":
                 player.setPlaybackSpeed((float) cmd.getDouble("value"));
                 break;
+            case "aspect": {
+                // The view takes the mode's shape (VideoSurface lays it out), and the modes that
+                // stretch the picture -- Stretch, and the forced 16:9 and 4:3 -- keep the
+                // surface's buffer at the video's own size, so this fit scaling fills the buffer
+                // exactly and the compositor's buffer-to-view scaling stretches the picture to
+                // the view. Fill keeps the buffer at the view's size and crops the overflow in it.
+                String mode = cmd.optString("mode", "fit");
+                int surfaceMode;
+                switch (mode) {
+                    case "fill":
+                        surfaceMode = VideoSurface.ASPECT_FILL;
+                        player.setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING);
+                        break;
+                    case "stretch":
+                        surfaceMode = VideoSurface.ASPECT_STRETCH;
+                        player.setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT);
+                        break;
+                    case "16:9":
+                        surfaceMode = VideoSurface.ASPECT_WIDESCREEN;
+                        player.setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT);
+                        break;
+                    case "4:3":
+                        surfaceMode = VideoSurface.ASPECT_STANDARD;
+                        player.setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT);
+                        break;
+                    case "fit":
+                    default:
+                        surfaceMode = VideoSurface.ASPECT_FIT;
+                        player.setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT);
+                        break;
+                }
+                VideoSurface.setAspectMode(surfaceMode);
+                break;
+            }
             case "aid":
                 aid = cmd.getInt("id");
                 applyTracks();
@@ -432,7 +467,14 @@ public final class Media3Bridge {
         @Override
         public void onVideoSizeChanged(VideoSize size) {
             if (size.width > 0 && size.height > 0) {
-                VideoSurface.setAspect(size.width * size.pixelWidthHeightRatio / size.height);
+                // The display size: the pixel ratio applied to the width, and the sides swapped
+                // when the video's rotation turns it a quarter turn. The player renders the
+                // picture at this shape, so Fit's layout and the stretching modes' buffer take
+                // it from here.
+                boolean quarterTurn = size.unappliedRotationDegrees == 90 || size.unappliedRotationDegrees == 270;
+                int width = Math.round(quarterTurn ? size.height : size.width * size.pixelWidthHeightRatio);
+                int height = Math.round(quarterTurn ? size.width * size.pixelWidthHeightRatio : size.height);
+                VideoSurface.setVideoSize(width, height);
             }
         }
 

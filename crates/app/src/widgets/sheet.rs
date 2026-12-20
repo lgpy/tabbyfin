@@ -105,7 +105,7 @@ pub fn show_pinned<H, R>(
     header: impl FnOnce(&mut Ui) -> H,
     content: impl FnOnce(&mut Ui, H) -> R,
 ) -> Option<R> {
-    show_with_title(ctx, id, title, None, pad, title_inset, false, header, content)
+    show_with_title(ctx, id, title, None, pad, title_inset, true, header, content)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -183,7 +183,9 @@ fn show_with_title<H, R>(
     if full_size {
         // The first sizing pass would otherwise be egui's 400-point default, and a sheet's
         // scroll area would fit itself (and scroll) to that, never growing to the room it has.
-        // Only the More sheet asks for this: the other sheets keep their own sizing.
+        // Menus with pinned contents (the More sheet, a popup menu as a sheet) pass this so
+        // every row fits up to the sheet's share of the screen; short sheets still shrink to
+        // their contents on the next pass.
         area = area.default_size(vec2(width, bounds.height()));
     }
     // The page dims as the sheet rises, and brightens again as it's pulled away. Pure black, as

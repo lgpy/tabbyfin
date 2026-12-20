@@ -7,7 +7,7 @@
 //! all work; Esc, F and P go back to the full window.
 //!
 //! On Android the system draws the picture's buttons and takes its touches: the page shows only
-//! the video, and does what the buttons ask ([`PlayerPage::pip_buttons`]).
+//! the video; the buttons send the session's commands straight from Java.
 
 use egui::{CursorIcon, Id, Rect, ResizeDirection, Response, Vec2, ViewportCommand, pos2, vec2};
 use egui_material_icons::icons::{ICON_CLOSE, ICON_OPEN_IN_FULL, ICON_PAUSE, ICON_PLAY_ARROW};
@@ -36,7 +36,7 @@ impl PlayerPage {
             .services
             .playback
             .now_playing()
-            .and_then(|state| crate::pip::aspect(&state.source))
+            .and_then(|state| crate::pip::window_aspect(&state.source, state.aspect))
         else {
             return;
         };
@@ -45,19 +45,6 @@ impl PlayerPage {
         self.set_info(false, cx.ctx);
         self.pip.enter(cx.ctx, aspect);
         self.controls_visible = false;
-    }
-
-    /// What the system's picture asked for since the last frame (Android): play/pause, or a skip
-    /// back or forward. Closing it pauses without waiting for a frame (`android.rs`).
-    pub(super) fn pip_buttons(&mut self, cx: &mut PageCx) {
-        let actions = crate::pip::take_actions();
-        for _ in 0..actions.toggles {
-            cx.services.control(UiCommand::TogglePause);
-        }
-        if actions.seeks != 0 {
-            let step = cx.services.playback.seek_step();
-            cx.services.control(UiCommand::SeekBy(step * f64::from(actions.seeks)));
-        }
     }
 
     /// The picture's controls and pointer, over the video in `window` (see the module docs).

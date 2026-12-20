@@ -238,6 +238,64 @@ fn a_phones_settings_search_field_filters_the_list() {
     );
 }
 
+/// Settings on a phone has a solid top bar with its title: the page starts below the bar, so
+/// scrolling rows are clipped there, and the bar stays put while the page scrolls. Its pushed
+/// pages drop the dock and its room at the end.
+#[test]
+fn a_phones_settings_has_a_solid_top_bar_and_no_dock() {
+    let _config = config_dir("touch-settings-solid");
+    let server = home_server();
+    let mut harness = phone_shell(&server);
+    step_until(&mut harness, "Home", |harness| {
+        harness.query_by_label("Continue Watching").is_some()
+    });
+    {
+        let ctx = harness.ctx.clone();
+        let run = harness.state_mut();
+        let services = run.services.as_mut().expect("the services");
+        let mut nav = Vec::new();
+        let mut cx = PageCx {
+            ctx: &ctx,
+            services,
+            nav: &mut nav,
+            render_state: None,
+        };
+        run.shell
+            .as_mut()
+            .expect("the shell")
+            .push_for_test(Route::Settings, &mut cx);
+    }
+    step_until(&mut harness, "the Settings list", |harness| {
+        harness.query_by_role_and_label(Role::Button, "Playback").is_some()
+    });
+    assert!(
+        harness.query_all_by_role(Role::Tab).next().is_none(),
+        "Settings is a pushed page: no dock"
+    );
+    assert!(crate::layout::solid_bar(&harness.ctx));
+    assert_eq!(crate::layout::page_end(&harness.ctx), 0., "no dock room to keep");
+    let content = harness.ctx.content_rect();
+    let page = harness
+        .state()
+        .shell
+        .as_ref()
+        .and_then(Shell::page_rect)
+        .expect("the page's rect");
+    // The harness's own 8-point margin sits above the page, then the bar's 56 and its hairline.
+    assert!(
+        (page.top() - (content.top() + 8. + crate::layout::PHONE_TOP_H + 1.)).abs() < 1.5,
+        "the page starts below the solid bar: {:?}",
+        page
+    );
+    for _ in 0..8 {
+        wheel(&mut harness, -220.);
+    }
+    assert!(
+        !harness.state().shell.as_ref().is_some_and(Shell::bar_hidden),
+        "the solid bar stays while the list scrolls"
+    );
+}
+
 /// The soft keyboard takes the dock away (the page runs to the keyboard's top) but not the top
 /// row.
 #[test]
@@ -265,7 +323,8 @@ fn the_soft_keyboard_hides_the_dock() {
     );
 }
 
-/// A page pushed from a library keeps that library's tab open, and Back goes to the library.
+/// A page pushed from a library drops the dock and shows Back; Back returns to the library,
+/// where its tab is open again.
 #[test]
 fn the_open_tab_follows_a_pushed_page() {
     let _config = config_dir("touch-dock-open-tab");
@@ -279,6 +338,7 @@ fn the_open_tab_follows_a_pushed_page() {
     step_until(&mut harness, "the Collections grid", |harness| {
         harness.query_by_label("2 items").is_some()
     });
+    assert!(place_selected(&harness, "Collections"));
     harness.get_by_role_and_label(Role::Button, "Test Movie (2024)").click();
     step_until(&mut harness, "the film's page", |harness| {
         harness.query_by_label("Back").is_some()
@@ -286,8 +346,10 @@ fn the_open_tab_follows_a_pushed_page() {
                 .query_by_role_and_label(Role::Button, "Test Movie (2024)")
                 .is_none()
     });
-    assert!(place_selected(&harness, "Collections"), "the film is under Collections");
-    assert!(!place_selected(&harness, "Home"));
+    assert!(
+        harness.query_all_by_role(Role::Tab).next().is_none(),
+        "a pushed page hides the dock"
+    );
 
     harness.get_by_label("Back").click();
     step_until(&mut harness, "the grid again", |harness| {
@@ -1044,49 +1106,63 @@ fn a_phones_library_grid_fills_its_rows() {
     assert!((90.0..97.0).contains(&width), "a third of the row each, not {width}");
 }
 
-/// A phone's library is one scrolling row of pills: the sort first, with its order, then the
-/// filters, and no dialog button.
+/// A phone's library toolbar fits the width: the sort pill naming its choice, its order
+/// button and a Filters pill at the right, with no sideways row and no filter pills off screen.
 #[test]
-fn a_phones_library_is_one_row_of_pills() {
+fn a_phones_library_toolbar_fits_sort_and_filters() {
     let _config = ConfigDir::new("touch-library-pills");
     let server = home_server();
     let mut ui = phone_page(&server, movies_route());
     ui.step_until("the grid", |harness| harness.query_by_label("2 items").is_some());
     let harness = ui.harness();
-    let sort = harness.get_by_role_and_label(Role::ComboBox, "Sort").rect();
+    let sort = harness.get_by_role_and_label(Role::ComboBox, "Sort");
     let order = harness.get_by_label("Sort descending").rect();
-    let progress = harness.get_by_role_and_label(Role::ComboBox, "Progress").rect();
-    assert!(sort.left() < order.left(), "the sort first, then its order");
-    assert!(order.left() < progress.left(), "then the filters");
-    for name in ["Rating", "Year", "Resolution"] {
-        let pill = harness.get_by_role_and_label(Role::ComboBox, name).rect();
+    let filters = harness.get_by_role_and_label(Role::Button, "Filters").rect();
+    let sort_rect = sort.rect();
+    assert_eq!(
+        sort.accesskit_node().value().as_deref(),
+        Some("Name"),
+        "the sort pill names its choice"
+    );
+    assert!(sort_rect.left() < order.left(), "the sort first, then its order");
+    assert!(
+        order.left() + order.width() <= filters.left(),
+        "then Filters at the right"
+    );
+    let window = harness.ctx.content_rect();
+    assert!(
+        filters.right() <= window.left() + 369. - 16. + 1.,
+        "Filters inside the page's 16-point margin: {filters:?}"
+    );
+    for name in ["Progress", "Rating", "Year", "Resolution", "Genres and tags"] {
         assert!(
-            (pill.top() - sort.top()).abs() < 1.,
-            "{name} on the pills' row: {pill:?}"
+            harness.query_by_label(name).is_none(),
+            "{name} moves into the Filters sheet"
         );
     }
-    let values = harness.get_by_role_and_label(Role::ComboBox, "Genres and tags").rect();
-    assert!((values.top() - sort.top()).abs() < 1., "the genres and tags on the row");
     assert!(
         harness.query_by_label("Clear filters").is_none(),
         "nothing to clear yet"
     );
-    assert!(
-        harness.query_by_role_and_label(Role::Button, "Filters").is_none(),
-        "no filters dialog button on the new toolbar"
-    );
 }
 
-/// A pill's choice comes from its sheet, applies at once and lights the pill; *Clear filters*
-/// appears with it.
+/// The Filters pill opens a sheet of the filters this library offers; picking one opens its
+/// choices, a pick applies at once and lights the pill, and *Clear filters* clears it.
 #[test]
-fn a_phones_library_pills_filter_the_grid() {
+fn a_phones_library_filters_sheet_filters_the_grid() {
     let _config = ConfigDir::new("touch-library-pill-filter");
     let server = home_server();
     let mut ui = phone_page(&server, movies_route());
     ui.step_until("the grid", |harness| harness.query_by_label("2 items").is_some());
-    ui.harness().get_by_role_and_label(Role::ComboBox, "Progress").click();
-    ui.step_until("the progress sheet", |harness| {
+    ui.harness().get_by_role_and_label(Role::Button, "Filters").click();
+    ui.step_until("the filters sheet", |harness| {
+        harness.query_by_label("Progress, Any progress").is_some()
+    });
+    for _ in 0..6 {
+        ui.step();
+    }
+    ui.harness().get_by_label("Progress, Any progress").click();
+    ui.step_until("the progress choices", |harness| {
         harness.query_by_label("Unwatched").is_some()
     });
     for _ in 0..6 {
@@ -1095,51 +1171,47 @@ fn a_phones_library_pills_filter_the_grid() {
     ui.harness().get_by_label("Unwatched").click();
     ui.step_until("the pill on", |harness| {
         harness
-            .get_by_role_and_label(Role::ComboBox, "Progress")
+            .get_by_role_and_label(Role::Button, "Filters")
             .accesskit_node()
             .toggled()
             == Some(Toggled::True)
+            && harness.query_by_label("Unwatched").is_none()
     });
-    assert_eq!(
-        ui.harness()
-            .get_by_role_and_label(Role::ComboBox, "Progress")
+    ui.harness().get_by_role_and_label(Role::Button, "Filters").click();
+    ui.step_until("the sheet with Clear", |harness| {
+        harness.query_by_label("Progress, Unwatched").is_some()
+    });
+    // Let the sheet finish rising before tapping its last row.
+    for _ in 0..6 {
+        ui.step();
+    }
+    ui.harness().get_by_label("Clear filters").click();
+    ui.step_until("the filter cleared", |harness| {
+        harness
+            .get_by_role_and_label(Role::Button, "Filters")
             .accesskit_node()
-            .value()
-            .as_deref(),
-        Some("Unwatched")
-    );
-    assert!(ui.harness().query_by_label("Clear filters").is_some());
+            .toggled()
+            != Some(Toggled::True)
+            && harness.query_by_label("Clear filters").is_none()
+    });
 }
 
-/// The genres and tags pill opens their sheet; a tap on a value includes it, and the pill says
-/// what's chosen.
+/// The Filters sheet's *Genres and tags* row opens their sheet; a tap on a value includes it and
+/// lights the Filters pill.
 #[test]
 fn a_phones_library_genres_and_tags_open_a_sheet() {
     let _config = ConfigDir::new("touch-library-values");
     let server = home_server();
     let mut ui = phone_page(&server, movies_route());
     ui.step_until("the grid", |harness| harness.query_by_label("2 items").is_some());
-    // The values pill is past the row's visible width: drag the row left to bring it in.
-    let row = ui
-        .harness()
-        .get_by_role_and_label(Role::ComboBox, "Progress")
-        .rect()
-        .center()
-        .y;
-    let from = egui::pos2(300., row);
-    ui.harness().hover_at(from);
-    ui.step();
-    ui.harness().drag_at(from);
-    ui.step();
-    for step in 1..=16 {
-        ui.harness().hover_at(from - vec2(20. * step as f32, 0.));
+    ui.harness().get_by_role_and_label(Role::Button, "Filters").click();
+    ui.step_until("the filters sheet", |harness| {
+        harness.query_by_label("Genres and tags").is_some()
+    });
+    for _ in 0..6 {
         ui.step();
     }
-    ui.harness().drop_at(from - vec2(320., 0.));
-    ui.step();
-    ui.harness()
-        .get_by_role_and_label(Role::ComboBox, "Genres and tags")
-        .click();
+    ui.harness().get_by_label("Genres and tags").click();
     ui.step_until("the genres", |harness| harness.query_by_label("Comedy").is_some());
     for _ in 0..6 {
         ui.step();
@@ -1147,13 +1219,31 @@ fn a_phones_library_genres_and_tags_open_a_sheet() {
     ui.harness().get_by_label("Comedy").click();
     ui.step_until("Comedy chosen", |harness| {
         harness
-            .get_by_role_and_label(Role::ComboBox, "Genres and tags")
+            .get_by_role_and_label(Role::Button, "Filters")
             .accesskit_node()
-            .value()
-            .as_deref()
-            == Some("Comedy")
+            .toggled()
+            == Some(Toggled::True)
+            && harness.query_by_label("Comedy").is_none()
     });
-    assert!(ui.harness().query_by_label("Clear filters").is_some());
+}
+
+/// A phone's library cards reserve two lines for their titles: the room under a poster is
+/// taller than a single title and subtitle line.
+#[test]
+fn a_phones_library_cards_wrap_their_titles() {
+    let _config = ConfigDir::new("touch-grid-wrap");
+    let server = home_server();
+    let mut ui = phone_page(&server, movies_route());
+    ui.step_until("the grid", |harness| harness.query_by_label("2 items").is_some());
+    let card = ui
+        .harness()
+        .get_by_role_and_label(Role::Button, "Test Movie (2024)")
+        .rect();
+    let poster_h = card.width() * 1.5;
+    assert!(
+        card.height() - poster_h > 50.,
+        "room for two title lines under the poster (one line takes 44): {card:?}"
+    );
 }
 
 /// A phone's letter bar jumps the grid to a name's letter.
@@ -1719,6 +1809,95 @@ fn a_phones_player_keeps_its_controls_in_the_safe_area() {
     }
 }
 
+/// Media3 on a phone still offers the aspect modes in the full-screen settings' General tab,
+/// and picking one updates the session and the player.
+#[test]
+fn a_phones_player_settings_choose_the_aspect_ratio_on_media3() {
+    use crate::playback::{Aspect, UiCommand};
+
+    let _config = ConfigDir::new("touch-player-aspect");
+    let server = FixtureServer::start();
+    let mut harness = phone_player(&server);
+    harness.state_mut().now_playing_mut().expect("the session").mpv = false;
+    harness.step();
+    harness.get_by_label("Settings").click();
+    for _ in 0..3 {
+        harness.step();
+    }
+    harness.state_mut().commands();
+    harness.get_by_role_and_label(Role::ComboBox, "Aspect ratio").click();
+    for _ in 0..3 {
+        harness.step();
+    }
+    harness.get_by_label("Fill").click();
+    for _ in 0..3 {
+        harness.step();
+    }
+    let sent = harness.state_mut().commands();
+    assert!(
+        matches!(sent.as_slice(), [UiCommand::SetAspect(Aspect::Fill)]),
+        "{sent:?}"
+    );
+    assert_eq!(harness.state().now_playing().unwrap().aspect, Aspect::Fill);
+}
+
+/// The top bar's aspect button cycles Fit, Fill, Stretch, 16:9 and 4:3 on a phone.
+#[test]
+fn a_phones_player_aspect_button_cycles_the_modes() {
+    use crate::playback::{Aspect, UiCommand};
+
+    let _config = ConfigDir::new("touch-player-aspect-button");
+    let server = FixtureServer::start();
+    let mut harness = phone_player(&server);
+    harness.state_mut().now_playing_mut().expect("the session").mpv = false;
+    harness.state_mut().commands();
+    for expected in [
+        Aspect::Fill,
+        Aspect::Stretch,
+        Aspect::Widescreen,
+        Aspect::Standard,
+        Aspect::Fit,
+    ] {
+        harness.get_by_label("Aspect ratio").click();
+        for _ in 0..2 {
+            harness.step();
+        }
+        let sent = harness.state_mut().commands();
+        assert!(
+            matches!(sent.as_slice(), [UiCommand::SetAspect(a)] if *a == expected),
+            "{sent:?}"
+        );
+        assert_eq!(harness.state().now_playing().unwrap().aspect, expected);
+    }
+}
+
+/// Settings opened over an already paused video doesn't pause or resume it.
+#[test]
+fn a_phones_player_settings_leave_a_paused_video_paused() {
+    let _config = ConfigDir::new("touch-player-settings-paused");
+    let server = FixtureServer::start();
+    let mut harness = phone_player(&server);
+    harness.state_mut().now_playing_mut().expect("the session").paused = true;
+    harness.step();
+    harness.state_mut().commands();
+    harness.get_by_label("Settings").click();
+    for _ in 0..3 {
+        harness.step();
+    }
+    assert!(
+        harness.state_mut().commands().is_empty(),
+        "opening settings doesn't send a pause over a paused picture"
+    );
+    harness.key_press(egui::Key::Escape);
+    for _ in 0..3 {
+        harness.step();
+    }
+    assert!(
+        harness.state_mut().commands().is_empty(),
+        "closing settings leaves it paused"
+    );
+}
+
 /// The middle's buttons pause and skip, and the skip pill shows over an intro.
 #[test]
 fn a_phones_player_buttons_pause_and_skip() {
@@ -1775,6 +1954,45 @@ fn a_phones_up_next_card_keeps_clear_of_the_middle() {
     );
 }
 
+/// The skip and up-next prompts stay put when a tap on the video toggles the controls.
+#[test]
+fn a_phones_prompt_does_not_move_with_the_controls() {
+    let _config = ConfigDir::new("touch-player-prompt-still");
+    let server = FixtureServer::start();
+    let mut harness = phone_player(&server);
+    {
+        let services = harness.state_mut().services.as_mut().expect("the services");
+        let state = services.playback.now_playing_mut().expect("the session");
+        state.position = std::time::Duration::from_secs(47 * 60 + 50);
+        state.position_at = std::time::Instant::now();
+    }
+    for _ in 0..3 {
+        harness.step();
+    }
+    let before = harness.get_by_label("Play now").rect();
+    let player = harness.state_mut().player.as_mut().expect("the player");
+    player.set_controls_visible_for_test(false);
+    for _ in 0..3 {
+        harness.step();
+    }
+    let after = harness.get_by_label("Play now").rect();
+    assert_eq!(after, before, "the prompt moved when the controls hid");
+    harness
+        .state_mut()
+        .player
+        .as_mut()
+        .expect("the player")
+        .set_controls_visible_for_test(true);
+    for _ in 0..3 {
+        harness.step();
+    }
+    assert_eq!(
+        harness.get_by_label("Play now").rect(),
+        before,
+        "the prompt moved when the controls came back"
+    );
+}
+
 /// The subtitles button turns the default track off, and the same one back on.
 #[test]
 fn a_phones_subtitles_button_turns_them_off_and_on() {
@@ -1805,22 +2023,34 @@ fn a_phones_subtitles_button_turns_them_off_and_on() {
     );
 }
 
-/// Settings opens a sheet at the right, the full height, with the menu's tabs; a track picked
-/// there goes to the session, and Back (Escape) closes the sheet without leaving the player.
+/// Settings opens full screen with its tabs on the left; opening pauses the video, a track
+/// picked there goes to the session, and Back (Escape) closes it and resumes without leaving
+/// the player.
 #[test]
-fn a_phones_player_settings_open_as_a_side_sheet() {
+fn a_phones_player_settings_open_full_screen_and_pause() {
     use crate::playback::UiCommand;
 
     let _config = ConfigDir::new("touch-player-sheet");
     let server = FixtureServer::start();
     let mut harness = phone_player(&server);
+    harness.state_mut().commands();
     harness.get_by_label("Settings").click();
     for _ in 0..3 {
         harness.step();
     }
+    let sent = harness.state_mut().commands();
+    assert!(
+        matches!(sent.as_slice(), [UiCommand::SetPause(true)]),
+        "opening settings paused the video: {sent:?}"
+    );
     let content = harness.ctx.content_rect();
     let audio = harness.get_by_role_and_label(Role::Tab, "Audio");
-    assert!(audio.rect().left() > content.center().x, "the sheet is at the right");
+    assert!(audio.rect().left() < content.center().x, "the tabs are down the left");
+    assert!(
+        harness.query_by_role_and_label(Role::Button, "Search").is_none()
+            && harness.query_by_role_and_label(Role::Button, "Subtitles").is_none(),
+        "the player's controls are not drawn behind the full-screen settings"
+    );
     audio.click();
     for _ in 0..2 {
         harness.step();
@@ -1839,9 +2069,13 @@ fn a_phones_player_settings_open_as_a_side_sheet() {
     }
     assert!(
         harness.query_by_role_and_label(Role::Tab, "Audio").is_none(),
-        "the sheet closed"
+        "the settings closed"
     );
     let sent = harness.state_mut().commands();
+    assert!(
+        matches!(sent.as_slice(), [UiCommand::SetPause(false)]),
+        "closing settings resumed playback: {sent:?}"
+    );
     assert!(
         !sent.iter().any(|command| matches!(command, UiCommand::Stop)),
         "{sent:?}"
@@ -1857,8 +2091,8 @@ fn a_phones_settings_sheet_sets_the_sleep_timer_and_the_info() {
     let _config = ConfigDir::new("touch-player-sleep");
     let server = FixtureServer::start();
     let mut harness = phone_player(&server);
-    // A phone plays through Media3, which has no aspect or deinterlace rows: with them the sheet
-    // (which doesn't scroll) is taller than this test's screen and pushes the timer off it.
+    // A phone plays through Media3, which has no deinterlace row; it still has the aspect row,
+    // and the full-screen settings scroll to the timer.
     harness.state_mut().now_playing_mut().expect("the session").mpv = false;
     harness.get_by_label("Settings").click();
     for _ in 0..3 {
@@ -1893,6 +2127,11 @@ fn a_phones_settings_sheet_sets_the_sleep_timer_and_the_info() {
 
     assert!(harness.query_by_label("Because").is_none());
     harness.get_by_label("On").click();
+    for _ in 0..4 {
+        harness.step();
+    }
+    // The overlay shows once the full-screen settings close.
+    harness.key_press(egui::Key::Escape);
     for _ in 0..4 {
         harness.step();
     }

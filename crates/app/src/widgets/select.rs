@@ -158,6 +158,25 @@ pub fn pill_with(
     pill_menu(ui, id, name, labels, selected, response)
 }
 
+/// [`pill_with`] whose face says `label` while AccessKit calls the control `name` and reads its
+/// value as `value` (a phone's sort pill says `Sort: Name` but is named `Sort` with the value `Name`).
+#[allow(clippy::too_many_arguments)]
+pub fn pill_with_label(
+    ui: &mut Ui,
+    id: Id,
+    label: &str,
+    name: &str,
+    value: &str,
+    labels: &[&str],
+    selected: usize,
+    on: bool,
+    ringed: bool,
+    options: pill::Options,
+) -> (Response, Option<usize>) {
+    let response = pill::control_with(ui, label, name, Some(value), on, true, ringed, options);
+    pill_menu(ui, id, name, labels, selected, response)
+}
+
 /// `response`'s menu of `labels`, opened by a click, with `selected` checked: the line picked.
 fn pill_menu(
     ui: &mut Ui,

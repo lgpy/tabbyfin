@@ -1079,10 +1079,30 @@ fn a_cycles_the_aspect_modes() {
         assert_eq!(harness.state().now_playing().unwrap().aspect, expected);
     }
 
-    // Not on a player that can't (Media3).
+    // Media3 takes the same modes through its own surface and scaling mode.
     harness.state_mut().now_playing_mut().unwrap().mpv = false;
     plain(&mut harness, egui::Key::A);
-    assert!(harness.state_mut().commands().is_empty());
+    let sent = harness.state_mut().commands();
+    assert!(
+        matches!(sent.as_slice(), [UiCommand::SetAspect(Aspect::Fill)]),
+        "{sent:?}"
+    );
+    assert_eq!(harness.state().now_playing().unwrap().aspect, Aspect::Fill);
+    // The top bar's button cycles the same modes.
+    harness.get_by_label("Aspect ratio").click();
+    for _ in 0..2 {
+        harness.step();
+    }
+    let sent = harness.state_mut().commands();
+    assert!(
+        matches!(sent.as_slice(), [UiCommand::SetAspect(Aspect::Stretch)]),
+        "{sent:?}"
+    );
+    assert_eq!(harness.state().now_playing().unwrap().aspect, Aspect::Stretch);
+    assert_eq!(
+        Aspect::ALL.map(Aspect::media3_mode),
+        ["fit", "fill", "stretch", "16:9", "4:3"]
+    );
 
     let names = |aspect: Aspect| aspect.mpv_properties().map(|(name, _)| name);
     assert!(Aspect::ALL.iter().all(|&aspect| names(aspect) == names(Aspect::Fit)));

@@ -12,14 +12,16 @@
 //! a video ([`Pip::offer`]), which lets the app go into it by itself when the user leaves for
 //! another (Android 12 and newer; before that `onUserLeaveHint` asks), and its button asks
 //! straight away. The system's window has its own buttons (back, play/pause, forward), which
-//! come back as [`Actions`], and closing it pauses playback. The player closing in a picture (the
-//! video ended) closes the picture too.
+//! send the session's commands straight from Java's thread, and closing it pauses playback. The
+//! player closing in a picture (the video ended) closes the picture too.
 
 // The desktop's window sizes are no use on Android, where the system sizes the picture.
 #![cfg_attr(target_os = "android", allow(dead_code))]
 
 use egui::{Id, Pos2, Rect, Vec2, vec2};
 use jellyfin::models::{MediaSourceInfo, MediaStreamType};
+
+use crate::playback::Aspect;
 
 /// The picture's first width: this share of the monitor's, within [`MIN_W`] and [`MAX_W`].
 const SHARE: f32 = 0.25;
@@ -37,14 +39,39 @@ const MAX_ASPECT: f32 = 2.39;
 const SETTLE: f64 = 1.;
 
 /// The video's width over its height, when the item has a picture: an audio file has nothing
-/// to show in one.
+/// to show in one. The server's probed display ratio first, which differs from the coded width
+/// over height for anamorphic video (a 720x480 DVD rip displays 16:9); the coded size is the
+/// fallback when the server probed no ratio.
 pub fn aspect(source: &MediaSourceInfo) -> Option<f32> {
     let stream = source
         .media_streams
         .iter()
         .find(|stream| stream.kind == MediaStreamType::Video)?;
-    let (width, height) = (stream.width? as f32, stream.height? as f32);
-    (width > 0. && height > 0.).then(|| (width / height).clamp(1. / MAX_ASPECT, MAX_ASPECT))
+    let ratio = stream.aspect_ratio.as_deref().and_then(parse_ratio).or_else(|| {
+        let (width, height) = (stream.width? as f32, stream.height? as f32);
+        (width > 0. && height > 0.).then(|| width / height)
+    })?;
+    Some(ratio.clamp(1. / MAX_ASPECT, MAX_ASPECT))
+}
+
+/// The server's aspect string (`16:9`, `2.35:1`) as a width over height, when it parses.
+fn parse_ratio(text: &str) -> Option<f32> {
+    let (width, height) = text.split_once(':')?;
+    let width = width.trim().parse::<f32>().ok()?;
+    let height = height.trim().parse::<f32>().ok()?;
+    (width > 0. && height > 0. && width.is_finite() && height.is_finite()).then(|| width / height)
+}
+
+/// The shape the picture's window takes for an aspect mode: the video's own for Fit, Fill and
+/// Stretch, or the forced 16:9 and 4:3 ratios. None while there's no video stream, whatever
+/// the mode: music has no picture to show.
+pub fn window_aspect(source: &MediaSourceInfo, mode: Aspect) -> Option<f32> {
+    let video = aspect(source)?;
+    Some(match mode {
+        Aspect::Widescreen => 16. / 9.,
+        Aspect::Standard => 4. / 3.,
+        Aspect::Fit | Aspect::Fill | Aspect::Stretch => video,
+    })
 }
 
 /// Whether the window is the picture, or has just stopped being it (desktop): the placement
@@ -70,31 +97,16 @@ fn last_id() -> Id {
     Id::unique("pip_last")
 }
 
-/// What the system's picture-in-picture window asked for since the last frame (Android).
-#[derive(Debug, Default)]
-pub struct Actions {
-    /// Presses of play/pause.
-    pub toggles: u32,
-    /// Skips forward (positive) and back.
-    pub seeks: i32,
-}
-
-/// Takes what the system's window asked for (always nothing on the desktop).
-pub fn take_actions() -> Actions {
-    #[cfg(target_os = "android")]
-    return crate::android::take_pip_actions();
-    #[cfg(not(target_os = "android"))]
-    Actions::default()
-}
-
 /// What the player offers for a picture (Android).
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub struct Offer {
-    /// The video's width over its height.
+    /// The picture window's width over its height.
     pub aspect: f32,
     pub playing: bool,
-    /// The session's commands: closing the picture pauses it straight away, since the app draws
-    /// no frame while it's out of sight.
+    /// The playback session's skip step, for the picture's back and forward buttons.
+    pub seek_step: f64,
+    /// The session's commands: the picture's buttons and closing it go straight to the session,
+    /// since the app may draw no frame while it's out of sight.
     pub commands: tokio::sync::mpsc::UnboundedSender<crate::playback::UiCommand>,
 }
 
@@ -287,8 +299,55 @@ fn place(aspect: f32, last: Option<Rect>, window: Option<Rect>, monitor: Option<
 #[cfg(test)]
 mod tests {
     use egui::{Rect, pos2, vec2};
+    use jellyfin::models::MediaSourceInfo;
 
-    use super::place;
+    use super::{aspect, parse_ratio, place};
+
+    fn source_with_video(stream: serde_json::Value) -> MediaSourceInfo {
+        serde_json::from_value(serde_json::json!({
+            "Id": "s",
+            "MediaStreams": [stream],
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn the_display_ratio_wins_over_the_coded_size() {
+        // An anamorphic file: coded 720x480, displayed 16:9.
+        let source = source_with_video(serde_json::json!({
+            "Index": 0, "Type": "Video", "Width": 720, "Height": 480, "AspectRatio": "16:9",
+        }));
+        assert_eq!(aspect(&source), Some(16. / 9.));
+    }
+
+    #[test]
+    fn the_coded_size_is_the_fallback_without_a_probed_ratio() {
+        let source = source_with_video(serde_json::json!({
+            "Index": 0, "Type": "Video", "Width": 1920, "Height": 1080,
+        }));
+        assert_eq!(aspect(&source), Some(16. / 9.));
+    }
+
+    #[test]
+    fn a_junk_aspect_string_falls_back_to_the_coded_size() {
+        let source = source_with_video(serde_json::json!({
+            "Index": 0, "Type": "Video", "Width": 1920, "Height": 800, "AspectRatio": "unknown",
+        }));
+        // 2.4, clamped to the widest shape the picture's window takes.
+        assert_eq!(aspect(&source), Some(2.39));
+    }
+
+    #[test]
+    fn the_aspect_string_parses_only_as_a_positive_ratio() {
+        assert_eq!(parse_ratio("16:9"), Some(16. / 9.));
+        assert_eq!(parse_ratio("2.35:1"), Some(2.35));
+        assert_eq!(parse_ratio(" 4 : 3 "), Some(4. / 3.));
+        assert_eq!(parse_ratio("16"), None);
+        assert_eq!(parse_ratio("0:9"), None);
+        assert_eq!(parse_ratio("16:0"), None);
+        assert_eq!(parse_ratio("a:b"), None);
+        assert_eq!(parse_ratio(""), None);
+    }
 
     #[test]
     fn the_first_picture_sits_in_the_windows_corner() {

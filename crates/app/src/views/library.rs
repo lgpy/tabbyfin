@@ -17,9 +17,10 @@
 //!   caret on those that open a menu, `brand` while the filter is on) and the item count follow it,
 //!   and the grid fills the width: as many posters across as sit near 112 wide (more on a wider
 //!   window), the jump bar at the window's right edge.
-//! - On a phone the name, the count and the same pills are the top of the grid's scroll, the
-//!   pills in one sideways row with the sort first, and three posters across with the jump bar
-//!   in the page's right margin.
+//! - On a phone the name, the count and the controls are the top of the grid's scroll: a sort
+//!   pill naming its choice, the order button and a Filters pill that opens the filter sheet;
+//!   three posters across with titles on two lines, the jump bar in the page's right margin, and
+//!   the grid ending above the dock's reserved strip with a fade into the backdrop.
 //! - The keyboard: the toolbar row, then the grid. Enter on a picker steps it to its next
 //!   choice; on the order button it flips the order, on the genres and tags button it opens
 //!   the popover, and on *Clear filters* it clears them. Typing a letter while sorted by name
@@ -54,9 +55,10 @@ use crate::views::value_filters::{self, ValueFilters};
 use crate::views::{Page, PageCx};
 use crate::widgets::focus;
 use crate::widgets::menu::{self, MenuAction};
+use crate::widgets::popup::{Entry, Opened, PopupMenu};
 use crate::widgets::round_button::RoundButton;
 use crate::widgets::text::{POSTER_H, POSTER_W};
-use crate::widgets::{backdrop, button, card, label, pill, select, shelf, state};
+use crate::widgets::{backdrop, button, card, label, pill, select, state};
 
 /// Items per request: rows show placeholders until the page holding them arrives.
 const PAGE_SIZE: usize = 100;
@@ -84,6 +86,12 @@ const COMPACT_CARD_GAP: f32 = 12.;
 const COMPACT_LETTERS_ROOM: f32 = 16.;
 /// The order button's diameter: a pill's height.
 const ORDER_BUTTON: f32 = 36.;
+/// The least widths of a phone's sort and Filters pills, and the gap between controls.
+const COMPACT_SORT_MIN_W: f32 = 126.;
+const COMPACT_FILTERS_MIN_W: f32 = 104.;
+/// The room under a phone grid's last row, and the height of its fade into the dock's strip.
+const COMPACT_GRID_BOTTOM: f32 = 24.;
+const COMPACT_GRID_FADE: f32 = 32.;
 /// The jump bar's letters; `#` is the top (names starting with digits or symbols).
 const LETTERS: &str = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const LETTER_BAR_W: f32 = 28.;
@@ -255,6 +263,8 @@ enum Tool {
     Clear,
     Sort,
     Order,
+    /// A phone's Filters pill: opens the sheet of every filter this library offers.
+    Filters,
 }
 
 /// What a toolbar control asked for, carried out after the toolbar is drawn.
@@ -268,6 +278,18 @@ enum ToolAction {
     ToggleOrder,
     OpenValues,
     Clear,
+}
+
+/// A filter's name in the phone's Filters sheet.
+fn filter_tool_name(tool: Tool) -> String {
+    match tool {
+        Tool::Show => tr!("library-filter-progress"),
+        Tool::Rating => tr!("library-filter-rating"),
+        Tool::Year => tr!("library-filter-year"),
+        Tool::Resolution => tr!("library-filter-resolution"),
+        Tool::Values => tr!("library-filter-values"),
+        _ => String::new(),
+    }
 }
 
 /// A letter jump's counted answer, for [`LibraryPage::land_from_jump`].
@@ -352,6 +374,10 @@ pub struct LibraryPage {
     value_filters: ValueFilters,
     /// *Add to playlist…* from a card's menu, while it's open.
     add_to_playlist: Option<AddToPlaylist>,
+    /// The filter whose choices a phone's Filters pill is showing, while its sheet is open.
+    phone_filter: Option<Tool>,
+    /// The keyboard asked for the phone's Filters sheet to open on the next draw.
+    want_filters_open: bool,
 }
 
 impl LibraryPage {
@@ -474,6 +500,8 @@ impl LibraryPage {
             years,
             value_filters: ValueFilters::default(),
             add_to_playlist: None,
+            phone_filter: None,
+            want_filters_open: false,
         };
         this.apply_view();
         this.load(cx);
@@ -910,6 +938,10 @@ impl LibraryPage {
             }
             Tool::Clear if !self.filtered() => return,
             Tool::Clear => ToolAction::Clear,
+            Tool::Filters => {
+                self.want_filters_open = true;
+                return;
+            }
         };
         self.apply_tool(action, cx);
     }
@@ -1016,9 +1048,7 @@ impl LibraryPage {
             .filter(|tool| *tool != Tool::Clear || self.filtered())
             .collect();
         if self.compact {
-            let mut tools = vec![Tool::Sort, Tool::Order];
-            tools.append(&mut filters);
-            return tools;
+            return vec![Tool::Sort, Tool::Order, Tool::Filters];
         }
         filters.extend([Tool::Sort, Tool::Order]);
         filters
@@ -1056,14 +1086,13 @@ impl LibraryPage {
     }
 
     /// A phone's controls: the library's name at 34 with the item count on its baseline, then one
-    /// row of pills that scrolls sideways: the sort and its order first, then the filters (and
-    /// *Clear filters* while something is filtered). The genres and tags open their sheet from
-    /// their pill, as every menu does on a phone.
+    /// row that fits the width: the sort pill naming its choice, its order button, and a Filters
+    /// pill at the right that opens the sheet of every filter this library offers. The genres and
+    /// tags open their sheet from Filters too, as every menu does on a phone.
     fn phone_toolbar(&mut self, ui: &mut Ui, cx: &mut PageCx) {
-        let tools = self.tools();
         let side = layout::side(ui.ctx());
         let mut action = None;
-        let mut values_button = None;
+        let mut anchor = None;
         let spacing = ui.spacing().item_spacing.y;
         ui.spacing_mut().item_spacing.y = 0.;
         ui.horizontal_top(|ui| {
@@ -1080,27 +1109,223 @@ impl LibraryPage {
             }
         });
         ui.add_space(16.);
-        shelf::row(ui, "library_phone_tools", 8., side, |ui| {
-            for (index, tool) in tools.iter().enumerate() {
-                let selected = self.cursor.is_selected(TOOLBAR, index);
-                let (response, control) = self.pill_tool(ui, *tool, selected);
-                action = action.or(control);
-                if selected && *tool == Tool::Clear {
-                    focus::ring_widget(ui, &response);
-                }
-                if *tool == Tool::Values {
-                    values_button = Some(response);
-                }
-            }
-        });
+        let width = ui.available_width();
+        let sort_label = tr!("library-sort-pill", name = SORTS[self.sort_index].1());
+        let filters_label = tr!("library-filters");
+        let filters_w = pill::control_width(ui, &filters_label, true).max(COMPACT_FILTERS_MIN_W);
+        let max_sort = (width - 2. * side - filters_w - ORDER_BUTTON - 3. * 8.).max(80.);
+        let sort_w = pill::control_width(ui, &sort_label, true)
+            .max(COMPACT_SORT_MIN_W)
+            .min(max_sort);
+        let sort_selected = self.cursor.is_selected(TOOLBAR, 0);
+        let order_selected = self.cursor.is_selected(TOOLBAR, 1);
+        let filters_selected = self.cursor.is_selected(TOOLBAR, 2);
+        let filters_on = self.filtered();
+        ui.allocate_ui_with_layout(
+            vec2(width, pill::CONTROL_H),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                let origin = ui.max_rect().min;
+                let sort_rect =
+                    egui::Rect::from_min_size(egui::pos2(origin.x + side, origin.y), vec2(sort_w, pill::CONTROL_H));
+                ui.scope_builder(UiBuilder::new().max_rect(sort_rect).id_salt("phone_sort"), |ui| {
+                    let sort_name = SORTS[self.sort_index].1();
+                    let labels: Vec<String> = SORTS.iter().map(|(_, label, ..)| label()).collect();
+                    let lines: Vec<&str> = labels.iter().map(String::as_str).collect();
+                    let id = ui.make_persistent_id("library_sort");
+                    let options = pill::Options {
+                        min_width: Some(sort_w),
+                        max_width: Some(sort_w),
+                        ..Default::default()
+                    };
+                    let (_, index) = select::pill_with_label(
+                        ui,
+                        id,
+                        &sort_label,
+                        &tr!("library-filter-sort"),
+                        &sort_name,
+                        &lines,
+                        self.sort_index,
+                        false,
+                        sort_selected,
+                        options,
+                    );
+                    action = action.or(index.map(ToolAction::Sort));
+                });
+                let order_x = origin.x + side + sort_w + 8.;
+                let order_rect =
+                    egui::Rect::from_min_size(egui::pos2(order_x, origin.y), vec2(ORDER_BUTTON, pill::CONTROL_H));
+                ui.scope_builder(UiBuilder::new().max_rect(order_rect).id_salt("phone_order"), |ui| {
+                    let (_, control) = self.order_tool(ui, order_selected);
+                    action = action.or(control);
+                });
+                let filters_x = origin.x + width - side - filters_w;
+                let filters_rect =
+                    egui::Rect::from_min_size(egui::pos2(filters_x, origin.y), vec2(filters_w, pill::CONTROL_H));
+                ui.scope_builder(UiBuilder::new().max_rect(filters_rect).id_salt("phone_filters"), |ui| {
+                    let options = pill::Options {
+                        min_width: Some(filters_w),
+                        max_width: Some(filters_w),
+                        ..Default::default()
+                    };
+                    let response = pill::control_with(
+                        ui,
+                        &filters_label,
+                        &filters_label,
+                        None,
+                        filters_on,
+                        true,
+                        filters_selected,
+                        options,
+                    );
+                    anchor = Some(response);
+                });
+            },
+        );
+        ui.add_space(8.);
         ui.spacing_mut().item_spacing.y = spacing;
-        if let Some(anchor) = values_button
-            && self.value_filters.show(&anchor, &self.values, &mut self.view)
-        {
-            self.change_view(cx);
+        if let Some(response) = anchor {
+            self.phone_filters_sheet(ui, &response, &mut action);
+            if self.value_filters.show(&response, &self.values, &mut self.view) {
+                self.change_view(cx);
+            }
         }
         if let Some(action) = action {
             self.apply_tool(action, cx);
+        }
+    }
+
+    /// The phone's Filters sheet: one row per filter this library offers, showing its current
+    /// choice, with *Clear filters* when anything is applied. Picking a filter opens its choices
+    /// as a second sheet; picking *Genres and tags* opens that popup.
+    fn phone_filters_sheet(&mut self, ui: &Ui, anchor: &Response, action: &mut Option<ToolAction>) {
+        let ctx = ui.ctx().clone();
+        let filters_id = ui.make_persistent_id("library_phone_filters");
+        let pick_id = ui.make_persistent_id("library_phone_filter_pick");
+        if std::mem::take(&mut self.want_filters_open) {
+            PopupMenu::open(&ctx, filters_id, Opened::Keyboard);
+        }
+        if anchor.clicked() {
+            if PopupMenu::is_open(&ctx, pick_id) {
+                PopupMenu::close(&ctx, pick_id);
+                self.phone_filter = None;
+            }
+            PopupMenu::toggle(&ctx, filters_id, Opened::Pointer);
+        }
+        if !PopupMenu::is_open(&ctx, pick_id) {
+            self.phone_filter = None;
+        }
+        let categories: Vec<Tool> = self
+            .filter_tools()
+            .into_iter()
+            .filter(|tool| *tool != Tool::Clear)
+            .collect();
+        let cleared = self.filtered();
+        let mut entries: Vec<Entry> = categories
+            .iter()
+            .map(|&tool| {
+                let checked = match tool {
+                    Tool::Show => self.filter_index > 0,
+                    Tool::Rating => self.view.rating.is_some(),
+                    Tool::Year => self.view.year.is_some(),
+                    Tool::Resolution => self.resolution_index > 0,
+                    Tool::Values => value_filters::chosen_count(&self.view) > 0,
+                    _ => false,
+                };
+                let mut entry = Entry::new(filter_tool_name(tool))
+                    .keyed(format!("{tool:?}"))
+                    .checked(checked);
+                let detail = self.filter_tool_detail(tool);
+                if !detail.is_empty() {
+                    entry = entry.detail(detail);
+                }
+                entry
+            })
+            .collect();
+        // The Clear row stays in the sheet, so its height doesn't change as filters come and go
+        // (a sheet's area remembers its size on the same id across openings).
+        entries.push(Entry::new(tr!("library-filter-clear")).keyed("clear").separated());
+        let title = tr!("library-filters");
+        let width = anchor.rect.width().max(240.);
+        let chosen = PopupMenu::new(filters_id)
+            .title(&title)
+            .width(width)
+            .show(anchor, &entries)
+            .chosen;
+        if let Some(index) = chosen {
+            if let Some(&tool) = categories.get(index) {
+                if tool == Tool::Values {
+                    *action = Some(ToolAction::OpenValues);
+                } else {
+                    self.phone_filter = Some(tool);
+                    PopupMenu::open(&ctx, pick_id, Opened::Keyboard);
+                }
+            } else if cleared {
+                *action = Some(ToolAction::Clear);
+            }
+        }
+        if let Some(tool) = self.phone_filter
+            && PopupMenu::is_open(&ctx, pick_id)
+        {
+            let (labels, selected) = self.filter_choices(tool);
+            let entries: Vec<Entry> = labels
+                .iter()
+                .enumerate()
+                .map(|(index, label)| Entry::new(label.as_str()).checked(index == selected).check_at_end())
+                .collect();
+            let name = filter_tool_name(tool);
+            let chosen = PopupMenu::new(pick_id)
+                .title(&name)
+                .width(width)
+                .show(anchor, &entries)
+                .chosen;
+            if let Some(index) = chosen {
+                *action = Some(match tool {
+                    Tool::Show => ToolAction::Show(index),
+                    Tool::Rating => ToolAction::Rating(index),
+                    Tool::Year => ToolAction::Year(index),
+                    Tool::Resolution => ToolAction::Resolution(index),
+                    _ => return,
+                });
+                self.phone_filter = None;
+            }
+        }
+    }
+
+    /// A filter's choices and the chosen one, for its phone sheet.
+    fn filter_choices(&self, tool: Tool) -> (Vec<String>, usize) {
+        match tool {
+            Tool::Show => (
+                FILTERS.iter().map(|(_, label, ..)| label()).collect(),
+                self.filter_index,
+            ),
+            Tool::Rating => {
+                let mut labels = vec![tr!("library-any-rating")];
+                labels.extend(self.values.ratings.iter().cloned());
+                (labels, self.rating_index)
+            }
+            Tool::Year => {
+                let mut labels = vec![tr!("library-any-year")];
+                labels.extend(self.years.iter().cloned());
+                (labels, self.year_index)
+            }
+            Tool::Resolution => (
+                RESOLUTIONS.iter().map(|(_, label, ..)| label()).collect(),
+                self.resolution_index,
+            ),
+            _ => (Vec::new(), 0),
+        }
+    }
+
+    /// What a filter is called in the phone's Filters sheet.
+    fn filter_tool_detail(&self, tool: Tool) -> String {
+        match tool {
+            Tool::Show => FILTERS[self.filter_index].1(),
+            Tool::Rating => self.view.rating.clone().unwrap_or_else(|| tr!("library-any-rating")),
+            Tool::Year => self.view.year.clone().unwrap_or_else(|| tr!("library-any-year")),
+            Tool::Resolution => RESOLUTIONS[self.resolution_index].1(),
+            Tool::Values if value_filters::chosen_count(&self.view) > 0 => value_filters::summary(&self.view),
+            _ => String::new(),
         }
     }
 
@@ -1260,6 +1485,8 @@ impl LibraryPage {
                 .inner
             }
             Tool::Order => self.order_tool(ui, selected),
+            // The phone toolbar draws its Filters pill and sheet itself.
+            Tool::Filters => unreachable!("Tool::Filters is drawn by the phone toolbar"),
         }
     }
 
@@ -1412,6 +1639,8 @@ impl LibraryPage {
         let total = self.total.unwrap_or(0);
         let letters = self.letters_shown();
         let compact = layout::compact(ui.ctx());
+        let wrap_title = compact;
+        let dock_room = layout::page_end(ui.ctx());
         let window = ui.available_width();
         let padding = if compact {
             layout::side(ui.ctx())
@@ -1442,9 +1671,14 @@ impl LibraryPage {
         let top_gap = if compact { 16. } else { PILLS_GAP };
         self.columns = columns;
         let rows = total.div_ceil(columns);
-        let card_height = POSTER_H * scale + card::text_height(ui);
+        let text_h = if wrap_title {
+            card::text_height_wrapped(ui)
+        } else {
+            card::text_height(ui)
+        };
+        let card_height = POSTER_H * scale + text_h;
         let pitch = card_height + gap;
-        let viewport = ui.available_height();
+        let viewport = (ui.available_height() - dock_room).max(0.);
         // Spotlight's bar floats over the page's top: a row or a jump scrolled up to it keeps
         // the bar's room above, which comes back with any scroll up and would cover the row and
         // its focus ring. A phone's page starts under its top row, so its scroll needs no room.
@@ -1507,6 +1741,7 @@ impl LibraryPage {
         let mut out = egui::ScrollArea::vertical()
             .id_salt("library_grid")
             .auto_shrink([false, false])
+            .max_height(viewport)
             .vertical_scroll_offset(self.offset);
         if compact {
             // A phone's pages don't show a scroll bar; the bar's room would cover the letters.
@@ -1526,7 +1761,7 @@ impl LibraryPage {
             let rows_top = ui.cursor().min.y - start;
             self.header_h = rows_top;
             ui.spacing_mut().item_spacing.y = gap;
-            ui.set_min_height(rows_top + rows as f32 * pitch + if compact { layout::PHONE_DOCK_ROOM } else { 0. });
+            ui.set_min_height(rows_top + rows as f32 * pitch + if compact { COMPACT_GRID_BOTTOM } else { 0. });
             let first = ((viewport.min.y - rows_top) / pitch).floor().max(0.) as usize;
             let last = ((((viewport.max.y - rows_top) / pitch).ceil()).max(0.) as usize + 1).min(rows);
             if first > 0 {
@@ -1540,6 +1775,7 @@ impl LibraryPage {
                 gap,
                 padding,
                 scale,
+                wrap_title,
                 &mut missing,
                 &mut visible_pages,
                 &mut opened,
@@ -1554,6 +1790,18 @@ impl LibraryPage {
             let mut over = ui.new_child(UiBuilder::new().max_rect(rect));
             let width = if compact { COMPACT_LETTERS_ROOM } else { LETTER_BAR_W };
             self.letters(&mut over, current, width, cx);
+        }
+        if compact && dock_room > 0. {
+            let fade = egui::Rect::from_min_max(
+                egui::pos2(area.left(), area.bottom() - COMPACT_GRID_FADE),
+                egui::pos2(area.right(), area.bottom()),
+            );
+            ui.painter().add(backdrop::fade_into(
+                fade,
+                ui.ctx().viewport_rect(),
+                0.,
+                crate::theme::tokens_of(ui),
+            ));
         }
         self.visible_pages = visible_pages;
         for page in missing {
@@ -1584,6 +1832,7 @@ impl LibraryPage {
         gap: f32,
         padding: f32,
         scale: f32,
+        wrap_title: bool,
         missing: &mut Vec<usize>,
         visible_pages: &mut HashSet<usize>,
         opened: &mut Option<Route>,
@@ -1606,7 +1855,11 @@ impl LibraryPage {
                     let selected = self.cursor.is_selected(GRID, index);
                     match slot {
                         Some(item) => {
-                            let response = card::poster_scaled(ui, &mut cx.services.images, item, scale, selected);
+                            let response = if wrap_title {
+                                card::poster_scaled_wrapped(ui, &mut cx.services.images, item, scale, selected)
+                            } else {
+                                card::poster_scaled(ui, &mut cx.services.images, item, scale, selected)
+                            };
                             if response.hovered() {
                                 cx.services.prefetch.hover(Route::for_item(item));
                             }
@@ -1622,7 +1875,11 @@ impl LibraryPage {
                             if !missing.contains(&page) {
                                 missing.push(page);
                             }
-                            card::placeholder_scaled(ui, scale);
+                            if wrap_title {
+                                card::placeholder_scaled_wrapped(ui, scale);
+                            } else {
+                                card::placeholder_scaled(ui, scale);
+                            }
                         }
                     }
                 }

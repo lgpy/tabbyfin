@@ -312,10 +312,15 @@ fn a_countdown_pill_is_a_button_and_its_progress_stays_in_range() {
     assert_eq!(countdown_pill::progress(5., 5., 5.), 1.);
 }
 
-/// The prompts' pills: a quiet pill is a button named by its label, and a note's action is the
-/// note's one button, its text a label beside it.
+/// The prompts' buttons: the close button and a quiet pill are buttons named by their labels,
+/// and a note's action is the note's one button, its text a label beside it.
 #[test]
-fn a_prompt_pill_and_a_notes_action_are_buttons() {
+fn a_prompts_close_and_a_notes_action_are_buttons() {
+    let close = prompt::Close {
+        ink: egui::Color32::WHITE,
+        outline: egui::Color32::GRAY,
+        hover: egui::Color32::DARK_GRAY,
+    };
     let quiet = prompt::Quiet {
         ink: egui::Color32::WHITE,
         outline: egui::Color32::GRAY,
@@ -328,16 +333,19 @@ fn a_prompt_pill_and_a_notes_action_are_buttons() {
         action_hover: egui::Color32::WHITE,
         action_ink: egui::Color32::BLACK,
     };
-    let mut ui = build_harness(egui::vec2(500., 200.), [0; 2], move |ui, clicks| {
-        clicks[0] += usize::from(prompt::quiet(ui, "Cancel", quiet).clicked());
-        clicks[1] += usize::from(prompt::note(ui, "Resumed from 12:04", ICON_CLOSE, "Start over", note).clicked());
+    let mut ui = build_harness(egui::vec2(500., 200.), [0; 3], move |ui, clicks| {
+        clicks[0] += usize::from(prompt::close(ui, "Dismiss", close).clicked());
+        clicks[1] += usize::from(prompt::quiet(ui, "Cancel", quiet).clicked());
+        clicks[2] += usize::from(prompt::note(ui, "Resumed from 12:04", ICON_CLOSE, "Start over", note).clicked());
     });
     assert!(ui.query_by_role_and_label(Role::Label, "Resumed from 12:04").is_some());
+    ui.get_by_role_and_label(Role::Button, "Dismiss").click();
+    ui.run();
     ui.get_by_role_and_label(Role::Button, "Cancel").click();
     ui.run();
     ui.get_by_role_and_label(Role::Button, "Start over").click();
     ui.run();
-    assert_eq!(*ui.state(), [1, 1]);
+    assert_eq!(*ui.state(), [1, 1, 1]);
 }
 
 /// A round button with its own tooltip keeps its label as its name, so the player's buttons say

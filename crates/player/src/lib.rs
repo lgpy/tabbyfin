@@ -150,6 +150,34 @@ impl Player {
         }
     }
 
+    /// Whether this player is Media3 (Android's ExoPlayer) rather than libmpv.
+    pub fn is_media3(&self) -> bool {
+        #[cfg(target_os = "android")]
+        {
+            matches!(&self.0, Backend::Media3(_))
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            false
+        }
+    }
+
+    /// Sets how the picture fills the window on Media3: `fit`, `fill`, `stretch`, `16:9` or
+    /// `4:3`. A no-op on mpv, which takes the equivalent properties instead.
+    pub async fn set_aspect(&self, mode: &str) -> Result<()> {
+        match &self.0 {
+            #[cfg(target_os = "android")]
+            Backend::Media3(player) => {
+                let (player, mode) = (player.clone(), mode.to_owned());
+                blocking(move || player.set_aspect(&mode)).await
+            }
+            _ => {
+                let _ = mode;
+                Ok(())
+            }
+        }
+    }
+
     pub async fn set_property(&self, name: &str, value: impl Into<Value>) -> Result<()> {
         let value = value.into();
         match &self.0 {

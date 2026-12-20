@@ -11,6 +11,7 @@
 use egui::emath::GuiRounding as _;
 use egui::emath::{easing, lerp};
 use egui::epaint::Shadow;
+use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{
     Align, Align2, Color32, CornerRadius, FontId, Label, Rect, Response, Sense, Ui, Vec2, WidgetText, pos2, vec2,
 };
@@ -33,6 +34,11 @@ use crate::{motion, theme};
 
 /// Between a card's image and its title, and between its lines.
 const GAP: f32 = 4.;
+/// A wrapped card title's room: under the image, two lines of title, then a tighter gap down to
+/// the subtitle, so the extra line fits without pushing the row's height by a full card's.
+const WRAP_TOP_GAP: f32 = 6.;
+const WRAP_LINE_GAP: f32 = 2.;
+const WRAP_TITLE_LINES: usize = 2;
 
 /// How much bigger the play button gets under the pointer.
 const PLAY_GROWTH: f32 = 1.1;
@@ -61,6 +67,28 @@ const SCRIM_ALPHA: u8 = 110;
 pub fn poster_scaled(ui: &mut Ui, cache: &mut ImageCache, item: &BaseItemDto, scale: f32, selected: bool) -> Response {
     let size = vec2(POSTER_W * scale, POSTER_H * scale);
     item_card(ui, cache, item, size, poster_image(item).as_ref(), selected)
+}
+
+/// A poster-shaped card whose title wraps to two lines before it's cut short, for a phone's
+/// library grid where a third of the row is too narrow for most film names.
+pub fn poster_scaled_wrapped(
+    ui: &mut Ui,
+    cache: &mut ImageCache,
+    item: &BaseItemDto,
+    scale: f32,
+    selected: bool,
+) -> Response {
+    let size = vec2(POSTER_W * scale, POSTER_H * scale);
+    item_card_lines(
+        ui,
+        cache,
+        item,
+        size,
+        poster_image(item).as_ref(),
+        selected,
+        card_text(item),
+        true,
+    )
 }
 
 /// A wide card.
@@ -124,14 +152,38 @@ fn item_card_with(
     size: Vec2,
     request: Option<&ImageRequest>,
     selected: bool,
-    (title, subtitle): (String, String),
+    lines: (String, String),
 ) -> Response {
-    let (response, image) = picture(ui, cache, size, request, Some(item));
+    item_card_lines(ui, cache, item, size, request, selected, lines, false)
+}
+
+/// [`item_card_with`] with `wrap_title` giving the title two lines before its ellipsis.
+#[allow(clippy::too_many_arguments)]
+fn item_card_lines(
+    ui: &mut Ui,
+    cache: &mut ImageCache,
+    item: &BaseItemDto,
+    size: Vec2,
+    request: Option<&ImageRequest>,
+    selected: bool,
+    (title, subtitle): (String, String),
+    wrap_title: bool,
+) -> Response {
+    let text_h = if wrap_title {
+        text_height_wrapped(ui)
+    } else {
+        text_height(ui)
+    };
+    let (response, image) = picture(ui, cache, size, request, Some(item), text_h);
     // A button named by the item, for TalkBack and the like.
     response.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Button, true, &item.name));
     cursor_ring(ui, image, selected);
-    let lines = lines(ui, image, "sm", "xs", GAP);
-    put(ui, lines.title, line(ui, &title, "sm", false));
+    let lines = card_lines(ui, image, "sm", "xs", wrap_title);
+    if wrap_title {
+        put_wrapped(ui, lines.title, &title);
+    } else {
+        put(ui, lines.title, line(ui, &title, "sm", false));
+    }
     put(ui, lines.subtitle, line(ui, &subtitle, "xs", true));
     response
 }
@@ -152,13 +204,13 @@ pub fn chapter(
         ..ImageRequest::new(item_id, ImageType::Chapter, Some(tag))
     });
     let size = vec2(LANDSCAPE_W, LANDSCAPE_H);
-    let (response, image) = picture(ui, cache, size, request.as_ref(), None);
+    let (response, image) = picture(ui, cache, size, request.as_ref(), None, text_height(ui));
     if request.is_none() {
         missing_image(ui, &response, image);
     }
     cursor_ring(ui, image, selected);
     let name = chapter_name(index, chapter);
-    let lines = lines(ui, image, "sm", "xs", GAP);
+    let lines = card_lines(ui, image, "sm", "xs", false);
     put(ui, lines.title, line(ui, &name, "sm", false));
     put(
         ui,
@@ -364,12 +416,30 @@ pub fn placeholder_scaled(ui: &mut Ui, scale: f32) {
     );
 }
 
+/// [`placeholder_scaled`] for a card whose title wraps to two lines.
+pub fn placeholder_scaled_wrapped(ui: &mut Ui, scale: f32) {
+    let size = vec2(POSTER_W, POSTER_H) * scale;
+    let (rect, _) = ui.allocate_exact_size(vec2(size.x, size.y + text_height_wrapped(ui)), Sense::hover());
+    ui.painter().rect_filled(
+        Rect::from_min_size(rect.min, size),
+        image::RADIUS,
+        theme::tokens_of(ui).inset_hover,
+    );
+}
+
 /// The room a card takes under its image: the gap down from the image, the title, the gap
 /// between the lines and the subtitle — 4 + 20 + 4 + 16. `CARD_TEXT_H` is the floor,
 /// so a grid's rows keep their height whatever the text size.
 pub fn text_height(ui: &Ui) -> f32 {
     let heights = line_heights(ui, "sm", "xs");
     CARD_TEXT_H.max(lines_height(&heights))
+}
+
+/// The room a two-line-title card takes under its image: the tighter top gap, two lines of
+/// title, the smaller gap to the subtitle, and the subtitle.
+pub fn text_height_wrapped(ui: &Ui) -> f32 {
+    let heights = line_heights(ui, "sm", "xs");
+    WRAP_TOP_GAP + heights.title * WRAP_TITLE_LINES as f32 + WRAP_LINE_GAP + heights.subtitle
 }
 
 /// The two lines and the two gaps: what [`text_height`] reserves.
@@ -387,8 +457,9 @@ fn picture(
     size: Vec2,
     request: Option<&ImageRequest>,
     item: Option<&BaseItemDto>,
+    text_h: f32,
 ) -> (Response, Rect) {
-    let (rect, response) = ui.allocate_exact_size(vec2(size.x, size.y + text_height(ui)), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(size.x, size.y + text_h), Sense::click());
     let image = Rect::from_min_size(rect.min, size);
     match item {
         Some(item) => image::show_item(ui, cache, image, request, item, image::RADIUS),
@@ -548,14 +619,20 @@ struct Lines {
     subtitle: Rect,
 }
 
-fn lines(ui: &Ui, image: Rect, title: &str, subtitle: &str, top_gap: f32) -> Lines {
+fn card_lines(ui: &Ui, image: Rect, title: &str, subtitle: &str, wrap: bool) -> Lines {
     let heights = line_heights(ui, title, subtitle);
+    let (top_gap, line_gap, title_lines) = if wrap {
+        (WRAP_TOP_GAP, WRAP_LINE_GAP, WRAP_TITLE_LINES)
+    } else {
+        (GAP, GAP, 1)
+    };
     let top = image.bottom() + top_gap;
     let width = image.width();
+    let title_h = heights.title * title_lines as f32;
     Lines {
-        title: Rect::from_min_size(pos2(image.left(), top), vec2(width, heights.title)),
+        title: Rect::from_min_size(pos2(image.left(), top), vec2(width, title_h)),
         subtitle: Rect::from_min_size(
-            pos2(image.left(), top + heights.title + GAP),
+            pos2(image.left(), top + title_h + line_gap),
             vec2(width, heights.subtitle),
         ),
     }
@@ -603,4 +680,26 @@ fn put(ui: &mut Ui, rect: Rect, text: WidgetText) {
             ui.expand_to_include_rect(rect);
         },
     );
+}
+
+/// Puts a title in `rect` wrapped up to two lines, cut short with an ellipsis past that.
+fn put_wrapped(ui: &mut Ui, rect: Rect, text: &str) {
+    let rect = rect.round_ui();
+    let tokens = theme::tokens_of(ui);
+    let mut job = LayoutJob::single_section(
+        text.to_owned(),
+        TextFormat {
+            font_id: text::font(ui, "sm"),
+            color: tokens.ink,
+            ..Default::default()
+        },
+    );
+    job.wrap = TextWrapping {
+        max_width: rect.width(),
+        max_rows: WRAP_TITLE_LINES,
+        break_anywhere: false,
+        overflow_character: Some('…'),
+    };
+    let galley = ui.painter().layout_job(job);
+    ui.painter().galley(rect.min, galley, tokens.ink);
 }

@@ -1856,7 +1856,11 @@ impl SettingsPage {
                         }
                     });
             });
-        backdrop::scroll_edge(ui, &area);
+        if crate::layout::solid_bar(ui.ctx()) {
+            backdrop::note_scroll(ui, &area);
+        } else {
+            backdrop::scroll_edge(ui, &area);
+        }
     }
 
     /// The column of sections, scrolling under the top bar. A search's results keep a scroll
@@ -1923,9 +1927,14 @@ impl SettingsPage {
             });
         // Spotlight's title, search field and menu stay put above and beside the column, so the
         // room the floating bar would give back as it slides away is never used: the column's
-        // scroll doesn't hide it. A phone's still does, its rows running up to the top row.
+        // scroll doesn't hide it. A phone's solid bar already draws its hairline under the title;
+        // without one the floating row's line comes in with the scroll.
         if spotlight.is_none() {
-            backdrop::scroll_edge(ui, &area);
+            if crate::layout::solid_bar(ui.ctx()) {
+                backdrop::note_scroll(ui, &area);
+            } else {
+                backdrop::scroll_edge(ui, &area);
+            }
         }
     }
 
