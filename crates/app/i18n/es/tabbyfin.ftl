@@ -746,6 +746,7 @@ shell-error-not-found = El servidor no ha encontrado lo que se ha pedido.
 shell-error-decode = El servidor ha enviado una respuesta que esta aplicación no entiende.
 shell-error-stalled = El servidor no ha enviado nada en 30 segundos.
 shell-error-socket = Ha fallado la conexión en directo con el servidor.
+shell-error-proxy = El proxy local de transmisión de la aplicación no pudo iniciarse.
 shell-error-status = El servidor ha devuelto un error ({ $status }).
 
 login-cancel = Cancelar

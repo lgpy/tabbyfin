@@ -60,6 +60,7 @@ tabbyfin/
 │   │   ├── auth.rs           #   AuthenticateByName, Quick Connect, logout
 │   │   ├── items.rs          #   views, items, resume, next up, latest, seasons/episodes
 │   │   ├── playback.rs       #   PlaybackInfo, stream/subtitle URLs, session reporting
+│   │   ├── proxy.rs          #   the loopback proxy that authenticates the player's requests
 │   │   ├── images.rs         #   image URL builder
 │   │   ├── ticks.rs          #   Ticks newtype (1 tick = 100 ns) <-> Duration
 │   │   ├── models.rs         #   hand-written DTOs, only the fields we use
@@ -154,6 +155,8 @@ Jellyfin 12.0 **disables legacy authorization by default**, and existing install
 
 We generate `DeviceId` once and save it to the config. Jellyfin uses it to identify the session.
 
+The player fetches stream URLs itself, so they reach it wrapped in a loopback proxy (`Client::stream_proxy`, `jellyfin/src/proxy.rs`) that adds the `Authorization` header for the server's origin only and refuses anything else — a header set on the player would ride along on every request, including any a playlist or redirect points at another host. The token never enters the player's process or a URL.
+
 The client follows a redirect only within the server: the same host, on the same scheme and port or up from HTTP to HTTPS. Anything else fails the request, because a redirect carries the header along on the same host and a 307 or 308 carries the body, which at sign-in is the password.
 
 The `/emby/*` and `/mediabrowser/*` route prefixes were also **removed** in 12.0. We only use bare paths.
@@ -181,8 +184,8 @@ All of these exist in the 12.2 OpenAPI spec and none are marked obsolete (checke
 | Seasons / episodes | `GET /Shows/{seriesId}/Seasons`, `GET /Shows/{seriesId}/Episodes?SeasonId=` |
 | Images | `GET /Items/{itemId}/Images/{imageType}?tag=&fillWidth=&quality=` |
 | Playback info | `POST /Items/{itemId}/PlaybackInfo`, sending a DeviceProfile that allows direct play of everything, plus an HLS H.264/AAC transcoding profile (HEVC or AV1 when asked) for when the server won't direct play |
-| Stream | `GET /Videos/{itemId}/stream?static=true&MediaSourceId=` (mpv opens this URL) |
-| Transcode | The source's `TranscodingUrl` (`/videos/{itemId}/master.m3u8?…`), without its `ApiKey`: the `Authorization` header covers the playlists and segments. `DELETE /Videos/ActiveEncodings?deviceId=&playSessionId=` after the stop report |
+| Stream | `GET /Videos/{itemId}/stream?static=true&MediaSourceId=` (the player opens it through the loopback proxy, which adds the `Authorization` header) |
+| Transcode | The source's `TranscodingUrl` (`/videos/{itemId}/master.m3u8?…`), without its `ApiKey`: the proxy's `Authorization` header covers the playlists and segments, whose relative addresses resolve against the wrapped URL. `DELETE /Videos/ActiveEncodings?deviceId=&playSessionId=` after the stop report |
 | External subtitles | `GET /Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/Stream.{format}` |
 | Subtitle search | `GET /Items/{itemId}/RemoteSearch/Subtitles/{language}` (a three-letter code; `isPerfectMatch` is sent only to narrow it) and `POST /Items/{itemId}/RemoteSearch/Subtitles/{subtitleId}`, both behind the *subtitle management* permission (`Policy.EnableSubtitleManagement` of `/Users/Me`; administrators don't have it unless it's on), in 10.11 and 12.2 alike. The download answers `204` even when it failed, and refreshes the item in the background, so the dialog reads `/Items/{id}` again until an external subtitle more shows up. The server lists no providers: an empty answer is *nothing found* or *no provider* |
 | Reporting | `POST /Sessions/Playing`, `/Sessions/Playing/Progress`, `/Sessions/Playing/Stopped` |
@@ -247,9 +250,8 @@ Video plays **inside the app** through libmpv; there's no separate mpv window. `
   - A render thread draws frames for the UI.
 - **Isolation from the user's mpv setup:** the embedded mpv never loads `mpv.conf`, scripts or key bindings (`config=no`, `load-scripts=no`, `osc=no`, `input-default-bindings=no`). The app draws its own controls, and user scripts such as uosc would otherwise draw theirs into the video.
 - **Loading a file:** every option is set as a property, because the argument list of `loadfile` changed in mpv 0.38.
-  1. `http-header-fields` carries the `Authorization` header, so the stream URL contains no token. The URL itself is kept to the server (`Client::transcode_url` refuses one that leaves its origin or path), but mpv sends the header with every request it makes for the file, so a playlist or redirect the server writes can still send it to another host (`ROADMAP.md` 6.6).
-  2. Then `force-media-title` and `start`, followed by `loadfile`.
-  3. After `file-loaded`, `sub-add` for each external subtitle. These requests are authenticated by the same header.
+  1. `force-media-title` and `start`, followed by `loadfile` with the URL wrapped in the loopback proxy (`Client::stream_proxy`), which adds the `Authorization` header for the server's origin only. The URL itself is kept to the server (`Client::transcode_url` refuses one that leaves its origin or path), and the player never holds the token, so a playlist or redirect the server writes can't send it to another host.
+  2. After `file-loaded`, `sub-add` for each external subtitle, its URL wrapped the same way.
 - **Observed properties:** `time-pos` (throttled to about once a second), `duration`, `pause`, `volume` and `mute`.
 - **Hardware decoding:** `hwdec=auto-safe` on the GPU video paths, so frames stay on the GPU where mpv has an interop for the render context (`d3d11va` through ANGLE on Windows, `nvdec` anywhere), and `auto-copy-safe` on the software path. The log says which decoder each file got (`video decoding: …`).
 - **mpv's log** is forwarded to ours at `warn` level. `TABBYFIN_MPV_LOG=v` (or any mpv level) shows more.

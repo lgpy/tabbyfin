@@ -176,8 +176,8 @@ impl EmbeddedPlayer {
 
     pub fn set_property(&self, name: &str, value: &Value) -> Result<()> {
         match value {
-            // String lists (e.g. http-header-fields): replace the whole list without splitting
-            // entries on commas, which the string form would do.
+            // String lists: replace the whole list without splitting entries on commas, which
+            // the string form would do.
             Value::Array(items) => {
                 self.core.command(&["change-list", name, "clr", ""])?;
                 for item in items {

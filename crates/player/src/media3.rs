@@ -126,8 +126,8 @@ pub(crate) struct Media3Player {
     shared: ManuallyDrop<Box<Shared>>,
     /// Which player the video surface was shown for, so this one's drop hides only its own.
     surface: u64,
-    /// `http-header-fields` and `start`, which mpv takes as properties before `loadfile`.
-    pending: Mutex<(Vec<String>, f64)>,
+    /// `start`, which mpv takes as a property before `loadfile`.
+    pending: Mutex<f64>,
 }
 
 type Started = (Media3Player, mpsc::UnboundedReceiver<PlayerEvent>, VideoOutput);
@@ -170,7 +170,7 @@ impl Media3Player {
             bridge,
             shared: ManuallyDrop::new(shared),
             surface,
-            pending: Mutex::new((Vec::new(), 0.)),
+            pending: Mutex::new(0.),
         };
         Ok((player, events_rx, VideoOutput::external()))
     }
@@ -180,8 +180,8 @@ impl Media3Player {
         let arg = |i: usize| args.get(i).and_then(Value::as_str);
         match arg(0).unwrap_or_default() {
             "loadfile" => {
-                let (headers, start) = lock(&self.pending).clone();
-                self.send(json!({"op": "load", "url": arg(1), "headers": headers, "start": start}))
+                let start = *lock(&self.pending);
+                self.send(json!({"op": "load", "url": arg(1), "start": start}))
             }
             "cycle" if arg(1) == Some("pause") => self.send(json!({"op": "toggle_pause"})),
             "cycle" if arg(1) == Some("mute") => self.send(json!({"op": "toggle_mute"})),
@@ -219,12 +219,8 @@ impl Media3Player {
     /// An mpv property, as the app sets it.
     pub fn set_property(&self, name: &str, value: &Value) -> Result<()> {
         match name {
-            "http-header-fields" => {
-                lock(&self.pending).0 = serde_json::from_value(value.clone()).unwrap_or_default();
-                Ok(())
-            }
             "start" => {
-                lock(&self.pending).1 = number(value).unwrap_or(0.);
+                *lock(&self.pending) = number(value).unwrap_or(0.);
                 Ok(())
             }
             "pause" | "mute" => self.send(json!({"op": name, "value": flag(value)})),

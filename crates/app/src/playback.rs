@@ -3366,6 +3366,26 @@ async fn run_session(
             (source, url, method, subtitle_files, play_session_id, language_tracks)
         }
     };
+    // The player fetches stream URLs itself, so they go through a loopback proxy that adds the
+    // Authorization header for the server's origin only: a header set on the player would ride
+    // along on every request it makes, including any a playlist or redirect points at another
+    // host. A downloaded file needs no auth and keeps its file:// URLs.
+    let proxy = if from_disk {
+        None
+    } else {
+        Some(
+            client
+                .stream_proxy()
+                .await
+                .map_err(|err| tr!("player-stream-open-failed", error = err.to_string()))?,
+        )
+    };
+    let wrap = |url: &Url| proxy.as_ref().map_or_else(|| url.clone(), |proxy| proxy.wrap(url));
+    let url = wrap(&url);
+    let subtitle_files: Vec<(MediaStream, Url)> = subtitle_files
+        .into_iter()
+        .map(|(stream, url)| (stream, wrap(&url)))
+        .collect();
     // The device's language defaults fill in automatic choices first. The server then supplies
     // its defaults, including its subtitle mode. A transcode names its audio track in the URL.
     let audio = options
@@ -3518,12 +3538,6 @@ async fn run_session(
             url: url.to_string(),
             title: Some(title(&item)),
             start: options.start.map(Duration::from),
-            // The local file needs no auth; the server's stream does.
-            http_headers: if from_disk {
-                Vec::new()
-            } else {
-                vec![format!("Authorization: {}", client.authorization_header())]
-            },
         })
         .await
         .map_err(|err| tr!("player-stream-open-failed", error = err.to_string()))?;
@@ -3652,7 +3666,9 @@ async fn run_session(
                     _ => None,
                 };
                 if let UiCommand::AddSubtitle(added) = &command {
-                    match player.add_subtitle(added.url.as_str(), &added.title, added.language.as_deref(), true).await {
+                    // Added later, so its URL is wrapped here rather than above.
+                    let url = wrap(&added.url);
+                    match player.add_subtitle(url.as_str(), &added.title, added.language.as_deref(), true).await {
                         Ok(()) => {
                             source = added.source.clone();
                             stream.subtitle_files = added.files.clone();

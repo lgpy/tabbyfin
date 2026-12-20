@@ -56,6 +56,7 @@ pub fn describe_error(err: &jellyfin::Error) -> String {
         Error::Decode { .. } => tr!("shell-error-decode"),
         Error::Stalled => tr!("shell-error-stalled"),
         Error::Socket(_) => tr!("shell-error-socket"),
+        Error::Proxy(_) => tr!("shell-error-proxy"),
         Error::Status { status, .. } => tr!("shell-error-status", status = status.to_string()),
     }
 }

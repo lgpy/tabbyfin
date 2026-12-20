@@ -32,10 +32,8 @@ import androidx.media3.exoplayer.text.TextOutput;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.exoplayer.video.VideoRendererEventListener;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
@@ -185,9 +183,10 @@ public final class Media3Bridge {
         player = new ExoPlayer.Builder(context, new Renderers(context))
                 .setTrackSelector(selector)
                 .setLooper(thread.getLooper())
-                // The server's files come over HTTP, with the headers the "load" op sets; a
-                // downloaded one plays from file://, its external subtitles too, and HTTP
-                // sources can't open those, so DefaultDataSource picks by the URL's scheme.
+                // The server's files come over HTTP through the app's loopback proxy, which
+                // adds the auth header; a downloaded one plays from file://, its external
+                // subtitles too, and HTTP sources can't open those, so DefaultDataSource picks
+                // by the URL's scheme.
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(context, http)))
                 // Pauses when another app takes the audio, and when headphones are unplugged.
                 .setAudioAttributes(new AudioAttributes.Builder()
@@ -205,13 +204,6 @@ public final class Media3Bridge {
     private void run(JSONObject cmd) throws Exception {
         switch (cmd.getString("op")) {
             case "load": {
-                Map<String, String> headers = new HashMap<>();
-                JSONArray lines = cmd.optJSONArray("headers");
-                for (int i = 0; lines != null && i < lines.length(); i++) {
-                    String[] kv = lines.getString(i).split(":\\s*", 2);
-                    if (kv.length == 2) headers.put(kv[0], kv[1]);
-                }
-                http.setDefaultRequestProperties(headers);
                 url = cmd.getString("url");
                 subtitles.clear();
                 loaded = false;

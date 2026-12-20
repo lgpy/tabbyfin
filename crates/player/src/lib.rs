@@ -70,8 +70,6 @@ pub struct LoadRequest {
     pub url: String,
     pub title: Option<String>,
     pub start: Option<Duration>,
-    /// Full header lines, e.g. `Authorization: MediaBrowser ...`.
-    pub http_headers: Vec<String>,
 }
 
 /// Which player plays.
@@ -243,9 +241,9 @@ impl Player {
     }
 
     /// Loads a file. Options are set as properties first so this works with every mpv
-    /// version (the `loadfile` argument list changed in 0.38).
+    /// version (the `loadfile` argument list changed in 0.38). A stream URL arrives already
+    /// wrapped in the app's loopback proxy, which authenticates it.
     pub async fn load(&self, req: LoadRequest) -> Result<()> {
-        self.set_property("http-header-fields", req.http_headers).await?;
         if let Some(title) = req.title {
             self.set_property("force-media-title", title).await?;
         }

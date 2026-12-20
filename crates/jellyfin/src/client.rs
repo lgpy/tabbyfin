@@ -106,8 +106,9 @@ impl Client {
         &self.info
     }
 
-    /// The `Authorization` header value. Also handed to mpv so stream requests authenticate
-    /// without putting the token in URLs.
+    /// The `Authorization` header value. The app's own requests set it directly; the player's
+    /// stream requests get it from the loopback proxy ([`Client::stream_proxy`]), so the token
+    /// stays out of URLs and out of the player's process.
     pub fn authorization_header(&self) -> String {
         let info = &self.info;
         let mut value = format!(

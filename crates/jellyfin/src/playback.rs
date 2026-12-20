@@ -234,8 +234,9 @@ impl Client {
             .await
     }
 
-    /// The original file, served as-is. Authenticate with [`Client::authorization_header`];
-    /// the URL deliberately carries no token.
+    /// The original file, served as-is. The URL deliberately carries no token: the app's own
+    /// requests authenticate with [`Client::authorization_header`], and a player fetching it
+    /// gets it through [`crate::Client::stream_proxy`], wrapped with [`crate::StreamProxy::wrap`].
     pub fn stream_url(&self, item_id: &str, media_source_id: &str, play_session_id: Option<&str>) -> Url {
         let mut url = self.url(&format!("/Videos/{item_id}/stream"));
         {
@@ -251,7 +252,8 @@ impl Client {
 
     /// A server-relative URL from a `PlaybackInfo` response (`TranscodingUrl`, `DeliveryUrl`)
     /// made absolute, without the `ApiKey` the server puts in it: authenticate with
-    /// [`Client::authorization_header`] instead, so the token stays out of logs.
+    /// [`Client::authorization_header`] instead (or [`crate::Client::stream_proxy`] for a player
+    /// fetching it), so the token stays out of logs.
     ///
     /// The server writes this string, and whatever plays the URL sends it the token: one that
     /// names another host (or a file, or isn't a URL at all), climbs out of the server's own
@@ -293,7 +295,8 @@ impl Client {
     }
 
     /// URL of an external subtitle stream (a file, [`MediaStream::is_external_file`]), in its
-    /// native text format.
+    /// native text format. Like [`Client::stream_url`], it carries no token: a player fetching
+    /// it goes through [`crate::Client::stream_proxy`].
     pub fn subtitle_url(&self, item_id: &str, media_source_id: &str, stream: &MediaStream) -> Url {
         let format = match stream.codec.as_deref().map(str::to_ascii_lowercase).as_deref() {
             Some("ass") => "ass",

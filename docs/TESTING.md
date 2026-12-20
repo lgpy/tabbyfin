@@ -185,6 +185,7 @@ Built with `mise run android:install`, and tried on the emulator and one phone (
 
 - Playback on Media3: external subtitles (`sub-add`), image subtitles (PGS, VobSub), subtitle and audio delay, an HLS transcode, audio focus (a call or another app's audio pauses it), and stereo TrueHD. On the phone (Android 16), Media3 direct play freezes on the first frame with the stereo TrueHD track of *Audio Codecs Test*. Its DTS track, a 5.1 TrueHD encode of the same clip, and the original stereo TrueHD track in libmpv advance normally. See [androidx/media #1843](https://github.com/androidx/media/issues/1843).
 - Playback on mpv: ASS subtitles with their styling and the system's fonts.
+- Playback through the loopback stream proxy on Android (Media3 and mpv): direct play, an HLS transcode and external subtitles. The code is shared with the desktop, where all three played against the dev server through the proxy; on Android it is built but not yet tried on the emulator or a phone.
 - Playback on a second phone, and whether HDR reaches an HDR screen as HDR.
 - The player's gestures with real fingers (they were tried with `adb shell input`): a double tap's timing, a drag that starts diagonally, and a second finger during a drag.
 - Typing with Gboard, Samsung Keyboard, SwiftKey and FUTO (on the phone; the emulator only had FUTO typing an address): suggestions and autocorrect, swipe typing, Backspace held down, and a password field getting the password keyboard.
