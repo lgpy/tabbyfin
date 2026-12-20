@@ -182,7 +182,9 @@ fn socket_error(err: reqwest_websocket::Error) -> Error {
     match err {
         reqwest_websocket::Error::Reqwest(err) => Error::Http(err),
         reqwest_websocket::Error::Handshake(err) => match err {
-            reqwest_websocket::HandshakeError::UnexpectedStatusCode(status) if status.as_u16() == 401 => {
+            // A revoked token is refused on the upgrade too, but Jellyfin answers 403 there
+            // where REST answers 401 (seen on 12.3), so both mean the session is dead.
+            reqwest_websocket::HandshakeError::UnexpectedStatusCode(status) if matches!(status.as_u16(), 401 | 403) => {
                 Error::Unauthorized
             }
             err => Error::Socket(err.to_string()),
@@ -234,7 +236,22 @@ async fn run(mut socket: WebSocket, tx: &mpsc::UnboundedSender<SocketEvent>) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::ServerMessage;
+    use super::{Error, ServerMessage, socket_error};
+
+    /// A refused upgrade ends the session: 401 as REST answers it, and 403, which Jellyfin
+    /// answers on the socket for a revoked token. Anything else stays a socket error.
+    #[test]
+    fn a_refused_upgrade_is_unauthorized() {
+        use reqwest_websocket::{Error as WsError, HandshakeError};
+
+        let refused = |status| socket_error(WsError::Handshake(HandshakeError::UnexpectedStatusCode(status)));
+        assert!(matches!(
+            refused(reqwest::StatusCode::UNAUTHORIZED),
+            Error::Unauthorized
+        ));
+        assert!(matches!(refused(reqwest::StatusCode::FORBIDDEN), Error::Unauthorized));
+        assert!(matches!(refused(reqwest::StatusCode::BAD_GATEWAY), Error::Socket(_)));
+    }
 
     #[test]
     fn parses_messages() {

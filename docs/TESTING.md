@@ -121,7 +121,7 @@ The harness presses keys from inside the app and the UI tests click headless, so
 
 - **Several accounts**: signing in to a new server while another account waits; signing out with no account left (the form prefilled); the Windows and macOS keychains with two accounts.
 - **Server settings seen elsewhere**: change the subtitle mode or audio language here and check the web client shows it and the next item starts with the track it implies; and, in Settings → Home on this device, *Leave watched items out of Latest* drops watched items from Home once saved, and a library's switch takes it out of Latest.
-- **Failures**: Settings' failed load or save (*Retry*, the toast, the configuration reloaded); the dialogs with the server down; marking watched while the server is down (the toast, the item put back); an expired token while browsing (6.5).
+- **Failures**: Settings' failed load or save (*Retry*, the toast, the configuration reloaded); the dialogs with the server down; marking watched while the server is down (the toast, the item put back).
 - **Theme**: switching in Settings applies at once on every page; `theme = "system"` follows the system on macOS, and on real GNOME and KDE through the portal, Ubuntu 22.04's portal 1.14 (`Read` only) included, changes while running included.
 - **Text size** following the system on GNOME (Large Text) and KDE (*Fonts*), at launch and changed while running (applied on switching back to the app); the log folder through `open`.
 - **Sizes**: the grid, shelves, card lines, Settings and the sign-in form at 90 % and 150 % text and 175 % zoom in an 800×500 window.

@@ -65,14 +65,13 @@ Done: an Inno Setup installer for Windows, an AppImage and a Flatpak bundle besi
 
 ## 6. Quality and engineering
 
-Done: an integration job in CI against 12.2 and 10.11, error messages for the common failures, bounded image memory and a loading queue, the interface in English, European Portuguese and Spanish (Fluent, following the system language or the one Settings picks).
+Done: an integration job in CI against 12.2 and 10.11, error messages for the common failures, bounded image memory and a loading queue, the interface in English, European Portuguese and Spanish (Fluent, following the system language or the one Settings picks), an expired token ending the session from the launch, a page load and the session websocket (whose upgrade Jellyfin refuses with 403 where REST answers 401, both now read as the expiry).
 
 | # | Item | Pri | Effort | Notes |
 |---|---|---|---|---|
 | 6.1 | **UI tests** | P2 | M | API fixtures, a mocked server and `egui_kittest` UI tests (`crates/app/src/ui_tests/`) cover the client, reporting, the browse cursor, sign-in, dialogs, Settings, Home, the library, the item page, the widgets, the top bar's keyboard, and the player's keys and pointer: its chapter, settings, queue and version menus, the seek and volume bars, and the fullscreen command. The video surface's own clicks (pause, double-click fullscreen, the wheel) have no frame headless and stay in `docs/TESTING.md`. |
 | 6.2 | **Screen readers** | P3 | L | Keyboard reach, contrast (WCAG AA) and text size are done, and every widget names itself to AccessKit, but no screen reader has been tried. |
 | 6.4 | **Performance on real hardware** | P3 | M | Profiled only in WSL debug builds (10,000-item fake library: about 640 MB, posters in view 0.5 s after a fast scroll). Check a release build on real hardware. |
-| 6.5 | **Expired token while browsing** | P3 | S | The error wording exists but hasn't been rechecked. |
 | 6.6 | **Keep mpv's token to the server** | P3 | M | mpv sends the `Authorization` header with every request for a file, so a server's HLS playlist or redirect can point it at another host, which then receives the token (the server's own, so the gain is small). ffmpeg has no per-host rule: the fix is a loopback proxy in the app that adds the header for the server's origin only and refuses the rest. |
 
 ## Suggested order
