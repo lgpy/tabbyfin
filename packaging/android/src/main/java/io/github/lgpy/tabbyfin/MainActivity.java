@@ -16,6 +16,7 @@ import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -109,6 +110,8 @@ public class MainActivity extends GameActivity {
     /** The media stream's volume, which local playback follows instead of its own. */
     private AudioManager audio;
     private ContentObserver volumeObserver;
+    /** The Settings.System row family AudioManager persists STREAM_MUSIC's volume to; no public constant. */
+    private static final String VOLUME_MUSIC_SETTING = "volume_music";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -126,8 +129,13 @@ public class MainActivity extends GameActivity {
         audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         volumeObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
             @Override
-            public void onChange(boolean selfChange) {
-                reportSystemVolume();
+            public void onChange(boolean selfChange, Uri uri) {
+                // OEMs persist per-output-device rows (volume_music_speaker, _bt_a2dp, …), so
+                // the whole volume_music family counts; any other settings change doesn't.
+                String row = uri == null ? null : uri.getLastPathSegment();
+                if (row != null && row.startsWith(VOLUME_MUSIC_SETTING)) {
+                    reportSystemVolume();
+                }
             }
         };
         getContentResolver().registerContentObserver(Settings.System.CONTENT_URI, true, volumeObserver);

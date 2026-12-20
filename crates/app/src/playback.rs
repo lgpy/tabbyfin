@@ -346,6 +346,12 @@ pub enum UiCommand {
     SeekTo(Duration),
     /// Percent, 0 to 100.
     SetVolume(f64),
+    /// The phone's media stream volume changed under the app (a hardware key or the system
+    /// panel), in percent: the session follows it in its state and reports without writing the
+    /// stream back, which would report the stream again and echo. Android only, sent straight
+    /// from the system-volume callback rather than through [`Services::control`].
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    SystemVolume(f64),
     SetMute(bool),
     /// Seconds.
     SetSubtitleDelay(f64),
@@ -874,8 +880,9 @@ impl PlaybackManager {
         if let Some(state) = &mut self.now_playing {
             state.volume = volume;
             // The session task updates the server report; its player keeps full volume, and
-            // the system stream stays the one that changes.
-            let _ = state.commands.send(UiCommand::SetVolume(volume));
+            // the system stream stays the one that changes. A plain SetVolume would write the
+            // stream back, and the write's own report would echo back into another write.
+            let _ = state.commands.send(UiCommand::SystemVolume(volume));
         }
     }
 
@@ -3664,7 +3671,7 @@ async fn run_session(
                 let send_now = reporting.on_command(&command);
                 #[cfg(target_os = "android")]
                 let android_volume = match &command {
-                    UiCommand::SetVolume(volume) => Some(*volume),
+                    UiCommand::SetVolume(volume) | UiCommand::SystemVolume(volume) => Some(*volume),
                     _ => None,
                 };
                 if let UiCommand::AddSubtitle(added) = &command {
@@ -3950,6 +3957,10 @@ async fn apply_command(
                     .await
             }
         }
+        // The stream already changed; run_session's android_volume path follows it in the
+        // report. Writing it back here would echo: the write reports the stream again, and its
+        // steps don't round-trip through percent.
+        UiCommand::SystemVolume(_) => Ok(()),
         UiCommand::SetMute(muted) => player.set_property("mute", muted).await,
         UiCommand::SetSubtitleDelay(seconds) => player.set_property("sub-delay", seconds).await,
         UiCommand::SetAudioDelay(seconds) => player.set_property("audio-delay", seconds).await,
@@ -4416,6 +4427,8 @@ mod tests {
         assert_eq!(reporting.on_command(&UiCommand::Audio(2)), Outgoing::Progress);
         assert_eq!(reporting.on_command(&UiCommand::SetSpeed(1.5)), Outgoing::Nothing);
         assert_eq!(reporting.on_command(&UiCommand::SetVolume(50.)), Outgoing::Nothing);
+        // Following the system stream rides the batched volume report, like the player's own events.
+        assert_eq!(reporting.on_command(&UiCommand::SystemVolume(50.)), Outgoing::Nothing);
     }
 
     #[test]

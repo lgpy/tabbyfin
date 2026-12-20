@@ -558,7 +558,12 @@ extern "system" fn Java_io_github_lgpy_tabbyfin_MainActivity_nativeSystemVolume(
     _class: *mut std::ffi::c_void,
     percent: i32,
 ) {
-    SYSTEM_VOLUME.store(percent.clamp(0, 100), Ordering::Relaxed);
+    let percent = percent.clamp(0, 100);
+    // The app's own write reports the stream twice (explicitly and through the settings
+    // observer); the same level reported again is not a change.
+    if SYSTEM_VOLUME.swap(percent, Ordering::Relaxed) == percent {
+        return;
+    }
     SYSTEM_VOLUME_CHANGED.store(true, Ordering::Relaxed);
     repaint();
 }
