@@ -166,6 +166,35 @@ fn a_row_without_a_description_centres_its_label_on_its_control() {
     );
 }
 
+/// On a touch screen a row with no description shows its detail under the label, where hover
+/// would otherwise be the only way to read it; the desktop keeps the detail to the tooltip.
+#[test]
+fn a_touch_row_shows_its_detail_under_the_label() {
+    let _config = ConfigDir::new("settings-touch-detail");
+    let server = FixtureServer::start();
+    let detail =
+        "Used only if the server allows it (Dashboard › Playback › Transcoding). Read when the next item starts.";
+    let playback = |cx: &mut PageCx| crate::views::open(Route::SettingsSection(Section::Playback), cx);
+
+    // Desktop: the detail stays in the tooltip, not under the label.
+    let mut ui = PageHarness::new(session(&server), playback);
+    ui.step();
+    assert!(
+        ui.harness().query_by_label(detail).is_none(),
+        "the desktop keeps the detail to the tooltip"
+    );
+
+    // Touch, in a phone's window: the same row shows the detail under its label.
+    let mut ui = PageHarness::new(session(&server), playback);
+    crate::layout::set_touch(&ui.harness().ctx, true);
+    ui.harness_mut().set_size(egui::vec2(369., 760.));
+    ui.step();
+    assert!(
+        ui.harness().query_by_label(detail).is_some(),
+        "touch shows the detail under the label"
+    );
+}
+
 /// Where a section's title is, and whether its menu entry is the one marked.
 fn section_state(harness: &Harness<'static, PageRun>, title: &str) -> (f32, bool) {
     let nodes = || harness.query_all_by_label(title);

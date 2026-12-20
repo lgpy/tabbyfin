@@ -421,6 +421,16 @@ impl Row {
     fn with_detail(self, detail: String) -> Self {
         Self { detail, ..self }
     }
+
+    /// The words under the label: the description, or on a touch screen the detail, which
+    /// hover would otherwise be the only way to read.
+    fn words(&self, touch: bool) -> &str {
+        if touch && self.description.is_empty() {
+            &self.detail
+        } else {
+            &self.description
+        }
+    }
 }
 
 /// A row for a setting: its name, a few words on what it does, the key it saves and the value
@@ -3446,7 +3456,8 @@ fn row_with_width(
     // A row whose label is its only line sits on the control's middle, rather than at the top of
     // the row where a description would start it. A longer line than the control's leaves them
     // centred on each other anyway, the control's rect growing to the text's height below.
-    let one_line = !stacked && row.description.is_empty() && folder.is_none();
+    let words = row.words(crate::layout::touch(ui.ctx()));
+    let one_line = !stacked && words.is_empty() && folder.is_none();
     let text_top = if one_line {
         let line = ui.fonts_mut(|fonts| fonts.row_height(&text::font(ui, "base")));
         top + ((ui.spacing().interact_size.y - line) / 2.).max(0.)
@@ -3465,8 +3476,8 @@ fn row_with_width(
             if let Some(tip) = key_tooltip(&row) {
                 name.on_hover_text(tip);
             }
-            if !row.description.is_empty() {
-                ui.label(label::muted(ui, row.description.as_str()));
+            if !words.is_empty() {
+                ui.label(label::muted(ui, words));
             }
             if let Some(folder) = folder {
                 // Monospace, as a path: `RichText::monospace` would apply its family after the
@@ -3556,12 +3567,13 @@ fn spot_row(
     let mut folder_font = text::font(ui, "xs");
     folder_font.family = egui::FontFamily::Monospace;
     let muted = tokens.ink_muted;
+    let words = row.words(crate::layout::touch(ui.ctx()));
     let (name_h, description_h, folder_h) = ui.fonts_mut(|fonts| {
-        let description = if row.description.is_empty() {
+        let description = if words.is_empty() {
             0.
         } else {
             fonts
-                .layout(row.description.clone(), description_font.clone(), muted, text_w)
+                .layout(words.to_owned(), description_font.clone(), muted, text_w)
                 .size()
                 .y
         };
@@ -3587,9 +3599,7 @@ fn spot_row(
     }
     y += name_h + gap;
     if description_h > 0. {
-        let description = RichText::new(row.description.as_str())
-            .font(description_font)
-            .color(muted);
+        let description = RichText::new(words).font(description_font).color(muted);
         put_left(
             ui,
             Rect::from_min_size(pos2(left, y), vec2(text_w, description_h)),
@@ -3701,10 +3711,9 @@ fn phone_row(
     });
     let text_w = (full.width() - room).max(0.);
     let mut bottom = name_bottom.max(top + name_h);
-    if !row.description.is_empty() {
-        let description = RichText::new(row.description.as_str())
-            .font(text::font(ui, "sm"))
-            .color(tokens.ink_muted);
+    let words = row.words(crate::layout::touch(ui.ctx()));
+    if !words.is_empty() {
+        let description = RichText::new(words).font(text::font(ui, "sm")).color(tokens.ink_muted);
         let rect = Rect::from_min_size(pos2(left, bottom + SPACE.xxs), vec2(text_w, f32::INFINITY));
         bottom = put_left(ui, rect, egui::Label::new(description).wrap()).rect.bottom();
     }
@@ -3738,6 +3747,7 @@ fn phone_row(
 fn phone_beside(ui: &Ui, row: &Row) -> f32 {
     let name = text::font(ui, "base");
     let description = text::font(ui, "sm");
+    let words_text = row.words(crate::layout::touch(ui.ctx()));
     let words = ui.fonts_mut(|fonts| {
         let mut width = |text: &str, font: &egui::FontId| {
             fonts
@@ -3745,7 +3755,7 @@ fn phone_beside(ui: &Ui, row: &Row) -> f32 {
                 .size()
                 .x
         };
-        width(&row.label, &name).max(width(&row.description, &description))
+        width(&row.label, &name).max(width(words_text, &description))
     });
     let available = ui.available_rect_before_wrap().width();
     let narrow_control = PHONE_BESIDE.min(available - TEXT_MIN_W - SPACE.sm);
