@@ -83,6 +83,10 @@ pub struct Config {
     /// `None` means no.
     #[serde(default)]
     pub prefer_hevc: Option<bool>,
+    /// Ask for AV1 rather than H.264 when the server transcodes (if it allows AV1 encoding),
+    /// ahead of HEVC when both are on. `None` means no.
+    #[serde(default)]
+    pub prefer_av1: Option<bool>,
     /// The Chromecast cast to last (its mDNS `id`), listed first in the cast panel.
     #[serde(default)]
     pub cast_device: Option<String>,

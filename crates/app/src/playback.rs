@@ -3336,6 +3336,7 @@ async fn run_session(
                 subtitle_stream_index: subtitle_index(options.subtitle),
                 max_streaming_bitrate: max_bitrate(&client).await,
                 prefer_hevc: config.prefer_hevc.unwrap_or(false),
+                prefer_av1: config.prefer_av1.unwrap_or(false),
                 passthrough_eac3: config.passthrough_eac3.unwrap_or(false),
             };
             // The metadata lookup runs alongside the negotiation and can't hold the start: a

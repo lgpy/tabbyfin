@@ -642,6 +642,15 @@ fn hevc_row() -> Row {
     )
     .with_detail(tr!("settings-hevc-detail"))
 }
+fn av1_row() -> Row {
+    plain(
+        Section::Playback,
+        tr!("settings-av1"),
+        "prefer_av1",
+        tr!("settings-av1-unset"),
+    )
+    .with_detail(tr!("settings-av1-detail"))
+}
 
 fn audio_device_row() -> Row {
     plain(
@@ -994,6 +1003,7 @@ fn all_rows() -> Vec<Row> {
         bitrate_row(),
         cast_bitrate_row(),
         hevc_row(),
+        av1_row(),
         player_row(),
         audio_device_row(),
         audio_channels_row(),
@@ -2233,6 +2243,11 @@ impl SettingsPage {
         let current = self.config.prefer_hevc.unwrap_or(false);
         if let Some(edit) = toggle(ui, &self.search, hevc_row(), current, Some(false)) {
             self.save(|config| config.prefer_hevc = edit.or_unset());
+        }
+
+        let current = self.config.prefer_av1.unwrap_or(false);
+        if let Some(edit) = toggle(ui, &self.search, av1_row(), current, Some(false)) {
+            self.save(|config| config.prefer_av1 = edit.or_unset());
         }
 
         // Only Android has a second player.

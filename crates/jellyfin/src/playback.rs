@@ -19,6 +19,10 @@ pub struct PlaybackInfoRequest {
     /// bandwidth. Only used when the server allows HEVC encoding, which is off by default
     /// because it costs the server much more.
     pub prefer_hevc: bool,
+    /// Transcode to AV1 rather than H.264, ahead of HEVC when both are asked for. Only used
+    /// when the server allows AV1 encoding, which is off by default: AV1 encodes slowly, and
+    /// decoding it smoothly wants a recent device.
+    pub prefer_av1: bool,
     /// The player passes E-AC-3 through to a receiver: a transcode keeps that audio as it is
     /// instead of converting it to AC-3 (a direct play never touches the audio). DTS and TrueHD
     /// can't ride in the HLS stream a transcode makes, so those are converted whatever this is.
@@ -142,7 +146,19 @@ impl PlaybackReport {
 /// codec. The server only transcodes (to H.264/AAC over HLS) when it won't direct play, e.g.
 /// above `max_bitrate`. External text subtitles are delivered as files; anything else stays
 /// embedded (or is burned into a transcode).
-fn device_profile(max_bitrate: u64, prefer_hevc: bool, passthrough_eac3: bool) -> serde_json::Value {
+fn device_profile(max_bitrate: u64, prefer_hevc: bool, prefer_av1: bool, passthrough_eac3: bool) -> serde_json::Value {
+    // The codecs in the order the server may pick them: it takes the first it is allowed and
+    // able to encode, falling back down the list. AV1 and HEVC in HLS need fragmented MP4
+    // segments, so either one asked for makes the container mp4.
+    let mut video_codecs = Vec::new();
+    if prefer_av1 {
+        video_codecs.push("av1");
+    }
+    if prefer_hevc {
+        video_codecs.push("hevc");
+    }
+    video_codecs.push("h264");
+    let fragmented = prefer_av1 || prefer_hevc;
     let external = ["srt", "subrip", "ass", "ssa", "vtt", "webvtt", "sub", "smi", "ttml"];
     let mut subtitle_profiles: Vec<serde_json::Value> = external
         .iter()
@@ -169,9 +185,9 @@ fn device_profile(max_bitrate: u64, prefer_hevc: bool, passthrough_eac3: bool) -
                 "Context": "Streaming",
                 "Protocol": "hls",
                 // HEVC in HLS needs fragmented MP4 segments; the server falls back to H.264
-                // (listed second) when it isn't allowed to encode HEVC.
-                "Container": if prefer_hevc { "mp4" } else { "ts" },
-                "VideoCodec": if prefer_hevc { "hevc,h264" } else { "h264" },
+                // (listed last) when it isn't allowed to encode what's asked for first.
+                "Container": if fragmented { "mp4" } else { "ts" },
+                "VideoCodec": video_codecs.join(","),
                 "AudioCodec": if passthrough_eac3 { "aac,mp3,ac3,eac3" } else { "aac,mp3,ac3" },
                 "MaxAudioChannels": "6",
                 "BreakOnNonKeyFrames": true,
@@ -212,7 +228,7 @@ impl Client {
             enable_direct_play: true,
             enable_direct_stream: true,
             enable_transcoding: true,
-            device_profile: device_profile(max_bitrate, req.prefer_hevc, req.passthrough_eac3),
+            device_profile: device_profile(max_bitrate, req.prefer_hevc, req.prefer_av1, req.passthrough_eac3),
         };
         self.post(&format!("/Items/{item_id}/PlaybackInfo"), &Query::new(), Some(&body))
             .await
@@ -336,23 +352,30 @@ mod tests {
     use crate::RepeatMode;
 
     #[test]
-    fn hevc_transcodes_use_fragmented_mp4() {
-        let profile = &device_profile(8_000_000, true, false)["TranscodingProfiles"][0];
+    fn hevc_and_av1_transcodes_use_fragmented_mp4() {
+        let profile = &device_profile(8_000_000, true, false, false)["TranscodingProfiles"][0];
         assert_eq!(profile["VideoCodec"], "hevc,h264");
         assert_eq!(profile["Container"], "mp4");
-        let profile = &device_profile(8_000_000, false, false)["TranscodingProfiles"][0];
+        let profile = &device_profile(8_000_000, false, false, false)["TranscodingProfiles"][0];
         assert_eq!(profile["VideoCodec"], "h264");
         assert_eq!(profile["Container"], "ts");
+        // AV1 leads the list, ahead of HEVC when both are asked for, and also needs mp4.
+        let profile = &device_profile(8_000_000, false, true, false)["TranscodingProfiles"][0];
+        assert_eq!(profile["VideoCodec"], "av1,h264");
+        assert_eq!(profile["Container"], "mp4");
+        let profile = &device_profile(8_000_000, true, true, false)["TranscodingProfiles"][0];
+        assert_eq!(profile["VideoCodec"], "av1,hevc,h264");
+        assert_eq!(profile["Container"], "mp4");
     }
 
     /// Direct play allows every audio codec, so passthrough formats are never converted there;
     /// a transcode keeps E-AC-3 only when it's passed through.
     #[test]
     fn passthrough_keeps_eac3_in_transcodes() {
-        let profile = device_profile(8_000_000, false, false);
+        let profile = device_profile(8_000_000, false, false, false);
         assert_eq!(profile["TranscodingProfiles"][0]["AudioCodec"], "aac,mp3,ac3");
         assert!(profile["DirectPlayProfiles"][0].get("AudioCodec").is_none());
-        let profile = device_profile(8_000_000, false, true);
+        let profile = device_profile(8_000_000, false, false, true);
         assert_eq!(profile["TranscodingProfiles"][0]["AudioCodec"], "aac,mp3,ac3,eac3");
     }
 
