@@ -21,6 +21,7 @@ mod shuffle;
 pub mod syncplay;
 pub mod track_languages;
 pub mod tracks;
+pub mod trickplay;
 pub mod update;
 
 pub use audio::{AudioDevice, AudioSettings, Channels, MAX_VOLUME, Passthrough};

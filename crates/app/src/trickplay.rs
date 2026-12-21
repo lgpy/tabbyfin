@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use egui::{ColorImage, TextureHandle, TextureOptions};
 use jellyfin::Client;
 use jellyfin::models::TrickplayInfo;
+use tabbyfin_core::trickplay::{locate, sheet_bytes};
 
 use crate::runtime;
 use crate::task::{self, Receiver, Sender};
@@ -185,33 +186,6 @@ impl Trickplay {
     }
 }
 
-/// The most a whole sheet of `info`'s tiles can decode to (crops only shrink, past the
-/// texture side limit).
-fn sheet_bytes(info: &TrickplayInfo) -> usize {
-    (info.tile_width as usize)
-        .saturating_mul(info.tile_height as usize)
-        .saturating_mul(info.width as usize)
-        .saturating_mul(info.height as usize)
-        .saturating_mul(4)
-}
-
-/// Which sheet holds the thumbnail for `position`, and its place in the sheet. The tile grid
-/// comes from the server, so a product that doesn't fit a `u32` has no location rather than an
-/// overflowing one.
-fn locate(info: &TrickplayInfo, position: Duration) -> Option<(u32, usize)> {
-    if info.thumbnail_count == 0 || info.interval == 0 {
-        return None;
-    }
-    let per_sheet = info
-        .tile_width
-        .checked_mul(info.tile_height)
-        .filter(|&per_sheet| per_sheet > 0)?;
-    // At most `thumbnail_count - 1`, which is a `u32`.
-    let index = (position.as_millis() / u128::from(info.interval)).min(u128::from(info.thumbnail_count - 1));
-    let index = u32::try_from(index).ok()?;
-    Some((index / per_sheet, (index % per_sheet) as usize))
-}
-
 /// Decode limits applied before the pixels are allocated, like `images.rs`: a hostile sheet
 /// header can't ask the decoder for a huge buffer (the sheet byte budget is only a size check).
 const MAX_DECODE_SIDE: u32 = 16384;
@@ -342,22 +316,6 @@ mod tests {
             interval: 10_000,
         };
         assert!(super::sheet_bytes(&huge) > super::SHEET_BYTES);
-    }
-
-    #[test]
-    fn positions_map_to_sheets_and_slots() {
-        let info = info(250);
-        assert_eq!(locate(&info, Duration::ZERO), Some((0, 0)));
-        assert_eq!(locate(&info, Duration::from_secs(19)), Some((0, 1)));
-        assert_eq!(locate(&info, Duration::from_secs(1000)), Some((1, 0)));
-        assert_eq!(locate(&info, Duration::from_secs(2_345)), Some((2, 34)));
-        // Past the last thumbnail: the last one.
-        assert_eq!(locate(&info, Duration::from_secs(99_999)), Some((2, 49)));
-    }
-
-    #[test]
-    fn no_thumbnails_no_location() {
-        assert_eq!(locate(&info(0), Duration::from_secs(5)), None);
     }
 
     /// A solid sheet of `width` × `height` pixels, JPEG-encoded.
