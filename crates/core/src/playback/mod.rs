@@ -2,12 +2,14 @@
 
 mod adjustments;
 mod port;
+mod reconnect;
 
 pub use adjustments::Adjustments;
 pub use port::{
     PlayCommand, PlaybackEnd, PlaybackEvent, PlaybackFuture, PlaybackSession, VolumeEvent, VolumeOrigin, VolumeOwner,
     extrapolate_position, step_volume, volume_level,
 };
+pub use reconnect::{is_early_end, reconnect_delay};
 
 /// Which player engine plays. Adapters interpret this choice; the core does not implement either
 /// engine.

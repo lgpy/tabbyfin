@@ -39,7 +39,7 @@ use crate::task::{self, Deadline};
 use crate::toasts::Toast;
 use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
-use tabbyfin_core::playback::VolumeOwner;
+use tabbyfin_core::playback::{VolumeOwner, is_early_end, reconnect_delay};
 
 pub use tabbyfin_core::playback::{Adjustments, step_volume, volume_level};
 
@@ -2360,7 +2360,7 @@ impl Services {
         // Whatever ends the playthrough ends the timer with it; a reconnect goes on with it.
         let reconnecting = matches!(result, Ok(Ended::Lost { .. }))
             && running.options.group_item.is_none()
-            && running.attempt < RECONNECT_DELAYS.len();
+            && reconnect_delay(running.attempt).is_some();
         if !reconnecting {
             playback.drop_end_timer();
         }
@@ -2422,8 +2422,9 @@ impl Services {
                 position,
                 message,
                 crashed,
-            }) if group_item.is_none() && running.attempt < RECONNECT_DELAYS.len() => {
-                let delay = RECONNECT_DELAYS[running.attempt];
+            }) if group_item.is_none()
+                && let Some(delay) = reconnect_delay(running.attempt) =>
+            {
                 tracing::warn!(attempt = running.attempt, ?delay, "stream lost: {message}");
                 let notice = if crashed {
                     tr!("player-restarting")
@@ -2580,11 +2581,6 @@ fn reconnect_options(options: PlayOptions, position: Ticks, last: Option<&NowPla
     }
     options
 }
-
-/// Waits before each reconnect attempt after a lost stream.
-const RECONNECT_DELAYS: [Duration; 3] = [Duration::from_secs(2), Duration::from_secs(5), Duration::from_secs(10)];
-/// An end of file this long before the duration is a dropped stream, not the end.
-const EARLY_END: Duration = Duration::from_secs(10);
 
 struct Channels {
     stop: oneshot::Receiver<()>,
@@ -3666,7 +3662,7 @@ async fn run_session(
 
     details_task.abort();
     let started = reporting.started;
-    let ended_early = duration.is_some_and(|d| Duration::from(report.position) + EARLY_END < d);
+    let ended_early = is_early_end(Duration::from(report.position), duration);
     // Played to the end (not stopped, lost or ended early), for the local watch state below.
     let completed = error.is_none() && finished && !ended_early;
     if started {
