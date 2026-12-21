@@ -582,14 +582,21 @@ impl Config {
         }
     }
 
-    /// Loads the config, creating it (with a fresh device id) if missing or unreadable.
+    /// Loads the config, creating it (with a fresh device id) if missing or unreadable. Missing
+    /// track-language knowledge is seeded from the operating system's locales.
     pub fn load() -> Self {
+        Self::load_with(sys_locale::get_locales)
+    }
+
+    /// Loads with an explicit locale provider, for deterministic shells and tests. The provider
+    /// is consulted only when the saved track-language knowledge is missing.
+    pub fn load_with<I: IntoIterator<Item = String>>(locales: impl FnOnce() -> I) -> Self {
         let _guard = lock_writes();
-        Self::load_locked()
+        Self::load_locked(locales)
     }
 
     /// Loads the config while holding `WRITE_LOCK`. Saves only through the locked writers.
-    fn load_locked() -> Self {
+    fn load_locked<I: IntoIterator<Item = String>>(locales: impl FnOnce() -> I) -> Self {
         let mut config = match std::fs::read_to_string(path()) {
             Ok(text) => toml::from_str(&text).unwrap_or_else(|err| {
                 // The defaults get saved over it soon (a new device id at once), so keep a copy:
@@ -620,7 +627,7 @@ impl Config {
         // Who the app is comes from the sign-ins' own file before anything reads it, so a
         // settings file that was reset can't sign the app out.
         let sign_ins_kept = config.adopt_sign_ins();
-        let seeded_languages = config.seed_known_languages(sys_locale::get_locales);
+        let seeded_languages = config.seed_known_languages(locales);
         let needs_device_id = config.device_id.is_empty();
         if needs_device_id {
             config.device_id = uuid::Uuid::new_v4().simple().to_string();
@@ -739,7 +746,7 @@ impl Config {
     pub fn update(change: impl FnOnce(&mut Self)) -> anyhow::Result<Self> {
         let _guard = lock_writes();
         Self::drain_stores_locked()?;
-        let mut config = Self::load_locked();
+        let mut config = Self::load_locked(sys_locale::get_locales);
         change(&mut config);
         config.save_locked()?;
         Ok(config)
@@ -753,7 +760,7 @@ impl Config {
         if let Err(err) = Self::drain_stores_locked() {
             tracing::warn!("couldn't flush the pending config store: {err:#}");
         }
-        let mut config = Self::load_locked();
+        let mut config = Self::load_locked(sys_locale::get_locales);
         change(&mut config);
         config.store_locked();
         config
@@ -1012,6 +1019,20 @@ mod tests {
         assert!(config.track_languages.series.subtitles.is_none());
         assert!(config.track_languages.anime.audio.is_none());
         assert!(!config.seed_known_languages::<Vec<_>>(|| panic!("already seeded")));
+    }
+
+    #[test]
+    fn load_with_uses_the_provider_only_until_the_knowledge_is_saved() {
+        let _config_dir = ConfigDir::new("config-load-with-locales");
+        std::fs::write(super::path(), "device_id = \"existing\"\n").unwrap();
+
+        let loaded = Config::load_with(|| ["pt-PT".into(), "en-US".into()]);
+        assert_eq!(loaded.device_id, "existing");
+        assert_eq!(loaded.track_languages.known.as_deref().unwrap(), ["pt", "en"]);
+
+        let reloaded =
+            Config::load_with::<Vec<String>>(|| panic!("a saved language list must not consult the provider"));
+        assert_eq!(reloaded.track_languages.known, loaded.track_languages.known);
     }
 
     #[test]
