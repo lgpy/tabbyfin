@@ -18,7 +18,8 @@ use jellyfin::models::{
     TrickplayInfo,
 };
 use jellyfin::{
-    Client, PlayMethod, PlaybackInfoRequest, PlaybackInfoResponse, PlaybackOrder, PlaybackReport, RepeatMode, Ticks,
+    Client, PlayMethod, PlaybackInfoRequest, PlaybackInfoResponse, PlaybackOrder, PlaybackReport, RepeatMode,
+    StreamProxy, Ticks,
 };
 use player::libmpv::{VideoImport, VideoOutput};
 use player::{Cues, EndReason, Player, PlayerEvent};
@@ -2937,6 +2938,19 @@ async fn negotiate_tracks(
     Ok((fallback, matched))
 }
 
+/// The one start position shared by negotiation and the initial report seed. Keeping the
+/// `Duration`→`Ticks` conversion here prevents those two open-path consumers from drifting.
+fn playback_start_position(options: &PlayOptions) -> Option<Ticks> {
+    options.start.map(Ticks::from)
+}
+
+/// Rewrites one player-visible URL through the session proxy, or leaves it unchanged when a
+/// downloaded file needs no proxy or the URL belongs to another origin. Main streams, initial
+/// subtitles, and subtitles added mid-session all use this same application point.
+fn wrap_playback_url(proxy: Option<&StreamProxy>, url: &Url) -> Url {
+    proxy.map_or_else(|| url.clone(), |proxy| proxy.wrap(url))
+}
+
 /// Runs one playback from negotiation to the final stop report. Returns a user-facing error.
 #[allow(clippy::too_many_arguments)]
 async fn run_session(
@@ -2956,6 +2970,7 @@ async fn run_session(
             report_or_log(result, "progress")
         }
     };
+    let start_position = playback_start_position(&options);
     // A downloaded copy plays from disk, with no negotiation and no auth header; the server
     // still hears about the playback, since the reports below are the same.
     let local = local_media(&account, &item, options.media_source_id.as_deref()).await;
@@ -3001,7 +3016,7 @@ async fn run_session(
         None => {
             let req = PlaybackInfoRequest {
                 media_source_id: options.media_source_id.clone(),
-                start_position: options.start.map(Ticks::from),
+                start_position,
                 audio_stream_index: options.audio_stream_index,
                 subtitle_stream_index: subtitle_index(options.subtitle),
                 max_streaming_bitrate: max_bitrate(&client).await,
@@ -3050,11 +3065,10 @@ async fn run_session(
                 .map_err(|err| tr!("player-stream-open-failed", error = err.to_string()))?,
         )
     };
-    let wrap = |url: &Url| proxy.as_ref().map_or_else(|| url.clone(), |proxy| proxy.wrap(url));
-    let url = wrap(&url);
+    let url = wrap_playback_url(proxy.as_ref(), &url);
     let subtitle_files: Vec<(MediaStream, Url)> = subtitle_files
         .into_iter()
-        .map(|(stream, url)| (stream, wrap(&url)))
+        .map(|(stream, url)| (stream, wrap_playback_url(proxy.as_ref(), &url)))
         .collect();
     // The device's language defaults fill in automatic choices first. The server then supplies
     // its defaults, including its subtitle mode. A transcode names its audio track in the URL.
@@ -3227,7 +3241,7 @@ async fn run_session(
         item_id: item.id.clone(),
         media_source_id: source.id.clone(),
         play_session_id: play_session_id.clone(),
-        position: options.start.map(Ticks::from).unwrap_or_default(),
+        position: start_position.unwrap_or_default(),
         audio_stream_index: audio.filter(|_| !stream.language_overrides.audio),
         subtitle_stream_index: subtitle_index(subtitle).filter(|_| !stream.language_overrides.subtitle),
         play_method: method,
@@ -3341,7 +3355,7 @@ async fn run_session(
                 };
                 if let UiCommand::AddSubtitle(added) = &command {
                     // Added later, so its URL is wrapped here rather than above.
-                    let url = wrap(&added.url);
+                    let url = wrap_playback_url(proxy.as_ref(), &added.url);
                     match player.add_subtitle(url.as_str(), &added.title, added.language.as_deref(), true).await {
                         Ok(()) => {
                             source = added.source.clone();
@@ -3688,16 +3702,15 @@ mod tests {
 
     use std::time::Duration;
 
-    use jellyfin::PlaybackReport;
-
-    use jellyfin::Ticks;
     use jellyfin::models::BaseItemDto;
+    use jellyfin::{Client, PlaybackInfoRequest, PlaybackReport, Ticks};
     use tabbyfin_core::playback::{PlayCommand, PlaybackEvent as SemanticEvent, VolumeEvent, VolumeOrigin};
 
     use super::{
         Ended, Outgoing, PlayOptions, PlaybackError, PlaybackManager, Reporting, StepQuiet, SubtitleChoice, UiCommand,
         added_subtitle, adjacent, command_report, into_play_command, mpv_subtitle_id, mpv_track_id, playback_error,
-        reconnect_options, settle, step_quiet_command, step_volume, volume_level,
+        playback_start_position, reconnect_options, settle, step_quiet_command, step_volume, volume_level,
+        wrap_playback_url,
     };
 
     fn semantic_volume(percent: f64) -> SemanticEvent {
@@ -3736,6 +3749,83 @@ mod tests {
                 into_play_command(command).is_err(),
                 "non-transport command crossed the seam"
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn start_position_is_shared_by_negotiation_and_the_report_seed() {
+        use serde_json::Value;
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        for (start, expected) in [(Some(Duration::from_millis(90_500)), Some(905_000_000)), (None, None)] {
+            let options = PlayOptions {
+                start,
+                ..Default::default()
+            };
+            let position = playback_start_position(&options);
+            assert_eq!(position.map(|ticks| ticks.0), expected);
+            let report = PlaybackReport {
+                position: position.unwrap_or_default(),
+                ..Default::default()
+            };
+            assert_eq!(report.position.0, expected.unwrap_or_default());
+
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/Items/movie/PlaybackInfo"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"MediaSources": []})))
+                .expect(1)
+                .mount(&server)
+                .await;
+            let client = Client::new(&server.uri(), crate::session::client_info("open-start-position")).unwrap();
+            client
+                .playback_info(
+                    "movie",
+                    &PlaybackInfoRequest {
+                        start_position: position,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .expect("playback info");
+            let requests = server.received_requests().await.expect("recorded requests");
+            let body: Value = serde_json::from_slice(&requests[0].body).expect("a JSON request");
+            assert_eq!(body.get("StartTimeTicks").and_then(Value::as_i64), expected, "{body}");
+        }
+    }
+
+    #[tokio::test]
+    async fn main_initial_and_added_subtitle_urls_share_one_proxy_wrap() {
+        use url::Url;
+        use wiremock::MockServer;
+
+        let server = MockServer::start().await;
+        let client = Client::new(&server.uri(), crate::session::client_info("open-proxy-urls")).unwrap();
+        let proxy = client.stream_proxy().await.expect("a loopback proxy");
+        let main = Url::parse(&format!("{}/Videos/movie/stream?static=true", server.uri())).unwrap();
+        let initial_subtitle = Url::parse(&format!("{}/Videos/movie/subtitles/1/stream", server.uri())).unwrap();
+        let added_subtitle = Url::parse(&format!("{}/Videos/movie/subtitles/2/stream", server.uri())).unwrap();
+
+        let wrapped_main = wrap_playback_url(Some(&proxy), &main);
+        assert_eq!(wrapped_main.host_str(), Some("127.0.0.1"));
+        assert_eq!(wrapped_main.path(), main.path());
+        assert_eq!(wrapped_main.query(), main.query());
+        for url in [&main, &initial_subtitle, &added_subtitle] {
+            let wrapped = wrap_playback_url(Some(&proxy), url);
+            assert_eq!(wrapped.host_str(), Some("127.0.0.1"), "{url}");
+            assert_eq!(wrapped.port(), wrapped_main.port(), "{url}");
+            assert_eq!(wrapped.path(), url.path(), "{url}");
+            assert_eq!(wrapped.query(), url.query(), "{url}");
+        }
+
+        let foreign = Url::parse("https://example.com/subtitle.srt").unwrap();
+        assert_eq!(wrap_playback_url(Some(&proxy), &foreign), foreign);
+        for disk in [
+            Url::parse("file:///media/movie.mkv").unwrap(),
+            Url::parse("file:///media/subtitle.srt").unwrap(),
+        ] {
+            assert_eq!(wrap_playback_url(None, &disk), disk, "a downloaded URL needs no proxy");
         }
     }
 

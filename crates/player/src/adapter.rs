@@ -237,6 +237,42 @@ mod tests {
     }
 
     #[test]
+    fn semantic_errors_have_stable_codes_and_no_engine_detail() {
+        let secret = || "secret URL, path, and token".to_owned();
+        let cases = [
+            (
+                Error::Spawn(std::io::Error::other(secret())),
+                "engine-spawn",
+                "shell-error-broken",
+            ),
+            (
+                Error::LibmpvUnavailable(secret()),
+                "engine-unavailable",
+                "shell-error-broken",
+            ),
+            (
+                Error::Command {
+                    command: secret(),
+                    message: secret(),
+                },
+                "engine-command",
+                "shell-error-broken",
+            ),
+            (Error::GpuUnavailable(secret()), "engine-gpu", "shell-error-broken"),
+            (Error::Closed, "engine-closed", "shell-error-broken"),
+            (Error::Host(secret()), "engine-host", "shell-error-broken"),
+            (Error::Timeout(secret()), "engine-timeout", "shell-error-timeout"),
+        ];
+        for (error, code, message_id) in cases {
+            let mapped = semantic_error(&error);
+            assert_eq!(mapped.code, code);
+            assert_eq!(mapped.message_id, message_id);
+            assert!(mapped.args.is_empty(), "{error}");
+            assert!(!mapped.to_string().contains("secret"), "{error}");
+        }
+    }
+
+    #[test]
     fn system_volume_policy_separates_platform_writes_from_engine_events() {
         let error = ensure_volume_owner(VolumeOwner::SystemStream, &PlayCommand::SetVolume(50.))
             .expect_err("system volume must use the platform writer");
