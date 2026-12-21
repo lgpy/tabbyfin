@@ -33,8 +33,8 @@ use jellyfin::{
     RepeatMode, ServerClock, ShuffleMode, Ticks,
 };
 use tabbyfin_core::syncplay::{
-    Correction, correction, failure_holds_group_up, plan_unpause, ready_restart, resume_target, sample_drift,
-    should_load, skip_target,
+    Correction, correction, failure_holds_group_up, missing_item_ids, plan_unpause, ready_restart, resume_target,
+    sample_drift, should_load, skip_target,
 };
 use tokio::sync::mpsc;
 
@@ -476,14 +476,7 @@ impl SyncPlay {
     /// fetch loses nothing: the names it would have brought are still missing, so they're asked
     /// for again.
     fn fetch_names(&mut self, queue: &PlayQueue) {
-        let mut ids: Vec<String> = queue
-            .playlist
-            .iter()
-            .map(|entry| entry.item_id.clone())
-            .filter(|id| !self.names.contains_key(id))
-            .collect();
-        ids.sort();
-        ids.dedup();
+        let ids = missing_item_ids(queue, &self.names);
         if ids.is_empty() {
             return;
         }

@@ -3,7 +3,7 @@
 //! Server-clock estimation, command scheduling, queue state, and engine commands stay at the
 //! shell edge. This module owns only the pure drift, unpause, Ready, queue, and stop/resume decisions.
 
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 use jellyfin::{Command, CommandKind, PlayQueue, QueueItem, RepeatMode};
 
@@ -185,15 +185,29 @@ pub fn resume_target<'a>(
         .find(|entry| entry.playlist_item_id == command.playlist_item_id)
 }
 
+/// Item IDs whose names are not already keys in `names`, sorted and without duplicates.
+pub fn missing_item_ids<V>(queue: &PlayQueue, names: &HashMap<String, V>) -> Vec<String> {
+    let mut ids: Vec<String> = queue
+        .playlist
+        .iter()
+        .map(|entry| entry.item_id.clone())
+        .filter(|id| !names.contains_key(id))
+        .collect();
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
     use std::time::{Duration, SystemTime};
 
     use jellyfin::{Command, CommandKind, PlayQueue, QueueItem, RepeatMode, Ticks};
 
     use super::{
-        Correction, UnpausePlan, correction, failure_holds_group_up, plan_unpause, ready_restart, resume_target,
-        sample_drift, should_load, skip_target,
+        Correction, UnpausePlan, correction, failure_holds_group_up, missing_item_ids, plan_unpause, ready_restart,
+        resume_target, sample_drift, should_load, skip_target,
     };
 
     fn secs(s: f64) -> Duration {
@@ -324,6 +338,25 @@ mod tests {
 
     fn target<'a>(queue: &'a PlayQueue, from: &str, forward: bool) -> Option<&'a str> {
         skip_target(queue, from, forward).map(|entry| entry.playlist_item_id.as_str())
+    }
+
+    #[test]
+    fn missing_names_are_sorted_deduplicated_and_exclude_cached_ids() {
+        let mut queue = queue_of(&["1", "2", "3", "4", "5"], RepeatMode::RepeatNone);
+        for (entry, id) in queue.playlist.iter_mut().zip(["b", "a", "b", "c", "a"]) {
+            entry.item_id = id.into();
+        }
+
+        // The cached value's type is irrelevant.
+        let known = HashMap::from([("c".to_owned(), ())]);
+        assert_eq!(missing_item_ids(&queue, &known), vec!["a".to_owned(), "b".to_owned()]);
+
+        let all_known: HashMap<String, String> = ["a", "b", "c"]
+            .into_iter()
+            .map(|id| (id.to_owned(), id.to_owned()))
+            .collect();
+        assert!(missing_item_ids(&queue, &all_known).is_empty());
+        assert!(missing_item_ids(&queue_of(&[], RepeatMode::RepeatNone), &all_known).is_empty());
     }
 
     #[test]
