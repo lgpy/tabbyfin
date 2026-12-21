@@ -36,6 +36,7 @@ use std::time::Duration;
 
 use jellyfin::models::{BaseItemDto, BaseItemKind, CollectionType, ItemField, ItemFilter, ItemSortBy};
 use jellyfin::{Client, ItemsQuery, SortOrder};
+use tabbyfin_core::hero::{BAR_SHOWN_W, TURN as HERO_TURN, next_frame};
 
 use crate::browse::{self, Browse, Cursor, Position, Section};
 use crate::config::HomeSettings;
@@ -78,16 +79,14 @@ const BELOW_HERO: f32 = 570.;
 /// item, the words stacked up from them, so they don't move as the hero changes items; the
 /// progress bar under them stays clear of *Continue Watching*.
 const ACTIONS_ABOVE_FLOW: f32 = 80.;
-/// How many items the hero takes turns with, and how long each one's turn is, in seconds.
+/// How many items the hero takes turns with.
 const HERO_ITEMS: usize = 5;
-const HERO_TURN: f64 = 10.;
 /// The glyph on the hero's round Details button, as on an item page's round toggles.
 const HERO_GLYPH: f32 = 20.;
 /// The hero's bars, one per item: an item's 10 wide, the shown one's 44, 5 tall and 8 apart,
 /// level with the middle of Play and Details and their right edge at the words' inset. Each
 /// takes clicks over 24 points of height and its gap, so a small bar is easy to hit.
 const BAR_W: f32 = 10.;
-const BAR_SHOWN_W: f32 = 44.;
 const BAR_H: f32 = 5.;
 const BAR_GAP: f32 = 8.;
 const BAR_HIT_H: f32 = 24.;
@@ -375,23 +374,6 @@ impl HeroTurn {
         }
         self.turning.as_ref().map(|(from, since)| (from, *since))
     }
-}
-
-/// How long until the hero needs its next frame, `elapsed` into a turn: the moment the shown
-/// bar's fill reaches its next physical pixel at `pixels_per_point` (`None` with animations
-/// off, when the bar doesn't fill), and never past the turn's end. At least a millisecond, so a
-/// frame landing right on a step doesn't ask for itself again at once.
-fn next_frame(elapsed: f64, pixels_per_point: Option<f32>) -> f64 {
-    let left = HERO_TURN - elapsed;
-    let next = match pixels_per_point {
-        Some(scale) => {
-            let pixel = HERO_TURN / f64::from(BAR_SHOWN_W * scale).max(1.);
-            ((elapsed / pixel).floor() + 1.) * pixel - elapsed
-        }
-        None => left,
-    };
-    // Not `clamp`: near the turn's end `left` is under the floor, which `clamp` panics on.
-    next.min(left).max(0.001)
 }
 
 /// One row of cards on the page.
@@ -1108,7 +1090,7 @@ impl Browse for HomePage {
 mod tests {
     use jellyfin::models::BaseItemDto;
 
-    use super::{HERO_TURN, HeroFrom, HeroSize, HeroTurn, HomeData, ShelfId, bands, hero_items, next_frame};
+    use super::{HeroFrom, HeroSize, HeroTurn, HomeData, ShelfId, bands, hero_items};
     use crate::motion;
 
     fn item(id: &str) -> BaseItemDto {
@@ -1232,23 +1214,6 @@ mod tests {
         assert_eq!(at_900.height, 456.);
         assert_eq!(HeroSize::for_window(1400.).flow, 394.);
         assert_eq!(HeroSize::for_window(600.).flow, 280.);
-    }
-
-    /// The hero's next frame is the bar's next pixel, cut at the turn's end, and never zero or
-    /// a panic, even in the turn's last instant.
-    #[test]
-    fn the_heros_next_frame() {
-        // 44 points over 10 s at 100 %: a pixel every 10 / 44 s.
-        let pixel = HERO_TURN / 44.;
-        assert!((next_frame(0., Some(1.)) - pixel).abs() < 1e-9);
-        assert!((next_frame(pixel / 2., Some(1.)) - pixel / 2.).abs() < 1e-9);
-        // At 200 % twice as often.
-        assert!((next_frame(0., Some(2.)) - pixel / 2.).abs() < 1e-9);
-        // Animations off: the turn's end.
-        assert!((next_frame(4., None) - 6.).abs() < 1e-9);
-        // The last instant of a turn, where the floor is past the end.
-        assert_eq!(next_frame(HERO_TURN - 0.0006, Some(1.)), 0.001);
-        assert_eq!(next_frame(HERO_TURN - 0.0006, None), 0.001);
     }
 
     /// A turn — the timer's or a bar's — crossfades from the item it left, and once that's over

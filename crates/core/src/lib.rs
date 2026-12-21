@@ -10,6 +10,7 @@ pub mod config;
 pub mod credentials;
 pub mod downloads;
 pub mod error;
+pub mod hero;
 pub mod images;
 pub mod item_menu;
 pub mod language;
