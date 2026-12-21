@@ -8,9 +8,13 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+anyhow.workspace = true
+directories.workspace = true
 jellyfin.workspace = true
 serde.workspace = true
+sys-locale = "0.3"
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+toml.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 

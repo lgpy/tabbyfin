@@ -41,12 +41,6 @@ fn credentials() -> &'static Credentials {
     CREDENTIALS.get_or_init(|| Credentials::new(Arc::new(KeyringFileStore)))
 }
 
-/// Waits, bounded, for all queued credential writes and deletes to finish. The close hook calls
-/// this (through [`crate::config::Config::flush_stores`]) before the process ends.
-pub fn flush() {
-    credentials().flush();
-}
-
 pub fn load(account: &str) -> Option<String> {
     credentials().load(account)
 }

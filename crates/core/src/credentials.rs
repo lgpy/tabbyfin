@@ -185,7 +185,7 @@ fn run_job(job: Job) {
     }
 }
 
-fn flush_queue() {
+pub(crate) fn flush_queue() {
     let deadline = Instant::now() + FLUSH_TIMEOUT;
     let mut guard = QUEUE.lock().unwrap_or_else(|err| err.into_inner());
     loop {
