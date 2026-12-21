@@ -63,9 +63,9 @@ Kotlin phone/TV -----/                    +--> PlaybackEngine port
 - [ ] Rune headless test and PNG snapshot on all available desktop CI targets. Windows headless behavior tests pass (7/7), but both `--snap` attempts hung on the RX 6600/DX12 and wrote no PNG; snapshots are explicitly no-go until resolved. Other desktop targets remain unrun.
 - [x] Cozy light/dark widget and browse-cursor probe: arrows/column, Tab section, Enter, Escape, pointer/keyboard mode pass headlessly. Focusable controls consume Tab/arrows before `AppSpec::on_key`; the production focus-routing decision remains open.
 - [ ] Custom font/icon and blurhash/image-placeholder feasibility recorded.
-- [ ] libmpv software frames → `NativeSurface::push_bytes` → `El::native_surface`: color, orientation, pause/seek/resize, actual measurements or explicit unrun status.
-- [ ] Windows shared frames: resolve ANGLE RGBA8 versus Rune's CPU-only `Rgbx`/`Bgrx` restriction; WGL BGRA is a candidate. No zero-copy claim without real playback.
-- [ ] Linux producer plan: current Vulkan opaque fd → Rune dmabuf planes, explicit DRM modifiers, and fences. Real GPU verification remains unrun until a Linux GPU environment exists.
+- [x] Windows libmpv software frames → `NativeSurface::push_bytes` → `El::native_surface`: correct color/orientation verified in dumps and window captures; scripted pause/seek/resize passed. Debug 720p push averaged 1.37–1.40 ms at ~17 fps; interactive key handlers and CPU% remain unrun.
+- [x] Windows shared-frame transport feasibility: WGL/BGRA8 named handles imported and drew real frames with correct colors (`Pixels=0 Shared=196`, draws 135/135 and 158/158, no error; push avg 0.04–0.13 ms). ANGLE/RGBA8 was empirically rejected at draw time (`draws 0/0`, BGRA8 mismatch). This proves zero-copy transport only, not hardware decode; the ANGLE producer fix is the next spike.
+- [x] Linux producer plan documented: current Vulkan opaque fd → Rune dmabuf planes, explicit DRM modifiers, same-device negotiation, and sync fences. Real GPU verification remains unrun until a Linux GPU environment exists.
 - [ ] Public/API stability audit for handshake and surface APIs, including doc-hidden items.
 - [ ] Tokio/Rune wakeup coexistence using the existing `reqwest-websocket`; no replacement socket stack merely because Rune lacks one.
 - [x] UniFFI async query/event/foreign-callback/cancellation spike and Android compile. Host 12/12 tests, bindgen/contract inspection, both ABI builds on Rust 1.99.0, Gradle, and shared-`pixel` runtime pass with JNA `@aar`. Core-side slot supersession plus atomic `commit_if_current` fixed the stale mutation; after-log proves accepted session 1 = active session 1 (`match=true`). Physical hardware, process death, background, system PiP/MediaSession, real server, casting/SyncPlay/downloads, and TV remain later verification gates.
@@ -95,6 +95,7 @@ Kotlin phone/TV -----/                    +--> PlaybackEngine port
 
 ### 3. Rune playback and services
 
+- [ ] Change the ANGLE producer to Rune-compatible BGRA8 shared textures without swapping colors or losing d3d11va, then prove real imported/drawn frames and hardware decode. WGL transport is already proven but does not cover hardware decode.
 - [ ] Selected video adapter, reporting/resume/tracks/subtitles/queue/transcode (including AV1)/reconnect and stream proxy.
 - [ ] Downloads/offline, remote control, SyncPlay, casting, full Settings, update, OS integration, and desktop PiP.
 
@@ -130,7 +131,7 @@ Kotlin phone/TV -----/                    +--> PlaybackEngine port
 |---|---|---|
 | Base update | Port branch fast-forwarded to `78ea3fcb`; spike worktree initially created at `512e3a09` and corrected before edits. | Done |
 | Rune UI | Report: `C:/Users/lgpy/.vibe/worktrees/tabbyfin-b5accc2c29f2/rune-ui-video-spike/spikes/rune-ui/REPORT.md`. Pinned downstream build/check pass on Rust 1.99.0; 7/7 headless behavior tests pass. Two `--snap` runs hung on RX 6600/DX12 and wrote no PNG; font probe and windowed run unrun. Focus routing needs a design decision. | Conditional UI go; snapshots no-go |
-| Rune video | Report: `C:/Users/lgpy/.vibe/worktrees/tabbyfin-b5accc2c29f2/rune-ui-video-spike/spikes/rune-video/REPORT.md`. Software/WGL/shared-texture probes and Linux dmabuf plan are source-prepared only; no compile, frame, or GPU result exists. | Prepared; not run |
+| Rune video | Report: `C:/Users/lgpy/.vibe/worktrees/tabbyfin-b5accc2c29f2/rune-ui-video-spike/spikes/rune-video/REPORT.md`; logs/captures under its `target/rune-spike/`. Parent inspected software/WGL/ANGLE images and raw logs. Software color/orientation and scripted pause/seek/resize pass. WGL BGRA transport draws real frames with no error; ANGLE RGBA fails at draw with BGRA8 mismatch. Linux plan documented; CPU%, interactive keys, hardware decode, Linux/macOS GPUs, and headless snapshots unrun. | Windows software + WGL transport go; ANGLE/hwdec open |
 | UniFFI/Android | Report: `C:/Users/lgpy/.vibe/worktrees/tabbyfin-b5accc2c29f2/uniffi-android-bridge-spike/spikes/uniffi/REPORT.md`. Host 12/12, bindgen/contract, both ABIs on Rust 1.99.0, Gradle, and shared-emulator runtime pass with JNA `@aar`. Before-log `logcat-uniffispike.txt` proved stale mutation (accepted 1/active 2); after-log `logcat-uniffispike-after2.txt` proves coded `superseded`, accepted 1/active 1, `match=true`, empty AndroidRuntime log. Atomic slot implementation and three regression tests reviewed. | Feasibility go; target hardening pending |
 | Core queue extraction | `cargo test -p tabbyfin-core`: 15 passed, 2 suites. `cargo test -p tabbyfin ui_tests::queue`: 20 passed. `cargo test -p tabbyfin queue`: 57 passed. | Targeted slice done |
 | Core track-language extraction | `cargo test -p tabbyfin-core`: 23 passed, 2 suites. App regressions: `config::tests` 19 passed, `ui_tests::settings` 40 passed, `playback::tests` 33 passed. `cargo fmt --all -- --check` and `git diff --check`: clean. | Targeted slice done |
