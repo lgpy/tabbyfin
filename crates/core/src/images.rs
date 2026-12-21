@@ -1,11 +1,43 @@
-//! Pure image disk-cache naming policy.
+//! Pure image-cache naming and load policy.
 //!
-//! Shells own cache directories, filesystem and network I/O, decoding, and textures. This module
-//! keeps server-controlled ids and tags inside the cache folder and preserves existing paths.
+//! Shells own cache directories, filesystem and network I/O, decoding, textures, and task
+//! scheduling. This module owns compatible path names, retry delays, and queue freshness.
 
+use std::collections::HashMap;
+use std::hash::Hash;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use jellyfin::ImageRequest;
+
+/// A queued image not asked for within this of the newest request has scrolled out of view.
+/// Shells ask for visible images each frame and inspect the queue after that frame, so this only
+/// has to cover one frame's own rendering.
+const STALE: Duration = Duration::from_millis(50);
+
+/// The wait before a failed image is asked for again: 30 s, doubling per repeated failure up to
+/// 4 minutes, so a passing outage heals but an image the server doesn't have isn't requested on
+/// every scroll.
+pub fn retry_after(failures: u32) -> Duration {
+    Duration::from_secs(30 << failures.saturating_sub(1).min(3))
+}
+
+/// Takes the most recently wanted entry off the queue, unless it's stale: then it and the rest
+/// (older still) come off as stale instead.
+pub fn next_load<K: Hash + Eq + Clone>(queue: &mut HashMap<K, Instant>, newest: Instant) -> (Option<K>, Vec<K>) {
+    let Some((key, wanted)) = queue
+        .iter()
+        .max_by_key(|(_, wanted)| **wanted)
+        .map(|(k, w)| (k.clone(), *w))
+    else {
+        return (None, Vec::new());
+    };
+    if newest.checked_sub(STALE).is_some_and(|before| wanted < before) {
+        return (None, std::mem::take(queue).into_keys().collect());
+    }
+    queue.remove(&key);
+    (Some(key), Vec::new())
+}
 
 /// The longest id or tag kept in a file name; real ones are 32 hex digits.
 const NAME_PART_MAX: usize = 64;
@@ -61,10 +93,13 @@ pub fn cache_path(dir: &Path, req: &ImageRequest) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+    use std::time::{Duration, Instant};
+
     use jellyfin::ImageRequest;
     use jellyfin::models::ImageType;
 
-    use super::cache_path;
+    use super::{STALE, cache_path, next_load, retry_after};
 
     fn request(item_id: &str) -> ImageRequest {
         ImageRequest::new(item_id, ImageType::Primary, Some("tag".into()))
@@ -176,5 +211,36 @@ mod tests {
         let parts = parts_below(dir, &other);
         assert_eq!(parts[0], "01");
         assert_eq!(parts[1], "0123-Backdrop-2-none-320x180");
+    }
+
+    #[test]
+    fn retry_backoff_doubles_up_to_its_cap() {
+        assert_eq!(retry_after(0), Duration::from_secs(30));
+        assert_eq!(retry_after(1), Duration::from_secs(30));
+        assert_eq!(retry_after(2), Duration::from_secs(60));
+        assert_eq!(retry_after(3), Duration::from_secs(120));
+        assert_eq!(retry_after(4), Duration::from_secs(240));
+        assert_eq!(retry_after(40), Duration::from_secs(240));
+        assert_eq!(retry_after(u32::MAX), Duration::from_secs(240));
+    }
+
+    #[test]
+    fn the_most_recently_wanted_image_loads_first() {
+        let now = Instant::now();
+        let mut queue = HashMap::from([("old", now - Duration::from_millis(10)), ("new", now)]);
+        assert_eq!(next_load(&mut queue, now), (Some("new"), vec![]));
+        assert_eq!(next_load(&mut queue, now), (Some("old"), vec![]));
+        assert_eq!(next_load(&mut queue, now), (None, vec![]));
+    }
+
+    #[test]
+    fn images_scrolled_past_are_dropped_unloaded() {
+        let now = Instant::now();
+        let long_ago = now - STALE * 4;
+        let mut queue = HashMap::from([("a", long_ago), ("b", long_ago - STALE)]);
+        let (next, mut stale) = next_load(&mut queue, now);
+        stale.sort();
+        assert_eq!((next, stale), (None, vec!["a", "b"]));
+        assert!(queue.is_empty());
     }
 }

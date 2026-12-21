@@ -32,7 +32,7 @@ use egui::{ColorImage, TextureFilter, TextureHandle, TextureOptions};
 use futures_util::FutureExt as _;
 use jellyfin::models::ImageType;
 use jellyfin::{Client, ImageRequest};
-use tabbyfin_core::images::cache_path;
+use tabbyfin_core::images::{cache_path, next_load, retry_after};
 
 use crate::runtime;
 use crate::task::{self, Deadline, Receiver, Sender};
@@ -71,11 +71,6 @@ pub struct ImageCache {
 
 /// Downloads and decodes at once.
 const MAX_LOADS: usize = 6;
-/// A queued image not asked for within this of the newest request has scrolled out of view:
-/// views ask for what they show on every frame, and the queue is looked at after a frame
-/// (see `schedule_pump`), so this only has to cover one frame's own rendering.
-const STALE: Duration = Duration::from_millis(50);
-
 /// Decoded images kept in memory, in bytes (a 300×450 poster is about 0.5 MB).
 const MEMORY_BUDGET: usize = 256 << 20;
 /// Blurhash previews: they're tiny, but one per item seen adds up in a big library.
@@ -110,13 +105,6 @@ enum Entry {
     Ready(TextureHandle),
     /// When the last load failed. The image is asked for again once [`retry_after`] has passed.
     Failed(Instant),
-}
-
-/// The wait before a failed image is asked for again: 30 s, doubling per repeated failure up to
-/// 4 minutes, so a passing outage heals but an image the server doesn't have isn't requested on
-/// every scroll.
-fn retry_after(failures: u32) -> Duration {
-    Duration::from_secs(30 << failures.saturating_sub(1).min(3))
 }
 
 /// Whether an image is mostly white art: 60 % of its opaque pixels bright and nearly grey, as
@@ -396,23 +384,6 @@ impl ImageCache {
     }
 }
 
-/// Takes the most recently wanted entry off the queue, unless it's stale: then it and the rest
-/// (older still) come off as stale instead.
-fn next_load<K: Hash + Eq + Clone>(queue: &mut HashMap<K, Instant>, newest: Instant) -> (Option<K>, Vec<K>) {
-    let Some((key, wanted)) = queue
-        .iter()
-        .max_by_key(|(_, wanted)| **wanted)
-        .map(|(k, w)| (k.clone(), *w))
-    else {
-        return (None, Vec::new());
-    };
-    if newest.checked_sub(STALE).is_some_and(|before| wanted < before) {
-        return (None, std::mem::take(queue).into_keys().collect());
-    }
-    queue.remove(&key);
-    (Some(key), Vec::new())
-}
-
 /// Bytes of decoded pixels, for the placeholder budget.
 fn texture_size(texture: &TextureHandle) -> usize {
     let [width, height] = texture.size();
@@ -630,7 +601,6 @@ fn sniff_format(bytes: &[u8]) -> Option<image::ImageFormat> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
     use std::time::{Duration, Instant};
 
     use egui::{Color32, ColorImage};
@@ -638,9 +608,7 @@ mod tests {
     use jellyfin::Client;
     use jellyfin::models::ImageType;
 
-    use super::{
-        Entry, ImageCache, KEEP_RECENT, Key, Lru, MEMORY_BUDGET, STALE, TEXTURE_OPTIONS, decode, next_load, retry_after,
-    };
+    use super::{Entry, ImageCache, KEEP_RECENT, Key, Lru, MEMORY_BUDGET, TEXTURE_OPTIONS, decode};
     use crate::session::client_info;
 
     fn request(item_id: &str) -> jellyfin::ImageRequest {
@@ -772,13 +740,7 @@ mod tests {
     }
 
     #[test]
-    fn repeated_failures_wait_longer_up_to_a_cap() {
-        assert_eq!(retry_after(1), Duration::from_secs(30));
-        assert_eq!(retry_after(2), Duration::from_secs(60));
-        assert_eq!(retry_after(3), Duration::from_secs(120));
-        assert_eq!(retry_after(4), Duration::from_secs(240));
-        assert_eq!(retry_after(40), Duration::from_secs(240));
-
+    fn repeated_failures_wait_longer_in_the_cache() {
         let ctx = egui::Context::default();
         let mut cache = cache(&ctx, MEMORY_BUDGET);
         let key = key("a");
@@ -899,26 +861,6 @@ mod tests {
         assert_eq!(cache.entries.total, 80);
         assert!(cache.trim.is_set(), "the trim comes back once the recent image ages");
         assert!(ctx.has_requested_repaint(), "and asks for that frame");
-    }
-
-    #[test]
-    fn the_most_recently_wanted_image_loads_first() {
-        let now = Instant::now();
-        let mut queue = HashMap::from([("old", now - Duration::from_millis(10)), ("new", now)]);
-        assert_eq!(next_load(&mut queue, now), (Some("new"), vec![]));
-        assert_eq!(next_load(&mut queue, now), (Some("old"), vec![]));
-        assert_eq!(next_load(&mut queue, now), (None, vec![]));
-    }
-
-    #[test]
-    fn images_scrolled_past_are_dropped_unloaded() {
-        let now = Instant::now();
-        let long_ago = now - STALE * 4;
-        let mut queue = HashMap::from([("a", long_ago), ("b", long_ago - STALE)]);
-        let (next, mut stale) = next_load(&mut queue, now);
-        stale.sort();
-        assert_eq!((next, stale), (None, vec!["a", "b"]));
-        assert!(queue.is_empty());
     }
 
     #[test]
