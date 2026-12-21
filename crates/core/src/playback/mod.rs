@@ -6,6 +6,7 @@ mod aspect;
 mod port;
 mod reconnect;
 mod reporting;
+mod step_quiet;
 mod stream;
 mod subtitles;
 
@@ -18,6 +19,7 @@ pub use port::{
 };
 pub use reconnect::{is_early_end, reconnect_delay};
 pub use reporting::{Outgoing, Reporting, VOLUME_REPORT_AFTER};
+pub use step_quiet::StepQuiet;
 pub use stream::{LanguageOverrides, StreamInfo, deinterlaces_by_default};
 pub use subtitles::{SubtitleChoice, subtitle_index};
 
