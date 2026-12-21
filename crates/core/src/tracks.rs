@@ -1,9 +1,19 @@
-//! UI-independent subtitle stream selection from a media source.
+//! UI-independent audio/subtitle stream selection from a media source.
 //!
 //! Shells own picker labels and localized entries such as "Off"; this module only selects the
 //! underlying Jellyfin streams.
 
 use jellyfin::models::{MediaSourceInfo, MediaStream, MediaStreamType};
+
+/// The streams of `kind` in the source's own order.
+pub fn streams(source: &MediaSourceInfo, kind: MediaStreamType) -> impl Iterator<Item = &MediaStream> {
+    source.media_streams.iter().filter(move |stream| stream.kind == kind)
+}
+
+/// How many tracks of `kind` `source` has.
+pub fn count(source: &MediaSourceInfo, kind: MediaStreamType) -> usize {
+    streams(source, kind).count()
+}
 
 /// Finds an external subtitle after a refresh that may have changed its index.
 pub fn external_subtitle<'a>(source: &'a MediaSourceInfo, path: &str) -> Option<&'a MediaStream> {
@@ -20,10 +30,8 @@ pub fn secondary_streams<'a>(
     files: Option<&[i32]>,
     primary: Option<i32>,
 ) -> Vec<&'a MediaStream> {
-    source
-        .media_streams
-        .iter()
-        .filter(|stream| stream.kind == MediaStreamType::Subtitle && stream.is_text_subtitle_stream)
+    streams(source, MediaStreamType::Subtitle)
+        .filter(|stream| stream.is_text_subtitle_stream)
         .filter(|stream| Some(stream.index) != primary)
         .filter(|stream| files.is_none_or(|files| files.contains(&stream.index)))
         .collect()
@@ -31,10 +39,10 @@ pub fn secondary_streams<'a>(
 
 #[cfg(test)]
 mod tests {
-    use jellyfin::models::{MediaSourceInfo, MediaStream};
+    use jellyfin::models::{MediaSourceInfo, MediaStream, MediaStreamType};
     use serde_json::json;
 
-    use super::{external_subtitle, secondary_streams};
+    use super::{count, external_subtitle, secondary_streams, streams};
 
     fn source() -> MediaSourceInfo {
         let sub = |index: i32, text: bool| json!({ "Index": index, "Type": "Subtitle", "IsTextSubtitleStream": text });
@@ -46,13 +54,25 @@ mod tests {
                 sub(2, false),
                 sub(3, true),
                 sub(4, true),
+                { "Index": 5, "Type": "Audio" },
+                { "Index": 6, "Type": "Audio" },
             ],
         }))
         .unwrap()
     }
 
-    fn indexes(streams: Vec<&MediaStream>) -> Vec<i32> {
+    fn indexes<'a>(streams: impl IntoIterator<Item = &'a MediaStream>) -> Vec<i32> {
         streams.into_iter().map(|stream| stream.index).collect()
+    }
+
+    #[test]
+    fn streams_filter_by_kind_and_count_without_reordering() {
+        let source = source();
+        assert_eq!(indexes(streams(&source, MediaStreamType::Audio)), [5, 6]);
+        assert_eq!(indexes(streams(&source, MediaStreamType::Video)), [0]);
+        assert_eq!(count(&source, MediaStreamType::Audio), 2);
+        assert_eq!(count(&source, MediaStreamType::Subtitle), 4);
+        assert_eq!(count(&source, MediaStreamType::Video), 1);
     }
 
     #[test]

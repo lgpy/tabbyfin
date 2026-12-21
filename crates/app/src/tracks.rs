@@ -5,7 +5,7 @@ use jellyfin::models::{MediaSourceInfo, MediaStream, MediaStreamType};
 
 use crate::i18n::tr;
 
-pub use tabbyfin_core::tracks::{external_subtitle, secondary_streams};
+pub use tabbyfin_core::tracks::{count, external_subtitle, secondary_streams, streams};
 
 /// Subtitle picker value for "Off".
 pub const SUBTITLES_OFF: i32 = -1;
@@ -24,11 +24,6 @@ fn label(stream: &MediaStream) -> String {
         .clone()
         .or_else(|| stream.language.clone())
         .unwrap_or_else(|| tr!("player-track-number", index = stream.index))
-}
-
-/// How many tracks of `kind` `source` has.
-pub fn count(source: &MediaSourceInfo, kind: MediaStreamType) -> usize {
-    source.media_streams.iter().filter(|s| s.kind == kind).count()
 }
 
 /// The tracks that can be shown as a second subtitle: "Off" and the text subtitles except the one
@@ -58,13 +53,10 @@ pub fn secondary_choices(source: &MediaSourceInfo, files: Option<&[i32]>, primar
 /// its subtitle tracks. Empty for a kind the source lacks.
 pub fn track_choices(source: &MediaSourceInfo) -> (Vec<Choice>, Vec<Choice>) {
     let choices = |kind| -> Vec<Choice> {
-        source
-            .media_streams
-            .iter()
-            .filter(|s| s.kind == kind)
-            .map(|s| Choice {
-                label: label(s),
-                value: s.index,
+        streams(source, kind)
+            .map(|stream| Choice {
+                label: label(stream),
+                value: stream.index,
             })
             .collect()
     };
