@@ -28,8 +28,9 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-pub use audio::{AudioDevice, AudioSettings, Channels, MAX_VOLUME, Passthrough};
+pub use audio::{audio_properties, channels_mpv, passthrough_mpv};
 pub use events::{Cue, CueImage, Cues, EndReason, PlayerEvent};
+pub use tabbyfin_core::{AudioDevice, AudioSettings, Channels, Engine, MAX_VOLUME, Passthrough};
 
 /// How long the player host process may take to answer the start request (and how long the host
 /// waits for the app to send that request before exiting).
@@ -70,15 +71,6 @@ pub struct LoadRequest {
     pub url: String,
     pub title: Option<String>,
     pub start: Option<Duration>,
-}
-
-/// Which player plays.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Engine {
-    #[default]
-    Mpv,
-    /// Media3's ExoPlayer, on Android (docs/android.md, *Decision*); mpv elsewhere.
-    Media3,
 }
 
 /// A player: mpv, or on Android possibly Media3 ([`Engine`]).

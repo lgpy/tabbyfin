@@ -3,8 +3,12 @@
 //! This crate must stay independent of UI toolkits and player implementations. Shells inject
 //! platform services and render the state and events exposed here.
 
+pub mod audio;
 pub mod local_queue;
+pub mod playback;
 mod shuffle;
 pub mod track_languages;
 
+pub use audio::{AudioDevice, AudioSettings, Channels, MAX_VOLUME, Passthrough};
+pub use playback::Engine;
 pub use shuffle::shuffle;

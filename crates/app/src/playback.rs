@@ -2876,7 +2876,7 @@ async fn apply_audio(player: &Player, mut settings: player::AudioSettings) -> pl
             settings.device = None;
         }
     }
-    for (name, value) in settings.properties() {
+    for (name, value) in player::audio_properties(&settings) {
         if let Err(err) = player.set_property(name, value.as_str()).await {
             tracing::warn!("mpv didn't take {name}={value}: {err}");
         }

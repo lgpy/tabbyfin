@@ -3787,6 +3787,7 @@ dependencies = [
  "rustix 1.1.5",
  "serde",
  "serde_json",
+ "tabbyfin-core",
  "thiserror 2.0.21",
  "tokio",
  "tracing",

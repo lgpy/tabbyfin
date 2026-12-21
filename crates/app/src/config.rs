@@ -1160,8 +1160,9 @@ volume = 80.0
         let settings = read.audio_settings();
         assert_eq!(settings.device.as_deref(), Some("wasapi/{abc}"));
         assert_eq!(settings.channels, player::Channels::Surround5_1);
-        assert_eq!(settings.passthrough.mpv(), "eac3,truehd");
+        assert_eq!(player::passthrough_mpv(settings.passthrough), "eac3,truehd");
         assert!(settings.exclusive);
+        assert_eq!(toml::to_string(&read).expect("serializes"), saved);
     }
 
     /// Both LAPSE sync choices are on while the file leaves them out, and either can be turned

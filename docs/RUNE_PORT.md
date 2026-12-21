@@ -6,7 +6,7 @@ Execution plan for the active full-port goal. This is a living checklist: record
 
 - **Base:** `78ea3fcbe75002f044a1a456305558c0b0d31319` (local `main` when the port started). The port branch was fast-forwarded from the older `512e3a09` research base before implementation.
 - **Current phase:** **0 — feasibility spikes**, with **phase 1 core extraction started** in a small independent slice.
-- **Production implementation:** the UI-independent `local_queue`, shuffle helper, and track-language domain module now live in `tabbyfin-core`; egui remains the reference shell through re-exports. The Rune UI/video spike remains isolated in its own worktree.
+- **Production implementation:** `local_queue`, shuffle, track-language domain logic, and shared audio/engine data types now live in `tabbyfin-core`; `player` and egui retain their existing call paths through re-exports/adapters. Spike work remains isolated in its own worktrees.
 - **Research:** Tabbyfin originally inspected at `512e3a09`; Rune inspected at `e11cb372b9c51fd4b1597d4051a27e47ce9ac736`. The current-base core interface report is `C:/Users/lgpy/AppData/Local/Temp/tabbyfin-port-planning/core-interface-78ea3fcb.md`; its line references predate the queue extraction and must be re-checked before editing those files.
 
 ## Non-negotiables
@@ -57,16 +57,16 @@ Kotlin phone/TV -----/                    +--> PlaybackEngine port
 
 ### 0. Feasibility spikes — in progress
 
-- [ ] Pin a full Rune rev; reconcile Tabbyfin Rust 1.99.0 with Rune 1.99.1 without unapproved global installs.
-- [ ] Rune headless test and PNG snapshot on all available desktop CI targets.
-- [ ] Cozy light/dark widget and browse-cursor probe: arrows/column, Tab section, Enter, Escape, pointer/keyboard mode.
+- [x] Pin a full Rune rev (`e11cb372b9c51fd4b1597d4051a27e47ce9ac736`); the downstream UI spike built and tested on Tabbyfin's Rust 1.99.0, so the 1.99.1 pin caused no blocker and no toolchain install was needed.
+- [ ] Rune headless test and PNG snapshot on all available desktop CI targets. Windows headless behavior tests pass (7/7), but both `--snap` attempts hung on the RX 6600/DX12 and wrote no PNG; snapshots are explicitly no-go until resolved. Other desktop targets remain unrun.
+- [x] Cozy light/dark widget and browse-cursor probe: arrows/column, Tab section, Enter, Escape, pointer/keyboard mode pass headlessly. Focusable controls consume Tab/arrows before `AppSpec::on_key`; the production focus-routing decision remains open.
 - [ ] Custom font/icon and blurhash/image-placeholder feasibility recorded.
 - [ ] libmpv software frames → `NativeSurface::push_bytes` → `El::native_surface`: color, orientation, pause/seek/resize, actual measurements or explicit unrun status.
 - [ ] Windows shared frames: resolve ANGLE RGBA8 versus Rune's CPU-only `Rgbx`/`Bgrx` restriction; WGL BGRA is a candidate. No zero-copy claim without real playback.
 - [ ] Linux producer plan: current Vulkan opaque fd → Rune dmabuf planes, explicit DRM modifiers, and fences. Real GPU verification remains unrun until a Linux GPU environment exists.
 - [ ] Public/API stability audit for handshake and surface APIs, including doc-hidden items.
 - [ ] Tokio/Rune wakeup coexistence using the existing `reqwest-websocket`; no replacement socket stack merely because Rune lacks one.
-- [ ] UniFFI async query/event/foreign-callback/cancellation spike and Android compile. Device installation waits until heavy builds finish and uses only the shared emulator unless separately authorized.
+- [ ] UniFFI async query/event/foreign-callback/cancellation spike and Android compile. Host build and 9 behavior tests pass offline, including drop-safe request cleanup; bindgen, generated-binding inspection, arm64 Android build, and Gradle compile remain unrun. Device installation waits until heavy builds finish and uses only the shared emulator unless separately authorized.
 - [ ] Fluent-to-Kotlin resource generation probe with plural/select coverage.
 
 **Exit:** reviewed go/no-go evidence for UI, video, and bridge. No full UI port before this gate.
@@ -76,7 +76,7 @@ Kotlin phone/TV -----/                    +--> PlaybackEngine port
 - [x] First pure slice: move `local_queue` and its Fisher–Yates shuffle helper into `tabbyfin-core`, preserving the old app paths through re-exports. Targeted tests pass; the full app suite has not run.
 - [x] Second pure slice: move `track_languages` and its byte-identical language catalog into core. Its persisted types remain available at the old app path; the only source change is a test constructing its own `ClientInfo` instead of using app session code.
 - [ ] Extract the remaining pure logic, then config/session and playback/downloads/SyncPlay/live/remote/cast vertical slices.
-- [ ] Before config extraction, move the player-shaped audio/engine types out of config's public API (`Channels` is serialized; the other types are returned by config), without changing serialized representations. Keep mpv property-name/value translation in the player adapter and add byte-compatibility fixtures.
+- [x] Shared audio/engine types moved out of config's player-facing API. Core owns the data and Serde representation; `player` re-exports the types and owns all mpv property translation. The config audio fixture re-serializes byte-identically; core/player tests, app regressions, and `cargo check --workspace --all-targets` pass.
 - [ ] Introduce semantic `PlaybackEngine` and `Platform` ports plus stable domain/error models. Use the reviewed Shape C direction: core-owned session lifecycle/fencing, narrow semantic engine commands, explicit units and volume ownership; never export raw mpv commands or `Services`.
 - [ ] Migrate egui to consume the core; retain all current tests and add fake-engine/platform contract tests.
 - [ ] Prove playback, downloads, SyncPlay, and reconnect work without UI frames.
@@ -126,12 +126,13 @@ Kotlin phone/TV -----/                    +--> PlaybackEngine port
 | Gate | Evidence | Status |
 |---|---|---|
 | Base update | Port branch fast-forwarded to `78ea3fcb`; spike worktree initially created at `512e3a09` and corrected before edits. | Done |
-| Rune UI | Pending isolated spike report. | Not run |
-| Rune video | Pending isolated spike report. | Not run |
-| UniFFI/Android | Prepared report: `C:/Users/lgpy/.vibe/worktrees/tabbyfin-b5accc2c29f2/uniffi-android-bridge-spike/spikes/uniffi/REPORT.md`, with exact `uniffi = "=0.33.0"` pin and host/Android plans. Parent spot-checks confirmed the installed-target gap and the Kotlin `finally { freeFunc(...) }` / Rust future-drop path. No spike build has run. | Prepared; build pending |
+| Rune UI | Report: `C:/Users/lgpy/.vibe/worktrees/tabbyfin-b5accc2c29f2/rune-ui-video-spike/spikes/rune-ui/REPORT.md`. Pinned downstream build/check pass on Rust 1.99.0; 7/7 headless behavior tests pass. Two `--snap` runs hung on RX 6600/DX12 and wrote no PNG; font probe and windowed run unrun. Focus routing needs a design decision. | Conditional UI go; snapshots no-go |
+| Rune video | Report: `C:/Users/lgpy/.vibe/worktrees/tabbyfin-b5accc2c29f2/rune-ui-video-spike/spikes/rune-video/REPORT.md`. Software/WGL/shared-texture probes and Linux dmabuf plan are source-prepared only; no compile, frame, or GPU result exists. | Prepared; not run |
+| UniFFI/Android | Report: `C:/Users/lgpy/.vibe/worktrees/tabbyfin-b5accc2c29f2/uniffi-android-bridge-spike/spikes/uniffi/REPORT.md`. Exact `uniffi = "=0.33.0"` pin; offline host build clean and 9/9 tests pass, including generation-fenced drop cleanup. Bindgen, binding inspection, arm64 build, Gradle, and emulator remain unrun; x86_64 Android target is absent. | Host go; Android pending |
 | Core queue extraction | `cargo test -p tabbyfin-core`: 15 passed, 2 suites. `cargo test -p tabbyfin ui_tests::queue`: 20 passed. `cargo test -p tabbyfin queue`: 57 passed. | Targeted slice done |
 | Core track-language extraction | `cargo test -p tabbyfin-core`: 23 passed, 2 suites. App regressions: `config::tests` 19 passed, `ui_tests::settings` 40 passed, `playback::tests` 33 passed. `cargo fmt --all -- --check` and `git diff --check`: clean. Full app suite not run. | Targeted slice done |
-| Core architecture | Current-base report reviewed: config exposes `player` audio types (`Channels` is serialized); playback/downloads have a call cycle; `NowPlaying` mixes domain state with video/command handles; core candidates contain localized strings. Shape C and fixture/contract-test order recorded above. | Research done; implementation pending |
+| Core shared types | `cargo test -p tabbyfin-core -p player`: 37 passed, 4 suites. App: config 19, playback 33, settings UI 40 passed. Config audio fixture re-serializes byte-identically. `cargo check --workspace --all-targets`: 324 crates compiled, pass. Format/diff checks clean; full app test suite not run. | Targeted slice done |
+| Core architecture | Current-base report reviewed: config exposes `player` audio types (`Channels` is serialized); playback/downloads have a call cycle; `NowPlaying` mixes domain state with video/command handles; core candidates contain localized strings. Shape C and fixture/contract-test order recorded above. | Research done; types slice done; controllers pending |
 | Desktop parity/cutover | Not started. | Not run |
 | Kotlin phone/tablet | Not started. | Not run |
 | Android TV | Not started; full TV scope needs confirmation before cutover. | Not run |

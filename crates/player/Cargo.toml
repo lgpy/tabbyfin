@@ -8,6 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+tabbyfin-core.workspace = true
 # libmpv is loaded at runtime, so building doesn't need it installed.
 libloading = "0.8"
 serde.workspace = true
