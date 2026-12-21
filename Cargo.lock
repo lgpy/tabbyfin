@@ -3781,6 +3781,7 @@ name = "player"
 version = "0.4.0"
 dependencies = [
  "ash",
+ "jellyfin",
  "jni-sys 0.4.1",
  "khronos-egl",
  "libloading",

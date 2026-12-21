@@ -39,16 +39,15 @@ use crate::task::{self, Deadline};
 use crate::toasts::Toast;
 use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
-use tabbyfin_core::playback::{VolumeOwner, deinterlaces_by_default, is_early_end, reconnect_delay, subtitle_index};
+use tabbyfin_core::playback::{
+    Outgoing, Reporting, VolumeOwner, deinterlaces_by_default, is_early_end, reconnect_delay, subtitle_index,
+};
 
 pub use tabbyfin_core::playback::{
     AbLoop, Adjustments, Aspect, LanguageOverrides, StreamInfo, SubtitleChoice, step_volume, volume_level,
 };
 
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
-/// How long after a volume or mute change its progress report goes out. A wheel spin or held
-/// key changes the volume many times a second; one report covers them all.
-const VOLUME_REPORT_AFTER: Duration = Duration::from_secs(1);
 /// The remembered player volume when there isn't one; system-owned volume comes from the shell.
 const DEFAULT_VOLUME: f64 = 100.;
 
@@ -3250,6 +3249,8 @@ async fn run_session(
 
     let picture = Picture::starting(options.picture.as_ref(), &source, &stream, subtitle);
     let (player, mut events, video) = start_player(import).await?;
+    let session = player::PlayerSession::new(player, crate::config::platform_caps().volume_owner);
+    let player = session.player();
 
     // Track choices are options, so they're set before loading the file. A transcode has
     // just the chosen audio track and no embedded subtitles.
@@ -3292,7 +3293,7 @@ async fn run_session(
     // The audio output before the volume: `volume-max` sets how far the volume goes. On
     // Android the system's media stream is the volume, so the player stays at full.
     let config = Config::load();
-    apply_audio(&player, config.audio_settings()).await;
+    apply_audio(player, config.audio_settings()).await;
     let player_volume = match crate::config::platform_caps().volume_owner {
         VolumeOwner::SystemStream => 100.,
         VolumeOwner::Player => volume.clamp(0., config.volume_max()),
@@ -3329,7 +3330,7 @@ async fn run_session(
         .map_err(|err| err.to_string())?;
     // A restart of the item keeps how its picture fills the window; a new item starts at Fit.
     if picture.aspect != Aspect::Fit
-        && let Err(err) = apply_aspect(&player, picture.aspect).await
+        && let Err(err) = apply_aspect(player, picture.aspect).await
     {
         tracing::debug!("couldn't set the aspect {}: {err}", player::media3_mode(picture.aspect));
     }
@@ -3445,7 +3446,11 @@ async fn run_session(
                     _ => {}
                 }
                 let quiet = step_quiet.hushes(&event, tokio::time::Instant::now());
-                match reporting.on_event(&event, &mut report, tokio::time::Instant::now()) {
+                let outgoing = match session.translate_event(&event) {
+                    Some(event) => reporting.on_event(&event, &mut report, tokio::time::Instant::now()),
+                    None => Outgoing::Nothing,
+                };
+                match outgoing {
                     Outgoing::Start => {
                         if online {
                             report_or_log(client.report_playback_start(&report).await, "start");
@@ -3469,10 +3474,10 @@ async fn run_session(
                     tracing::debug!(?command, "player command");
                 }
                 step_quiet.on_command(&command, tokio::time::Instant::now());
-                let send_now = reporting.on_command(&command);
-                let system_volume = match (crate::config::platform_caps().volume_owner, &command) {
+                let send_now = command_report(&reporting, &command);
+                let system_volume_event = match (crate::config::platform_caps().volume_owner, &command) {
                     (VolumeOwner::SystemStream, UiCommand::SetVolume(volume) | UiCommand::SystemVolume(volume)) => {
-                        Some(*volume)
+                        session.system_volume_event(*volume)
                     }
                     _ => None,
                 };
@@ -3488,25 +3493,25 @@ async fn run_session(
                         Err(err) => tracing::warn!("couldn't add the downloaded subtitle: {err}"),
                     }
                 }
-                if let Err(err) = apply_command(&player, &source, &stream, &mut report, command).await {
+                if let Err(err) = apply_command(player, &source, &stream, &mut report, command).await {
                     tracing::warn!("player command failed: {err}");
                 }
-                if let Some(volume) = system_volume {
+                if let Some(event) = system_volume_event {
                     // The synthetic observation only feeds the batched report; it never writes
                     // the stream again. SetVolume itself was applied exactly once above.
-                    reporting.on_event(&PlayerEvent::Volume(volume), &mut report, tokio::time::Instant::now());
+                    reporting.on_event(&event, &mut report, tokio::time::Instant::now());
                 }
                 if online && send_now == Outgoing::Progress {
                     send(client.report_playback_progress(&report).await);
                 }
             }
-            _ = tokio::time::sleep_until(reporting.volume_due.unwrap_or_else(tokio::time::Instant::now)), if reporting.volume_due.is_some() => {
+            _ = tokio::time::sleep_until(reporting.volume_due().unwrap_or_else(tokio::time::Instant::now)), if reporting.volume_due().is_some() => {
                 reporting.volume_reported();
                 if online {
                     send(client.report_playback_progress(&report).await);
                 }
             }
-            _ = ticker.tick(), if reporting.started => {
+            _ = ticker.tick(), if reporting.started() => {
                 reporting.volume_reported();
                 if online {
                     send(client.report_playback_progress(&report).await);
@@ -3523,7 +3528,7 @@ async fn run_session(
     }
 
     details_task.abort();
-    let started = reporting.started;
+    let started = reporting.started();
     let ended_early = is_early_end(Duration::from(report.position), duration);
     // Played to the end (not stopped, lost or ended early), for the local watch state below.
     let completed = error.is_none() && finished && !ended_early;
@@ -3612,86 +3617,19 @@ impl StepQuiet {
     }
 }
 
-/// A report to send to the server.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Outgoing {
-    Nothing,
-    Start,
-    Progress,
-}
-
-/// When a session reports to the server, from the player's events and the user's commands.
-/// `run_session` sends what this decides; the stop report goes out at the end if it started.
-#[derive(Debug, Default)]
-struct Reporting {
-    /// The start report went out (mpv loaded the file). Nothing is reported before it, since
-    /// the start report carries the state itself.
-    started: bool,
-    /// When the batched volume and mute report is due: a wheel spin or a held key sends one
-    /// report, a second after the first change.
-    volume_due: Option<tokio::time::Instant>,
-}
-
-impl Reporting {
-    /// Updates `report` from a player event and says what to send.
-    fn on_event(&mut self, event: &PlayerEvent, report: &mut PlaybackReport, now: tokio::time::Instant) -> Outgoing {
-        match event {
-            PlayerEvent::FileLoaded => {
-                self.started = true;
-                return Outgoing::Start;
-            }
-            PlayerEvent::Position(position) => report.position = Ticks::from(*position),
-            PlayerEvent::Volume(volume) => {
-                report.volume_level = volume_level(*volume);
-                self.schedule_volume(now);
-            }
-            PlayerEvent::Muted(muted) => {
-                report.is_muted = *muted;
-                self.schedule_volume(now);
-            }
-            PlayerEvent::Paused(paused) => {
-                report.is_paused = *paused;
-                return self.progress();
-            }
-            PlayerEvent::Seeked => return self.progress(),
-            _ => {}
-        }
-        Outgoing::Nothing
-    }
-
-    /// Commands that change what the reports carry are reported once applied. Volume and mute
-    /// are reported from mpv's events instead, batched.
-    fn on_command(&self, command: &UiCommand) -> Outgoing {
-        match command {
-            UiCommand::TogglePause
-            | UiCommand::SetPause(_)
-            | UiCommand::SeekBy(_)
-            | UiCommand::SeekTo(_)
-            | UiCommand::Audio(_)
-            | UiCommand::Subtitle(_)
-            | UiCommand::SetQueueModes(..)
-            | UiCommand::AddSubtitle(_) => self.progress(),
-            _ => Outgoing::Nothing,
-        }
-    }
-
-    /// A progress report went out, which carries the volume too.
-    fn volume_reported(&mut self) {
-        self.volume_due = None;
-    }
-
-    fn schedule_volume(&mut self, now: tokio::time::Instant) {
-        if self.started {
-            self.volume_due.get_or_insert(now + VOLUME_REPORT_AFTER);
-        }
-    }
-
-    fn progress(&self) -> Outgoing {
-        if self.started {
-            Outgoing::Progress
-        } else {
-            Outgoing::Nothing
-        }
+/// App commands that change what the reports carry are reported once applied. Volume and mute
+/// are reported from semantic engine events instead, batched by core's `Reporting`.
+fn command_report(reporting: &Reporting, command: &UiCommand) -> Outgoing {
+    match command {
+        UiCommand::TogglePause
+        | UiCommand::SetPause(_)
+        | UiCommand::SeekBy(_)
+        | UiCommand::SeekTo(_)
+        | UiCommand::Audio(_)
+        | UiCommand::Subtitle(_)
+        | UiCommand::SetQueueModes(..)
+        | UiCommand::AddSubtitle(_) => reporting.progress(),
+        _ => Outgoing::Nothing,
     }
 }
 
@@ -3882,12 +3820,20 @@ mod tests {
 
     use jellyfin::Ticks;
     use jellyfin::models::BaseItemDto;
+    use tabbyfin_core::playback::{PlaybackEvent as SemanticEvent, VolumeEvent, VolumeOrigin};
 
     use super::{
         Ended, Outgoing, PlayOptions, PlaybackError, PlaybackManager, Reporting, StepQuiet, SubtitleChoice, UiCommand,
-        VOLUME_REPORT_AFTER, added_subtitle, adjacent, mpv_subtitle_id, mpv_track_id, playback_error,
-        reconnect_options, settle, step_volume, volume_level,
+        added_subtitle, adjacent, command_report, mpv_subtitle_id, mpv_track_id, playback_error, reconnect_options,
+        settle, step_volume, volume_level,
     };
+
+    fn semantic_volume(percent: f64) -> SemanticEvent {
+        SemanticEvent::Volume(VolumeEvent {
+            percent,
+            origin: VolumeOrigin::Engine,
+        })
+    }
 
     #[tokio::test]
     async fn a_language_override_pins_the_version_and_keeps_an_explicit_subtitle_choice() {
@@ -4189,15 +4135,15 @@ mod tests {
     fn nothing_is_reported_before_the_start() {
         let (mut reporting, mut report) = (Reporting::default(), PlaybackReport::default());
         let now = tokio::time::Instant::now();
-        for event in [PlayerEvent::Paused(true), PlayerEvent::Seeked, PlayerEvent::Volume(40.)] {
+        for event in [SemanticEvent::Paused(true), SemanticEvent::Seeked, semantic_volume(40.)] {
             assert_eq!(reporting.on_event(&event, &mut report, now), Outgoing::Nothing);
         }
-        assert_eq!(reporting.on_command(&UiCommand::SeekBy(10.)), Outgoing::Nothing);
+        assert_eq!(command_report(&reporting, &UiCommand::SeekBy(10.)), Outgoing::Nothing);
         // The start report carries what changed meanwhile, so no volume report is pending.
         assert!(report.is_paused && report.volume_level == 40);
-        assert_eq!(reporting.volume_due, None);
+        assert_eq!(reporting.volume_due(), None);
         assert_eq!(
-            reporting.on_event(&PlayerEvent::FileLoaded, &mut report, now),
+            reporting.on_event(&SemanticEvent::FileLoaded, &mut report, now),
             Outgoing::Start
         );
     }
@@ -4206,24 +4152,30 @@ mod tests {
     fn pauses_seeks_and_track_changes_report_progress() {
         let (mut reporting, mut report) = (Reporting::default(), PlaybackReport::default());
         let now = tokio::time::Instant::now();
-        reporting.on_event(&PlayerEvent::FileLoaded, &mut report, now);
+        reporting.on_event(&SemanticEvent::FileLoaded, &mut report, now);
         assert_eq!(
-            reporting.on_event(&PlayerEvent::Paused(true), &mut report, now),
+            reporting.on_event(&SemanticEvent::Paused(true), &mut report, now),
             Outgoing::Progress
         );
         assert!(report.is_paused);
         assert_eq!(
-            reporting.on_event(&PlayerEvent::Seeked, &mut report, now),
+            reporting.on_event(&SemanticEvent::Seeked, &mut report, now),
             Outgoing::Progress
         );
-        let position = PlayerEvent::Position(Duration::from_secs(5));
+        let position = SemanticEvent::Position(Duration::from_secs(5));
         assert_eq!(reporting.on_event(&position, &mut report, now), Outgoing::Nothing);
         assert_eq!(Duration::from(report.position), Duration::from_secs(5));
-        assert_eq!(reporting.on_command(&UiCommand::Audio(2)), Outgoing::Progress);
-        assert_eq!(reporting.on_command(&UiCommand::SetSpeed(1.5)), Outgoing::Nothing);
-        assert_eq!(reporting.on_command(&UiCommand::SetVolume(50.)), Outgoing::Nothing);
+        assert_eq!(command_report(&reporting, &UiCommand::Audio(2)), Outgoing::Progress);
+        assert_eq!(command_report(&reporting, &UiCommand::SetSpeed(1.5)), Outgoing::Nothing);
+        assert_eq!(
+            command_report(&reporting, &UiCommand::SetVolume(50.)),
+            Outgoing::Nothing
+        );
         // Following the system stream rides the batched volume report, like the player's own events.
-        assert_eq!(reporting.on_command(&UiCommand::SystemVolume(50.)), Outgoing::Nothing);
+        assert_eq!(
+            command_report(&reporting, &UiCommand::SystemVolume(50.)),
+            Outgoing::Nothing
+        );
     }
 
     #[test]
@@ -4233,25 +4185,9 @@ mod tests {
         let (mut reporting, mut report) = (Reporting::default(), PlaybackReport::default());
         let command = UiCommand::SetQueueModes(RepeatMode::RepeatAll, PlaybackOrder::Shuffle);
         // Before the start report, which carries the modes itself.
-        assert_eq!(reporting.on_command(&command), Outgoing::Nothing);
-        reporting.on_event(&PlayerEvent::FileLoaded, &mut report, tokio::time::Instant::now());
-        assert_eq!(reporting.on_command(&command), Outgoing::Progress);
-    }
-
-    #[test]
-    fn volume_changes_are_batched_into_one_report() {
-        let (mut reporting, mut report) = (Reporting::default(), PlaybackReport::default());
-        let now = tokio::time::Instant::now();
-        reporting.on_event(&PlayerEvent::FileLoaded, &mut report, now);
-        reporting.on_event(&PlayerEvent::Volume(60.), &mut report, now);
-        let later = now + Duration::from_millis(300);
-        reporting.on_event(&PlayerEvent::Volume(65.), &mut report, later);
-        reporting.on_event(&PlayerEvent::Muted(true), &mut report, later);
-        // Due a second after the first change, carrying the last state.
-        assert_eq!(reporting.volume_due, Some(now + VOLUME_REPORT_AFTER));
-        assert!(report.volume_level == 65 && report.is_muted);
-        reporting.volume_reported();
-        assert_eq!(reporting.volume_due, None);
+        assert_eq!(command_report(&reporting, &command), Outgoing::Nothing);
+        reporting.on_event(&SemanticEvent::FileLoaded, &mut report, tokio::time::Instant::now());
+        assert_eq!(command_report(&reporting, &command), Outgoing::Progress);
     }
 
     fn stream(index: i32, kind: MediaStreamType, is_external: bool) -> MediaStream {

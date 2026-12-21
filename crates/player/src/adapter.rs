@@ -190,7 +190,9 @@ fn semantic_error(error: &Error) -> CoreError {
 
 #[cfg(test)]
 mod tests {
-    use tabbyfin_core::playback::VolumeOrigin;
+    use jellyfin::PlaybackReport;
+    use tabbyfin_core::playback::{Outgoing, Reporting, VOLUME_REPORT_AFTER, VolumeOrigin};
+    use tokio::time::Instant;
 
     use super::*;
     use crate::{Cue, CueImage, Cues};
@@ -313,6 +315,44 @@ mod tests {
         });
         assert_eq!(tracker.translate(&event, VolumeOwner::Player), None);
         assert!(matches!(event, PlayerEvent::Cues(_)));
+    }
+
+    #[test]
+    fn translated_events_drive_core_reporting_and_keep_system_volume_follow_only() {
+        let tracker = PositionTracker::default();
+        let (mut reporting, mut report) = (Reporting::default(), PlaybackReport::default());
+        let now = Instant::now();
+        let loaded = tracker
+            .translate(&PlayerEvent::FileLoaded, VolumeOwner::Player)
+            .expect("file loaded is semantic");
+        assert_eq!(reporting.on_event(&loaded, &mut report, now), Outgoing::Start);
+
+        let position = tracker
+            .translate(&PlayerEvent::Position(Duration::from_secs(42)), VolumeOwner::Player)
+            .expect("position is semantic");
+        assert_eq!(reporting.on_event(&position, &mut report, now), Outgoing::Nothing);
+        assert_eq!(Duration::from(report.position), Duration::from_secs(42));
+
+        let volume = tracker
+            .translate(&PlayerEvent::Volume(65.), VolumeOwner::Player)
+            .expect("player-owned volume is semantic");
+        reporting.on_event(&volume, &mut report, now);
+        assert_eq!(report.volume_level, 65);
+        assert_eq!(reporting.volume_due(), Some(now + VOLUME_REPORT_AFTER));
+
+        assert_eq!(
+            tracker.translate(&PlayerEvent::Volume(80.), VolumeOwner::SystemStream),
+            None,
+            "the engine's full-scale volume is not the system stream's volume"
+        );
+        let system = system_volume_event_for(VolumeOwner::SystemStream, 70.).expect("system observation");
+        reporting.on_event(&system, &mut report, now + Duration::from_millis(300));
+        assert_eq!(report.volume_level, 70);
+        assert_eq!(
+            reporting.volume_due(),
+            Some(now + VOLUME_REPORT_AFTER),
+            "the later observation does not postpone the first batched report"
+        );
     }
 
     #[test]

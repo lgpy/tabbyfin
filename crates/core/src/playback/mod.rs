@@ -5,6 +5,7 @@ mod adjustments;
 mod aspect;
 mod port;
 mod reconnect;
+mod reporting;
 mod stream;
 mod subtitles;
 
@@ -16,6 +17,7 @@ pub use port::{
     extrapolate_position, step_volume, volume_level,
 };
 pub use reconnect::{is_early_end, reconnect_delay};
+pub use reporting::{Outgoing, Reporting, VOLUME_REPORT_AFTER};
 pub use stream::{LanguageOverrides, StreamInfo, deinterlaces_by_default};
 pub use subtitles::{SubtitleChoice, subtitle_index};
 
