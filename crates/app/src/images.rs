@@ -22,17 +22,16 @@
 //! frame that runs it again, so an idle app doesn't keep the memory.
 
 use std::collections::HashMap;
-use std::hash::Hash;
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use anyhow::Context as _;
 use egui::{ColorImage, TextureFilter, TextureHandle, TextureOptions};
 use futures_util::FutureExt as _;
 use jellyfin::models::ImageType;
 use jellyfin::{Client, ImageRequest};
-use tabbyfin_core::images::{cache_path, next_load, retry_after};
+use tabbyfin_core::images::{KEEP_RECENT, Lru, cache_path, next_load, retry_after};
 
 use crate::runtime;
 use crate::task::{self, Deadline, Receiver, Sender};
@@ -79,9 +78,6 @@ const PLACEHOLDER_BUDGET: usize = 16 << 20;
 /// of pixels, so the count is capped as well. The cap is well above what a page shows at once:
 /// past it, previews still on screen would be evicted and decoded again every frame.
 const PLACEHOLDER_LIMIT: usize = 2048;
-/// Images used this recently are never dropped, even over the budget: they're likely on
-/// screen, and dropping them would only reload them.
-const KEEP_RECENT: Duration = Duration::from_secs(10);
 /// Backoff counts and white-logo measurements kept at a time (see the fields): both are one
 /// small entry per distinct image, but a session is long and libraries are big, so past the
 /// cap the least recently asked-for goes, like the placeholder cap below.
@@ -235,7 +231,7 @@ impl ImageCache {
     /// [`Self::get_key`] at a given time, so the tests don't have to wait out the backoff.
     fn get_key_at(&mut self, key: Key, now: Instant) -> Option<TextureHandle> {
         self.newest_want = now;
-        match self.entries.get(&key) {
+        match self.entries.get_at(&key, now) {
             Some(Entry::Ready(texture)) => return Some(texture.clone()),
             Some(Entry::Loading) => {
                 if let Some(wanted) = self.queue.get_mut(&key) {
@@ -246,7 +242,7 @@ impl ImageCache {
             // Nothing polls for the retry: it happens when a page next asks, which it does on
             // every frame it draws the image.
             Some(Entry::Failed(at)) => {
-                let failures = self.failures.get(&key).copied().unwrap_or(1);
+                let failures = self.failures.get_at(&key, now).copied().unwrap_or(1);
                 if now.saturating_duration_since(*at) < retry_after(failures) {
                     return None;
                 }
@@ -254,7 +250,7 @@ impl ImageCache {
             None => {}
         }
         // What this evicts drops here, and its textures go with it.
-        self.entries.insert(key.clone(), Entry::Loading, 0);
+        self.entries.insert_at(key.clone(), Entry::Loading, 0, now);
         self.queue.insert(key, now);
         self.schedule_pump();
         None
@@ -306,7 +302,7 @@ impl ImageCache {
             if !evicted.is_empty() {
                 tracing::debug!(
                     dropped = evicted.len(),
-                    left = self.entries.total,
+                    left = self.entries.total(),
                     "image memory over budget; dropped the oldest images"
                 );
             }
@@ -468,123 +464,6 @@ pub(crate) fn fit(pixels: image::RgbaImage, max_side: usize) -> image::RgbaImage
     let width = ((width as f32 * scale).round() as u32).max(1);
     let height = ((height as f32 * scale).round() as u32).max(1);
     image::imageops::resize(&pixels, width, height, image::imageops::FilterType::Triangle)
-}
-
-/// A map that keeps its total size under a budget by dropping the entries used longest ago,
-/// except those used within [`KEEP_RECENT`]. A count cap keeps values that cost far more than
-/// their size (the blurhash textures) from piling up while they're all new.
-struct Lru<K, V> {
-    entries: HashMap<K, (V, usize, Instant)>,
-    total: usize,
-    budget: usize,
-    max_entries: usize,
-}
-
-impl<K: Hash + Eq + Clone, V> Lru<K, V> {
-    fn new(budget: usize) -> Self {
-        Self::with_limit(budget, usize::MAX)
-    }
-
-    fn with_limit(budget: usize, max_entries: usize) -> Self {
-        Self {
-            entries: HashMap::new(),
-            total: 0,
-            budget,
-            max_entries,
-        }
-    }
-
-    fn get<Q>(&mut self, key: &Q) -> Option<&V>
-    where
-        K: std::borrow::Borrow<Q>,
-        Q: Hash + Eq + ?Sized,
-    {
-        let (value, _, used) = self.entries.get_mut(key)?;
-        *used = Instant::now();
-        Some(value)
-    }
-
-    /// The value at `key` without moving it in the eviction order.
-    fn peek<Q>(&self, key: &Q) -> Option<&V>
-    where
-        K: std::borrow::Borrow<Q>,
-        Q: Hash + Eq + ?Sized,
-    {
-        Some(&self.entries.get(key)?.0)
-    }
-
-    /// Inserts or replaces an entry of `size` bytes and returns what was dropped to make room.
-    fn insert(&mut self, key: K, value: V, size: usize) -> Vec<V> {
-        self.insert_at(key, value, size, Instant::now())
-    }
-
-    fn insert_at(&mut self, key: K, value: V, size: usize, now: Instant) -> Vec<V> {
-        if let Some((_, old, _)) = self.entries.insert(key, (value, size, now)) {
-            self.total -= old;
-        }
-        self.total += size;
-        self.trim(now)
-    }
-
-    fn over_budget(&self) -> bool {
-        self.total > self.budget
-    }
-
-    #[cfg(test)]
-    fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-
-    /// Drops the entries used longest ago, until under the budget or only recently used ones
-    /// are left, and returns them. Over the count cap, the oldest entries go even if they're
-    /// recent: the cap is what keeps many small values from piling up. Entries with no bytes
-    /// of their own (a `Failed` image, a `Loading` one) are evictable like any other once
-    /// they've aged past `KEEP_RECENT`.
-    fn trim(&mut self, now: Instant) -> Vec<V> {
-        let mut evicted = Vec::new();
-        while self.total > self.budget || self.entries.len() > self.max_entries {
-            let over_count = self.entries.len() > self.max_entries;
-            let oldest = self
-                .entries
-                .iter()
-                .filter(|(_, (_, _, used))| over_count || now.duration_since(*used) >= KEEP_RECENT)
-                .min_by_key(|(_, (_, _, used))| *used)
-                .map(|(key, _)| key.clone());
-            let Some(key) = oldest else { break };
-            if let Some((value, size, _)) = self.entries.remove(&key) {
-                self.total -= size;
-                evicted.push(value);
-            }
-        }
-        evicted
-    }
-
-    fn remove<Q>(&mut self, key: &Q) -> Option<V>
-    where
-        K: std::borrow::Borrow<Q>,
-        Q: Hash + Eq + ?Sized,
-    {
-        let (value, size, _) = self.entries.remove(key)?;
-        self.total -= size;
-        Some(value)
-    }
-
-    /// Removes the entries matching `drop` and returns them.
-    fn take_where(&mut self, drop: impl Fn(&V) -> bool) -> Vec<V> {
-        let keys: Vec<K> = self
-            .entries
-            .iter()
-            .filter(|(_, (value, _, _))| drop(value))
-            .map(|(key, _)| key.clone())
-            .collect();
-        keys.into_iter()
-            .filter_map(|key| self.entries.remove(&key))
-            .map(|(value, size, _)| {
-                self.total -= size;
-                value
-            })
-            .collect()
-    }
 }
 
 /// The format from the bytes themselves: a server error page served with `Content-Type: image`
@@ -828,7 +707,7 @@ mod tests {
                 .entries
                 .insert_at(key, Entry::Ready(texture(&ctx, &format!("t{index}"))), 40, long_ago);
         }
-        assert_eq!(cache.entries.total, 80);
+        assert_eq!(cache.entries.total(), 80);
         cache.trim_later();
         assert!(cache.trim.is_set(), "the trim is armed");
         assert!(
@@ -838,91 +717,31 @@ mod tests {
         // That frame: the oldest goes at its deadline, not on the next insert.
         cache.trim.set(Duration::ZERO);
         cache.tick();
-        assert_eq!(cache.entries.total, 40);
-        assert_eq!(cache.entries.entries.len(), 1);
+        assert_eq!(cache.entries.total(), 40);
+        assert_eq!(cache.entries.len(), 1);
     }
 
     #[test]
     fn a_trim_that_cannot_drop_everything_rearms_itself() {
         let ctx = egui::Context::default();
-        let mut cache = cache(&ctx, usize::MAX);
-        let long_ago = Instant::now() - KEEP_RECENT * 2;
-        for (id, size, used) in [("a", 40, long_ago), ("b", 80, Instant::now())] {
+        let mut cache = cache(&ctx, 50);
+        let now = Instant::now();
+        let long_ago = now - KEEP_RECENT * 2;
+        // Neither insert can drop a recent entry. The aged image carries its own old timestamp,
+        // so the scheduled trim below is what gets to drop it while the recent image stays.
+        for (id, size, used) in [("b", 80, now), ("a", 40, long_ago)] {
             let key = key(id);
             cache.entries.insert(key.clone(), Entry::Loading, 0);
             cache
                 .entries
                 .insert_at(key, Entry::Ready(texture(&ctx, id)), size, used);
         }
-        // Over the budget: the aged one can go, the recent one can't yet.
-        cache.entries.budget = 50;
+        assert_eq!(cache.entries.total(), 120);
         cache.trim.set(Duration::ZERO);
         cache.tick();
-        assert_eq!(cache.entries.total, 80);
+        assert_eq!(cache.entries.total(), 80);
+        assert_eq!(cache.entries.len(), 1);
         assert!(cache.trim.is_set(), "the trim comes back once the recent image ages");
         assert!(ctx.has_requested_repaint(), "and asks for that frame");
-    }
-
-    #[test]
-    fn the_least_recently_used_go_first() {
-        let start = Instant::now();
-        let later = |secs| start + Duration::from_secs(secs);
-        let mut lru = Lru::new(100);
-        lru.insert_at("a", 'a', 40, later(0));
-        lru.insert_at("b", 'b', 40, later(1));
-        // Touching "a" makes "b" the oldest.
-        lru.entries.get_mut("a").expect("a").2 = later(2);
-        let evicted = lru.insert_at("c", 'c', 40, later(60));
-        assert_eq!(evicted, ['b']);
-        assert_eq!(lru.total, 80);
-        assert!(lru.entries.contains_key("a") && lru.entries.contains_key("c"));
-    }
-
-    #[test]
-    fn aged_zero_size_entries_are_evictable() {
-        // A Failed image holds no bytes of its own, but must not be pinned by that.
-        let now = Instant::now();
-        let long_ago = now - KEEP_RECENT * 2;
-        let mut lru = Lru::new(10);
-        lru.insert_at("failed", 'f', 0, long_ago);
-        let evicted = lru.insert_at("big", 'b', 80, now);
-        assert_eq!(evicted, ['f']);
-        assert_eq!(lru.total, 80);
-        assert!(lru.entries.contains_key("big"));
-    }
-
-    #[test]
-    fn recently_used_entries_stay_over_the_budget() {
-        let now = Instant::now();
-        let mut lru = Lru::new(100);
-        lru.insert_at("a", 'a', 80, now);
-        let evicted = lru.insert_at("b", 'b', 80, now + KEEP_RECENT / 2);
-        assert!(evicted.is_empty());
-        assert_eq!(lru.total, 160);
-        // Once "a" is old enough, the next insert drops it.
-        let evicted = lru.insert_at("c", 'c', 10, now + KEEP_RECENT * 2);
-        assert_eq!(evicted, ['a']);
-    }
-
-    #[test]
-    fn the_count_cap_drops_entries_that_are_still_recent() {
-        let now = Instant::now();
-        let mut lru = Lru::with_limit(usize::MAX, 2);
-        lru.insert_at("a", 'a', 1, now);
-        lru.insert_at("b", 'b', 1, now + Duration::from_secs(1));
-        let evicted = lru.insert_at("c", 'c', 1, now + Duration::from_secs(2));
-        assert_eq!(evicted, ['a'], "the oldest goes even though it's recent");
-        assert_eq!(lru.entries.len(), 2);
-    }
-
-    #[test]
-    fn replacing_an_entry_updates_the_total() {
-        let now = Instant::now();
-        let mut lru = Lru::new(100);
-        lru.insert_at("a", 'a', 0, now);
-        lru.insert_at("a", 'A', 30, now);
-        assert_eq!(lru.total, 30);
-        assert_eq!(lru.take_where(|v| *v == 'A'), ['A']);
-        assert_eq!(lru.total, 0);
     }
 }

@@ -1,7 +1,8 @@
-//! Pure image-cache naming and load policy.
+//! Pure image-cache naming, load, and memory-eviction policy.
 //!
 //! Shells own cache directories, filesystem and network I/O, decoding, textures, and task
-//! scheduling. This module owns compatible path names, retry delays, and queue freshness.
+//! scheduling. This module owns compatible path names, retry delays, queue freshness, and the
+//! byte/count-bounded recency policy behind decoded-image and placeholder caches.
 
 use std::collections::HashMap;
 use std::hash::Hash;
@@ -14,6 +15,10 @@ use jellyfin::ImageRequest;
 /// Shells ask for visible images each frame and inspect the queue after that frame, so this only
 /// has to cover one frame's own rendering.
 const STALE: Duration = Duration::from_millis(50);
+
+/// Images used this recently are never dropped for exceeding the byte budget: they are likely
+/// still on screen, and dropping them would only reload them. The count cap can still drop them.
+pub const KEEP_RECENT: Duration = Duration::from_secs(10);
 
 /// The wait before a failed image is asked for again: 30 s, doubling per repeated failure up to
 /// 4 minutes, so a passing outage heals but an image the server doesn't have isn't requested on
@@ -91,6 +96,142 @@ pub fn cache_path(dir: &Path, req: &ImageRequest) -> PathBuf {
     dir.join(shard).join(name)
 }
 
+/// A map that keeps its total size under a byte budget by dropping the entries used longest ago,
+/// except those used within [`KEEP_RECENT`]. A count cap keeps values that cost far more than
+/// their size from piling up while they're all new. Shells own the values and what dropping them
+/// means; this module owns only recency, accounting, and eviction.
+pub struct Lru<K, V> {
+    entries: HashMap<K, (V, usize, Instant)>,
+    total: usize,
+    budget: usize,
+    max_entries: usize,
+}
+
+impl<K: Hash + Eq + Clone, V> Lru<K, V> {
+    pub fn new(budget: usize) -> Self {
+        Self::with_limit(budget, usize::MAX)
+    }
+
+    pub fn with_limit(budget: usize, max_entries: usize) -> Self {
+        Self {
+            entries: HashMap::new(),
+            total: 0,
+            budget,
+            max_entries,
+        }
+    }
+
+    /// Returns the value at `key` and marks it used at the wall clock's current instant.
+    pub fn get<Q>(&mut self, key: &Q) -> Option<&V>
+    where
+        K: std::borrow::Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        self.get_at(key, Instant::now())
+    }
+
+    /// Returns the value at `key` and marks it used at the shell-supplied instant.
+    pub fn get_at<Q>(&mut self, key: &Q, now: Instant) -> Option<&V>
+    where
+        K: std::borrow::Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        let (value, _, used) = self.entries.get_mut(key)?;
+        *used = now;
+        Some(value)
+    }
+
+    /// The value at `key` without moving it in the eviction order.
+    pub fn peek<Q>(&self, key: &Q) -> Option<&V>
+    where
+        K: std::borrow::Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        Some(&self.entries.get(key)?.0)
+    }
+
+    /// Inserts or replaces an entry of `size` bytes and returns what was dropped to make room.
+    pub fn insert(&mut self, key: K, value: V, size: usize) -> Vec<V> {
+        self.insert_at(key, value, size, Instant::now())
+    }
+
+    /// [`Self::insert`] at a shell-supplied instant, for deterministic shells and tests.
+    pub fn insert_at(&mut self, key: K, value: V, size: usize, now: Instant) -> Vec<V> {
+        if let Some((_, old, _)) = self.entries.insert(key, (value, size, now)) {
+            self.total -= old;
+        }
+        self.total += size;
+        self.trim(now)
+    }
+
+    pub fn over_budget(&self) -> bool {
+        self.total > self.budget
+    }
+
+    /// Total accounted bytes, including entries temporarily over the budget.
+    pub fn total(&self) -> usize {
+        self.total
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Drops the entries used longest ago, until under the budget or only recently used ones
+    /// are left, and returns them. Over the count cap, the oldest entries go even if they're
+    /// recent: the cap is what keeps many small values from piling up. Entries with no bytes
+    /// of their own are evictable like any other once they've aged past [`KEEP_RECENT`].
+    pub fn trim(&mut self, now: Instant) -> Vec<V> {
+        let mut evicted = Vec::new();
+        while self.total > self.budget || self.entries.len() > self.max_entries {
+            let over_count = self.entries.len() > self.max_entries;
+            let oldest = self
+                .entries
+                .iter()
+                .filter(|(_, (_, _, used))| over_count || now.duration_since(*used) >= KEEP_RECENT)
+                .min_by_key(|(_, (_, _, used))| *used)
+                .map(|(key, _)| key.clone());
+            let Some(key) = oldest else { break };
+            if let Some((value, size, _)) = self.entries.remove(&key) {
+                self.total -= size;
+                evicted.push(value);
+            }
+        }
+        evicted
+    }
+
+    pub fn remove<Q>(&mut self, key: &Q) -> Option<V>
+    where
+        K: std::borrow::Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        let (value, size, _) = self.entries.remove(key)?;
+        self.total -= size;
+        Some(value)
+    }
+
+    /// Removes the entries matching `drop` and returns them.
+    pub fn take_where(&mut self, drop: impl Fn(&V) -> bool) -> Vec<V> {
+        let keys: Vec<K> = self
+            .entries
+            .iter()
+            .filter(|(_, (value, _, _))| drop(value))
+            .map(|(key, _)| key.clone())
+            .collect();
+        keys.into_iter()
+            .filter_map(|key| self.entries.remove(&key))
+            .map(|(value, size, _)| {
+                self.total -= size;
+                value
+            })
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -99,7 +240,7 @@ mod tests {
     use jellyfin::ImageRequest;
     use jellyfin::models::ImageType;
 
-    use super::{STALE, cache_path, next_load, retry_after};
+    use super::{KEEP_RECENT, Lru, STALE, cache_path, next_load, retry_after};
 
     fn request(item_id: &str) -> ImageRequest {
         ImageRequest::new(item_id, ImageType::Primary, Some("tag".into()))
@@ -242,5 +383,84 @@ mod tests {
         stale.sort();
         assert_eq!((next, stale), (None, vec!["a", "b"]));
         assert!(queue.is_empty());
+    }
+
+    #[test]
+    fn the_least_recently_used_go_first() {
+        let start = Instant::now();
+        let later = |secs| start + Duration::from_secs(secs);
+        let mut lru = Lru::new(100);
+        lru.insert_at("a", 'a', 40, later(0));
+        lru.insert_at("b", 'b', 40, later(1));
+        // Touching "a" at the supplied clock makes "b" the oldest.
+        assert_eq!(lru.get_at("a", later(2)), Some(&'a'));
+        let evicted = lru.insert_at("c", 'c', 40, later(60));
+        assert_eq!(evicted, ['b']);
+        assert_eq!(lru.total(), 80);
+        assert!(lru.peek("a").is_some() && lru.peek("c").is_some());
+    }
+
+    #[test]
+    fn peeking_does_not_make_an_entry_recent() {
+        let start = Instant::now();
+        let later = |secs| start + Duration::from_secs(secs);
+        let mut lru = Lru::new(100);
+        lru.insert_at("a", 'a', 40, later(0));
+        lru.insert_at("b", 'b', 40, later(1));
+        assert_eq!(lru.peek("a"), Some(&'a'));
+        let evicted = lru.insert_at("c", 'c', 40, later(60));
+        assert_eq!(evicted, ['a']);
+        assert_eq!(lru.total(), 80);
+        assert_eq!(lru.len(), 2);
+        assert!(!lru.is_empty());
+    }
+
+    #[test]
+    fn aged_zero_size_entries_are_evictable() {
+        // A Failed image holds no bytes of its own, but must not be pinned by that.
+        let now = Instant::now();
+        let long_ago = now - KEEP_RECENT * 2;
+        let mut lru = Lru::new(10);
+        lru.insert_at("failed", 'f', 0, long_ago);
+        let evicted = lru.insert_at("big", 'b', 80, now);
+        assert_eq!(evicted, ['f']);
+        assert_eq!(lru.total(), 80);
+        assert!(lru.peek("big").is_some());
+    }
+
+    #[test]
+    fn recently_used_entries_stay_over_the_budget() {
+        let now = Instant::now();
+        let mut lru = Lru::new(100);
+        lru.insert_at("a", 'a', 80, now);
+        let evicted = lru.insert_at("b", 'b', 80, now + KEEP_RECENT / 2);
+        assert!(evicted.is_empty());
+        assert_eq!(lru.total(), 160);
+        // Once "a" is old enough, the next insert drops it.
+        let evicted = lru.insert_at("c", 'c', 10, now + KEEP_RECENT * 2);
+        assert_eq!(evicted, ['a']);
+    }
+
+    #[test]
+    fn the_count_cap_drops_entries_that_are_still_recent() {
+        let now = Instant::now();
+        let mut lru = Lru::with_limit(usize::MAX, 2);
+        lru.insert_at("a", 'a', 1, now);
+        lru.insert_at("b", 'b', 1, now + Duration::from_secs(1));
+        let evicted = lru.insert_at("c", 'c', 1, now + Duration::from_secs(2));
+        assert_eq!(evicted, ['a'], "the oldest goes even though it's recent");
+        assert_eq!(lru.len(), 2);
+    }
+
+    #[test]
+    fn replacing_an_entry_updates_the_total() {
+        let now = Instant::now();
+        let mut lru = Lru::new(100);
+        lru.insert_at("a", 'a', 0, now);
+        lru.insert_at("a", 'A', 30, now);
+        assert_eq!(lru.total(), 30);
+        assert_eq!(lru.take_where(|v| *v == 'A'), ['A']);
+        assert_eq!(lru.total(), 0);
+        assert!(lru.is_empty());
     }
 }
