@@ -19,6 +19,7 @@ use egui_material_icons::FONT_FAMILY;
 use egui_material_icons::icons::{ICON_HIDE_IMAGE, ICON_PLAY_ARROW};
 use jellyfin::ImageRequest;
 use jellyfin::models::{BaseItemDto, BaseItemKind, BaseItemPerson, ChapterInfo, ImageType};
+pub(crate) use tabbyfin_core::item_menu::progress;
 
 use crate::i18n::tr;
 use crate::images::ImageCache;
@@ -552,12 +553,6 @@ fn cursor_ring(ui: &Ui, image: Rect, selected: bool) {
     if selected {
         focus::ring(ui, image, image::RADIUS as f32, Place::Inside);
     }
-}
-
-/// How far through it is, for the bar along the bottom of its card.
-pub(crate) fn progress(item: &BaseItemDto) -> Option<f32> {
-    let percentage = item.user_data.as_ref()?.played_percentage?;
-    (percentage > 0. && percentage < 100.).then_some((percentage / 100.) as f32)
 }
 
 /// A round bar along the bottom of the image, inset clear of the rounded corners, on a frosted

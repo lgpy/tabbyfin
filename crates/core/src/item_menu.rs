@@ -1,6 +1,6 @@
-//! Pure item decisions: played and favorite state, resume points, action eligibility, spoiler
-//! visibility, and the first episode to play. Server fetches, playlist edits, and presentation
-//! stay in shells.
+//! Pure item decisions: played and favorite state, resume points and progress, action eligibility,
+//! spoiler visibility, and the first episode to play. Server fetches, playlist edits, and
+//! presentation stay in shells.
 
 use jellyfin::Ticks;
 use jellyfin::models::{BaseItemDto, BaseItemKind};
@@ -52,6 +52,13 @@ pub fn resume_point(item: &BaseItemDto) -> Option<Ticks> {
         .as_ref()
         .map(|d| d.playback_position_ticks)
         .filter(|t| t.0 > 0)
+}
+
+/// How far through the item is, as a 0–1 fraction for a progress indicator. Only a partial
+/// percentage gets a bar: missing, empty, complete, and invalid values have no fraction.
+pub fn progress(item: &BaseItemDto) -> Option<f32> {
+    let percentage = item.user_data.as_ref()?.played_percentage?;
+    (percentage > 0. && percentage < 100.).then_some((percentage / 100.) as f32)
 }
 
 /// An episode that hasn't been watched or started.
@@ -114,7 +121,7 @@ mod tests {
 
     use super::{
         Mark, can_add_to_playlist, can_mark, can_queue, can_search_subtitles, first_unwatched, is_favorite,
-        is_playable, is_played, is_spoiler, resume_point,
+        is_playable, is_played, is_spoiler, progress, resume_point,
     };
 
     fn item(kind: &str, played: bool, favorite: bool, ticks: i64) -> BaseItemDto {
@@ -175,6 +182,31 @@ mod tests {
         assert!(!is_spoiler(&item("Episode", true, false, 0)));
         assert!(!is_spoiler(&item("Episode", false, false, 600_000_000)));
         assert!(!is_spoiler(&item("Movie", false, false, 0)));
+    }
+
+    #[test]
+    fn progress_is_only_a_partial_played_percentage() {
+        let with_percentage = |value: Option<f64>| -> BaseItemDto {
+            serde_json::from_value(serde_json::json!({
+                "Id": "x",
+                "Name": "x",
+                "Type": "Movie",
+                "UserData": { "PlayedPercentage": value },
+            }))
+            .expect("an item")
+        };
+        let without_data: BaseItemDto = serde_json::from_value(serde_json::json!({
+            "Id": "x",
+            "Name": "x",
+            "Type": "Movie",
+        }))
+        .expect("an item without user data");
+        assert_eq!(progress(&without_data), None);
+        assert_eq!(progress(&with_percentage(None)), None);
+        for value in [0., 100., -1., 101., f64::NAN, f64::INFINITY] {
+            assert_eq!(progress(&with_percentage(Some(value))), None, "{value}");
+        }
+        assert_eq!(progress(&with_percentage(Some(50.))), Some(0.5));
     }
 
     #[test]
