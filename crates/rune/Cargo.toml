@@ -8,5 +8,9 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+jellyfin.workspace = true
 rune.workspace = true
 tabbyfin-core.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
