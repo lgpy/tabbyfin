@@ -22,7 +22,7 @@ use jellyfin::models::{BaseItemDto, ItemField};
 use jellyfin::{Client, Ticks};
 use serde_json::Value;
 pub use tabbyfin_core::cast::Reconnect;
-use tabbyfin_core::cast::server_address;
+use tabbyfin_core::cast::{position_now, server_address};
 use tabbyfin_core::playback::subtitle_index;
 use tokio::sync::mpsc;
 
@@ -259,13 +259,13 @@ pub struct Casting {
 impl Casting {
     /// The position now, extrapolated from the last report while playing.
     pub fn position(&self) -> Duration {
-        match self.position_at {
-            Some(at) if self.playing && !self.paused => {
-                let position = self.position.saturating_add(at.elapsed());
-                self.duration.map_or(position, |duration| position.min(duration))
-            }
-            _ => self.position,
-        }
+        position_now(
+            self.position,
+            self.position_at.map(|at| at.elapsed()),
+            self.playing,
+            self.paused,
+            self.duration,
+        )
     }
 
     /// The subtitle choice as the player's menus show it.

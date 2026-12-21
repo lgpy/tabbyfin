@@ -1,4 +1,4 @@
-//! Casting connection policy shared by playback shells.
+//! Casting connection and playback policy shared by playback shells.
 //!
 //! Discovery, receiver I/O, TLS, and UI stay at the shell edge. This receiver retry policy is
 //! distinct from local playback's fixed reconnect schedule.
@@ -36,6 +36,25 @@ impl Reconnect {
     }
 }
 
+/// Carries a receiver's last reported position forward while it is playing. A missing elapsed
+/// time, a stopped receiver, or a paused receiver freezes the report. The result saturates rather
+/// than overflowing and never exceeds a known duration.
+pub fn position_now(
+    position: Duration,
+    elapsed: Option<Duration>,
+    playing: bool,
+    paused: bool,
+    duration: Option<Duration>,
+) -> Duration {
+    match elapsed {
+        Some(elapsed) if playing && !paused => {
+            let position = position.saturating_add(elapsed);
+            duration.map_or(position, |duration| position.min(duration))
+        }
+        _ => position,
+    }
+}
+
 /// The server address to give the TV. A loopback address means this computer to the TV, so the
 /// server's own LAN address (`/System/Info/Public`'s `LocalAddress`) goes instead, as the web
 /// client does.
@@ -57,7 +76,7 @@ pub fn server_address(base: &url::Url, local_address: Option<&str>) -> String {
 mod tests {
     use std::time::Duration;
 
-    use super::{Reconnect, server_address};
+    use super::{Reconnect, position_now, server_address};
 
     #[test]
     fn the_backoff_doubles_up_to_its_cap() {
@@ -70,6 +89,24 @@ mod tests {
         assert_eq!(delays, [1, 2, 4, 8, 8, 8]);
         assert_eq!(policy.delay(0), Duration::from_secs(1));
         assert_eq!(policy.delay(u32::MAX), Duration::from_secs(8));
+    }
+
+    #[test]
+    fn receiver_position_freezes_clamps_and_saturates() {
+        let elapsed = Some(Duration::from_secs(2));
+        let position = Duration::from_secs(10);
+        assert_eq!(
+            position_now(position, elapsed, true, false, None),
+            Duration::from_secs(12)
+        );
+        assert_eq!(position_now(position, None, true, false, None), position);
+        assert_eq!(position_now(position, elapsed, false, false, None), position);
+        assert_eq!(position_now(position, elapsed, true, true, None), position);
+        assert_eq!(
+            position_now(position, elapsed, true, false, Some(Duration::from_secs(11))),
+            Duration::from_secs(11)
+        );
+        assert_eq!(position_now(Duration::MAX, elapsed, true, false, None), Duration::MAX);
     }
 
     #[test]
