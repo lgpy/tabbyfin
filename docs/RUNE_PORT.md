@@ -6,7 +6,7 @@ Execution plan for the active full-port goal. This is a living checklist: record
 
 - **Base:** `78ea3fcbe75002f044a1a456305558c0b0d31319` (local `main` when the port started). The port branch was fast-forwarded from the older `512e3a09` research base before implementation.
 - **Current phase:** **0 — feasibility spikes**, with **phase 1 core extraction started** in a small independent slice.
-- **Production implementation:** `local_queue`, shuffle, track-language domain logic, shared audio/engine data types, the process-long Tokio runtime, structured errors, and atomic request slots now live in `tabbyfin-core`; `player` and egui retain their existing call paths through re-exports/adapters. Spike work remains isolated in its own worktrees.
+- **Production implementation:** `local_queue`, shuffle, track-language domain logic, shared audio/engine data types, the process-long Tokio runtime, structured errors, and atomic request slots now live in `tabbyfin-core`; `player` and egui retain their existing call paths through re-exports/adapters. Windows ANGLE now emits the empirically verified BGRA8 format shared by Rune and egui. Other spike work remains isolated in its own worktrees.
 - **Research:** Tabbyfin originally inspected at `512e3a09`; Rune inspected at `e11cb372b9c51fd4b1597d4051a27e47ce9ac736`. The current-base core interface report is `C:/Users/lgpy/AppData/Local/Temp/tabbyfin-port-planning/core-interface-78ea3fcb.md`; its line references predate the queue extraction and must be re-checked before editing those files.
 
 ## Non-negotiables
@@ -96,7 +96,7 @@ Kotlin phone/TV -----/                    +--> PlaybackEngine port
 
 ### 3. Rune playback and services
 
-- [ ] Change the ANGLE producer to Rune-compatible BGRA8 shared textures without swapping colors or losing d3d11va, then prove real imported/drawn frames and hardware decode. WGL transport is already proven but does not cover hardware decode.
+- [x] ANGLE now produces BGRA8 shared textures. Rune drew 233/233 and 232/232 frames at 720p/640x360 with correct colors and `hwdec-current=d3d11va`; legacy egui ANGLE and WGL runs showed GPU frames, correct colors, and no import errors. Integrated workspace: 1065 tests and clippy pass. Release CPU/pacing, 4K HEVC, other GPUs, and a manual real-config egui pass remain open.
 - [ ] Selected video adapter, reporting/resume/tracks/subtitles/queue/transcode (including AV1)/reconnect and stream proxy.
 - [ ] Downloads/offline, remote control, SyncPlay, casting, full Settings, update, OS integration, and desktop PiP.
 
@@ -106,6 +106,7 @@ Kotlin phone/TV -----/                    +--> PlaybackEngine port
 
 - [ ] Rune becomes default; egui remains as rollback for one release.
 - [ ] Keep existing Inno/AppImage/Flatpak/macOS packaging and libmpv/ANGLE pins; freeze Rune rev for release.
+- [ ] Pin a compatible Windows DXC (`dxcompiler.dll`) in packaging. The host lacked it and wgpu fell back to FXC, failing egui's startup shader even without the ANGLE change (control reproduced). The local Edge DLL was only an ignored test workaround, not a packaging solution.
 
 **Exit:** identical data works in both versions with no migration; rollback, packages, accessibility, performance, and hardware matrix pass. Remove egui only after the rollback window.
 
@@ -132,7 +133,8 @@ Kotlin phone/TV -----/                    +--> PlaybackEngine port
 |---|---|---|
 | Base update | Port branch fast-forwarded to `78ea3fcb`; spike worktree initially created at `512e3a09` and corrected before edits. | Done |
 | Rune UI | Report: `C:/Users/lgpy/.vibe/worktrees/tabbyfin-b5accc2c29f2/rune-ui-video-spike/spikes/rune-ui/REPORT.md`. Pinned downstream build/check pass on Rust 1.99.0; 7/7 headless behavior tests pass. Two `--snap` runs hung on RX 6600/DX12 and wrote no PNG; font probe and windowed run unrun. Focus routing needs a design decision. | Conditional UI go; snapshots no-go |
-| Rune video | Report: `C:/Users/lgpy/.vibe/worktrees/tabbyfin-b5accc2c29f2/rune-ui-video-spike/spikes/rune-video/REPORT.md`; logs/captures under its `target/rune-spike/`. Parent inspected software/WGL/ANGLE images and raw logs. Software color/orientation and scripted pause/seek/resize pass. WGL BGRA transport draws real frames with no error; ANGLE RGBA fails at draw with BGRA8 mismatch. Linux plan documented; CPU%, interactive keys, hardware decode, Linux/macOS GPUs, and headless snapshots unrun. | Windows software + WGL transport go; ANGLE/hwdec open |
+| Rune video | Report: `C:/Users/lgpy/.vibe/worktrees/tabbyfin-b5accc2c29f2/rune-ui-video-spike/spikes/rune-video/REPORT.md`; logs/captures under its `target/rune-spike/`. Parent inspected software/WGL/ANGLE images and raw logs. Software color/orientation and scripted pause/seek/resize pass. WGL BGRA transport draws real frames with no error; the original ANGLE RGBA mismatch was fixed and verified separately below. Linux plan documented; interactive keys, Linux/macOS GPUs, and headless snapshots unrun. | Windows software/WGL/ANGLE go; other targets pending |
+| ANGLE BGRA producer | Plan/evidence: `C:/Users/lgpy/.vibe/worktrees/tabbyfin-b5accc2c29f2/angle-bgra-producer-spike/spikes/angle-bgra/PLAN.md` and harness `target/rune-spike/{logs,snaps,egui-gate}`. Parent inspected captures/logs: Rune Shared=233 and 232 with all draws complete, correct colors, `hwdec-current=d3d11va`; egui ANGLE/WGL GPU frames with no import errors. Player 13 passed; app-only 904 versus workspace/gallery 908 confirmed as feature unification. Integrated `cargo +1.99.0 test --workspace`: 1065 passed; workspace clippy `-D warnings`: pass. Dev Test Movie watch state restored and verified unplayed/0/0/no date. DXC packaging and manual/release/4K/other-GPU gates remain. | Integrated on Windows; hardening pending |
 | UniFFI/Android | Report: `C:/Users/lgpy/.vibe/worktrees/tabbyfin-b5accc2c29f2/uniffi-android-bridge-spike/spikes/uniffi/REPORT.md`. Host 12/12, bindgen/contract, both ABIs on Rust 1.99.0, Gradle, and shared-emulator runtime pass with JNA `@aar`. Before-log `logcat-uniffispike.txt` proved stale mutation (accepted 1/active 2); after-log `logcat-uniffispike-after2.txt` proves coded `superseded`, accepted 1/active 1, `match=true`, empty AndroidRuntime log. Atomic slot implementation and three regression tests reviewed. | Feasibility go; target hardening pending |
 | Core queue extraction | `cargo test -p tabbyfin-core`: 15 passed, 2 suites. `cargo test -p tabbyfin ui_tests::queue`: 20 passed. `cargo test -p tabbyfin queue`: 57 passed. | Targeted slice done |
 | Core track-language extraction | `cargo test -p tabbyfin-core`: 23 passed, 2 suites. App regressions: `config::tests` 19 passed, `ui_tests::settings` 40 passed, `playback::tests` 33 passed. `cargo fmt --all -- --check` and `git diff --check`: clean. | Targeted slice done |

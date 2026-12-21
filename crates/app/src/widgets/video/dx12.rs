@@ -83,8 +83,11 @@ pub fn import(device: &wgpu::Device, frame: &SharedFrame) -> Result<wgpu::Textur
     })
 }
 
-/// The player's texture formats (`player::libmpv`: RGBA from ANGLE, BGRA from WGL), as wgpu
-/// names them.
+/// The shared texture's format as wgpu names it. Both Windows GPU paths now produce BGRA8
+/// (`DXGI_FORMAT_B8G8R8A8_UNORM`) — WGL always did, and ANGLE since its producer was switched
+/// to BGRA8 (Rune's native surface accepts only BGRA8 among 8-bit RGB shared formats) — and
+/// this importer maps whatever the opened descriptor says, verified with both paths on the
+/// RX 6600. The RGBA8 arm stays as a defensive mapping for any other producer.
 fn format(format: DXGI_FORMAT) -> Option<wgpu::TextureFormat> {
     match format {
         DXGI_FORMAT_R8G8B8A8_UNORM => Some(wgpu::TextureFormat::Rgba8Unorm),
