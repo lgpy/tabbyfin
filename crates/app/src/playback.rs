@@ -41,8 +41,9 @@ use crate::toasts::Toast;
 use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
 use tabbyfin_core::playback::{
-    FencedSender, Outgoing, PlayCommand, PlaybackEventQueue, PlaybackSession, Reporting, Retirement, SessionBook,
-    SessionEndFacts, SessionOutcome, StepQuiet, VolumeOwner, classify_session_end, reconnect_delay, subtitle_index,
+    FencedSender, Outgoing, PlayCommand, PlaybackEventQueue, PlaybackSession, ReconnectTracks, Reporting, Retirement,
+    SessionBook, SessionEndFacts, SessionOutcome, StepQuiet, VolumeOwner, classify_session_end, reconnect_delay,
+    reconnect_options as core_reconnect_options, subtitle_index,
 };
 use tabbyfin_core::tracks::{subtitle_number as mpv_subtitle_id, track_number as mpv_track_id};
 
@@ -2430,18 +2431,13 @@ fn settle(result: Result<Ended, PlaybackError>, stopped: bool) -> Result<Ended, 
 /// dying session `last` had. A track switched during playback (direct play only sends a
 /// command) isn't in the options the session started with.
 fn reconnect_options(options: PlayOptions, position: Ticks, last: Option<&NowPlaying>) -> PlayOptions {
-    let mut options = PlayOptions {
-        start: Some(Duration::from(position)),
-        resumed: false,
-        ..options
-    };
-    if let Some(state) = last {
-        options.media_source_id = Some(state.source.id.clone());
-        options.audio_stream_index = state.audio.or(options.audio_stream_index);
-        options.subtitle = state.subtitle;
-        options.language_overrides = state.stream.language_overrides;
-    }
-    options
+    let last = last.map(|state| ReconnectTracks {
+        media_source_id: state.source.id.clone(),
+        audio_stream_index: state.audio,
+        subtitle: state.subtitle,
+        language_overrides: state.stream.language_overrides,
+    });
+    core_reconnect_options(options, Duration::from(position), last)
 }
 
 struct Channels {

@@ -2,6 +2,8 @@
 
 use std::time::Duration;
 
+use super::{LanguageOverrides, PlayOptions, SubtitleChoice};
+
 /// Waits before each reconnect attempt after a lost stream.
 const RECONNECT_DELAYS: [Duration; 3] = [Duration::from_secs(2), Duration::from_secs(5), Duration::from_secs(10)];
 /// An end of file this long before the duration is a dropped stream, not the end.
@@ -67,11 +69,42 @@ pub fn classify_session_end(facts: SessionEndFacts) -> SessionOutcome {
     }
 }
 
+/// The version and track choices a dying session had when its stream was lost.
+#[derive(Debug, Clone)]
+pub struct ReconnectTracks {
+    pub media_source_id: String,
+    pub audio_stream_index: Option<i32>,
+    pub subtitle: SubtitleChoice,
+    pub language_overrides: LanguageOverrides,
+}
+
+/// What a reconnect plays: from `position`, on the version and tracks in `last`. A track switched
+/// during playback (direct play only sends a command) is absent from the options the session
+/// started with. Without a new audio index, the started option stands; subtitle and automatic
+/// language choices always come from the last session when it exists.
+pub fn reconnect_options(options: PlayOptions, position: Duration, last: Option<ReconnectTracks>) -> PlayOptions {
+    let mut options = PlayOptions {
+        start: Some(position),
+        resumed: false,
+        ..options
+    };
+    if let Some(last) = last {
+        options.media_source_id = Some(last.media_source_id);
+        options.audio_stream_index = last.audio_stream_index.or(options.audio_stream_index);
+        options.subtitle = last.subtitle;
+        options.language_overrides = last.language_overrides;
+    }
+    options
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
-    use super::{SessionEndFacts, SessionOutcome, classify_session_end, is_early_end, reconnect_delay};
+    use super::{
+        LanguageOverrides, PlayOptions, ReconnectTracks, SessionEndFacts, SessionOutcome, SubtitleChoice,
+        classify_session_end, is_early_end, reconnect_delay, reconnect_options,
+    };
 
     #[test]
     fn reconnect_delays_are_bounded_and_attempts_are_zero_based() {
@@ -169,5 +202,73 @@ mod tests {
             }),
             SessionOutcome::Stopped
         );
+    }
+
+    #[test]
+    fn a_reconnect_uses_the_sessions_current_tracks_and_resets_resume() {
+        let options = reconnect_options(
+            PlayOptions {
+                start: Some(Duration::ZERO),
+                resumed: true,
+                media_source_id: Some("old".into()),
+                audio_stream_index: Some(2),
+                subtitle: SubtitleChoice::Off,
+                language_overrides: LanguageOverrides {
+                    audio: true,
+                    subtitle: false,
+                },
+                continues: true,
+                ..PlayOptions::default()
+            },
+            Duration::from_secs(90),
+            Some(ReconnectTracks {
+                media_source_id: "new".into(),
+                audio_stream_index: Some(3),
+                subtitle: SubtitleChoice::Stream(4),
+                language_overrides: LanguageOverrides {
+                    audio: false,
+                    subtitle: true,
+                },
+            }),
+        );
+        assert_eq!(options.start, Some(Duration::from_secs(90)));
+        assert!(!options.resumed);
+        assert_eq!(options.media_source_id.as_deref(), Some("new"));
+        assert_eq!(options.audio_stream_index, Some(3));
+        assert_eq!(options.subtitle, SubtitleChoice::Stream(4));
+        assert!(!options.language_overrides.audio);
+        assert!(options.language_overrides.subtitle);
+        assert!(options.continues, "unrelated playthrough choices are preserved");
+    }
+
+    #[test]
+    fn a_reconnect_without_a_new_audio_index_keeps_the_started_choice() {
+        let started = PlayOptions {
+            resumed: true,
+            media_source_id: Some("old".into()),
+            audio_stream_index: Some(2),
+            subtitle: SubtitleChoice::Off,
+            ..PlayOptions::default()
+        };
+        let without_state = reconnect_options(started.clone(), Duration::from_secs(30), None);
+        assert_eq!(without_state.start, Some(Duration::from_secs(30)));
+        assert!(!without_state.resumed);
+        assert_eq!(without_state.media_source_id.as_deref(), Some("old"));
+        assert_eq!(without_state.audio_stream_index, Some(2));
+        assert_eq!(without_state.subtitle, SubtitleChoice::Off);
+
+        let fallback = reconnect_options(
+            started,
+            Duration::from_secs(60),
+            Some(ReconnectTracks {
+                media_source_id: "new".into(),
+                audio_stream_index: None,
+                subtitle: SubtitleChoice::Auto,
+                language_overrides: LanguageOverrides::default(),
+            }),
+        );
+        assert_eq!(fallback.media_source_id.as_deref(), Some("new"));
+        assert_eq!(fallback.audio_stream_index, Some(2));
+        assert_eq!(fallback.subtitle, SubtitleChoice::Auto);
     }
 }
