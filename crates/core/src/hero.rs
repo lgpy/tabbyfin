@@ -1,8 +1,12 @@
-//! Pure Home hero timing and Spotlight sizing policy.
+//! Pure Home hero selection, timing, and Spotlight sizing policy.
 //!
-//! Shells own item selection, crossfade state, the animation setting, frame scheduling, and actual
-//! layout. This module owns the shared constants, turn timing state, and geometry decisions.
+//! Shells own crossfade state, the animation setting, frame scheduling, and actual layout. This
+//! module owns item selection, shared constants, turn timing state, and geometry decisions.
 
+use jellyfin::models::{BaseItemDto, BaseItemKind};
+
+/// How many items the hero takes turns with.
+pub const ITEM_LIMIT: usize = 5;
 /// How long each hero item's turn lasts, in seconds.
 pub const TURN: f64 = 10.;
 /// The shown hero bar's width in points; its fill advances one physical pixel per frame deadline.
@@ -39,6 +43,61 @@ impl HeroSize {
             actions: flow - ACTIONS_ABOVE_FLOW,
         }
     }
+}
+
+/// Where an item in the hero comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeroFrom {
+    /// Latest Movies.
+    Movie,
+    /// Latest TV Shows.
+    Show,
+    /// A film or show not watched yet, picked at random.
+    Unwatched,
+}
+
+/// The items the hero takes turns with, up to [`ITEM_LIMIT`]: one just added (a film, then a
+/// show, and so on), one not watched yet, and round again. What's under way and what's next have
+/// their own row; the hero is for something to start. It takes only what it can show well: an
+/// item with a backdrop (its own, or its show's), not a special (season 0), and not another of a
+/// show it already has.
+pub fn select<'a>(
+    movies: &'a [BaseItemDto],
+    shows: &'a [BaseItemDto],
+    unwatched: &'a [BaseItemDto],
+) -> Vec<(&'a BaseItemDto, HeroFrom)> {
+    let deepest = movies.len().max(shows.len());
+    let latest = (0..deepest).flat_map(|depth| {
+        let movie = movies.get(depth).map(|item| (item, HeroFrom::Movie));
+        let show = shows.get(depth).map(|item| (item, HeroFrom::Show));
+        movie.into_iter().chain(show)
+    });
+    let mut sources: [Box<dyn Iterator<Item = (&'a BaseItemDto, HeroFrom)> + 'a>; 2] = [
+        Box::new(latest),
+        Box::new(unwatched.iter().map(|item| (item, HeroFrom::Unwatched))),
+    ];
+    let show = |item: &BaseItemDto| item.series_id.clone().unwrap_or_else(|| item.id.clone());
+    let shows_well = |item: &BaseItemDto| {
+        let special =
+            item.parent_index_number == Some(0) || (item.kind == BaseItemKind::Season && item.index_number == Some(0));
+        item.backdrop_image().is_some() && !special
+    };
+    let mut chosen: Vec<(&BaseItemDto, HeroFrom)> = Vec::new();
+    let mut dry = [false; 2];
+    while chosen.len() < ITEM_LIMIT && !dry.iter().all(|&dry| dry) {
+        for (source, dry) in sources.iter_mut().zip(dry.iter_mut()) {
+            if chosen.len() == ITEM_LIMIT {
+                break;
+            }
+            let next =
+                source.find(|(item, _)| shows_well(item) && chosen.iter().all(|(other, _)| show(other) != show(item)));
+            match next {
+                Some(entry) => chosen.push(entry),
+                None => *dry = true,
+            }
+        }
+    }
+    chosen
 }
 
 /// How long until the hero needs its next frame, `elapsed` into a turn: the moment the shown
@@ -102,8 +161,8 @@ impl TurnTick {
     }
 }
 
-/// Shell-clock-independent hero turn state. Item selection and crossfade presentation stay in
-/// the shell; this type owns only index, start time, waiting, and rollover.
+/// Shell-clock-independent hero turn state. Crossfade presentation stays in the shell; this type
+/// owns only index, start time, waiting, and rollover.
 #[derive(Debug, Default)]
 pub struct Turn {
     index: usize,
@@ -151,7 +210,19 @@ impl Turn {
 
 #[cfg(test)]
 mod tests {
-    use super::{BAR_SHOWN_W, HeroSize, TURN, Turn, TurnTick, next_frame};
+    use jellyfin::models::BaseItemDto;
+
+    use super::{BAR_SHOWN_W, HeroFrom, HeroSize, TURN, Turn, TurnTick, next_frame, select};
+
+    fn item(id: &str) -> BaseItemDto {
+        serde_json::from_value(serde_json::json!({ "Id": id, "Name": id, "Type": "Movie" })).expect("item")
+    }
+
+    fn with_backdrop(id: &str) -> BaseItemDto {
+        let mut item = item(id);
+        item.backdrop_image_tags = vec!["tag".into()];
+        item
+    }
 
     /// The hero's next frame is the bar's next pixel, cut at the turn's end, and never zero or
     /// a panic, even in the turn's last instant.
@@ -250,5 +321,42 @@ mod tests {
         assert_eq!(rolled.elapsed(), Some(0.));
         assert_eq!(rolled.next_frame(), Some(TURN));
         assert_eq!(turn.started(), Some(TURN + 0.0004));
+    }
+
+    /// The hero takes turns between what was just added (a film, then a show) and what hasn't
+    /// been watched, five at most, passing over what it can't show well: no backdrop, a special,
+    /// another of a show it already has. Continue Watching and Next Up stay in their row.
+    #[test]
+    fn the_hero_takes_turns_with_new_and_unwatched() {
+        let mut special = with_backdrop("special");
+        special.parent_index_number = Some(0);
+        let mut same_show = with_backdrop("show-again");
+        same_show.series_id = Some("show".into());
+        let movies = vec![with_backdrop("film-1"), item("no-backdrop"), with_backdrop("film-2")];
+        let shows = vec![special, with_backdrop("show")];
+        let unwatched = vec![same_show, with_backdrop("film-1"), with_backdrop("old-film")];
+        let chosen: Vec<(&str, HeroFrom)> = select(&movies, &shows, &unwatched)
+            .into_iter()
+            .map(|(item, from)| (item.id.as_str(), from))
+            .collect();
+        assert_eq!(
+            chosen,
+            [
+                ("film-1", HeroFrom::Movie),
+                ("show-again", HeroFrom::Unwatched),
+                ("film-2", HeroFrom::Movie),
+                ("old-film", HeroFrom::Unwatched),
+            ]
+        );
+    }
+
+    #[test]
+    fn nothing_to_show_no_hero() {
+        let movies = vec![item("film")];
+        let shows = vec![item("show")];
+        let unwatched = vec![item("no-backdrop-either")];
+        assert!(select(&movies, &shows, &unwatched).is_empty(), "nothing it can show");
+        let unwatched = vec![with_backdrop("film")];
+        assert_eq!(select(&[], &[], &unwatched).len(), 1, "the unwatched alone");
     }
 }

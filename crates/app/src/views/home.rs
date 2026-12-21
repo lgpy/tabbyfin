@@ -36,7 +36,9 @@ use std::time::Duration;
 
 use jellyfin::models::{BaseItemDto, BaseItemKind, CollectionType, ItemField, ItemFilter, ItemSortBy};
 use jellyfin::{Client, ItemsQuery, SortOrder};
-use tabbyfin_core::hero::{BAR_SHOWN_W, HeroSize, Turn as HeroTiming};
+use tabbyfin_core::hero::{
+    BAR_SHOWN_W, HeroFrom, HeroSize, ITEM_LIMIT as HERO_ITEMS, Turn as HeroTiming, select as select_hero_items,
+};
 
 use crate::browse::{self, Browse, Cursor, Position, Section};
 use crate::config::HomeSettings;
@@ -67,8 +69,6 @@ const LATEST_FIELDS: &[ItemField] = &[
     ItemField::CanDownload,
     ItemField::DateCreated,
 ];
-/// How many items the hero takes turns with.
-const HERO_ITEMS: usize = 5;
 /// The glyph on the hero's round Details button, as on an item page's round toggles.
 const HERO_GLYPH: f32 = 20.;
 /// The hero's bars, one per item: an item's 10 wide, the shown one's 44, 5 tall and 8 apart,
@@ -231,55 +231,9 @@ async fn latest(
     Ok((items, link))
 }
 
-/// Where an item in the hero comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum HeroFrom {
-    /// Latest Movies.
-    Movie,
-    /// Latest TV Shows.
-    Show,
-    /// A film or show not watched yet, picked at random.
-    Unwatched,
-}
-
-/// The items the hero takes turns with, up to [`HERO_ITEMS`]: one just added (a film, then a
-/// show, and so on), one not watched yet, and round again. What's under way and what's next have
-/// their own row; the hero is for something to start. It takes only what it can show well: an
-/// item with a backdrop (its own, or its show's), not a special (season 0), and not another of a
-/// show it already has.
+/// Adapts HomeData's three source lists to core's shared hero selection.
 fn hero_items(data: &HomeData) -> Vec<(&BaseItemDto, HeroFrom)> {
-    let deepest = data.movies.len().max(data.shows.len());
-    let latest = (0..deepest).flat_map(|depth| {
-        let movie = data.movies.get(depth).map(|item| (item, HeroFrom::Movie));
-        let show = data.shows.get(depth).map(|item| (item, HeroFrom::Show));
-        movie.into_iter().chain(show)
-    });
-    let mut sources: [Box<dyn Iterator<Item = (&BaseItemDto, HeroFrom)>>; 2] = [
-        Box::new(latest),
-        Box::new(data.unwatched.iter().map(|item| (item, HeroFrom::Unwatched))),
-    ];
-    let show = |item: &BaseItemDto| item.series_id.clone().unwrap_or_else(|| item.id.clone());
-    let shows_well = |item: &BaseItemDto| {
-        let special =
-            item.parent_index_number == Some(0) || (item.kind == BaseItemKind::Season && item.index_number == Some(0));
-        item.backdrop_image().is_some() && !special
-    };
-    let mut chosen: Vec<(&BaseItemDto, HeroFrom)> = Vec::new();
-    let mut dry = [false; 2];
-    while chosen.len() < HERO_ITEMS && !dry.iter().all(|&dry| dry) {
-        for (source, dry) in sources.iter_mut().zip(dry.iter_mut()) {
-            if chosen.len() == HERO_ITEMS {
-                break;
-            }
-            let next =
-                source.find(|(item, _)| shows_well(item) && chosen.iter().all(|(other, _)| show(other) != show(item)));
-            match next {
-                Some(entry) => chosen.push(entry),
-                None => *dry = true,
-            }
-        }
-    }
-    chosen
+    select_hero_items(&data.movies, &data.shows, &data.unwatched)
 }
 
 /// Whose turn it is in the hero, and since when.
@@ -1046,7 +1000,7 @@ impl Browse for HomePage {
 mod tests {
     use jellyfin::models::BaseItemDto;
 
-    use super::{HeroFrom, HeroTurn, HomeData, ShelfId, bands, hero_items};
+    use super::{HeroTurn, HomeData, ShelfId, bands};
     use crate::motion;
 
     fn item(id: &str) -> BaseItemDto {
@@ -1118,46 +1072,6 @@ mod tests {
             .collect();
         assert_eq!(ids, ["film", "film-2", "show"]);
         assert!(latest.item(3).is_none());
-    }
-
-    /// The hero takes turns between what was just added (a film, then a show) and what hasn't
-    /// been watched, five at most, passing over what it can't show well: no backdrop, a special,
-    /// another of a show it already has. Continue Watching and Next Up stay in their row.
-    #[test]
-    fn the_hero_takes_turns_with_new_and_unwatched() {
-        let mut data = data();
-        data.watching = vec![with_backdrop("resume")];
-        let mut special = with_backdrop("special");
-        special.parent_index_number = Some(0);
-        let mut same_show = with_backdrop("show-again");
-        same_show.series_id = Some("show".into());
-        data.movies = vec![with_backdrop("film-1"), item("no-backdrop"), with_backdrop("film-2")];
-        data.shows = vec![special, with_backdrop("show")];
-        data.unwatched = vec![same_show, with_backdrop("film-1"), with_backdrop("old-film")];
-        let chosen: Vec<(&str, HeroFrom)> = hero_items(&data)
-            .into_iter()
-            .map(|(item, from)| (item.id.as_str(), from))
-            .collect();
-        assert_eq!(
-            chosen,
-            [
-                ("film-1", HeroFrom::Movie),
-                ("show-again", HeroFrom::Unwatched),
-                ("film-2", HeroFrom::Movie),
-                ("old-film", HeroFrom::Unwatched),
-            ]
-        );
-    }
-
-    #[test]
-    fn nothing_to_show_no_hero() {
-        let mut data = data();
-        data.unwatched = vec![item("no-backdrop-either")];
-        assert!(hero_items(&data).is_empty(), "nothing it can show");
-        data.movies.clear();
-        data.shows.clear();
-        data.unwatched = vec![with_backdrop("film")];
-        assert_eq!(hero_items(&data).len(), 1, "the unwatched alone");
     }
 
     /// A turn — the timer's or a bar's — crossfades from the item it left, and once that's over
