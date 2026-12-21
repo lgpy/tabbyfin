@@ -44,7 +44,8 @@ use tabbyfin_core::playback::{
 };
 
 pub use tabbyfin_core::playback::{
-    AbLoop, Adjustments, Aspect, LanguageOverrides, StreamInfo, SubtitleChoice, step_volume, volume_level,
+    AbLoop, Adjustments, Aspect, DEFAULT_SEEK_STEP, LanguageOverrides, SEEK_STEPS, StreamInfo, SubtitleChoice,
+    seek_step_or_default, step_volume, volume_level,
 };
 
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
@@ -71,9 +72,6 @@ fn set_system_volume(_percent: f64) {
     // Desktop capabilities select Player ownership, so this branch is not used.
 }
 
-/// The seconds a seek key or skip button jumps, as Settings offers them.
-pub const SEEK_STEPS: [u32; 4] = [5, 10, 15, 30];
-pub const DEFAULT_SEEK_STEP: u32 = 10;
 /// How long quitting the app waits for a running session to report its stop. The next launch
 /// reports it instead if this runs out (`report_unfinished`).
 const EXIT_WAIT: Duration = Duration::from_secs(3);
@@ -655,7 +653,7 @@ impl PlaybackManager {
             volume,
             muted: false,
             adjustments,
-            seek_step: Self::seek_step_of(config.seek_step),
+            seek_step: f64::from(seek_step_or_default(config.seek_step)),
             adjusted_item: None,
             video_import: VideoImport::Pixels,
             sleep: None,
@@ -738,7 +736,7 @@ impl PlaybackManager {
 
     /// Sets the seek step, in seconds (the settings page).
     pub fn set_seek_step(&mut self, seconds: Option<u32>) {
-        self.seek_step = Self::seek_step_of(seconds);
+        self.seek_step = f64::from(seek_step_or_default(seconds));
     }
 
     /// What plays after the current item, in order.
@@ -1072,15 +1070,6 @@ impl PlaybackManager {
         } else {
             None
         }
-    }
-
-    /// The configured seek step in seconds: one of [`SEEK_STEPS`], else the default.
-    fn seek_step_of(configured: Option<u32>) -> f64 {
-        f64::from(
-            configured
-                .filter(|seconds| SEEK_STEPS.contains(seconds))
-                .unwrap_or(DEFAULT_SEEK_STEP),
-        )
     }
 
     /// Remembers the volume and subtitle size for the next launch.

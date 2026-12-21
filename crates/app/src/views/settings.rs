@@ -72,7 +72,7 @@ use crate::config::{
 use crate::i18n::{self, tr};
 use crate::markers::SegmentKind;
 use crate::nav::{NavRequest, Route};
-use crate::playback::{Adjustments, DEFAULT_SEEK_STEP, SEEK_STEPS};
+use crate::playback::{Adjustments, DEFAULT_SEEK_STEP, SEEK_STEPS, seek_step_or_default};
 use crate::services::AppEvent;
 use crate::task::Task;
 use crate::theme;
@@ -2151,11 +2151,7 @@ impl SettingsPage {
             .iter()
             .map(|&seconds| (seconds, format!("{seconds} s")))
             .collect();
-        let current = self
-            .config
-            .seek_step
-            .filter(|s| SEEK_STEPS.contains(s))
-            .unwrap_or(DEFAULT_SEEK_STEP);
+        let current = seek_step_or_default(self.config.seek_step);
         let picked = self.pickers.choose(
             ui,
             &self.search,
@@ -4183,9 +4179,8 @@ mod tests {
     /// The player preferences go to the config file and come back as they were saved.
     #[test]
     fn the_seek_step_and_default_speed_are_saved() {
-        use crate::playback::{Adjustments, DEFAULT_SEEK_STEP, SEEK_STEPS};
+        use crate::playback::Adjustments;
 
-        assert!(SEEK_STEPS.contains(&DEFAULT_SEEK_STEP));
         assert!(Adjustments::SPEEDS.contains(&1.));
         let config = Config {
             seek_step: Some(30),

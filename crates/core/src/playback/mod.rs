@@ -7,6 +7,7 @@ mod port;
 mod prompts;
 mod reconnect;
 mod reporting;
+mod seek;
 mod step_quiet;
 mod stream;
 mod subtitles;
@@ -21,6 +22,7 @@ pub use port::{
 pub use prompts::{resume_prompt, up_next_from};
 pub use reconnect::{is_early_end, reconnect_delay};
 pub use reporting::{Outgoing, Reporting, VOLUME_REPORT_AFTER};
+pub use seek::{DEFAULT_SEEK_STEP, SEEK_STEPS, seek_step_or_default};
 pub use step_quiet::StepQuiet;
 pub use stream::{LanguageOverrides, StreamInfo, deinterlaces_by_default};
 pub use subtitles::{SubtitleChoice, subtitle_index};
