@@ -1,5 +1,12 @@
 //! Playback choices shared by the shells and engine adapters.
 
+mod port;
+
+pub use port::{
+    PlayCommand, PlaybackEnd, PlaybackEvent, PlaybackFuture, PlaybackSession, VolumeEvent, VolumeOrigin, VolumeOwner,
+    extrapolate_position, step_volume, volume_level,
+};
+
 /// Which player engine plays. Adapters interpret this choice; the core does not implement either
 /// engine.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

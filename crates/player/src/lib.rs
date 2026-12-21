@@ -11,6 +11,7 @@
 //! On Android there's a second engine, Media3's ExoPlayer ([`Engine::Media3`], the default
 //! there), behind the same API: it takes the app's mpv commands and properties too.
 
+mod adapter;
 #[cfg(target_os = "android")]
 pub mod android;
 mod audio;
@@ -28,6 +29,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
+pub use adapter::PlayerSession;
 pub use audio::{audio_properties, channels_mpv, passthrough_mpv};
 pub use events::{Cue, CueImage, Cues, EndReason, PlayerEvent};
 pub use tabbyfin_core::{AudioDevice, AudioSettings, Channels, Engine, MAX_VOLUME, Passthrough};

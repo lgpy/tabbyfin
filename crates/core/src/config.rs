@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::markers::SegmentKind;
 pub use crate::markers::{SkipAction, SkipActions};
+use crate::playback::VolumeOwner;
 
 /// Platform behavior that differs between shells. Shells set this once before the first config
 /// load; deterministic tests pass it directly to the `_with` methods.
@@ -20,17 +21,20 @@ pub use crate::markers::{SkipAction, SkipActions};
 pub struct PlatformCaps {
     pub wifi_only_applies: bool,
     pub volume_boost_allowed: bool,
+    pub volume_owner: VolumeOwner,
 }
 
 impl PlatformCaps {
     pub const DESKTOP: Self = Self {
         wifi_only_applies: false,
         volume_boost_allowed: true,
+        volume_owner: VolumeOwner::Player,
     };
     #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
     pub const ANDROID: Self = Self {
         wifi_only_applies: true,
         volume_boost_allowed: false,
+        volume_owner: VolumeOwner::SystemStream,
     };
 }
 
@@ -47,7 +51,8 @@ pub fn set_platform_caps(caps: PlatformCaps) {
     );
 }
 
-fn platform_caps() -> PlatformCaps {
+/// The process-wide capabilities used by legacy no-arg config methods and shell adapters.
+pub fn platform_caps() -> PlatformCaps {
     PLATFORM_CAPS.get().copied().unwrap_or(PlatformCaps::DESKTOP)
 }
 
@@ -1004,6 +1009,7 @@ mod tests {
     };
     use crate::Language;
     use crate::markers::SegmentKind;
+    use crate::playback::VolumeOwner;
     use crate::track_languages::{Preference, TrackDefaults, TrackLanguages};
     use std::path::PathBuf;
     use std::sync::{Mutex, MutexGuard};
@@ -1161,6 +1167,12 @@ intro = \"off\"
         config.list_current_account();
         config.list_current_account();
         assert_eq!(config.accounts, [account("s1", "u1")]);
+    }
+
+    #[test]
+    fn platform_caps_name_the_volume_owner() {
+        assert_eq!(PlatformCaps::DESKTOP.volume_owner, VolumeOwner::Player);
+        assert_eq!(PlatformCaps::ANDROID.volume_owner, VolumeOwner::SystemStream);
     }
 
     #[test]

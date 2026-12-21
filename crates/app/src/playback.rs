@@ -39,21 +39,35 @@ use crate::task::{self, Deadline};
 use crate::toasts::Toast;
 use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
+use tabbyfin_core::playback::VolumeOwner;
+
+pub use tabbyfin_core::playback::{step_volume, volume_level};
 
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
 /// How long after a volume or mute change its progress report goes out. A wheel spin or held
 /// key changes the volume many times a second; one report covers them all.
 const VOLUME_REPORT_AFTER: Duration = Duration::from_secs(1);
-/// The remembered player volume when there isn't one; Android follows the system volume instead.
-#[cfg(not(target_os = "android"))]
+/// The remembered player volume when there isn't one; system-owned volume comes from the shell.
 const DEFAULT_VOLUME: f64 = 100.;
 
-/// Where a volume step of `delta` from `volume` lands, within 0 and `max` (`Config::volume_max`):
-/// a step up that would cross 100% stops on it, so the boost is only ever entered from 100.
-/// What's reported to the server and what remote control sets stay within 0 to 100 either way.
-pub fn step_volume(volume: f64, delta: f64, max: f64) -> f64 {
-    let to = (volume + delta).clamp(0., max);
-    if volume < 100. && to > 100. { 100. } else { to }
+#[cfg(target_os = "android")]
+fn system_volume() -> f64 {
+    crate::android::system_volume()
+}
+
+#[cfg(not(target_os = "android"))]
+fn system_volume() -> f64 {
+    DEFAULT_VOLUME
+}
+
+#[cfg(target_os = "android")]
+fn set_system_volume(percent: f64) {
+    crate::android::set_system_volume(percent);
+}
+
+#[cfg(not(target_os = "android"))]
+fn set_system_volume(_percent: f64) {
+    // Desktop capabilities select Player ownership, so this branch is not used.
 }
 
 /// The seconds a seek key or skip button jumps, as Settings offers them.
@@ -585,10 +599,13 @@ impl NowPlaying {
     /// Where playback is now: the last position mpv reported, carried on for the time since while
     /// it plays.
     pub fn position_now(&self) -> Duration {
-        if self.paused || self.loading {
-            return self.position;
-        }
-        self.position + self.position_at.elapsed().mul_f64(self.adjustments.speed.max(0.))
+        tabbyfin_core::playback::extrapolate_position(
+            self.position,
+            self.position_at.elapsed(),
+            self.paused,
+            self.loading,
+            self.adjustments.speed,
+        )
     }
 
     /// The segment the skip button would skip, if one is playing. Credits are the up-next
@@ -824,12 +841,12 @@ impl PlaybackManager {
     /// The manager for a signed-in session.
     pub fn new(ctx: &egui::Context, client: Client, account: String) -> Self {
         let config = Config::load();
-        // On Android local playback follows the phone's media stream volume, not a volume of
-        // its own; elsewhere it's the remembered player volume.
-        #[cfg(target_os = "android")]
-        let volume = crate::android::system_volume();
-        #[cfg(not(target_os = "android"))]
-        let volume = config.volume.unwrap_or(DEFAULT_VOLUME);
+        // Local playback follows the platform's volume owner: the phone's media stream on
+        // Android, or the remembered player volume elsewhere.
+        let volume = match crate::config::platform_caps().volume_owner {
+            VolumeOwner::Player => config.volume.unwrap_or(DEFAULT_VOLUME),
+            VolumeOwner::SystemStream => system_volume(),
+        };
         let adjustments = Adjustments {
             subtitle_scale: config.subtitle_scale.unwrap_or(1.),
             subtitle_position: config.subtitle_position.unwrap_or(Adjustments::BOTTOM),
@@ -867,8 +884,11 @@ impl PlaybackManager {
     /// The phone's media stream volume changed (Android): local playback follows the system
     /// stream rather than keeping a second volume, so the player's state and the server's next
     /// report follow it.
-    #[cfg(target_os = "android")]
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     pub fn system_volume_changed(&mut self, volume: f64) {
+        if crate::config::platform_caps().volume_owner != VolumeOwner::SystemStream {
+            return;
+        }
         let volume = volume.clamp(0., 100.);
         if (self.volume - volume).abs() < 0.01 {
             return;
@@ -2349,8 +2369,11 @@ impl Services {
             SessionUpdate::Player(event) => {
                 if generation == playback.generation {
                     match event {
-                        #[cfg(not(target_os = "android"))]
-                        PlayerEvent::Volume(volume) => playback.volume = volume,
+                        PlayerEvent::Volume(volume)
+                            if crate::config::platform_caps().volume_owner == VolumeOwner::Player =>
+                        {
+                            playback.volume = volume;
+                        }
                         PlayerEvent::Muted(muted) => playback.muted = muted,
                         _ => {}
                     }
@@ -2358,8 +2381,9 @@ impl Services {
                 if let Some(state) = playback.state_of(generation) {
                     // On Android the player's own volume stays at full: the system stream's
                     // volume is the player's.
-                    #[cfg(target_os = "android")]
-                    if matches!(&event, PlayerEvent::Volume(_)) {
+                    if crate::config::platform_caps().volume_owner == VolumeOwner::SystemStream
+                        && matches!(&event, PlayerEvent::Volume(_))
+                    {
                         return;
                     }
                     state.apply(&event);
@@ -3493,10 +3517,10 @@ async fn run_session(
     // Android the system's media stream is the volume, so the player stays at full.
     let config = Config::load();
     apply_audio(&player, config.audio_settings()).await;
-    #[cfg(target_os = "android")]
-    let player_volume = 100.;
-    #[cfg(not(target_os = "android"))]
-    let player_volume = volume.clamp(0., config.volume_max());
+    let player_volume = match crate::config::platform_caps().volume_owner {
+        VolumeOwner::SystemStream => 100.,
+        VolumeOwner::Player => volume.clamp(0., config.volume_max()),
+    };
     player
         .set_property("volume", player_volume)
         .await
@@ -3599,8 +3623,9 @@ async fn run_session(
                 tracing::trace!(?event, "player event");
                 // The player's own volume stays at full on Android; the system stream's volume
                 // is the one the app follows and reports.
-                #[cfg(target_os = "android")]
-                if matches!(&event, PlayerEvent::Volume(_)) {
+                if crate::config::platform_caps().volume_owner == VolumeOwner::SystemStream
+                    && matches!(&event, PlayerEvent::Volume(_))
+                {
                     continue;
                 }
                 let _ = channels.updates.send(SessionUpdate::Player(event.clone()));
@@ -3669,9 +3694,10 @@ async fn run_session(
                 }
                 step_quiet.on_command(&command, tokio::time::Instant::now());
                 let send_now = reporting.on_command(&command);
-                #[cfg(target_os = "android")]
-                let android_volume = match &command {
-                    UiCommand::SetVolume(volume) | UiCommand::SystemVolume(volume) => Some(*volume),
+                let system_volume = match (crate::config::platform_caps().volume_owner, &command) {
+                    (VolumeOwner::SystemStream, UiCommand::SetVolume(volume) | UiCommand::SystemVolume(volume)) => {
+                        Some(*volume)
+                    }
                     _ => None,
                 };
                 if let UiCommand::AddSubtitle(added) = &command {
@@ -3689,8 +3715,9 @@ async fn run_session(
                 if let Err(err) = apply_command(&player, &source, &stream, &mut report, command).await {
                     tracing::warn!("player command failed: {err}");
                 }
-                #[cfg(target_os = "android")]
-                if let Some(volume) = android_volume {
+                if let Some(volume) = system_volume {
+                    // The synthetic observation only feeds the batched report; it never writes
+                    // the stream again. SetVolume itself was applied exactly once above.
                     reporting.on_event(&PlayerEvent::Volume(volume), &mut report, tokio::time::Instant::now());
                 }
                 if online && send_now == Outgoing::Progress {
@@ -3921,11 +3948,6 @@ async fn apply_aspect(player: &Player, aspect: Aspect) -> player::Result<()> {
     Ok(())
 }
 
-/// mpv's volume in percent as the whole number the server's reports expect.
-fn volume_level(volume: f64) -> i32 {
-    volume.clamp(0., 100.).round() as i32
-}
-
 async fn apply_command(
     player: &Player,
     source: &MediaSourceInfo,
@@ -3943,21 +3965,18 @@ async fn apply_command(
                 .command(json!(["seek", position.as_secs_f64(), "absolute"]))
                 .await
         }
-        UiCommand::SetVolume(volume) => {
-            #[cfg(target_os = "android")]
-            {
-                let _ = (player, volume);
-                crate::android::set_system_volume(volume);
+        UiCommand::SetVolume(volume) => match crate::config::platform_caps().volume_owner {
+            VolumeOwner::SystemStream => {
+                set_system_volume(volume);
                 Ok(())
             }
-            #[cfg(not(target_os = "android"))]
-            {
+            VolumeOwner::Player => {
                 player
                     .set_property("volume", volume.clamp(0., player::MAX_VOLUME))
                     .await
             }
-        }
-        // The stream already changed; run_session's android_volume path follows it in the
+        },
+        // The stream already changed; run_session's system_volume path follows it in the
         // report. Writing it back here would echo: the write reports the stream again, and its
         // steps don't round-trip through percent.
         UiCommand::SystemVolume(_) => Ok(()),
