@@ -4,53 +4,13 @@
 //!
 //! A watch-data refresh is a bump of [`Services::user_data`], which pages watch.
 
-use std::time::Duration;
+use std::time::Instant;
 
 use jellyfin::{Capabilities, Client, GeneralCommand, ServerMessage, SocketEvent};
+use tabbyfin_core::live::{Refresh, RefreshDecision};
 
 use crate::services::Services;
-use crate::task::{self, Deadline, Task};
-
-/// Batches the bursts of `UserDataChanged` (one per item, e.g. marking a season watched).
-const COALESCE: Duration = Duration::from_millis(500);
-
-/// The burst rule for `UserDataChanged`: one refresh per burst, `COALESCE` after its first
-/// message, and none while playback is active (a session changes the resume point itself; pages
-/// refresh when it ends, which bumps `user_data` too).
-#[derive(Debug)]
-struct Refresh {
-    /// How long after the first message of a burst the refresh is due.
-    after: Duration,
-    deadline: Deadline,
-}
-
-impl Default for Refresh {
-    fn default() -> Self {
-        Self::after(COALESCE)
-    }
-}
-
-impl Refresh {
-    fn after(after: Duration) -> Self {
-        Self {
-            after,
-            deadline: Deadline::default(),
-        }
-    }
-
-    /// A change from the server: the first of a burst starts the window, the others join it.
-    fn note(&mut self) {
-        if !self.deadline.is_set() {
-            self.deadline.set(self.after);
-        }
-    }
-
-    /// Whether a refresh is due now, which also ends the burst. One that comes due during
-    /// playback is dropped rather than postponed.
-    fn due(&mut self, ctx: &egui::Context, playing: bool) -> bool {
-        self.deadline.fire(ctx) && !playing
-    }
-}
+use crate::task::{self, Task};
 
 /// The open session websocket. Dropping it (with the services, on sign-out) disconnects.
 pub struct Live {
@@ -132,12 +92,20 @@ impl Live {
     /// A `UserDataChanged` from the server: one refresh per burst, `COALESCE` after its first
     /// message.
     fn note_user_data(&mut self) {
-        self.refresh.note();
+        self.refresh.note(Instant::now());
     }
 
-    /// Whether the burst's refresh is due, which also ends it.
+    /// Whether the burst's refresh is due, which also ends it. The shell owns the wakeup; core
+    /// owns the deadline and playback decision.
     fn refresh_due(&mut self, playing: bool) -> bool {
-        self.refresh.due(&self.ctx, playing)
+        match self.refresh.due(Instant::now(), playing) {
+            RefreshDecision::Idle => false,
+            RefreshDecision::Wait(remaining) => {
+                self.ctx.request_repaint_after(remaining);
+                false
+            }
+            RefreshDecision::Refresh => true,
+        }
     }
 }
 
@@ -182,34 +150,5 @@ impl Services {
             tracing::debug!("watch data changed elsewhere: pages refresh");
             self.user_data += 1;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use super::Refresh;
-
-    /// One refresh per burst, `COALESCE` after its first message, and none while playback is
-    /// active: the rule `tick_live` follows.
-    #[test]
-    fn a_burst_refreshes_once_and_not_during_playback() {
-        let ctx = egui::Context::default();
-        let mut refresh = Refresh::after(Duration::from_millis(10));
-        assert!(!refresh.due(&ctx, false), "nothing to refresh before a change");
-        refresh.note();
-        assert!(refresh.deadline.is_set(), "the first message starts the burst");
-        refresh.note();
-        refresh.note();
-        assert!(refresh.deadline.is_set(), "later messages join the pending refresh");
-        std::thread::sleep(Duration::from_millis(20));
-        assert!(refresh.due(&ctx, false), "the burst refreshes once it's due");
-        assert!(!refresh.deadline.is_set());
-        assert!(!refresh.due(&ctx, false), "and only once");
-        refresh.note();
-        std::thread::sleep(Duration::from_millis(20));
-        assert!(!refresh.due(&ctx, true), "playback changes the resume point itself");
-        assert!(!refresh.deadline.is_set(), "a due refresh during playback is dropped");
     }
 }
