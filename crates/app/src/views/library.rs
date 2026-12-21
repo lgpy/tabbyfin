@@ -61,6 +61,7 @@ use crate::widgets::text::{POSTER_H, POSTER_W};
 use crate::widgets::{backdrop, button, card, label, pill, select, state};
 
 pub use tabbyfin_core::library::{FilterValues, ValueKind};
+pub use tabbyfin_core::library_menu::{Jump, jump_target, letter_of, menu_choice as chosen, year_choices, years_of};
 
 /// Items per request: rows show placeholders until the page holding them arrives.
 const PAGE_SIZE: usize = 100;
@@ -161,57 +162,6 @@ pub const RESOLUTIONS: [(&str, Name, Option<u32>, Option<u32>); 4] = [
     ("hd", || "HD".to_owned(), Some(1200), Some(3799)),
     ("sd", || "SD".to_owned(), None, Some(1199)),
 ];
-
-/// The value picked from an "any, then `values`" menu; `None` for "any".
-pub fn chosen(values: &[String], index: i32) -> Option<String> {
-    usize::try_from(index - 1).ok().and_then(|i| values.get(i)).cloned()
-}
-
-/// Year menu keys, newest first: each year, preceded by its decade ("2020s") when the library
-/// has more than one year from it.
-pub fn year_choices(years: &[i32]) -> Vec<String> {
-    let mut years = years.to_vec();
-    years.sort_unstable_by(|a, b| b.cmp(a));
-    years.dedup();
-    let decade = |year: i32| year - year.rem_euclid(10);
-    let mut keys = Vec::new();
-    for (i, &year) in years.iter().enumerate() {
-        let starts_decade = i == 0 || decade(years[i - 1]) != decade(year);
-        if starts_decade && years.iter().filter(|&&y| decade(y) == decade(year)).count() > 1 {
-            keys.push(format!("{}s", decade(year)));
-        }
-        keys.push(year.to_string());
-    }
-    keys
-}
-
-/// The years a year menu key covers.
-pub fn years_of(key: &str) -> Vec<i32> {
-    match key.strip_suffix('s').and_then(|decade| decade.parse::<i32>().ok()) {
-        Some(decade) => (decade..decade + 10).collect(),
-        None => key.parse().ok().into_iter().collect(),
-    }
-}
-
-/// Where a letter of the jump bar scrolls to.
-#[derive(Debug, PartialEq)]
-pub enum Jump {
-    Top,
-    Bottom,
-    /// Past the names that sort before this letter (counted by the server).
-    After(char),
-}
-
-/// `#` is the first row ascending and the last descending. A letter starts where the names
-/// before it end; descending, that's after every name from the next letter on.
-pub fn jump_target(letter: char, descending: bool) -> Jump {
-    match (letter, descending) {
-        ('#', false) | ('Z', true) => Jump::Top,
-        ('#', true) => Jump::Bottom,
-        (letter, false) => Jump::After(letter),
-        (letter, true) => Jump::After(char::from(letter as u8 + 1)),
-    }
-}
 
 /// What the grid lists.
 pub enum Source {
@@ -2131,22 +2081,6 @@ async fn order(
         .collect())
 }
 
-/// The jump bar's letter for `name`: its first letter once a leading article is dropped (as
-/// Jellyfin's sort names drop "The", "A" and "An"), in capitals, or `#` when that isn't a
-/// letter from A to Z.
-pub fn letter_of(name: &str) -> char {
-    let trimmed = name.trim_start();
-    let lower = trimmed.to_lowercase();
-    let rest = ["the ", "an ", "a "]
-        .iter()
-        .find(|article| lower.starts_with(*article) && trimmed.len() > article.len())
-        .map_or(trimmed, |article| trimmed[article.len()..].trim_start());
-    match rest.chars().next() {
-        Some(first) if first.is_ascii_alphabetic() => first.to_ascii_uppercase(),
-        _ => '#',
-    }
-}
-
 /// With touch: the cards per row that fit `width` at `narrowest` or wider, with `padding` on
 /// both sides, and how much bigger than a poster card they are to fill the row.
 fn touch_columns(width: f32, padding: f32, narrowest: f32, gap: f32) -> (usize, f32) {
@@ -2199,9 +2133,7 @@ fn item_count(total: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Jump, chosen, item_count, jump_target, letter_of, spotlight_columns, touch_columns, year_choices, years_of,
-    };
+    use super::{item_count, spotlight_columns, touch_columns};
 
     #[test]
     fn a_phone_fills_its_rows_with_three_cards() {
@@ -2210,46 +2142,6 @@ mod tests {
         assert_eq!(columns, 3);
         // (301 - 2 × 12) / 3 across, of a 150-point card.
         assert!((scale - (277. / 3.) / 150.).abs() < 1e-4);
-    }
-
-    #[test]
-    fn a_name_is_under_its_first_letter_past_an_article() {
-        assert_eq!(letter_of("Amber Tide"), 'A');
-        assert_eq!(letter_of("the Matrix"), 'M');
-        assert_eq!(letter_of("An Unexpected Turn"), 'U');
-        assert_eq!(letter_of("A"), 'A');
-        assert_eq!(letter_of("Annie"), 'A');
-        assert_eq!(letter_of("2001: A Space Odyssey"), '#');
-        assert_eq!(letter_of("\u{c9}t\u{e9}"), '#');
-    }
-
-    #[test]
-    fn letters_jump_past_the_names_before_them() {
-        assert_eq!(jump_target('#', false), Jump::Top);
-        assert_eq!(jump_target('M', false), Jump::After('M'));
-        assert_eq!(jump_target('#', true), Jump::Bottom);
-        assert_eq!(jump_target('M', true), Jump::After('N'));
-        assert_eq!(jump_target('Z', true), Jump::Top);
-    }
-
-    #[test]
-    fn years_are_grouped_under_decades_with_more_than_one() {
-        assert_eq!(
-            year_choices(&[2024, 1999, 2025, 2024]),
-            ["2020s", "2025", "2024", "1999"]
-        );
-        assert_eq!(year_choices(&[]), Vec::<String>::new());
-        assert_eq!(years_of("2020s"), (2020..2030).collect::<Vec<_>>());
-        assert_eq!(years_of("1999"), [1999]);
-        assert_eq!(years_of("nonsense"), Vec::<i32>::new());
-    }
-
-    #[test]
-    fn the_first_choice_is_any() {
-        let values = ["Comedy".to_owned(), "Drama".to_owned()];
-        assert_eq!(chosen(&values, 0), None);
-        assert_eq!(chosen(&values, 2).as_deref(), Some("Drama"));
-        assert_eq!(chosen(&values, 3), None);
     }
 
     #[test]
