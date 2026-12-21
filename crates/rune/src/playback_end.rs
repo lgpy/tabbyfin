@@ -1,15 +1,18 @@
 //! Headless playback-end disposition harness.
 //!
 //! This is a state/input/element harness, not a production player or playback controller. The
-//! shell supplies items, group/sleep/cast flags, and fixture key mappings; core owns finished and
-//! lost-stream dispositions. Enter and L only project those decisions into elements—playback,
-//! reporting, timers, cast ownership, and group requests stay with the shell and are not carried
-//! out here. Enter/L are fixture inputs, not proposed production bindings.
+//! shell supplies items, group/loaded/sleep/cast flags, and fixture key mappings; core owns
+//! finished, lost-stream, and terminal dispositions. Enter/L/S/F only project those decisions
+//! into elements—playback, reporting, timers, cast ownership, and group requests stay with the
+//! shell and are not carried out here. The keys are fixture inputs, not proposed production bindings.
 
 use jellyfin::models::BaseItemDto;
 use rune::{AppSpec, Cx, El, Key, KeyEvent, Tx, col, text};
 use tabbyfin_core::local_queue::LocalQueue;
-use tabbyfin_core::playback::{FinishedDisposition, LostDisposition, finished_disposition, lost_disposition};
+use tabbyfin_core::playback::{
+    FinishedDisposition, LostDisposition, TerminalDisposition, TerminalKind, finished_disposition, lost_disposition,
+    terminal_disposition,
+};
 
 /// Shell-owned inputs around the shared playback-end policies.
 #[derive(Default)]
@@ -18,6 +21,7 @@ pub struct State {
     pub current: BaseItemDto,
     pub next: Option<BaseItemDto>,
     pub group_item: Option<String>,
+    pub group_loaded: Option<String>,
     pub held: bool,
     pub cast_owns_player: bool,
     pub attempt: usize,
@@ -34,6 +38,7 @@ impl State {
             current,
             next,
             group_item: None,
+            group_loaded: None,
             held: false,
             cast_owns_player: false,
             attempt: 0,
@@ -70,6 +75,19 @@ impl State {
             LostDisposition::GiveUp => "give-up".to_owned(),
         });
     }
+
+    /// Projects core's terminal disposition without ending playback or leaving a group.
+    fn terminal(&mut self, kind: TerminalKind) {
+        let cast_owns_player = self.cast_owns_player;
+        let disposition = terminal_disposition(kind, self.group_item.as_deref(), self.group_loaded.as_deref(), || {
+            cast_owns_player
+        });
+        self.action = Some(match disposition {
+            TerminalDisposition::KeepPlayer => "keep-player".to_owned(),
+            TerminalDisposition::Ended => "ended".to_owned(),
+            TerminalDisposition::GroupFailed(group_item) => format!("group-failed-{group_item}"),
+        });
+    }
 }
 
 fn view(state: &State, _: &mut Cx<State>) -> El {
@@ -77,6 +95,9 @@ fn view(state: &State, _: &mut Cx<State>) -> El {
     page = page.child(text(state.current.name.as_str()).key(format!("current-{}", state.current.id)));
     if let Some(group_item) = &state.group_item {
         page = page.child(text(group_item.as_str()).key(format!("group-{group_item}")));
+    }
+    if let Some(group_loaded) = &state.group_loaded {
+        page = page.child(text(group_loaded.as_str()).key(format!("loaded-{group_loaded}")));
     }
     for (index, item) in state.queue.upcoming().enumerate() {
         page = page.child(text(item.name.as_str()).key(format!("upcoming-{index}-{}", item.id)));
@@ -87,7 +108,7 @@ fn view(state: &State, _: &mut Cx<State>) -> El {
     page
 }
 
-/// Enter/L are only fixture input mappings around the shared end policies.
+/// Enter/L/S/F are only fixture input mappings around the shared end policies.
 fn on_key(state: &mut State, event: &KeyEvent, _: &mut Tx) -> bool {
     match &event.key {
         Key::Enter => {
@@ -96,6 +117,14 @@ fn on_key(state: &mut State, event: &KeyEvent, _: &mut Tx) -> bool {
         }
         Key::Text(text) if text == "l" => {
             state.lose();
+            true
+        }
+        Key::Text(text) if text == "s" => {
+            state.terminal(TerminalKind::Stopped);
+            true
+        }
+        Key::Text(text) if text == "f" => {
+            state.terminal(TerminalKind::Failed);
             true
         }
         _ => false,
@@ -230,6 +259,50 @@ mod tests {
         press(&mut stopped, Key::Enter);
         assert_eq!(keys(&stopped, "action-"), ["action-keep-player"]);
         assert_eq!(keys(&stopped, "current-"), ["current-solo"]);
+    }
+
+    #[test]
+    fn stop_input_checks_cast_and_ignores_loaded_group_failure() {
+        let mut stopped = state("a", &[], None);
+        stopped.group_item = Some("entry".into());
+        stopped.group_loaded = Some("entry".into());
+        let mut rt = runtime(stopped);
+        press(&mut rt, Key::Text("s".to_owned()));
+        assert_eq!(keys(&rt, "action-"), ["action-ended"]);
+        assert_eq!(keys(&rt, "group-"), ["group-entry"]);
+        assert_eq!(keys(&rt, "loaded-"), ["loaded-entry"]);
+
+        rt.update(|state, _| state.cast_owns_player = true);
+        redraw(&mut rt);
+        press(&mut rt, Key::Text("s".to_owned()));
+        assert_eq!(keys(&rt, "action-"), ["action-keep-player"]);
+    }
+
+    #[test]
+    fn failure_input_skips_cast_and_requires_the_loaded_entry() {
+        let mut failed = state("a", &[], None);
+        failed.group_item = Some("entry".into());
+        failed.group_loaded = Some("other".into());
+        failed.cast_owns_player = true;
+        let mut rt = runtime(failed);
+        press(&mut rt, Key::Text("f".to_owned()));
+        assert_eq!(
+            keys(&rt, "action-"),
+            ["action-ended"],
+            "cast is not consulted and another loaded entry does not leave"
+        );
+        assert_eq!(keys(&rt, "loaded-"), ["loaded-other"]);
+
+        rt.update(|state, _| state.group_loaded = Some("entry".into()));
+        redraw(&mut rt);
+        press(&mut rt, Key::Text("f".to_owned()));
+        assert_eq!(keys(&rt, "action-"), ["action-group-failed-entry"]);
+        assert_eq!(keys(&rt, "loaded-"), ["loaded-entry"]);
+
+        rt.update(|state, _| state.group_item = None);
+        redraw(&mut rt);
+        press(&mut rt, Key::Text("f".to_owned()));
+        assert_eq!(keys(&rt, "action-"), ["action-ended"]);
     }
 
     #[test]
