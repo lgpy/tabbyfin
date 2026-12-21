@@ -41,7 +41,7 @@ use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
 use tabbyfin_core::playback::{VolumeOwner, is_early_end, reconnect_delay};
 
-pub use tabbyfin_core::playback::{Adjustments, step_volume, volume_level};
+pub use tabbyfin_core::playback::{Adjustments, Aspect, step_volume, volume_level};
 
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
 /// How long after a volume or mute change its progress report goes out. A wheel spin or held
@@ -177,62 +177,6 @@ pub enum SubtitleChoice {
     Auto,
     Off,
     Stream(i32),
-}
-
-/// How the picture fills the window. Not kept between items.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Aspect {
-    /// The whole picture, in its own aspect, with bars where it doesn't fill the window.
-    #[default]
-    Fit,
-    /// Fills the window, cropping what overflows.
-    Fill,
-    /// Fills the window, distorting the picture.
-    Stretch,
-    /// The picture taken as 16:9 whatever the file says.
-    Widescreen,
-    /// The picture taken as 4:3.
-    Standard,
-}
-
-impl Aspect {
-    pub const ALL: [Self; 5] = [Self::Fit, Self::Fill, Self::Stretch, Self::Widescreen, Self::Standard];
-
-    /// The next mode, after the last the first: what the key cycles through.
-    pub fn next(self) -> Self {
-        let index = Self::ALL.iter().position(|&aspect| aspect == self).unwrap_or(0);
-        Self::ALL[(index + 1) % Self::ALL.len()]
-    }
-
-    /// The mode Media3's `set_aspect` takes.
-    pub fn media3_mode(self) -> &'static str {
-        match self {
-            Self::Fit => "fit",
-            Self::Fill => "fill",
-            Self::Stretch => "stretch",
-            Self::Widescreen => "16:9",
-            Self::Standard => "4:3",
-        }
-    }
-
-    /// The mpv properties that make this mode, all of them, so one mode's leftovers don't stay:
-    /// `panscan` crops to fill, `keepaspect` off stretches, `video-aspect-override` retakes the
-    /// aspect.
-    pub fn mpv_properties(self) -> [(&'static str, serde_json::Value); 3] {
-        use serde_json::json;
-        let (panscan, keep, ratio) = match self {
-            Self::Fit => (0., true, "no"),
-            Self::Fill => (1., true, "no"),
-            Self::Stretch => (0., false, "no"),
-            Self::Widescreen => (0., true, "16:9"),
-            Self::Standard => (0., true, "4:3"),
-        };
-        [
-            ("panscan", json!(panscan)),
-            ("keepaspect", json!(keep)),
-            ("video-aspect-override", json!(ratio)),
-        ]
-    }
 }
 
 /// The A–B loop's state: the next press of its key sets the point after the one it has.
@@ -3469,7 +3413,7 @@ async fn run_session(
     if picture.aspect != Aspect::Fit
         && let Err(err) = apply_aspect(&player, picture.aspect).await
     {
-        tracing::debug!("couldn't set the aspect {}: {err}", picture.aspect.media3_mode());
+        tracing::debug!("couldn't set the aspect {}: {err}", player::media3_mode(picture.aspect));
     }
     for (name, value) in [
         ("speed", adjustments.speed),
@@ -3854,9 +3798,9 @@ fn subtitle_look(color: SubtitleColor, style: SubtitleStyle) -> [(&'static str, 
 /// Sets how the picture fills the window: Media3's own modes, or mpv's properties.
 async fn apply_aspect(player: &Player, aspect: Aspect) -> player::Result<()> {
     if player.is_media3() {
-        return player.set_aspect(aspect.media3_mode()).await;
+        return player.set_aspect(player::media3_mode(aspect)).await;
     }
-    for (name, value) in aspect.mpv_properties() {
+    for (name, value) in player::mpv_properties(aspect) {
         player.set_property(name, value).await?;
     }
     Ok(())

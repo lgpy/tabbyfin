@@ -1,10 +1,12 @@
 //! Playback choices shared by the shells and engine adapters.
 
 mod adjustments;
+mod aspect;
 mod port;
 mod reconnect;
 
 pub use adjustments::Adjustments;
+pub use aspect::Aspect;
 pub use port::{
     PlayCommand, PlaybackEnd, PlaybackEvent, PlaybackFuture, PlaybackSession, VolumeEvent, VolumeOrigin, VolumeOwner,
     extrapolate_position, step_volume, volume_level,

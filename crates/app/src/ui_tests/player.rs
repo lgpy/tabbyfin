@@ -1056,7 +1056,7 @@ fn the_seek_step_setting_sets_how_far_the_arrows_jump() {
 }
 
 /// A cycles the aspect modes, fit, fill, stretch, 16:9, 4:3 and round to fit, each a command to
-/// the session; each mode sets every property it uses, so the last one's leftovers don't stay.
+/// the session. Engine-specific mode translation is tested in the `player` crate.
 #[test]
 fn a_cycles_the_aspect_modes() {
     use crate::playback::Aspect;
@@ -1102,23 +1102,6 @@ fn a_cycles_the_aspect_modes() {
         "{sent:?}"
     );
     assert_eq!(harness.state().now_playing().unwrap().aspect, Aspect::Stretch);
-    assert_eq!(
-        Aspect::ALL.map(Aspect::media3_mode),
-        ["fit", "fill", "stretch", "16:9", "4:3"]
-    );
-
-    let names = |aspect: Aspect| aspect.mpv_properties().map(|(name, _)| name);
-    assert!(Aspect::ALL.iter().all(|&aspect| names(aspect) == names(Aspect::Fit)));
-    let props: Vec<_> = Aspect::Fill.mpv_properties().into_iter().collect();
-    assert_eq!(props[0], ("panscan", serde_json::json!(1.)));
-    assert_eq!(
-        Aspect::Stretch.mpv_properties()[1],
-        ("keepaspect", serde_json::json!(false))
-    );
-    assert_eq!(
-        Aspect::Widescreen.mpv_properties()[2],
-        ("video-aspect-override", serde_json::json!("16:9"))
-    );
 }
 
 /// Deinterlacing is the menu's switch, and starts on only for an interlaced stream that mpv gets

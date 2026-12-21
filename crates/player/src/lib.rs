@@ -14,6 +14,7 @@
 mod adapter;
 #[cfg(target_os = "android")]
 pub mod android;
+mod aspect;
 mod audio;
 mod events;
 pub mod host;
@@ -30,6 +31,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 pub use adapter::PlayerSession;
+pub use aspect::{media3_mode, mpv_properties};
 pub use audio::{audio_properties, channels_mpv, passthrough_mpv};
 pub use events::{Cue, CueImage, Cues, EndReason, PlayerEvent};
 pub use tabbyfin_core::{AudioDevice, AudioSettings, Channels, Engine, MAX_VOLUME, Passthrough};
