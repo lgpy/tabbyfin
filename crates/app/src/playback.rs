@@ -41,10 +41,10 @@ use crate::toasts::Toast;
 use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
 use tabbyfin_core::playback::{
-    FencedSender, FinishedDisposition, Outgoing, PlayCommand, PlaybackEventQueue, PlaybackSession, ReconnectTracks,
-    Reporting, Retirement, SessionBook, SessionEndFacts, SessionOutcome, StepQuiet, VolumeOwner, classify_session_end,
-    drop_end_timer as core_drop_end_timer, finished_disposition, hold_after_end as core_hold_after_end,
-    reconnect_delay, reconnect_options as core_reconnect_options,
+    FencedSender, FinishedDisposition, LostDisposition, Outgoing, PlayCommand, PlaybackEventQueue, PlaybackSession,
+    ReconnectTracks, Reporting, Retirement, SessionBook, SessionEndFacts, SessionOutcome, StepQuiet, VolumeOwner,
+    classify_session_end, drop_end_timer as core_drop_end_timer, finished_disposition,
+    hold_after_end as core_hold_after_end, lost_disposition, reconnect_options as core_reconnect_options,
     settle_session_outcome as core_settle_session_outcome, subtitle_index,
 };
 use tabbyfin_core::tracks::{subtitle_number as mpv_subtitle_id, track_number as mpv_track_id};
@@ -2183,9 +2183,8 @@ impl Services {
         // repeat mode would do. The queue stays as it was.
         let held = matches!(result, Ok(Ended::Finished)) && playback.hold_after_end(&running.item.id);
         // Whatever ends the playthrough ends the timer with it; a reconnect goes on with it.
-        let reconnecting = matches!(result, Ok(Ended::Lost { .. }))
-            && running.options.group_item.is_none()
-            && reconnect_delay(running.attempt).is_some();
+        let lost = lost_disposition(running.options.group_item.is_some(), running.attempt);
+        let reconnecting = matches!(result, Ok(Ended::Lost { .. })) && lost.keeps_end_timer();
         if !reconnecting {
             playback.drop_end_timer();
         }
@@ -2248,49 +2247,49 @@ impl Services {
                     FinishedDisposition::Ended => self.events.push(AppEvent::PlaybackEnded),
                 }
             }
-            // Keep the player up and try again from where it stopped.
             Ok(Ended::Lost {
                 position,
                 message,
                 crashed,
-            }) if group_item.is_none()
-                && let Some(delay) = reconnect_delay(running.attempt) =>
-            {
-                tracing::warn!(attempt = running.attempt, ?delay, "stream lost: {message}");
-                let notice = if crashed {
-                    tr!("player-restarting")
-                } else {
-                    tr!("player-reconnecting")
-                };
-                self.toast(Toast::info(notice));
-                let mut due = Deadline::default();
-                due.set(delay);
-                self.playback.reconnect = Some(Reconnect {
-                    due,
-                    item: running.item,
-                    options: PlayOptions {
-                        continues: true,
-                        picture: picture.or_else(|| running.options.picture.clone()),
-                        ..reconnect_options(running.options, position, last.as_ref())
-                    },
-                    attempt: running.attempt + 1,
-                });
-            }
-            Ok(Ended::Lost { message, crashed, .. }) => {
-                tracing::warn!("stream lost for good: {message}");
-                let error = if crashed {
-                    tr!("player-crashing")
-                } else {
-                    tr!("player-connection-lost")
-                };
-                self.toast(Toast::error(error));
-                self.events.push(AppEvent::PlaybackEnded);
-                // A group's item isn't reconnected (the group is waiting on this member); the
-                // member can't keep up, so it leaves rather than hold the others.
-                if let Some(group_item) = &group_item {
-                    self.group_item_failed(group_item);
+            }) => match lost {
+                // Keep the player up and try again from where it stopped.
+                LostDisposition::Reconnect(delay) => {
+                    tracing::warn!(attempt = running.attempt, ?delay, "stream lost: {message}");
+                    let notice = if crashed {
+                        tr!("player-restarting")
+                    } else {
+                        tr!("player-reconnecting")
+                    };
+                    self.toast(Toast::info(notice));
+                    let mut due = Deadline::default();
+                    due.set(delay);
+                    self.playback.reconnect = Some(Reconnect {
+                        due,
+                        item: running.item,
+                        options: PlayOptions {
+                            continues: true,
+                            picture: picture.or_else(|| running.options.picture.clone()),
+                            ..reconnect_options(running.options, position, last.as_ref())
+                        },
+                        attempt: running.attempt + 1,
+                    });
                 }
-            }
+                LostDisposition::GiveUp => {
+                    tracing::warn!("stream lost for good: {message}");
+                    let error = if crashed {
+                        tr!("player-crashing")
+                    } else {
+                        tr!("player-connection-lost")
+                    };
+                    self.toast(Toast::error(error));
+                    self.events.push(AppEvent::PlaybackEnded);
+                    // A group's item isn't reconnected (the group is waiting on this member); the
+                    // member can't keep up, so it leaves rather than hold the others.
+                    if let Some(group_item) = &group_item {
+                        self.group_item_failed(group_item);
+                    }
+                }
+            },
             // The TV has the player: a handover, or a cast playing or starting (the stopped local
             // session's end can come after the user played something on the TV). Its page stays up.
             Ok(_) if self.cast.owns_player() => {}

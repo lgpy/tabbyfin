@@ -14,6 +14,29 @@ pub fn reconnect_delay(attempt: usize) -> Option<Duration> {
     RECONNECT_DELAYS.get(attempt).copied()
 }
 
+/// What a shell does after a lost stream, without changing the wire outcome it reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LostDisposition {
+    Reconnect(Duration),
+    GiveUp,
+}
+
+impl LostDisposition {
+    /// A reconnect continues the playthrough; giving up lets the shell settle its end timer.
+    pub fn keeps_end_timer(self) -> bool {
+        matches!(self, Self::Reconnect(_))
+    }
+}
+
+/// Group members never reconnect locally. A solo session retries while `attempt` has a delay;
+/// once retries are exhausted it gives up and leaves final reporting to the shell.
+pub fn lost_disposition(in_group: bool, attempt: usize) -> LostDisposition {
+    match reconnect_delay(attempt) {
+        Some(delay) if !in_group => LostDisposition::Reconnect(delay),
+        _ => LostDisposition::GiveUp,
+    }
+}
+
 /// Whether the stream ended more than ten seconds before its known duration. An unknown
 /// duration, or an end exactly ten seconds early, is not classified as a dropped stream.
 pub fn is_early_end(position: Duration, duration: Option<Duration>) -> bool {
@@ -112,8 +135,9 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        LanguageOverrides, PlayOptions, ReconnectTracks, SessionEndFacts, SessionOutcome, SubtitleChoice,
-        classify_session_end, is_early_end, reconnect_delay, reconnect_options, settle_session_outcome,
+        LanguageOverrides, LostDisposition, PlayOptions, ReconnectTracks, SessionEndFacts, SessionOutcome,
+        SubtitleChoice, classify_session_end, is_early_end, lost_disposition, reconnect_delay, reconnect_options,
+        settle_session_outcome,
     };
 
     #[test]
@@ -123,6 +147,27 @@ mod tests {
         assert_eq!(reconnect_delay(2), Some(Duration::from_secs(10)));
         assert_eq!(reconnect_delay(3), None);
         assert_eq!(reconnect_delay(usize::MAX), None);
+    }
+
+    #[test]
+    fn lost_streams_retry_only_solo_sessions_with_attempts_left() {
+        for (attempt, seconds) in [(0, 2), (1, 5), (2, 10)] {
+            assert_eq!(
+                lost_disposition(false, attempt),
+                LostDisposition::Reconnect(Duration::from_secs(seconds))
+            );
+        }
+        for attempt in [3, usize::MAX] {
+            assert_eq!(lost_disposition(false, attempt), LostDisposition::GiveUp);
+        }
+        assert_eq!(lost_disposition(true, 0), LostDisposition::GiveUp);
+    }
+
+    #[test]
+    fn only_a_reconnect_keeps_the_end_timer() {
+        assert!(lost_disposition(false, 0).keeps_end_timer());
+        assert!(!lost_disposition(false, 3).keeps_end_timer());
+        assert!(!lost_disposition(true, 0).keeps_end_timer());
     }
 
     #[test]
