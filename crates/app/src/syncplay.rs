@@ -39,7 +39,7 @@ use tabbyfin_core::syncplay::{
 use tokio::sync::mpsc;
 
 use crate::i18n::tr;
-use crate::playback::{NowPlaying, PlayOptions, UiCommand};
+use crate::playback::{NowPlaying, PlayOptions, PlayerCommands, UiCommand};
 use crate::runtime;
 use crate::services::Services;
 use crate::task::{self, Deadline, Task};
@@ -524,7 +524,7 @@ impl SyncPlay {
     /// Sends `commands` to a session's player at the local instant `at`, waiting on tokio (see
     /// the module's doc), or now if that's past. Replaces, so cancels, the command scheduled
     /// before.
-    fn schedule(&mut self, at: Instant, player: mpsc::UnboundedSender<UiCommand>, commands: Vec<UiCommand>) {
+    fn schedule(&mut self, at: Instant, player: PlayerCommands, commands: Vec<UiCommand>) {
         if at <= Instant::now() {
             // A timer that's already due still waits for tokio's next tick.
             self.scheduled = None;

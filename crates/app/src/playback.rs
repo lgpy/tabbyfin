@@ -41,8 +41,8 @@ use crate::toasts::Toast;
 use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
 use tabbyfin_core::playback::{
-    Outgoing, PlayCommand, PlaybackEventQueue, PlaybackSession, Reporting, Retirement, SessionBook, SessionEndFacts,
-    SessionOutcome, StepQuiet, VolumeOwner, classify_session_end, reconnect_delay, subtitle_index,
+    FencedSender, Outgoing, PlayCommand, PlaybackEventQueue, PlaybackSession, Reporting, Retirement, SessionBook,
+    SessionEndFacts, SessionOutcome, StepQuiet, VolumeOwner, classify_session_end, reconnect_delay, subtitle_index,
 };
 use tabbyfin_core::tracks::{subtitle_number as mpv_subtitle_id, track_number as mpv_track_id};
 
@@ -278,20 +278,21 @@ pub struct NowPlaying {
     /// many times they've changed.
     pub cues: Cues,
     pub cues_changed: u64,
-    commands: mpsc::UnboundedSender<UiCommand>,
+    commands: PlayerCommands,
 }
 
 impl NowPlaying {
     /// Sends a command straight to this session's player, bypassing a SyncPlay group (SyncPlay's
-    /// own scheduled commands). Controls from the UI go through [`Services::control`].
+    /// own scheduled commands), while this generation is live and current. Controls from the UI
+    /// go through [`Services::control`]; a stale handle's command is not delivered.
     pub fn send(&self, command: UiCommand) {
         let _ = self.commands.send(command);
     }
 
     /// Where [`NowPlaying::send`] sends, for code that sends later from tokio: SyncPlay's
     /// scheduled commands, which mustn't wait for the UI's next frame. Sends to a session that
-    /// has ended go nowhere.
-    pub(crate) fn commands(&self) -> mpsc::UnboundedSender<UiCommand> {
+    /// has ended or been replaced go nowhere.
+    pub(crate) fn commands(&self) -> PlayerCommands {
         self.commands.clone()
     }
 
@@ -520,6 +521,21 @@ struct Running {
     mpv: bool,
 }
 
+/// A player command handle whose generation is checked again on every send, including clones
+/// held by SyncPlay's tokio tasks.
+#[derive(Clone)]
+pub(crate) struct PlayerCommands(FencedSender<Running, UiCommand>);
+
+impl PlayerCommands {
+    pub(crate) fn send(&self, command: UiCommand) -> Result<(), UiCommand> {
+        self.0.send(command)
+    }
+
+    fn send_live(&self, command: UiCommand) -> Result<(), UiCommand> {
+        self.0.send_live(command)
+    }
+}
+
 /// A session to start again after its stream was lost, once `due` fires.
 struct Reconnect {
     due: Deadline,
@@ -595,8 +611,9 @@ impl PlaybackManager {
             state.volume = volume;
             // The session task updates the server report; its player keeps full volume, and
             // the system stream stays the one that changes. A plain SetVolume would write the
-            // stream back, and the write's own report would echo back into another write.
-            let _ = state.commands.send(UiCommand::SystemVolume(volume));
+            // stream back, and the write's own report would echo back into another write. A
+            // superseded but live session still needs this follow-only value in its final report.
+            let _ = state.commands.send_live(UiCommand::SystemVolume(volume));
         }
     }
 
@@ -776,7 +793,7 @@ impl PlaybackManager {
             restarts: 0,
             cues: Cues::default(),
             cues_changed: 0,
-            commands,
+            commands: PlayerCommands(self.book.fenced_sender(generation, commands)),
         });
         received
     }
@@ -2072,7 +2089,7 @@ impl Services {
                             restarts: 0,
                             cues: Cues::default(),
                             cues_changed: 0,
-                            commands: running.commands.clone(),
+                            commands: PlayerCommands(book.fenced_sender(generation, running.commands.clone())),
                         };
                         *now_playing = Some(state);
                     })
@@ -4713,6 +4730,31 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn a_cloned_player_command_handle_fences_stale_mutations() {
+        let _config = crate::ui_tests::ConfigDir::new("playback-fenced-commands");
+        let server = crate::ui_tests::FixtureServer::start();
+        let ctx = egui::Context::default();
+        let mut services = crate::services::Services::offline(crate::ui_tests::session(&server), &ctx);
+        let mut first_received = services.playback.start_for_test(item("a"), source());
+        let stale = services.playback.now_playing().expect("A is shown").commands();
+        let mut second_received = services.playback.start_for_test(item("b"), source());
+        let current = services.playback.now_playing().expect("B is shown").commands();
+
+        assert!(matches!(
+            stale.send(UiCommand::SetPause(true)),
+            Err(UiCommand::SetPause(true))
+        ));
+        assert!(first_received.try_recv().is_err(), "A receives no stale command");
+        current.send(UiCommand::SetPause(false)).unwrap();
+        assert!(matches!(second_received.try_recv(), Ok(UiCommand::SetPause(false))));
+        stale.send_live(UiCommand::SystemVolume(50.)).unwrap();
+        assert!(matches!(
+            first_received.try_recv(),
+            Ok(UiCommand::SystemVolume(volume)) if volume == 50.
+        ));
     }
 
     #[test]

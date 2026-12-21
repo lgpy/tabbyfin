@@ -30,7 +30,7 @@ pub use prompts::{autoplay_allowed, resume_prompt, up_next_from, up_next_visible
 pub use reconnect::{SessionEndFacts, SessionOutcome, classify_session_end, is_early_end, reconnect_delay};
 pub use reporting::{Outgoing, Reporting, VOLUME_REPORT_AFTER};
 pub use seek::{DEFAULT_SEEK_STEP, SEEK_STEPS, seek_step_or_default};
-pub use session_book::{Retirement, SessionBook};
+pub use session_book::{FencedSender, Retirement, SessionBook};
 pub use step_quiet::StepQuiet;
 pub use stream::{DeliveryMethod, LanguageOverrides, StreamInfo, deinterlaces_by_default};
 pub use subtitles::{SubtitleChoice, subtitle_index};

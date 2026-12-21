@@ -5,7 +5,9 @@
 //! entry and returns its value at most once, so completion side effects have one authority.
 
 use std::collections::BTreeMap;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+
+use tokio::sync::mpsc;
 
 use crate::{CoreError, RequestSlot, SlotOwner};
 
@@ -28,8 +30,8 @@ pub enum Retirement<T> {
 pub struct SessionBook<T> {
     generation: u64,
     stopped: Option<u64>,
-    values: Mutex<BTreeMap<u64, Option<T>>>,
-    slot: RequestSlot,
+    values: Arc<Mutex<BTreeMap<u64, Option<T>>>>,
+    slot: Arc<RequestSlot>,
 }
 
 impl<T> Default for SessionBook<T> {
@@ -43,8 +45,8 @@ impl<T> SessionBook<T> {
         Self {
             generation: 0,
             stopped: None,
-            values: Mutex::new(BTreeMap::new()),
-            slot: RequestSlot::default(),
+            values: Arc::new(Mutex::new(BTreeMap::new())),
+            slot: Arc::new(RequestSlot::default()),
         }
     }
 
@@ -73,6 +75,18 @@ impl<T> SessionBook<T> {
         }
         *entry = Some(value);
         true
+    }
+
+    /// Creates a command sender fenced by this book. Creation takes no lock and is valid inside
+    /// a commit closure; `send` rechecks that the generation is live and owns the current slot.
+    /// Weak references keep the sender from extending the book's lifetime.
+    pub fn fenced_sender<C>(&self, generation: u64, sender: mpsc::UnboundedSender<C>) -> FencedSender<T, C> {
+        FencedSender {
+            values: Arc::downgrade(&self.values),
+            slot: Arc::downgrade(&self.slot),
+            generation,
+            sender,
+        }
     }
 
     /// Removes a generation and returns its registered value at most once.
@@ -152,7 +166,7 @@ impl<T> SessionBook<T> {
         let Self {
             values, slot, stopped, ..
         } = self;
-        let values = values.get_mut().unwrap_or_else(PoisonError::into_inner);
+        let values = values.lock().unwrap_or_else(PoisonError::into_inner);
         if !values.contains_key(&generation) {
             return false;
         }
@@ -182,6 +196,69 @@ impl<T> SessionBook<T> {
     }
 }
 
+/// A command sender fenced by its originating [`SessionBook`]. Mutations require a live generation
+/// that owns the current slot; [`FencedSender::send_live`] also allows follow-only observations to
+/// a superseded but live session. The registry lock stays held through each check and send, so
+/// retirement cannot open a stale-send window.
+pub struct FencedSender<R, C> {
+    values: Weak<Mutex<BTreeMap<u64, Option<R>>>>,
+    slot: Weak<RequestSlot>,
+    generation: u64,
+    sender: mpsc::UnboundedSender<C>,
+}
+
+impl<R, C> Clone for FencedSender<R, C> {
+    fn clone(&self) -> Self {
+        Self {
+            values: Weak::clone(&self.values),
+            slot: Weak::clone(&self.slot),
+            generation: self.generation,
+            sender: self.sender.clone(),
+        }
+    }
+}
+
+impl<R, C> FencedSender<R, C> {
+    /// Sends a mutating `command`, or returns it when the book is gone, the generation is retired
+    /// or superseded, or the receiver is closed. Clones share the same fencing and queue.
+    pub fn send(&self, command: C) -> Result<(), C> {
+        self.send_while(command, true)
+    }
+
+    /// Sends a follow-only observation to any live generation, even a superseded one whose final
+    /// report must include it. Retirement, book drop, and receiver closure still return the value.
+    /// This is not for player mutations: those use [`FencedSender::send`].
+    pub fn send_live(&self, command: C) -> Result<(), C> {
+        self.send_while(command, false)
+    }
+
+    fn send_while(&self, command: C, current: bool) -> Result<(), C> {
+        let Some(values) = self.values.upgrade() else {
+            return Err(command);
+        };
+        let registry = values.lock().unwrap_or_else(PoisonError::into_inner);
+        if !registry.contains_key(&self.generation) {
+            return Err(command);
+        }
+        if !current {
+            return self.sender.send(command).map_err(|error| error.0);
+        }
+        let Some(slot) = self.slot.upgrade() else {
+            return Err(command);
+        };
+        let mut command = Some(command);
+        let sent = slot.commit_if_current(SessionBook::<R>::owner(self.generation), || {
+            self.sender
+                .send(command.take().expect("the command is present before sending"))
+        });
+        match sent {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) => Err(error.0),
+            Err(_) => Err(command.take().expect("a stale slot does not take the command")),
+        }
+    }
+}
+
 fn superseded() -> CoreError {
     CoreError::new("superseded", "shell-error-superseded")
 }
@@ -190,6 +267,8 @@ fn superseded() -> CoreError {
 mod tests {
     use std::sync::{Arc, Barrier};
     use std::thread;
+
+    use tokio::sync::mpsc;
 
     use super::{Retirement, SessionBook};
 
@@ -329,5 +408,88 @@ mod tests {
         assert!(!book.has_registered());
         assert!(book.retire_all().is_empty());
         assert!(book.release(second));
+    }
+
+    #[test]
+    fn a_fenced_sender_delivers_only_while_its_generation_is_live() {
+        let mut book = SessionBook::<()>::new();
+        let generation = book.start();
+        assert!(book.register(generation, ()));
+        let (sender, mut received) = mpsc::unbounded_channel();
+        let sender = book.fenced_sender(generation, sender);
+        sender.send("pause").unwrap();
+        assert!(matches!(received.try_recv(), Ok("pause")));
+
+        assert_eq!(book.retire(generation), Retirement::Registered(()));
+        assert!(book.is_current(generation), "end handling still owns the slot");
+        assert_eq!(sender.send("seek"), Err("seek"));
+        assert!(received.try_recv().is_err());
+        assert!(book.release(generation));
+    }
+
+    #[test]
+    fn a_superseded_fenced_sender_cannot_reach_its_old_session() {
+        let mut book = SessionBook::<()>::new();
+        let first = book.start();
+        assert!(book.register(first, ()));
+        let (first_sender, mut first_received) = mpsc::unbounded_channel();
+        let first_sender = book.fenced_sender(first, first_sender);
+        let second = book.start();
+        assert!(book.register(second, ()));
+        let (second_sender, mut second_received) = mpsc::unbounded_channel();
+        let second_sender = book.fenced_sender(second, second_sender);
+
+        assert_eq!(first_sender.send("stale"), Err("stale"));
+        second_sender.send("current").unwrap();
+        assert!(first_received.try_recv().is_err());
+        assert!(matches!(second_received.try_recv(), Ok("current")));
+        assert_eq!(book.retire_all().len(), 2);
+        assert!(book.release(second));
+    }
+
+    #[test]
+    fn a_follow_only_send_reaches_a_superseded_but_live_session() {
+        let mut book = SessionBook::<()>::new();
+        let first = book.start();
+        assert!(book.register(first, ()));
+        let (first_sender, mut first_received) = mpsc::unbounded_channel();
+        let first_sender = book.fenced_sender(first, first_sender);
+        let second = book.start();
+        assert!(book.register(second, ()));
+
+        first_sender.send_live("volume").unwrap();
+        assert_eq!(first_sender.send("pause"), Err("pause"));
+        assert!(matches!(first_received.try_recv(), Ok("volume")));
+        assert!(first_received.try_recv().is_err());
+        assert_eq!(book.retire(first), Retirement::Registered(()));
+        assert_eq!(first_sender.send_live("late"), Err("late"));
+        assert_eq!(book.retire_all().len(), 1);
+        assert!(book.release(second));
+    }
+
+    #[test]
+    fn a_fenced_sender_returns_the_command_when_its_receiver_is_closed() {
+        let mut book = SessionBook::<()>::new();
+        let generation = book.start();
+        assert!(book.register(generation, ()));
+        let (sender, received) = mpsc::unbounded_channel();
+        let sender = book.fenced_sender(generation, sender);
+        drop(received);
+        assert_eq!(sender.send("command"), Err("command"));
+        assert_eq!(book.retire(generation), Retirement::Registered(()));
+        assert!(book.release(generation));
+    }
+
+    #[test]
+    fn a_fenced_sender_does_not_keep_its_book_alive() {
+        let (sender, mut received) = mpsc::unbounded_channel();
+        let sender = {
+            let mut book = SessionBook::<()>::new();
+            let generation = book.start();
+            assert!(book.register(generation, ()));
+            book.fenced_sender(generation, sender)
+        };
+        assert_eq!(sender.send("late"), Err("late"));
+        assert!(matches!(received.try_recv(), Err(mpsc::error::TryRecvError::Empty)));
     }
 }

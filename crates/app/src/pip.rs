@@ -67,7 +67,7 @@ pub struct Offer {
     pub seek_step: f64,
     /// The session's commands: the picture's buttons and closing it go straight to the session,
     /// since the app may draw no frame while it's out of sight.
-    pub commands: tokio::sync::mpsc::UnboundedSender<crate::playback::UiCommand>,
+    pub commands: crate::playback::PlayerCommands,
 }
 
 /// The window as it was before the picture (desktop).

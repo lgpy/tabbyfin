@@ -62,7 +62,7 @@ static PIP_OFFER: Mutex<Option<(i32, bool)>> = Mutex::new(None);
 /// The offered session's controls, for the picture's buttons and for closing it: they run on
 /// Java's thread and need no frame, since the app may draw none while it's out of sight.
 struct PipControls {
-    commands: tokio::sync::mpsc::UnboundedSender<crate::playback::UiCommand>,
+    commands: crate::playback::PlayerCommands,
     seek_step: f64,
 }
 static PIP_COMMANDS: Mutex<Option<PipControls>> = Mutex::new(None);
