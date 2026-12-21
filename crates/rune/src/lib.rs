@@ -3,6 +3,7 @@
 //! These are not production screens or visual designs. They prove that a real Rune runtime can
 //! drive the UI-independent [`tabbyfin_core::browse`] cursor, [`tabbyfin_core::live`] refresh,
 //! [`tabbyfin_core::hero`] Home selection/crossfade/turn timing/sizing,
+//! [`tabbyfin_core::item_menu`] item user-data/action policy,
 //! [`tabbyfin_core::library`] value filters and [`tabbyfin_core::library_menu`] menu/year/jump-bar policy,
 //! [`tabbyfin_core::layout`] adaptive/scroll policies and [`tabbyfin_core::images`] queue/memory
 //! eviction, [`tabbyfin_core::remote`] wire-request projection, plus [`tabbyfin_core::pip`] aspect
@@ -15,6 +16,7 @@ pub mod hero_size;
 pub mod hero_state;
 pub mod image_cache;
 pub mod image_queue;
+pub mod item_menu;
 pub mod layout;
 pub mod library_filters;
 pub mod library_jump;
