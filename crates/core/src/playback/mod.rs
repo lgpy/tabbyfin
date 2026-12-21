@@ -3,6 +3,7 @@
 mod ab_loop;
 mod adjustments;
 mod aspect;
+mod event_queue;
 mod options;
 mod picture;
 mod port;
@@ -17,6 +18,7 @@ mod subtitles;
 pub use ab_loop::AbLoop;
 pub use adjustments::Adjustments;
 pub use aspect::Aspect;
+pub use event_queue::PlaybackEventQueue;
 pub use options::PlayOptions;
 pub use picture::Picture;
 pub use port::{

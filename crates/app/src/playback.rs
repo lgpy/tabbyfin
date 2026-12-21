@@ -41,8 +41,8 @@ use crate::toasts::Toast;
 use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
 use tabbyfin_core::playback::{
-    Outgoing, PlayCommand, PlaybackSession, Reporting, SessionEndFacts, SessionOutcome, StepQuiet, VolumeOwner,
-    classify_session_end, reconnect_delay, subtitle_index,
+    Outgoing, PlayCommand, PlaybackEventQueue, PlaybackSession, Reporting, SessionEndFacts, SessionOutcome, StepQuiet,
+    VolumeOwner, classify_session_end, reconnect_delay, subtitle_index,
 };
 
 pub use tabbyfin_core::playback::{
@@ -3272,6 +3272,7 @@ async fn run_session(
         ..Default::default()
     };
     let mut reporting = Reporting::default();
+    let mut semantic_events = PlaybackEventQueue::default();
     let mut stopping = false;
     // Stepping frames pauses and resumes mpv each time; the server hears of it from the next
     // progress report instead of a pair for every frame.
@@ -3295,6 +3296,13 @@ async fn run_session(
                     continue;
                 }
                 let _ = channels.updates.send(SessionUpdate::Player(event.clone()));
+                // Translate before the raw match so `Exited` enters the semantic stream. Raw cues,
+                // video, and engine-specific handling stay here; the loop breaks after the drain.
+                if let Some(event) = session.translate_event(&event)
+                    && let Err(event) = semantic_events.push(event)
+                {
+                    tracing::warn!(?event, "semantic event arrived after the session exited");
+                }
                 match &event {
                     // External subtitles go in before the start report.
                     PlayerEvent::FileLoaded => {
@@ -3331,27 +3339,26 @@ async fn run_session(
                     PlayerEvent::EndFile(EndReason::Error(message)) => {
                         error = Some(tr!("player-play-failed", error = message));
                     }
-                    PlayerEvent::Exited => break,
+                    PlayerEvent::Exited => {}
                     _ => {}
                 }
-                let semantic = session.translate_event(&event);
-                let quiet = semantic
-                    .as_ref()
-                    .is_some_and(|event| step_quiet.hushes(event, tokio::time::Instant::now()));
-                let outgoing = match semantic {
-                    Some(event) => reporting.on_event(&event, &mut report, tokio::time::Instant::now()),
-                    None => Outgoing::Nothing,
-                };
-                match outgoing {
-                    Outgoing::Start => {
-                        if online {
-                            report_or_log(client.report_playback_start(&report).await, "start");
+                for semantic in semantic_events.drain() {
+                    let quiet = step_quiet.hushes(&semantic, tokio::time::Instant::now());
+                    let outgoing = reporting.on_event(&semantic, &mut report, tokio::time::Instant::now());
+                    match outgoing {
+                        Outgoing::Start => {
+                            if online {
+                                report_or_log(client.report_playback_start(&report).await, "start");
+                            }
+                            save_unfinished(Some(&report), &account);
                         }
-                        save_unfinished(Some(&report), &account);
+                        Outgoing::Progress if online && !quiet => send(client.report_playback_progress(&report).await),
+                        Outgoing::Progress => {}
+                        Outgoing::Nothing => {}
                     }
-                    Outgoing::Progress if online && !quiet => send(client.report_playback_progress(&report).await),
-                    Outgoing::Progress => {}
-                    Outgoing::Nothing => {}
+                }
+                if matches!(&event, PlayerEvent::Exited) {
+                    break;
                 }
             }
             Some(command) = channels.commands.recv() => {
@@ -3373,6 +3380,11 @@ async fn run_session(
                     }
                     _ => None,
                 };
+                if let Some(event) = system_volume_event
+                    && let Err(event) = semantic_events.push(event)
+                {
+                    tracing::warn!(?event, "system volume arrived after the session exited");
+                }
                 if let UiCommand::AddSubtitle(added) = &command {
                     // Added later, so its URL is wrapped here rather than above.
                     let url = wrap_playback_url(proxy.as_ref(), &added.url);
@@ -3388,7 +3400,7 @@ async fn run_session(
                 if let Err(err) = apply_command(&session, &source, &stream, &mut report, command).await {
                     tracing::warn!("player command failed: {err}");
                 }
-                if let Some(event) = system_volume_event {
+                for event in semantic_events.drain() {
                     // The synthetic observation only feeds the batched report; it never writes
                     // the stream again. SetVolume itself was applied exactly once above.
                     reporting.on_event(&event, &mut report, tokio::time::Instant::now());
@@ -3721,7 +3733,7 @@ mod tests {
     use jellyfin::models::BaseItemDto;
     use jellyfin::{Client, PlaybackInfoRequest, PlaybackReport, Ticks};
     use tabbyfin_core::playback::{
-        PlayCommand, PlaybackEvent as SemanticEvent, SessionOutcome, VolumeEvent, VolumeOrigin,
+        PlayCommand, PlaybackEvent as SemanticEvent, PlaybackEventQueue, SessionOutcome, VolumeEvent, VolumeOrigin,
     };
 
     use super::{
@@ -4158,6 +4170,31 @@ mod tests {
             reporting.on_event(&SemanticEvent::FileLoaded, &mut report, now),
             Outgoing::Start
         );
+    }
+
+    #[test]
+    fn queued_final_position_reaches_reporting_before_exited() {
+        let mut queue = PlaybackEventQueue::default();
+        for event in [
+            SemanticEvent::FileLoaded,
+            SemanticEvent::Position(Duration::from_secs(42)),
+            SemanticEvent::Exited,
+        ] {
+            queue.push(event).expect("the sequence is still running");
+        }
+
+        let (mut reporting, mut report) = (Reporting::default(), PlaybackReport::default());
+        let now = tokio::time::Instant::now();
+        let mut starts = 0;
+        for event in queue.drain() {
+            if reporting.on_event(&event, &mut report, now) == Outgoing::Start {
+                starts += 1;
+            }
+        }
+        assert_eq!(starts, 1);
+        assert_eq!(report.position, Ticks(420_000_000));
+        assert!(queue.is_exited());
+        assert_eq!(queue.drain().count(), 0);
     }
 
     #[test]
