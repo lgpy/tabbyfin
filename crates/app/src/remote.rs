@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use jellyfin::models::BaseItemDto;
 use jellyfin::{Client, GeneralCommand, ItemsQuery, PlayRequest, PlaystateCommand, PlaystateRequest};
-use tabbyfin_core::remote::{Placement, in_order, placement};
+use tabbyfin_core::remote::{Placement, PlayPlan, in_order, play_plan};
 
 use crate::playback::{PlayOptions, SubtitleChoice, UiCommand, step_volume};
 use crate::services::{AppEvent, Services};
@@ -74,24 +74,13 @@ impl Services {
     /// arrive.
     pub fn on_remote_play(&mut self, request: PlayRequest) {
         tracing::info!(?request, "remote play");
-        let Some(placement) = placement(request.play_command) else {
+        let Some(PlayPlan {
+            placement,
+            ids,
+            options,
+        }) = play_plan(request)
+        else {
             return;
-        };
-        let mut ids = request.item_ids;
-        ids.drain(..request.start_index.unwrap_or(0).min(ids.len()));
-        if ids.is_empty() {
-            return;
-        }
-        let options = PlayOptions {
-            start: request.start_position_ticks.map(Duration::from),
-            media_source_id: request.media_source_id,
-            audio_stream_index: request.audio_stream_index,
-            subtitle: match request.subtitle_stream_index {
-                Some(-1) => SubtitleChoice::Off,
-                Some(index) => SubtitleChoice::Stream(index),
-                None => SubtitleChoice::Auto,
-            },
-            ..Default::default()
         };
         // A play now (or shuffle) replaces whatever plays, so any request still on its way is
         // for playback it replaces: drop it rather than let its fetch land after this one.
