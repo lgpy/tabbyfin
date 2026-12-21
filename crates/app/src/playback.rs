@@ -793,9 +793,20 @@ impl PlaybackManager {
             .filter(|state| self.book.is_current(state.session))
     }
 
-    /// The state of the session numbered `generation`, if it's the one held.
-    fn state_of(&mut self, generation: u64) -> Option<&mut NowPlaying> {
-        self.now_playing.as_mut().filter(|state| state.session == generation)
+    /// Mutates the held `NowPlaying` only while `generation` owns the slot and the state belongs
+    /// to it. The ownership check and mutation share one commit; the closure must not re-enter
+    /// playback bookkeeping.
+    fn update_current<T>(&mut self, generation: u64, update: impl FnOnce(&mut NowPlaying) -> T) -> Option<T> {
+        let book = &self.book;
+        let now_playing = &mut self.now_playing;
+        book.commit_if_current(generation, || {
+            now_playing
+                .as_mut()
+                .filter(|state| state.session == generation)
+                .map(update)
+        })
+        .ok()
+        .flatten()
     }
 
     /// Stops the current session, if any. Returns whether that cancelled a pending reconnect,
@@ -2053,30 +2064,29 @@ impl Services {
                 // Items queued since the start (remote control) count too.
                 let queued = !playback.queue.is_empty();
                 let played = playback.queue.last_played().cloned();
-                if let Some(state) = playback.state_of(generation) {
+                let _ = playback.update_current(generation, |state| {
                     let played = played.filter(|_| solo && state.group_item.is_none());
                     state.apply_details(*details, queued, played.as_ref());
-                }
+                });
             }
             SessionUpdate::Stats(stats) => {
-                if let Some(state) = playback.state_of(generation) {
-                    state.player_stats = Some(*stats);
-                }
+                let _ = playback.update_current(generation, |state| state.player_stats = Some(*stats));
             }
             SessionUpdate::Player(event) => {
                 let book = &playback.book;
                 let volume = &mut playback.volume;
                 let muted = &mut playback.muted;
-                let _ = book.commit_if_current(generation, || match &event {
-                    PlayerEvent::Volume(level)
-                        if crate::config::platform_caps().volume_owner == VolumeOwner::Player =>
-                    {
-                        *volume = *level;
+                let now_playing = &mut playback.now_playing;
+                let _ = book.commit_if_current(generation, || {
+                    match &event {
+                        PlayerEvent::Volume(level)
+                            if crate::config::platform_caps().volume_owner == VolumeOwner::Player =>
+                        {
+                            *volume = *level;
+                        }
+                        PlayerEvent::Muted(value) => *muted = *value,
+                        _ => {}
                     }
-                    PlayerEvent::Muted(value) => *muted = *value,
-                    _ => {}
-                });
-                if let Some(state) = playback.state_of(generation) {
                     // On Android the player's own volume stays at full: the system stream's
                     // volume is the player's.
                     if crate::config::platform_caps().volume_owner == VolumeOwner::SystemStream
@@ -2084,8 +2094,10 @@ impl Services {
                     {
                         return;
                     }
-                    state.apply(&event);
-                }
+                    if let Some(state) = now_playing.as_mut().filter(|state| state.session == generation) {
+                        state.apply(&event);
+                    }
+                });
             }
             SessionUpdate::Finished(result) => {
                 let result = result.unwrap_or_else(|panic| {
@@ -3740,10 +3752,10 @@ mod tests {
     };
 
     use super::{
-        Ended, Outgoing, PlayOptions, PlaybackError, PlaybackManager, Reporting, Running, SessionUpdate, StepQuiet,
-        SubtitleChoice, UiCommand, added_subtitle, adjacent, command_report, ended_from_outcome, from_play_command,
-        into_play_command, playback_error, playback_start_position, reconnect_options, settle, step_quiet_command,
-        step_volume, volume_level, wrap_playback_url,
+        Ended, Outgoing, PlayOptions, PlaybackError, PlaybackManager, Reporting, Running, SessionUpdate, Stats,
+        StepQuiet, SubtitleChoice, UiCommand, Version, added_subtitle, adjacent, command_report, ended_from_outcome,
+        from_play_command, into_play_command, playback_error, playback_start_position, reconnect_options, settle,
+        step_quiet_command, step_volume, volume_level, wrap_playback_url,
     };
 
     fn semantic_volume(percent: f64) -> SemanticEvent {
@@ -4604,6 +4616,44 @@ mod tests {
             matches!((toast, expired), (Some(toast), Some(expired)) if toast < expired),
             "the toast comes before the expiry: {kinds:?}"
         );
+    }
+
+    #[test]
+    fn late_updates_cannot_mutate_retiring_now_playing_during_handover() {
+        let _config = crate::ui_tests::ConfigDir::new("playback-retiring-now-playing");
+        let server = crate::ui_tests::FixtureServer::start();
+        let ctx = egui::Context::default();
+        let mut services = crate::services::Services::offline(crate::ui_tests::session(&server), &ctx);
+        services.playback.start_for_test(item("a"), source());
+        let first = services.playback.generation();
+        let second = services.playback.book.start();
+        assert!(services.playback.book.is_current(second));
+        services
+            .playback
+            .now_playing
+            .as_mut()
+            .expect("A is still shown")
+            .versions
+            .push(Version {
+                id: "keep".into(),
+                name: "keep".into(),
+            });
+
+        services.on_session_update(first, SessionUpdate::Details(Box::default()));
+        services.on_session_update(
+            first,
+            SessionUpdate::Stats(Box::new(Stats {
+                hwdec: Some("stale".into()),
+                ..Default::default()
+            })),
+        );
+        services.on_session_update(first, SessionUpdate::Player(PlayerEvent::Muted(true)));
+
+        let state = services.playback.now_playing.as_ref().expect("A is still shown");
+        assert_eq!(state.session, first);
+        assert_eq!(state.versions.len(), 1, "stale Details cannot clear A");
+        assert!(state.player_stats.is_none(), "stale Stats cannot reach A");
+        assert!(!state.muted, "a stale Player event cannot reach A");
     }
 
     #[test]
