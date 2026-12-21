@@ -10,21 +10,17 @@
 //! (it sends ids only). The handlers are on [`Services`], below, since they drive playback.
 
 use std::collections::VecDeque;
-use std::time::Duration;
 
 use jellyfin::models::BaseItemDto;
 use jellyfin::{Client, GeneralCommand, ItemsQuery, PlayRequest, PlaystateCommand, PlaystateRequest};
-use tabbyfin_core::remote::{Placement, PlayPlan, in_order, play_plan};
+use tabbyfin_core::remote::{Placement, PlayPlan, PlaystatePlan, in_order, play_plan, playstate_plan};
 
-use crate::playback::{PlayOptions, SubtitleChoice, UiCommand, step_volume};
+use crate::playback::{PlayOptions, SubtitleChoice, UiCommand, from_play_command, step_volume};
 use crate::services::{AppEvent, Services};
 use crate::task::Task;
 use crate::toasts::Toast;
 use crate::views::item::shuffle;
 use crate::views::player::VOLUME_STEP;
-
-/// A remote "previous" goes back to the start of the item unless it's this close to it.
-const RESTART_WITHIN: Duration = Duration::from_secs(5);
 
 /// What a play request asks for, with the items it names once they arrive.
 struct Placing {
@@ -144,27 +140,15 @@ impl Services {
         if request.command == PlaystateCommand::Stop {
             self.remote.cancel_pending();
         }
-        // While casting, the TV is what plays.
+        // While casting, the TV is what plays. Its unfenced previous action keeps its own checks.
         if let Some(casting) = self.cast.casting() {
-            let command = match request.command {
-                PlaystateCommand::Stop => UiCommand::Stop,
-                PlaystateCommand::Pause => UiCommand::SetPause(true),
-                PlaystateCommand::Unpause => UiCommand::SetPause(false),
-                PlaystateCommand::PlayPause => UiCommand::TogglePause,
-                PlaystateCommand::Seek => match request.seek_position_ticks {
-                    Some(position) => UiCommand::SeekTo(position.into()),
-                    None => return,
-                },
-                PlaystateCommand::Rewind => UiCommand::SeekBy(-self.playback.seek_step()),
-                PlaystateCommand::FastForward => UiCommand::SeekBy(self.playback.seek_step()),
-                PlaystateCommand::NextTrack => return self.play_next_unfenced(),
-                PlaystateCommand::PreviousTrack if casting.position() <= RESTART_WITHIN => {
-                    return self.play_previous_unfenced();
-                }
-                PlaystateCommand::PreviousTrack => UiCommand::SeekTo(Duration::ZERO),
-                PlaystateCommand::Other => return,
-            };
-            self.control(command);
+            let plan = playstate_plan(&request, casting.position(), self.playback.seek_step(), true);
+            match plan {
+                PlaystatePlan::Command(command) => self.control(from_play_command(command)),
+                PlaystatePlan::Next => self.play_next_unfenced(),
+                PlaystatePlan::Previous => self.play_previous_unfenced(),
+                PlaystatePlan::Ignore => {}
+            }
             return;
         }
         let Some(state) = self.playback.now_playing() else {
@@ -181,31 +165,14 @@ impl Services {
         } else {
             state.previous.is_some()
         };
-        let command = match request.command {
-            PlaystateCommand::Stop => UiCommand::Stop,
-            PlaystateCommand::Pause => UiCommand::SetPause(true),
-            PlaystateCommand::Unpause => UiCommand::SetPause(false),
-            PlaystateCommand::PlayPause => UiCommand::TogglePause,
-            PlaystateCommand::Seek => match request.seek_position_ticks {
-                Some(position) => UiCommand::SeekTo(position.into()),
-                None => return,
-            },
-            PlaystateCommand::Rewind => UiCommand::SeekBy(-self.playback.seek_step()),
-            PlaystateCommand::FastForward => UiCommand::SeekBy(self.playback.seek_step()),
-            PlaystateCommand::NextTrack => {
-                self.play_next_unfenced();
-                return;
-            }
-            // Like a music player: back to the start, unless already near it and there's an
-            // item before this one.
-            PlaystateCommand::PreviousTrack if position <= RESTART_WITHIN && previous => {
-                self.play_previous_unfenced();
-                return;
-            }
-            PlaystateCommand::PreviousTrack => UiCommand::SeekTo(Duration::ZERO),
-            PlaystateCommand::Other => return,
-        };
-        self.control(command);
+        // Like a music player: back to the start, unless already near it and there's an item
+        // before this one. Core owns that choice; the shell keeps the queue action itself.
+        match playstate_plan(&request, position, self.playback.seek_step(), previous) {
+            PlaystatePlan::Command(command) => self.control(from_play_command(command)),
+            PlaystatePlan::Next => self.play_next_unfenced(),
+            PlaystatePlan::Previous => self.play_previous_unfenced(),
+            PlaystatePlan::Ignore => {}
+        }
     }
 
     /// A `GeneralCommand` from another client: volume and mute, tracks, fullscreen, or a

@@ -3546,6 +3546,21 @@ fn into_play_command(command: UiCommand) -> Result<PlayCommand, UiCommand> {
     }
 }
 
+/// The same transport subset back to the app's command, for core-originated remote requests.
+pub(crate) fn from_play_command(command: PlayCommand) -> UiCommand {
+    match command {
+        PlayCommand::TogglePause => UiCommand::TogglePause,
+        PlayCommand::SetPaused(paused) => UiCommand::SetPause(paused),
+        PlayCommand::SetSpeed(speed) => UiCommand::SetSpeed(speed),
+        PlayCommand::SeekBy(seconds) => UiCommand::SeekBy(seconds),
+        PlayCommand::SeekTo(position) => UiCommand::SeekTo(position),
+        PlayCommand::SetVolume(volume) => UiCommand::SetVolume(volume),
+        PlayCommand::SetMuted(muted) => UiCommand::SetMute(muted),
+        PlayCommand::ToggleMute => UiCommand::ToggleMute,
+        PlayCommand::Stop => UiCommand::Stop,
+    }
+}
+
 fn player_result(result: player::Result<()>) -> Result<(), CommandError> {
     result.map_err(CommandError::Player)
 }
@@ -3712,9 +3727,9 @@ mod tests {
 
     use super::{
         Ended, Outgoing, PlayOptions, PlaybackError, PlaybackManager, Reporting, StepQuiet, SubtitleChoice, UiCommand,
-        added_subtitle, adjacent, command_report, ended_from_outcome, into_play_command, playback_error,
-        playback_start_position, reconnect_options, settle, step_quiet_command, step_volume, volume_level,
-        wrap_playback_url,
+        added_subtitle, adjacent, command_report, ended_from_outcome, from_play_command, into_play_command,
+        playback_error, playback_start_position, reconnect_options, settle, step_quiet_command, step_volume,
+        volume_level, wrap_playback_url,
     };
 
     fn semantic_volume(percent: f64) -> SemanticEvent {
@@ -3743,6 +3758,12 @@ mod tests {
         for (command, expected) in cases {
             let actual = into_play_command(command).unwrap_or_else(|_| panic!("transport command stayed raw"));
             assert_eq!(actual, expected);
+            let round_trip = from_play_command(actual);
+            assert_eq!(
+                into_play_command(round_trip).unwrap_or_else(|_| panic!("transport command stayed raw")),
+                expected,
+                "the semantic command did not round-trip through the app adapter"
+            );
         }
         for command in [
             UiCommand::SystemVolume(50.),

@@ -1,13 +1,13 @@
-//! Remote-control play-request policy shared by playback shells.
+//! Remote-control play and playstate request policy shared by playback shells.
 //!
 //! Websocket handling, item fetches, queue mutation, and playback stay at the shell edge.
 
 use std::time::Duration;
 
 use jellyfin::models::BaseItemDto;
-use jellyfin::{PlayCommand, PlayRequest};
+use jellyfin::{PlayCommand as WirePlayCommand, PlayRequest, PlaystateCommand, PlaystateRequest};
 
-use crate::playback::{PlayOptions, SubtitleChoice};
+use crate::playback::{PlayCommand, PlayOptions, SubtitleChoice};
 
 /// How a play request places its items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,13 +43,13 @@ pub fn in_order(ids: &[String], items: Vec<BaseItemDto>) -> Vec<BaseItemDto> {
 
 /// How a `Play` request places its items; `None` for the commands that aren't for this app
 /// (instant mixes are for music).
-pub fn placement(command: PlayCommand) -> Option<Placement> {
+pub fn placement(command: WirePlayCommand) -> Option<Placement> {
     match command {
-        PlayCommand::PlayNow => Some(Placement::Now),
-        PlayCommand::PlayShuffle => Some(Placement::Shuffled),
-        PlayCommand::PlayNext => Some(Placement::Next),
-        PlayCommand::PlayLast => Some(Placement::Last),
-        PlayCommand::PlayInstantMix | PlayCommand::Other => None,
+        WirePlayCommand::PlayNow => Some(Placement::Now),
+        WirePlayCommand::PlayShuffle => Some(Placement::Shuffled),
+        WirePlayCommand::PlayNext => Some(Placement::Next),
+        WirePlayCommand::PlayLast => Some(Placement::Last),
+        WirePlayCommand::PlayInstantMix | WirePlayCommand::Other => None,
     }
 }
 
@@ -80,15 +80,65 @@ pub fn play_plan(request: PlayRequest) -> Option<PlayPlan> {
     })
 }
 
+/// At or below this position, PreviousTrack may invoke the shell's previous action; above it,
+/// the request seeks to the current item's start.
+const RESTART_WITHIN: Duration = Duration::from_secs(5);
+
+/// What a shell should do with a remote `Playstate` request.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PlaystatePlan {
+    /// Apply this semantic transport command through the shell's normal control path.
+    Command(PlayCommand),
+    /// Run the shell's next-item action, which owns queue and group state.
+    Next,
+    /// Run the shell's previous-item action, which owns queue and group state.
+    Previous,
+    /// Ignore an unsupported command or a Seek without a position.
+    Ignore,
+}
+
+/// Projects a wire playstate request into a semantic command or a shell-owned track action.
+/// `position` is a `Duration` and `seek_step` is seconds. `allow_previous` says whether
+/// PreviousTrack may invoke the shell's previous action near the start. That action keeps its own
+/// availability checks, so a shell with unfenced previous behavior can allow it unconditionally.
+pub fn playstate_plan(
+    request: &PlaystateRequest,
+    position: Duration,
+    seek_step: f64,
+    allow_previous: bool,
+) -> PlaystatePlan {
+    let command = match request.command {
+        PlaystateCommand::Stop => PlayCommand::Stop,
+        PlaystateCommand::Pause => PlayCommand::SetPaused(true),
+        PlaystateCommand::Unpause => PlayCommand::SetPaused(false),
+        PlaystateCommand::PlayPause => PlayCommand::TogglePause,
+        PlaystateCommand::Seek => {
+            let Some(position) = request.seek_position_ticks else {
+                return PlaystatePlan::Ignore;
+            };
+            PlayCommand::SeekTo(position.into())
+        }
+        PlaystateCommand::Rewind => PlayCommand::SeekBy(-seek_step),
+        PlaystateCommand::FastForward => PlayCommand::SeekBy(seek_step),
+        PlaystateCommand::NextTrack => return PlaystatePlan::Next,
+        PlaystateCommand::PreviousTrack if position <= RESTART_WITHIN && allow_previous => {
+            return PlaystatePlan::Previous;
+        }
+        PlaystateCommand::PreviousTrack => PlayCommand::SeekTo(Duration::ZERO),
+        PlaystateCommand::Other => return PlaystatePlan::Ignore,
+    };
+    PlaystatePlan::Command(command)
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
     use jellyfin::models::BaseItemDto;
-    use jellyfin::{PlayCommand, PlayRequest, Ticks};
+    use jellyfin::{PlayCommand, PlayRequest, PlaystateCommand, PlaystateRequest, Ticks};
 
-    use super::{Placement, in_order, placement, play_plan};
-    use crate::playback::SubtitleChoice;
+    use super::{Placement, PlaystatePlan, in_order, placement, play_plan, playstate_plan};
+    use crate::playback::{PlayCommand as SemanticPlayCommand, SubtitleChoice};
 
     fn item(id: &str) -> BaseItemDto {
         serde_json::from_value(serde_json::json!({ "Id": id, "Name": id })).expect("item")
@@ -103,6 +153,13 @@ mod tests {
             media_source_id: None,
             audio_stream_index: None,
             subtitle_stream_index: None,
+        }
+    }
+
+    fn playstate(command: PlaystateCommand) -> PlaystateRequest {
+        PlaystateRequest {
+            command,
+            seek_position_ticks: None,
         }
     }
 
@@ -172,5 +229,59 @@ mod tests {
             let plan = play_plan(request).expect("the request has an item");
             assert_eq!(plan.options.subtitle, expected, "{index:?}");
         }
+    }
+
+    #[test]
+    fn playstate_transport_maps_to_semantic_commands() {
+        let position = Duration::from_secs(30);
+        for (command, expected) in [
+            (PlaystateCommand::Stop, SemanticPlayCommand::Stop),
+            (PlaystateCommand::Pause, SemanticPlayCommand::SetPaused(true)),
+            (PlaystateCommand::Unpause, SemanticPlayCommand::SetPaused(false)),
+            (PlaystateCommand::PlayPause, SemanticPlayCommand::TogglePause),
+            (PlaystateCommand::Rewind, SemanticPlayCommand::SeekBy(-10.)),
+            (PlaystateCommand::FastForward, SemanticPlayCommand::SeekBy(10.)),
+        ] {
+            assert_eq!(
+                playstate_plan(&playstate(command), position, 10., false),
+                PlaystatePlan::Command(expected)
+            );
+        }
+
+        let mut seek = playstate(PlaystateCommand::Seek);
+        seek.seek_position_ticks = Some(Ticks::from(Duration::from_millis(90_500)));
+        assert_eq!(
+            playstate_plan(&seek, position, 10., false),
+            PlaystatePlan::Command(SemanticPlayCommand::SeekTo(Duration::from_millis(90_500)))
+        );
+        assert_eq!(
+            playstate_plan(&playstate(PlaystateCommand::Seek), position, 10., false),
+            PlaystatePlan::Ignore
+        );
+        assert_eq!(
+            playstate_plan(&playstate(PlaystateCommand::Other), position, 10., false),
+            PlaystatePlan::Ignore
+        );
+    }
+
+    #[test]
+    fn playstate_track_actions_keep_shell_queue_decisions() {
+        let previous = playstate(PlaystateCommand::PreviousTrack);
+        assert_eq!(
+            playstate_plan(&previous, Duration::from_secs(5), 10., true),
+            PlaystatePlan::Previous
+        );
+        assert_eq!(
+            playstate_plan(&previous, Duration::from_secs(5), 10., false),
+            PlaystatePlan::Command(SemanticPlayCommand::SeekTo(Duration::ZERO))
+        );
+        assert_eq!(
+            playstate_plan(&previous, Duration::from_millis(5_001), 10., true),
+            PlaystatePlan::Command(SemanticPlayCommand::SeekTo(Duration::ZERO))
+        );
+        assert_eq!(
+            playstate_plan(&playstate(PlaystateCommand::NextTrack), Duration::ZERO, 10., false),
+            PlaystatePlan::Next
+        );
     }
 }
