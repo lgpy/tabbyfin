@@ -41,7 +41,7 @@ use crate::toasts::Toast;
 use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
 use tabbyfin_core::playback::{
-    Outgoing, PlayCommand, PlaybackEventQueue, PlaybackSession, Reporting, SessionBook, SessionEndFacts,
+    Outgoing, PlayCommand, PlaybackEventQueue, PlaybackSession, Reporting, Retirement, SessionBook, SessionEndFacts,
     SessionOutcome, StepQuiet, VolumeOwner, classify_session_end, reconnect_delay, subtitle_index,
 };
 use tabbyfin_core::tracks::{subtitle_number as mpv_subtitle_id, track_number as mpv_track_id};
@@ -468,14 +468,11 @@ pub struct PlaybackManager {
     online: bool,
     /// Stops the running session when sent or dropped.
     stop: Option<oneshot::Sender<()>>,
-    /// Generation IDs, current-slot ownership, and the latest generation-scoped stop mark. The
-    /// session registry and `NowPlaying` transition state remain here in the shell.
-    book: SessionBook,
+    /// Running values in generation order, current-slot ownership, and the latest stop mark.
+    /// `NowPlaying` transition state remains here in the shell.
+    book: SessionBook<Running>,
     /// A session is running (from `play` until its end is handled).
     active: bool,
-    /// Sessions whose end hasn't been handled yet: the current one, and replaced ones still
-    /// reporting their stop.
-    sessions: Vec<Running>,
     /// A reconnect waiting to start after a lost stream. Stopping cancels it.
     reconnect: Option<Reconnect>,
     /// What plays after the current item ("Play all" on a playlist or collection). Takes the
@@ -561,7 +558,6 @@ impl PlaybackManager {
             stop: None,
             book: SessionBook::new(),
             active: false,
-            sessions: Vec::new(),
             reconnect: None,
             queue: LocalQueue::default(),
             started: None,
@@ -592,8 +588,8 @@ impl PlaybackManager {
             return;
         }
         self.volume = volume;
-        for session in &mut self.sessions {
-            session.volume = volume;
+        for generation in self.book.generations() {
+            let _ = self.book.with_mut(generation, |session| session.volume = volume);
         }
         if let Some(state) = &mut self.now_playing {
             state.volume = volume;
@@ -847,7 +843,7 @@ impl PlaybackManager {
         }
         let generation = self.generation();
         self.active = true;
-        self.sessions.push(Running {
+        let running = Running {
             generation,
             item,
             attempt: 0,
@@ -861,7 +857,8 @@ impl PlaybackManager {
             autoplay: false,
             skip_actions: SkipActions::default(),
             resumed_from: None,
-        });
+        };
+        assert!(self.book.register(generation, running));
     }
 
     /// Takes the queue's front when `item` is it, moving the queue on; playing the same item
@@ -967,7 +964,7 @@ impl PlaybackManager {
             });
         }
 
-        self.sessions.push(Running {
+        let running = Running {
             generation,
             item: item.clone(),
             attempt,
@@ -981,14 +978,17 @@ impl PlaybackManager {
             skip_actions,
             resumed_from,
             mpv,
-        });
+        };
+        assert!(self.book.register(generation, running));
     }
 
     /// Everything the sessions sent since the last call, each with its session's generation.
     fn drain(&mut self) -> Vec<(u64, SessionUpdate)> {
         let mut updates = Vec::new();
-        for session in &mut self.sessions {
-            updates.extend(session.updates.drain().map(|update| (session.generation, update)));
+        for generation in self.book.generations() {
+            let _ = self.book.with_mut(generation, |session| {
+                updates.extend(session.updates.drain().map(|update| (generation, update)));
+            });
         }
         updates
     }
@@ -1014,15 +1014,21 @@ impl PlaybackManager {
         self.stop = None;
         self.reconnect = None;
         let (done_tx, done) = std::sync::mpsc::channel();
-        let sessions = std::mem::take(&mut self.sessions);
+        let current = self.generation();
+        let retired = self.book.retire_all();
+        self.book.release(current);
+        let sessions: Vec<Running> = retired
+            .into_iter()
+            .filter_map(|(_, retirement)| match retirement {
+                Retirement::Registered(session) => Some(session),
+                Retirement::Pending | Retirement::Absent => None,
+            })
+            .collect();
         if sessions.is_empty() {
             let _ = done_tx.send(());
             return done;
         }
-        for session in &sessions {
-            self.book.release(session.generation);
-        }
-        let (current, mut volume, adjustments) = (self.generation(), self.volume, self.adjustments);
+        let (mut volume, adjustments) = (self.volume, self.adjustments);
         runtime::detach(async move {
             for mut session in sessions {
                 while let Some(update) = session.updates.recv().await {
@@ -1044,7 +1050,7 @@ impl PlaybackManager {
     /// Quitting the app: stops playback, letting the sessions report it in the background.
     /// Returns what [`wait_for_exit`] waits on, if a session was running.
     pub fn stop_for_exit(&mut self) -> Option<std::sync::mpsc::Receiver<()>> {
-        let running = !self.sessions.is_empty();
+        let running = self.book.has_registered();
         let done = self.finish();
         running.then_some(done)
     }
@@ -1362,7 +1368,10 @@ impl Services {
             skip_actions: SkipActions::default(),
             resumed_from: None,
         };
-        self.session_ended(running, result);
+        if self.playback.book.with_mut(generation, |_| ()).is_none() {
+            assert!(self.playback.book.register(generation, running));
+        }
+        self.session_ended(generation, result);
         (self.playback.generation() != generation)
             .then(|| self.playback.started.as_ref().map(|item| item.id.clone()))
             .flatten()
@@ -1404,10 +1413,18 @@ impl Services {
     /// The item the last session was started for, and what it was started with.
     #[cfg(test)]
     pub fn last_started_for_test(&self) -> (Option<String>, Option<PlayOptions>) {
-        (
-            self.playback.started.as_ref().map(|item| item.id.clone()),
-            self.playback.sessions.last().map(|session| session.options.clone()),
-        )
+        let options = self
+            .playback
+            .book
+            .generations()
+            .into_iter()
+            .rev()
+            .find_map(|generation| {
+                self.playback
+                    .book
+                    .with_mut(generation, |session| session.options.clone())
+            });
+        (self.playback.started.as_ref().map(|item| item.id.clone()), options)
     }
 
     /// Plays the queue's entry at `index` now. What's before it counts as played.
@@ -1998,67 +2015,67 @@ impl Services {
                 stream,
                 picture,
             } => {
-                // Construction only reads shell state. The assignment below is the ownership
-                // commit, so a replaced session's player never shows.
-                let Some(running) = playback.sessions.iter().find(|s| s.generation == generation) else {
-                    return;
-                };
-                let state = NowPlaying {
-                    session: generation,
-                    playthrough: playback.playthrough,
-                    item: running.item.clone(),
-                    source: *source,
-                    video,
-                    position: Duration::ZERO,
-                    position_at: Instant::now(),
-                    position_known: false,
-                    duration: None,
-                    paused: false,
-                    loading: true,
-                    audio,
-                    subtitle,
-                    secondary_subtitle: picture.secondary_subtitle,
-                    mpv: running.mpv,
-                    aspect: picture.aspect,
-                    deinterlace: picture.deinterlace,
-                    deinterlace_chosen: picture.deinterlace_chosen,
-                    ab_loop: picture.ab_loop,
-                    volume: running.volume,
-                    muted: running.muted,
-                    adjustments: running.adjustments,
-                    versions: Vec::new(),
-                    trickplay: TrickplayTiles::new(),
-                    // What the local queue played, for a solo session only.
-                    previous: playback
-                        .queue
-                        .last_played()
-                        .filter(|_| solo && running.options.group_item.is_none())
-                        .cloned(),
-                    neighbour_previous: None,
-                    // Read when the session starts, not when it was asked for: a remote play
-                    // next or last queued while it was loading counts too.
-                    next: playback.queue.front().cloned(),
-                    next_queued: !playback.queue.is_empty(),
-                    following: None,
-                    following_in_collection: false,
-                    next_cancelled: false,
-                    autoplay: running.autoplay,
-                    chapters: Vec::new(),
-                    segments: Vec::new(),
-                    skip_actions: running.skip_actions,
-                    stream,
-                    player_stats: None,
-                    group_item: running.options.group_item.clone(),
-                    resumed_from: running.resumed_from,
-                    restarts: 0,
-                    cues: Cues::default(),
-                    cues_changed: 0,
-                    commands: running.commands.clone(),
-                };
+                // Construction and assignment share the ownership commit, so a replaced or
+                // unregistered session's player never shows.
+                let playthrough = playback.playthrough;
                 let book = &playback.book;
+                let queue = &playback.queue;
                 let now_playing = &mut playback.now_playing;
                 if book
-                    .commit_if_current(generation, || *now_playing = Some(state))
+                    .commit_with_current(generation, move |running| {
+                        let state = NowPlaying {
+                            session: generation,
+                            playthrough,
+                            item: running.item.clone(),
+                            source: *source,
+                            video,
+                            position: Duration::ZERO,
+                            position_at: Instant::now(),
+                            position_known: false,
+                            duration: None,
+                            paused: false,
+                            loading: true,
+                            audio,
+                            subtitle,
+                            secondary_subtitle: picture.secondary_subtitle,
+                            mpv: running.mpv,
+                            aspect: picture.aspect,
+                            deinterlace: picture.deinterlace,
+                            deinterlace_chosen: picture.deinterlace_chosen,
+                            ab_loop: picture.ab_loop,
+                            volume: running.volume,
+                            muted: running.muted,
+                            adjustments: running.adjustments,
+                            versions: Vec::new(),
+                            trickplay: TrickplayTiles::new(),
+                            // What the local queue played, for a solo session only.
+                            previous: queue
+                                .last_played()
+                                .filter(|_| solo && running.options.group_item.is_none())
+                                .cloned(),
+                            neighbour_previous: None,
+                            // Read when the session starts, not when it was asked for: a remote play
+                            // next or last queued while it was loading counts too.
+                            next: queue.front().cloned(),
+                            next_queued: !queue.is_empty(),
+                            following: None,
+                            following_in_collection: false,
+                            next_cancelled: false,
+                            autoplay: running.autoplay,
+                            chapters: Vec::new(),
+                            segments: Vec::new(),
+                            skip_actions: running.skip_actions,
+                            stream,
+                            player_stats: None,
+                            group_item: running.options.group_item.clone(),
+                            resumed_from: running.resumed_from,
+                            restarts: 0,
+                            cues: Cues::default(),
+                            cues_changed: 0,
+                            commands: running.commands.clone(),
+                        };
+                        *now_playing = Some(state);
+                    })
                     .is_err()
                 {
                     return;
@@ -2118,11 +2135,7 @@ impl Services {
                     tracing::error!("the playback session panicked: {reason}");
                     Err(PlaybackError::Message(tr!("player-session-failed")))
                 });
-                let Some(index) = playback.sessions.iter().position(|s| s.generation == generation) else {
-                    return;
-                };
-                let running = playback.sessions.remove(index);
-                self.session_ended(running, result);
+                self.session_ended(generation, result);
             }
         }
     }
@@ -2131,19 +2144,20 @@ impl Services {
     #[cfg(test)]
     pub fn end_loading_for_test(&mut self) {
         let current = self.playback.generation();
-        if let Some(index) = self.playback.sessions.iter().position(|s| s.generation == current) {
-            let running = self.playback.sessions.remove(index);
-            self.session_ended(running, Ok(Ended::Stopped));
-        }
+        self.session_ended(current, Ok(Ended::Stopped));
     }
 
-    fn session_ended(&mut self, running: Running, result: Result<Ended, PlaybackError>) {
-        let generation = running.generation;
-        // Retire the active ID before any side effect, so duplicate completion is a no-op. Slot
-        // ownership deliberately stays until the end handling below has finished.
-        if !self.playback.book.retire(generation) {
-            return;
-        }
+    fn session_ended(&mut self, generation: u64, result: Result<Ended, PlaybackError>) {
+        // Retire and take the value before any side effect, so duplicate completion is a no-op.
+        // Slot ownership deliberately stays until the end handling below has finished.
+        let running = match self.playback.book.retire(generation) {
+            Retirement::Registered(running) => running,
+            Retirement::Pending => {
+                tracing::warn!(generation, "playback session finished before registration");
+                return;
+            }
+            Retirement::Absent => return,
+        };
         self.playback.save_preferences();
         // A downloaded file's playback writes its new watch state to the item's `item.json` on
         // its way out; the Downloads page's own copy follows.
@@ -3764,10 +3778,10 @@ mod tests {
     };
 
     use super::{
-        Ended, Outgoing, PlayOptions, PlaybackError, PlaybackManager, Reporting, Running, SessionUpdate, Stats,
-        StepQuiet, SubtitleChoice, UiCommand, Version, added_subtitle, adjacent, command_report, ended_from_outcome,
-        from_play_command, into_play_command, playback_error, playback_start_position, reconnect_options, settle,
-        step_quiet_command, step_volume, volume_level, wrap_playback_url,
+        Ended, Outgoing, PlayOptions, PlaybackError, PlaybackManager, Reporting, Retirement, Running, SessionUpdate,
+        Stats, StepQuiet, SubtitleChoice, UiCommand, Version, added_subtitle, adjacent, command_report,
+        ended_from_outcome, from_play_command, into_play_command, playback_error, playback_start_position,
+        reconnect_options, settle, step_quiet_command, step_volume, volume_level, wrap_playback_url,
     };
 
     fn semantic_volume(percent: f64) -> SemanticEvent {
@@ -4670,9 +4684,9 @@ mod tests {
         };
         services.playback.start_for_test(item("a"), source());
         let first = services.playback.generation();
-        services.playback.sessions.push(running(&ctx, first, "a"));
+        assert!(services.playback.book.register(first, running(&ctx, first, "a")));
         let second = services.playback.book.start();
-        services.playback.sessions.push(running(&ctx, second, "b"));
+        assert!(services.playback.book.register(second, running(&ctx, second, "b")));
         services.events.clear();
 
         services.on_session_update(first, started("stale"));
@@ -4767,7 +4781,8 @@ mod tests {
         let first = services.playback.generation();
         services.playback.start_for_test(item("b"), source());
         let second = services.playback.generation();
-        services.session_ended(running(&ctx, first, "a"), Ok(Ended::Stopped));
+        assert!(services.playback.book.register(first, running(&ctx, first, "a")));
+        services.session_ended(first, Ok(Ended::Stopped));
         assert!(services.playback.book.is_current(second));
         assert_eq!(services.playback.generation(), second);
         assert_eq!(
@@ -4789,7 +4804,13 @@ mod tests {
         let initial_user_data = services.user_data;
         services.events.clear();
 
-        services.session_ended(running(&ctx, generation, "a"), Ok(Ended::Stopped));
+        assert!(
+            services
+                .playback
+                .book
+                .register(generation, running(&ctx, generation, "a"))
+        );
+        services.session_ended(generation, Ok(Ended::Stopped));
         assert_eq!(services.user_data, initial_user_data + 1);
         assert_eq!(
             services
@@ -4802,14 +4823,14 @@ mod tests {
         let user_data = services.user_data;
         let events = services.events.len();
 
-        services.session_ended(running(&ctx, generation, "a"), Ok(Ended::Stopped));
+        services.session_ended(generation, Ok(Ended::Stopped));
         assert_eq!(
             services.user_data, user_data,
             "duplicate completion repeats no side effects"
         );
         assert_eq!(services.events.len(), events);
         assert!(!services.playback.book.is_current(generation));
-        assert!(!services.playback.book.retire(generation));
+        assert!(matches!(services.playback.book.retire(generation), Retirement::Absent));
     }
 
     #[test]
