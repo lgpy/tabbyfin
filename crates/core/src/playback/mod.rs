@@ -4,6 +4,7 @@ mod ab_loop;
 mod adjustments;
 mod aspect;
 mod event_queue;
+mod finish;
 mod options;
 mod picture;
 mod port;
@@ -21,6 +22,7 @@ pub use ab_loop::AbLoop;
 pub use adjustments::Adjustments;
 pub use aspect::Aspect;
 pub use event_queue::PlaybackEventQueue;
+pub use finish::{FinishedDisposition, finished_disposition};
 pub use options::PlayOptions;
 pub use picture::Picture;
 pub use port::{

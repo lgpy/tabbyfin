@@ -30,7 +30,7 @@ use url::Url;
 use crate::config::{Config, SkipActions, UnfinishedPlayback};
 use crate::i18n::tr;
 use crate::info::{self, Stats};
-use crate::local_queue::{AfterEnd, LocalQueue};
+use crate::local_queue::LocalQueue;
 use crate::markers::{self, Chapter, Segment};
 use crate::runtime;
 use crate::services::{AppEvent, Services};
@@ -41,10 +41,11 @@ use crate::toasts::Toast;
 use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
 use tabbyfin_core::playback::{
-    FencedSender, Outgoing, PlayCommand, PlaybackEventQueue, PlaybackSession, ReconnectTracks, Reporting, Retirement,
-    SessionBook, SessionEndFacts, SessionOutcome, StepQuiet, VolumeOwner, classify_session_end,
-    drop_end_timer as core_drop_end_timer, hold_after_end as core_hold_after_end, reconnect_delay,
-    reconnect_options as core_reconnect_options, settle_session_outcome as core_settle_session_outcome, subtitle_index,
+    FencedSender, FinishedDisposition, Outgoing, PlayCommand, PlaybackEventQueue, PlaybackSession, ReconnectTracks,
+    Reporting, Retirement, SessionBook, SessionEndFacts, SessionOutcome, StepQuiet, VolumeOwner, classify_session_end,
+    drop_end_timer as core_drop_end_timer, finished_disposition, hold_after_end as core_hold_after_end,
+    reconnect_delay, reconnect_options as core_reconnect_options,
+    settle_session_outcome as core_settle_session_outcome, subtitle_index,
 };
 use tabbyfin_core::tracks::{subtitle_number as mpv_subtitle_id, track_number as mpv_track_id};
 
@@ -2207,40 +2208,46 @@ impl Services {
             .filter(|state| state.session == running.generation);
         let next = last.as_ref().and_then(|state| state.autoplay_next());
         let group_item = running.options.group_item.clone();
-        // What the queue's modes make of an item that played to its end; a group's queue is the
-        // server's, so its modes are too.
-        let after = match result {
-            Ok(Ended::Finished) if group_item.is_none() && !held => self.playback.queue.after_end(&running.item, next),
-            _ => AfterEnd::Stop,
-        };
         match result {
-            // In a group, every member reports the end and the server moves the queue on
-            // (once); the next item then comes as a queue update.
-            Ok(Ended::Finished) if let Some(group_item) = &group_item => {
-                self.group_item_ended(group_item);
-                self.events.push(AppEvent::PlaybackEnded);
+            Ok(Ended::Finished) => {
+                let disposition = finished_disposition(
+                    group_item.as_deref(),
+                    held,
+                    || self.cast.owns_player(),
+                    &mut self.playback.queue,
+                    &running.item,
+                    next,
+                );
+                match disposition {
+                    // In a group, every member reports the end and the server moves the queue on
+                    // (once); the next item then comes as a queue update.
+                    FinishedDisposition::GroupFinished(group_item) => {
+                        self.group_item_ended(&group_item);
+                        self.events.push(AppEvent::PlaybackEnded);
+                    }
+                    FinishedDisposition::Replay => {
+                        tracing::info!(item = %running.item.name, "repeating the item");
+                        // Not `play`: the queue stays, even holding this item next. A remote play
+                        // still fetching its items is stale now that playback moved on.
+                        self.remote.cancel_pending();
+                        self.play_now(&running.item, replay);
+                    }
+                    FinishedDisposition::Next(next) => {
+                        tracing::info!(next = %next.name, "playing the next episode");
+                        self.play_from_resume(&next);
+                    }
+                    // The queue is made again from what played, so the first of it plays without
+                    // asking the queue to move on.
+                    FinishedDisposition::Restart(first) => {
+                        tracing::info!(first = %first.name, "repeating the queue");
+                        self.remote.cancel_pending();
+                        self.play_now(&first, PlayOptions::default());
+                    }
+                    // A cast/TV owns the player, so its page stays up.
+                    FinishedDisposition::KeepPlayer => {}
+                    FinishedDisposition::Ended => self.events.push(AppEvent::PlaybackEnded),
+                }
             }
-            Ok(Ended::Finished) if !matches!(after, AfterEnd::Stop) => match after {
-                AfterEnd::Replay => {
-                    tracing::info!(item = %running.item.name, "repeating the item");
-                    // Not `play`: the queue stays, even holding this item next. A remote play
-                    // still fetching its items is stale now that playback moved on.
-                    self.remote.cancel_pending();
-                    self.play_now(&running.item, replay);
-                }
-                AfterEnd::Next(next) => {
-                    tracing::info!(next = %next.name, "playing the next episode");
-                    self.play_from_resume(&next);
-                }
-                // The queue is made again from what played, so the first of it plays without
-                // asking the queue to move on.
-                AfterEnd::Restart(first) => {
-                    tracing::info!(first = %first.name, "repeating the queue");
-                    self.remote.cancel_pending();
-                    self.play_now(&first, PlayOptions::default());
-                }
-                AfterEnd::Stop => self.events.push(AppEvent::PlaybackEnded),
-            },
             // Keep the player up and try again from where it stopped.
             Ok(Ended::Lost {
                 position,
