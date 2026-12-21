@@ -36,7 +36,7 @@ use std::time::Duration;
 
 use jellyfin::models::{BaseItemDto, BaseItemKind, CollectionType, ItemField, ItemFilter, ItemSortBy};
 use jellyfin::{Client, ItemsQuery, SortOrder};
-use tabbyfin_core::hero::{BAR_SHOWN_W, TURN as HERO_TURN, next_frame};
+use tabbyfin_core::hero::{BAR_SHOWN_W, HeroSize, TURN as HERO_TURN, next_frame};
 
 use crate::browse::{self, Browse, Cursor, Position, Section};
 use crate::config::HomeSettings;
@@ -67,18 +67,6 @@ const LATEST_FIELDS: &[ItemField] = &[
     ItemField::CanDownload,
     ItemField::DateCreated,
 ];
-/// Spotlight's hero ([`HeroSize`]): *Continue Watching* starts inside its bottom edge, at its
-/// flow, so the cards rise into its fade, which runs on for [`HERO_FADE`] under them. Its flow is
-/// what the window has left over [`BELOW_HERO`] (Continue Watching and the Latest band, with the
-/// page's bottom padding), between the two limits: at 900 points tall that's 330.
-const HERO_FLOW_MAX: f32 = 394.;
-const HERO_FLOW_MIN: f32 = 280.;
-const HERO_FADE: f32 = 126.;
-const BELOW_HERO: f32 = 570.;
-/// Where the hero's Play and Details sit: this far above its flow, the same place for every
-/// item, the words stacked up from them, so they don't move as the hero changes items; the
-/// progress bar under them stays clear of *Continue Watching*.
-const ACTIONS_ABOVE_FLOW: f32 = 80.;
 /// How many items the hero takes turns with.
 const HERO_ITEMS: usize = 5;
 /// The glyph on the hero's round Details button, as on an item page's round toggles.
@@ -116,26 +104,6 @@ const TITLE_GAP: f32 = 8.;
 /// The page's top and bottom padding, and the space between its shelves.
 const PAGE_PADDING: f32 = 24.;
 const SHELF_GAP: f32 = 32.;
-
-/// How tall Spotlight's hero is in a window of `height`, how much of the page's flow it takes,
-/// and where its buttons sit.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct HeroSize {
-    height: f32,
-    flow: f32,
-    actions: f32,
-}
-
-impl HeroSize {
-    fn for_window(height: f32) -> Self {
-        let flow = (height - BELOW_HERO).clamp(HERO_FLOW_MIN, HERO_FLOW_MAX);
-        Self {
-            height: flow + HERO_FADE,
-            flow,
-            actions: flow - ACTIONS_ABOVE_FLOW,
-        }
-    }
-}
 
 struct HomeData {
     /// Continue Watching, then the Next Up episodes not already in it.
@@ -1090,7 +1058,7 @@ impl Browse for HomePage {
 mod tests {
     use jellyfin::models::BaseItemDto;
 
-    use super::{HeroFrom, HeroSize, HeroTurn, HomeData, ShelfId, bands, hero_items};
+    use super::{HeroFrom, HeroTurn, HomeData, ShelfId, bands, hero_items};
     use crate::motion;
 
     fn item(id: &str) -> BaseItemDto {
@@ -1202,18 +1170,6 @@ mod tests {
         data.shows.clear();
         data.unwatched = vec![with_backdrop("film")];
         assert_eq!(hero_items(&data).len(), 1, "the unwatched alone");
-    }
-
-    /// The hero gives the window's height over what goes under it, between its limits, and its
-    /// buttons keep their place above its flow.
-    #[test]
-    fn the_hero_fits_the_window() {
-        let at_900 = HeroSize::for_window(900.);
-        assert_eq!(at_900.flow, 330.);
-        assert_eq!(at_900.actions, 250.);
-        assert_eq!(at_900.height, 456.);
-        assert_eq!(HeroSize::for_window(1400.).flow, 394.);
-        assert_eq!(HeroSize::for_window(600.).flow, 280.);
     }
 
     /// A turn — the timer's or a bar's — crossfades from the item it left, and once that's over
