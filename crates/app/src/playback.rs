@@ -3012,6 +3012,24 @@ fn wrap_playback_url(proxy: Option<&StreamProxy>, url: &Url) -> Url {
     proxy.map_or_else(|| url.clone(), |proxy| proxy.wrap(url))
 }
 
+/// Samples a replacement/sign-out stop without waiting, before proxy or player creation. A
+/// requested stop cleans up any negotiated transcode and returns true; no playback report exists
+/// yet. A pending stop leaves the receiver untouched for the event loop's quit-and-drain path.
+async fn cancel_open_before_player(
+    stop: &mut oneshot::Receiver<()>,
+    client: &Client,
+    method: PlayMethod,
+    play_session_id: Option<&str>,
+) -> bool {
+    if stop.now_or_never().is_none() {
+        return false;
+    }
+    if let (PlayMethod::Transcode, Some(id)) = (method, play_session_id) {
+        report_or_log(client.stop_transcoding(id).await, "transcode stop");
+    }
+    true
+}
+
 /// Runs one playback from negotiation to the final stop report. Returns a user-facing error.
 #[allow(clippy::too_many_arguments)]
 async fn run_session(
@@ -3112,6 +3130,10 @@ async fn run_session(
             (source, url, method, subtitle_files, play_session_id, language_tracks)
         }
     };
+    if cancel_open_before_player(&mut channels.stop, &client, method, play_session_id.as_deref()).await {
+        tracing::info!(item = %item.name, "playback start stopped before the player opened");
+        return Ok(Ended::Stopped);
+    }
     // The player fetches stream URLs itself, so they go through a loopback proxy that adds the
     // Authorization header for the server's origin only: a header set on the player would ride
     // along on every request it makes, including any a playlist or redirect points at another
@@ -3786,17 +3808,18 @@ mod tests {
     use std::time::Duration;
 
     use jellyfin::models::BaseItemDto;
-    use jellyfin::{Client, PlaybackInfoRequest, PlaybackReport, Ticks};
+    use jellyfin::{Client, PlayMethod, PlaybackInfoRequest, PlaybackReport, Ticks};
     use player::PlayerEvent;
     use tabbyfin_core::playback::{
         PlayCommand, PlaybackEvent as SemanticEvent, PlaybackEventQueue, SessionOutcome, VolumeEvent, VolumeOrigin,
     };
 
     use super::{
-        Ended, Outgoing, PlayOptions, PlaybackError, PlaybackManager, Reporting, Retirement, Running, SessionUpdate,
-        Stats, StepQuiet, SubtitleChoice, UiCommand, Version, added_subtitle, adjacent, command_report,
-        ended_from_outcome, from_play_command, into_play_command, playback_error, playback_start_position,
-        reconnect_options, settle, step_quiet_command, step_volume, volume_level, wrap_playback_url,
+        Channels, Ended, Outgoing, PlayOptions, PlaybackError, PlaybackManager, Reporting, Retirement, Running,
+        SessionUpdate, Stats, StepQuiet, SubtitleChoice, UiCommand, Version, added_subtitle, adjacent,
+        cancel_open_before_player, command_report, ended_from_outcome, from_play_command, into_play_command,
+        playback_error, playback_start_position, reconnect_options, run_session, settle, step_quiet_command,
+        step_volume, volume_level, wrap_playback_url,
     };
 
     fn semantic_volume(percent: f64) -> SemanticEvent {
@@ -3885,6 +3908,119 @@ mod tests {
             let body: Value = serde_json::from_slice(&requests[0].body).expect("a JSON request");
             assert_eq!(body.get("StartTimeTicks").and_then(Value::as_i64), expected, "{body}");
         }
+    }
+
+    #[tokio::test]
+    async fn open_cancellation_is_nonblocking_and_cleans_up_only_a_requested_transcode() {
+        use wiremock::matchers::{method, path, query_param};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("DELETE"))
+            .and(path("/Videos/ActiveEncodings"))
+            .and(query_param("deviceId", "open-cancel"))
+            .and(query_param("playSessionId", "session"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let client = Client::new(&server.uri(), crate::session::client_info("open-cancel")).unwrap();
+
+        // A pending stop is not consumed: the event loop can still await it after this check.
+        let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel();
+        assert!(!cancel_open_before_player(&mut stop_rx, &client, PlayMethod::Transcode, Some("session")).await);
+        stop_tx.send(()).expect("the receiver is still pending");
+        stop_rx.await.expect("the pending stop remains usable");
+
+        // Replacing a session drops its stop sender; a negotiated transcode is still cleaned up.
+        let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel();
+        drop(stop_tx);
+        assert!(cancel_open_before_player(&mut stop_rx, &client, PlayMethod::Transcode, Some("session")).await);
+
+        // An explicit stop of a direct play has no active encoding to delete.
+        let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel();
+        stop_tx.send(()).expect("the receiver is live");
+        assert!(cancel_open_before_player(&mut stop_rx, &client, PlayMethod::DirectPlay, Some("session")).await);
+        server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn a_stop_during_negotiation_returns_stopped_before_started_or_reports() {
+        let _config = crate::ui_tests::ConfigDir::new("playback-cancel-during-open");
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/Items/movie/PlaybackInfo"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({
+                        "MediaSources": [{
+                            "Id": "source",
+                            "Container": "mkv",
+                            "MediaStreams": [],
+                            "SupportsDirectPlay": true
+                        }],
+                        "PlaySessionId": "session"
+                    }))
+                    .set_delay(Duration::from_secs(2)),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let client = Client::new(&server.uri(), crate::session::client_info("open-cancel-during")).unwrap();
+        let ctx = egui::Context::default();
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
+        let (updates_tx, mut updates) = crate::task::channel(&ctx);
+        let (_commands_tx, commands_rx) = tokio::sync::mpsc::unbounded_channel();
+
+        let mut session = tokio::spawn(run_session(
+            client,
+            item("movie"),
+            PlayOptions::default(),
+            (100., false),
+            Default::default(),
+            ("account".into(), true),
+            player::libmpv::VideoImport::Pixels,
+            (Default::default(), Default::default()),
+            Channels {
+                stop: stop_rx,
+                updates: updates_tx,
+                commands: commands_rx,
+            },
+        ));
+        let mut observed = false;
+        for _ in 0..100 {
+            if !server.received_requests().await.expect("recorded requests").is_empty() {
+                observed = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        drop(stop_tx);
+        let result = match tokio::time::timeout(Duration::from_secs(5), &mut session).await {
+            Ok(result) => result.expect("the session task panicked"),
+            Err(_) => {
+                session.abort();
+                let _ = session.await;
+                panic!("the cancelled open did not finish");
+            }
+        };
+        assert!(observed, "negotiation did not start");
+        assert!(matches!(result, Ok(Ended::Stopped)));
+        assert!(
+            updates.drain().next().is_none(),
+            "a cancelled open sends no Started update"
+        );
+        let requests = server.received_requests().await.expect("recorded requests");
+        assert_eq!(
+            requests.len(),
+            1,
+            "negotiation is the only server request: {requests:?}"
+        );
+        assert_eq!(requests[0].url.path(), "/Items/movie/PlaybackInfo");
+        server.verify().await;
     }
 
     #[tokio::test]
