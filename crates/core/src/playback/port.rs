@@ -94,6 +94,16 @@ pub trait PlaybackSession: Send + Sync {
     fn command(&self, command: PlayCommand) -> PlaybackFuture<Result<(), CoreError>>;
 }
 
+/// The engine property's volume when a session starts. A system-owned stream is already at its
+/// audible level, so the engine stays at full; a player-owned engine gets the remembered volume
+/// clamped to the configured ceiling. This does not choose the manager's audible-volume state.
+pub fn initial_player_volume(owner: VolumeOwner, remembered: f64, max: f64) -> f64 {
+    match owner {
+        VolumeOwner::SystemStream => 100.,
+        VolumeOwner::Player => remembered.clamp(0., max),
+    }
+}
+
 /// Where a volume step lands, within 0 and `max`. A step up that would cross 100% stops there, so
 /// boost is entered only from 100. Server reports and remote control remain within 0..=100.
 pub fn step_volume(volume: f64, delta: f64, max: f64) -> f64 {
@@ -137,6 +147,16 @@ mod tests {
         assert_eq!(volume_level(54.6), 55);
         assert_eq!(volume_level(125.), 100);
         assert_eq!(volume_level(-3.), 0);
+    }
+
+    #[test]
+    fn initial_volume_follows_the_owner_and_player_ceiling() {
+        assert_eq!(initial_player_volume(VolumeOwner::SystemStream, 35., 100.), 100.);
+        assert_eq!(initial_player_volume(VolumeOwner::SystemStream, 150., 100.), 100.);
+        assert_eq!(initial_player_volume(VolumeOwner::Player, 80., 100.), 80.);
+        assert_eq!(initial_player_volume(VolumeOwner::Player, 130., 100.), 100.);
+        assert_eq!(initial_player_volume(VolumeOwner::Player, 130., 150.), 130.);
+        assert_eq!(initial_player_volume(VolumeOwner::Player, -10., 150.), 0.);
     }
 
     #[test]

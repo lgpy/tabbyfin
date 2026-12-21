@@ -45,7 +45,7 @@ use tabbyfin_core::playback::{
 
 pub use tabbyfin_core::playback::{
     AbLoop, Adjustments, Aspect, DEFAULT_SEEK_STEP, LanguageOverrides, Picture, PlayOptions, SEEK_STEPS, StreamInfo,
-    SubtitleChoice, seek_step_or_default, step_volume, volume_level,
+    SubtitleChoice, initial_player_volume, seek_step_or_default, step_volume, volume_level,
 };
 
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
@@ -3155,10 +3155,7 @@ async fn run_session(
     // Android the system's media stream is the volume, so the player stays at full.
     let config = Config::load();
     player::apply_audio(player, config.audio_settings()).await;
-    let player_volume = match crate::config::platform_caps().volume_owner {
-        VolumeOwner::SystemStream => 100.,
-        VolumeOwner::Player => volume.clamp(0., config.volume_max()),
-    };
+    let player_volume = initial_player_volume(crate::config::platform_caps().volume_owner, volume, config.volume_max());
     player
         .set_property("volume", player_volume)
         .await

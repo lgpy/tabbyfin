@@ -21,7 +21,7 @@ pub use options::PlayOptions;
 pub use picture::Picture;
 pub use port::{
     PlayCommand, PlaybackEnd, PlaybackEvent, PlaybackFuture, PlaybackSession, VolumeEvent, VolumeOrigin, VolumeOwner,
-    extrapolate_position, step_volume, volume_level,
+    extrapolate_position, initial_player_volume, step_volume, volume_level,
 };
 pub use prompts::{autoplay_allowed, resume_prompt, up_next_from, up_next_visible};
 pub use reconnect::{is_early_end, reconnect_delay};
