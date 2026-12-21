@@ -23,6 +23,7 @@ pub mod libmpv;
 #[cfg(target_os = "android")]
 mod media3;
 mod remote;
+mod stats;
 mod subtitles;
 mod wire;
 
@@ -36,6 +37,7 @@ pub use adapter::PlayerSession;
 pub use aspect::{apply_aspect, media3_mode, mpv_properties};
 pub use audio::{apply_audio, audio_properties, channels_mpv, passthrough_mpv};
 pub use events::{Cue, CueImage, Cues, EndReason, PlayerEvent};
+pub use stats::{STATS_PROPERTIES, Stats};
 pub use subtitles::subtitle_properties;
 pub use tabbyfin_core::{AudioDevice, AudioSettings, Channels, Engine, MAX_VOLUME, Passthrough};
 
