@@ -41,8 +41,8 @@ use crate::toasts::Toast;
 use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
 use tabbyfin_core::playback::{
-    Outgoing, PlayCommand, PlaybackSession, Reporting, StepQuiet, VolumeOwner, is_early_end, reconnect_delay,
-    subtitle_index,
+    Outgoing, PlayCommand, PlaybackSession, Reporting, SessionEndFacts, SessionOutcome, StepQuiet, VolumeOwner,
+    classify_session_end, reconnect_delay, subtitle_index,
 };
 
 pub use tabbyfin_core::playback::{
@@ -2326,6 +2326,26 @@ enum Ended {
     },
 }
 
+/// Adds the shell's existing error text and wire position to core's UI-independent classification.
+/// A lost stream keeps its engine message and original `Ticks` (no lossy round-trip through
+/// `Duration`); a clean early EOF keeps the existing fallback text.
+fn ended_from_outcome(
+    outcome: SessionOutcome,
+    wire_position: Ticks,
+    error: Option<String>,
+) -> Result<Ended, PlaybackError> {
+    match outcome {
+        SessionOutcome::Finished => Ok(Ended::Finished),
+        SessionOutcome::Stopped => Ok(Ended::Stopped),
+        SessionOutcome::Lost { crashed, .. } => Ok(Ended::Lost {
+            position: wire_position,
+            message: error.unwrap_or_else(|| "the stream ended early".into()),
+            crashed,
+        }),
+        SessionOutcome::Failed => Err(error.expect("core only classifies an existing error as failed").into()),
+    }
+}
+
 /// How a session's end counts: one the user stopped is a stop, whatever the stream was doing
 /// when it quit. Without it a lost stream would reconnect, and the end of a file would play the
 /// next episode, after the user had left.
@@ -3401,9 +3421,20 @@ async fn run_session(
 
     details_task.abort();
     let started = reporting.started();
-    let ended_early = is_early_end(Duration::from(report.position), duration);
-    // Played to the end (not stopped, lost or ended early), for the local watch state below.
-    let completed = error.is_none() && finished && !ended_early;
+    let outcome = classify_session_end(SessionEndFacts {
+        position: Duration::from(report.position),
+        duration,
+        started,
+        stopping,
+        finished,
+        failed: error.is_some(),
+        crashed: error
+            .as_deref()
+            .is_some_and(|message| message.ends_with(player::HOST_CRASHED)),
+    });
+    // The local watch state and the session result use the same classification, so a completed
+    // download cannot drift from the end the UI and reconnect logic see.
+    let completed = matches!(outcome, SessionOutcome::Finished);
     if started {
         let reported = online && {
             let stopped = client.report_playback_stopped(&report).await;
@@ -3445,22 +3476,7 @@ async fn run_session(
         report_or_log(client.stop_transcoding(id).await, "transcode stop");
     }
     tracing::info!(item = %item.name, position = report.position.as_secs_f64(), "playback ended");
-    match error {
-        // A failure right at the end isn't worth replaying from there.
-        Some(message) if started && !stopping && ended_early => Ok(Ended::Lost {
-            position: report.position,
-            crashed: message.ends_with(player::HOST_CRASHED),
-            message,
-        }),
-        Some(error) => Err(error.into()),
-        None if finished && ended_early => Ok(Ended::Lost {
-            position: report.position,
-            message: "the stream ended early".into(),
-            crashed: false,
-        }),
-        None if finished => Ok(Ended::Finished),
-        None => Ok(Ended::Stopped),
-    }
+    ended_from_outcome(outcome, report.position, error)
 }
 
 /// A frame step starts core's quiet window. A pause, unpause or seek the user asks for ends it,
@@ -3704,13 +3720,15 @@ mod tests {
 
     use jellyfin::models::BaseItemDto;
     use jellyfin::{Client, PlaybackInfoRequest, PlaybackReport, Ticks};
-    use tabbyfin_core::playback::{PlayCommand, PlaybackEvent as SemanticEvent, VolumeEvent, VolumeOrigin};
+    use tabbyfin_core::playback::{
+        PlayCommand, PlaybackEvent as SemanticEvent, SessionOutcome, VolumeEvent, VolumeOrigin,
+    };
 
     use super::{
         Ended, Outgoing, PlayOptions, PlaybackError, PlaybackManager, Reporting, StepQuiet, SubtitleChoice, UiCommand,
-        added_subtitle, adjacent, command_report, into_play_command, mpv_subtitle_id, mpv_track_id, playback_error,
-        playback_start_position, reconnect_options, settle, step_quiet_command, step_volume, volume_level,
-        wrap_playback_url,
+        added_subtitle, adjacent, command_report, ended_from_outcome, into_play_command, mpv_subtitle_id, mpv_track_id,
+        playback_error, playback_start_position, reconnect_options, settle, step_quiet_command, step_volume,
+        volume_level, wrap_playback_url,
     };
 
     fn semantic_volume(percent: f64) -> SemanticEvent {
@@ -4460,6 +4478,59 @@ mod tests {
             message: "gone".into(),
             crashed: false,
         })
+    }
+
+    #[test]
+    fn core_session_outcomes_keep_shell_messages_and_wire_position() {
+        let lost = ended_from_outcome(
+            SessionOutcome::Lost {
+                position: Duration::from_millis(90_500),
+                crashed: true,
+            },
+            // The shell's original wire value wins, even if it is not exactly representable after
+            // a Duration round-trip.
+            Ticks(905_000_001),
+            Some("engine detail".into()),
+        )
+        .expect("a lost outcome");
+        let Ended::Lost {
+            position,
+            message,
+            crashed,
+        } = lost
+        else {
+            panic!("a lost outcome must stay lost");
+        };
+        assert_eq!(position, Ticks(905_000_001));
+        assert_eq!(message, "engine detail");
+        assert!(crashed);
+
+        let early = ended_from_outcome(
+            SessionOutcome::Lost {
+                position: Duration::from_secs(90),
+                crashed: false,
+            },
+            Ticks(900_000_000),
+            None,
+        )
+        .expect("a clean early EOF");
+        let Ended::Lost { message, .. } = early else {
+            panic!("a clean early EOF must stay lost");
+        };
+        assert_eq!(message, "the stream ended early");
+
+        assert!(matches!(
+            ended_from_outcome(SessionOutcome::Finished, Ticks::ZERO, None),
+            Ok(Ended::Finished)
+        ));
+        assert!(matches!(
+            ended_from_outcome(SessionOutcome::Stopped, Ticks::ZERO, None),
+            Ok(Ended::Stopped)
+        ));
+        assert!(matches!(
+            ended_from_outcome(SessionOutcome::Failed, Ticks::ZERO, Some("no".into())),
+            Err(PlaybackError::Message(message)) if message == "no"
+        ));
     }
 
     #[test]
