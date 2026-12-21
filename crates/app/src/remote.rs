@@ -13,9 +13,11 @@ use std::collections::VecDeque;
 
 use jellyfin::models::BaseItemDto;
 use jellyfin::{Client, GeneralCommand, ItemsQuery, PlayRequest, PlaystateCommand, PlaystateRequest};
-use tabbyfin_core::remote::{Placement, PlayPlan, PlaystatePlan, in_order, play_plan, playstate_plan};
+use tabbyfin_core::remote::{
+    GeneralPlan, Placement, PlayPlan, PlaystatePlan, general_plan, in_order, play_plan, playstate_plan,
+};
 
-use crate::playback::{PlayOptions, SubtitleChoice, UiCommand, from_play_command, step_volume};
+use crate::playback::{PlayOptions, from_play_command};
 use crate::services::{AppEvent, Services};
 use crate::task::Task;
 use crate::toasts::Toast;
@@ -201,50 +203,26 @@ impl Services {
             (None, None) => return,
         };
         let casting = self.cast.casting().is_some();
-        let command = match command {
-            GeneralCommand::VolumeUp => UiCommand::SetVolume(stepped_volume(volume, VOLUME_STEP, casting)),
-            GeneralCommand::VolumeDown => UiCommand::SetVolume(stepped_volume(volume, -VOLUME_STEP, casting)),
-            GeneralCommand::SetVolume(volume) => UiCommand::SetVolume(f64::from(volume).clamp(0., 100.)),
-            GeneralCommand::Mute => UiCommand::SetMute(true),
-            GeneralCommand::Unmute => UiCommand::SetMute(false),
-            GeneralCommand::ToggleMute => UiCommand::ToggleMute,
-            GeneralCommand::SetAudioStreamIndex(index) => {
-                self.change_audio(index);
-                return;
-            }
-            GeneralCommand::SetSubtitleStreamIndex(index) => {
-                let choice = if index < 0 {
-                    SubtitleChoice::Off
+        // Only step commands consult the configured ceiling; the value is unused for the rest.
+        let volume_max = match &command {
+            GeneralCommand::VolumeUp | GeneralCommand::VolumeDown => {
+                if casting {
+                    100.
                 } else {
-                    SubtitleChoice::Stream(index)
-                };
-                self.change_subtitle(choice);
-                return;
+                    crate::config::Config::load().volume_max()
+                }
             }
-            // The app owns the window, so it carries this one out.
-            GeneralCommand::ToggleFullscreen => {
-                self.events.push(AppEvent::ToggleFullscreen);
-                return;
-            }
-            GeneralCommand::DisplayMessage { .. }
-            | GeneralCommand::SetRepeatMode(_)
-            | GeneralCommand::SetShuffleQueue(_)
-            | GeneralCommand::Other(_) => return,
+            _ => 100.,
         };
-        self.control(command);
+        match general_plan(command, volume, volume_max, VOLUME_STEP) {
+            GeneralPlan::Command(command) => self.control(from_play_command(command)),
+            GeneralPlan::Audio(index) => self.change_audio(index),
+            GeneralPlan::Subtitle(choice) => self.change_subtitle(choice),
+            // The app owns the window, so it carries this one out.
+            GeneralPlan::Fullscreen => self.events.push(AppEvent::ToggleFullscreen),
+            GeneralPlan::Ignore => {}
+        }
     }
-}
-
-/// The volume a remote step command asks for: up to the boost Settings allows for local
-/// playback, stopping on 100% on the way, and 100 on a cast (a TV has none). `SetVolume` from the
-/// server stays within 0 to 100.
-fn stepped_volume(volume: f64, step: f64, casting: bool) -> f64 {
-    let max = if casting {
-        100.
-    } else {
-        crate::config::Config::load().volume_max()
-    };
-    step_volume(volume, step, max)
 }
 
 #[cfg(test)]
@@ -254,7 +232,7 @@ mod tests {
     use jellyfin::models::BaseItemDto;
     use jellyfin::{PlaystateCommand, PlaystateRequest};
 
-    use super::{Placement, Placing, stepped_volume};
+    use super::{Placement, Placing};
     use crate::playback::{PlayOptions, UiCommand};
     use crate::services::Services;
     use crate::task::Task;
@@ -292,14 +270,6 @@ mod tests {
             options: PlayOptions::default(),
             items: task,
         });
-    }
-
-    #[test]
-    fn volume_steps_stop_at_100_casting() {
-        let step = crate::views::player::VOLUME_STEP;
-        assert_eq!(stepped_volume(100., step, true), 100.);
-        assert_eq!(stepped_volume(95., step, true), 100.);
-        assert_eq!(stepped_volume(0., -step, true), 0.);
     }
 
     fn item(id: &str) -> BaseItemDto {

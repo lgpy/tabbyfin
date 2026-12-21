@@ -1,13 +1,13 @@
-//! Remote-control play and playstate request policy shared by playback shells.
+//! Remote-control play, playstate, and general-command policy shared by playback shells.
 //!
 //! Websocket handling, item fetches, queue mutation, and playback stay at the shell edge.
 
 use std::time::Duration;
 
 use jellyfin::models::BaseItemDto;
-use jellyfin::{PlayCommand as WirePlayCommand, PlayRequest, PlaystateCommand, PlaystateRequest};
+use jellyfin::{GeneralCommand, PlayCommand as WirePlayCommand, PlayRequest, PlaystateCommand, PlaystateRequest};
 
-use crate::playback::{PlayCommand, PlayOptions, SubtitleChoice};
+use crate::playback::{PlayCommand, PlayOptions, SubtitleChoice, step_volume};
 
 /// How a play request places its items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,14 +130,58 @@ pub fn playstate_plan(
     PlaystatePlan::Command(command)
 }
 
+/// What a shell should do with a remote `GeneralCommand` that acts on current playback.
+#[derive(Debug, Clone, PartialEq)]
+pub enum GeneralPlan {
+    /// Apply this semantic transport command through the shell's normal control path.
+    Command(PlayCommand),
+    /// Change the audio stream through the shell's track selector.
+    Audio(i32),
+    /// Change the subtitle through the shell's track selector.
+    Subtitle(SubtitleChoice),
+    /// Ask the shell to toggle its own window's fullscreen state.
+    Fullscreen,
+    /// Ignore a command the shell handles elsewhere or does not support.
+    Ignore,
+}
+
+/// Projects the playback-acting subset of a general command. `volume`, `volume_max`, and `step`
+/// are percentages; the shell supplies the current volume and its configured ceiling (100 for a
+/// cast). Messages and queue modes stay shell-owned and return [`GeneralPlan::Ignore`].
+pub fn general_plan(command: GeneralCommand, volume: f64, volume_max: f64, step: f64) -> GeneralPlan {
+    match command {
+        GeneralCommand::VolumeUp => GeneralPlan::Command(PlayCommand::SetVolume(step_volume(volume, step, volume_max))),
+        GeneralCommand::VolumeDown => {
+            GeneralPlan::Command(PlayCommand::SetVolume(step_volume(volume, -step, volume_max)))
+        }
+        GeneralCommand::SetVolume(volume) => {
+            GeneralPlan::Command(PlayCommand::SetVolume(f64::from(volume).clamp(0., 100.)))
+        }
+        GeneralCommand::Mute => GeneralPlan::Command(PlayCommand::SetMuted(true)),
+        GeneralCommand::Unmute => GeneralPlan::Command(PlayCommand::SetMuted(false)),
+        GeneralCommand::ToggleMute => GeneralPlan::Command(PlayCommand::ToggleMute),
+        GeneralCommand::SetAudioStreamIndex(index) => GeneralPlan::Audio(index),
+        GeneralCommand::SetSubtitleStreamIndex(index) => GeneralPlan::Subtitle(if index < 0 {
+            SubtitleChoice::Off
+        } else {
+            SubtitleChoice::Stream(index)
+        }),
+        GeneralCommand::ToggleFullscreen => GeneralPlan::Fullscreen,
+        GeneralCommand::DisplayMessage { .. }
+        | GeneralCommand::SetRepeatMode(_)
+        | GeneralCommand::SetShuffleQueue(_)
+        | GeneralCommand::Other(_) => GeneralPlan::Ignore,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
     use jellyfin::models::BaseItemDto;
-    use jellyfin::{PlayCommand, PlayRequest, PlaystateCommand, PlaystateRequest, Ticks};
+    use jellyfin::{GeneralCommand, PlayCommand, PlayRequest, PlaystateCommand, PlaystateRequest, Ticks};
 
-    use super::{Placement, PlaystatePlan, in_order, placement, play_plan, playstate_plan};
+    use super::{GeneralPlan, Placement, PlaystatePlan, general_plan, in_order, placement, play_plan, playstate_plan};
     use crate::playback::{PlayCommand as SemanticPlayCommand, SubtitleChoice};
 
     fn item(id: &str) -> BaseItemDto {
@@ -282,6 +326,84 @@ mod tests {
         assert_eq!(
             playstate_plan(&playstate(PlaystateCommand::NextTrack), Duration::ZERO, 10., false),
             PlaystatePlan::Next
+        );
+    }
+
+    #[test]
+    fn general_volume_commands_use_the_shell_ceiling() {
+        for (command, volume, max, expected) in [
+            (GeneralCommand::VolumeUp, 100., 100., 100.),
+            (GeneralCommand::VolumeUp, 95., 100., 100.),
+            (GeneralCommand::VolumeDown, 0., 100., 0.),
+            (GeneralCommand::VolumeUp, 100., 150., 105.),
+            (GeneralCommand::VolumeUp, 98., 150., 100.),
+        ] {
+            assert_eq!(
+                general_plan(command, volume, max, 5.),
+                GeneralPlan::Command(SemanticPlayCommand::SetVolume(expected))
+            );
+        }
+        assert_eq!(
+            general_plan(GeneralCommand::SetVolume(125), 50., 150., 5.),
+            GeneralPlan::Command(SemanticPlayCommand::SetVolume(100.))
+        );
+        assert_eq!(
+            general_plan(GeneralCommand::SetVolume(-3), 50., 150., 5.),
+            GeneralPlan::Command(SemanticPlayCommand::SetVolume(0.))
+        );
+    }
+
+    #[test]
+    fn general_commands_keep_shell_actions_and_mute_semantics() {
+        assert_eq!(
+            general_plan(GeneralCommand::Mute, 50., 100., 5.),
+            GeneralPlan::Command(SemanticPlayCommand::SetMuted(true))
+        );
+        assert_eq!(
+            general_plan(GeneralCommand::Unmute, 50., 100., 5.),
+            GeneralPlan::Command(SemanticPlayCommand::SetMuted(false))
+        );
+        assert_eq!(
+            general_plan(GeneralCommand::ToggleMute, 50., 100., 5.),
+            GeneralPlan::Command(SemanticPlayCommand::ToggleMute)
+        );
+        assert_eq!(
+            general_plan(GeneralCommand::SetAudioStreamIndex(3), 50., 100., 5.),
+            GeneralPlan::Audio(3)
+        );
+        for (index, expected) in [
+            (-1, SubtitleChoice::Off),
+            (-2, SubtitleChoice::Off),
+            (4, SubtitleChoice::Stream(4)),
+        ] {
+            assert_eq!(
+                general_plan(GeneralCommand::SetSubtitleStreamIndex(index), 50., 100., 5.),
+                GeneralPlan::Subtitle(expected)
+            );
+        }
+        assert_eq!(
+            general_plan(GeneralCommand::ToggleFullscreen, 50., 100., 5.),
+            GeneralPlan::Fullscreen
+        );
+        assert_eq!(
+            general_plan(
+                GeneralCommand::DisplayMessage {
+                    header: None,
+                    text: "hello".to_owned(),
+                },
+                50.,
+                100.,
+                5.,
+            ),
+            GeneralPlan::Ignore
+        );
+        assert_eq!(
+            general_plan(GeneralCommand::SetShuffleQueue(true), 50., 100., 5.),
+            GeneralPlan::Ignore
+        );
+        assert_eq!(
+            general_plan(GeneralCommand::Other("unknown".to_owned()), 50., 100., 5.),
+            GeneralPlan::Ignore
         );
     }
 }
