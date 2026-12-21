@@ -42,14 +42,15 @@ use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
 use tabbyfin_core::playback::{
     FencedSender, Outgoing, PlayCommand, PlaybackEventQueue, PlaybackSession, ReconnectTracks, Reporting, Retirement,
-    SessionBook, SessionEndFacts, SessionOutcome, StepQuiet, VolumeOwner, classify_session_end, reconnect_delay,
+    SessionBook, SessionEndFacts, SessionOutcome, StepQuiet, VolumeOwner, classify_session_end,
+    drop_end_timer as core_drop_end_timer, hold_after_end as core_hold_after_end, reconnect_delay,
     reconnect_options as core_reconnect_options, subtitle_index,
 };
 use tabbyfin_core::tracks::{subtitle_number as mpv_subtitle_id, track_number as mpv_track_id};
 
 pub use tabbyfin_core::playback::{
-    AbLoop, Adjustments, Aspect, DEFAULT_SEEK_STEP, LanguageOverrides, Picture, PlayOptions, SEEK_STEPS, StreamInfo,
-    SubtitleChoice, initial_player_volume, seek_step_or_default, step_volume, volume_level,
+    AbLoop, Adjustments, Aspect, DEFAULT_SEEK_STEP, LanguageOverrides, Picture, PlayOptions, SEEK_STEPS, SleepTimer,
+    StreamInfo, SubtitleChoice, initial_player_volume, seek_step_or_default, step_volume, volume_level,
 };
 
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
@@ -183,16 +184,6 @@ struct Details {
 
 /// Trickplay tile sets by media source id, then thumbnail width (see [`crate::trickplay`]).
 pub type TrickplayTiles = HashMap<String, HashMap<String, TrickplayInfo>>;
-
-/// Pauses playback after a while, or holds autoplay when the item ends. Not saved.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SleepTimer {
-    /// Pauses at this time.
-    In(Instant),
-    /// Nothing plays after the end of the item with this id, however many sessions it takes to
-    /// get there (a reconnect, another audio track on a transcode).
-    EndOfItem(String),
-}
 
 /// The sleep timer's minutes choices.
 pub const SLEEP_MINUTES: [u64; 4] = [15, 30, 45, 60];
@@ -700,18 +691,12 @@ impl PlaybackManager {
     /// plays after it, neither the queue, nor autoplay, nor a repeat. Takes the timer, which
     /// this spends.
     fn hold_after_end(&mut self, item_id: &str) -> bool {
-        let held = matches!(&self.sleep, Some(SleepTimer::EndOfItem(id)) if id == item_id);
-        if held {
-            self.sleep = None;
-        }
-        held
+        core_hold_after_end(&mut self.sleep, item_id)
     }
 
     /// Drops the end-of-item sleep timer, which a playthrough's end or a stop takes with it.
     fn drop_end_timer(&mut self) {
-        if matches!(self.sleep, Some(SleepTimer::EndOfItem(_))) {
-            self.sleep = None;
-        }
+        core_drop_end_timer(&mut self.sleep);
     }
 
     pub fn sleep(&self) -> Option<&SleepTimer> {
