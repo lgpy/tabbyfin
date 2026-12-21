@@ -13,7 +13,6 @@ use std::sync::LazyLock;
 use i18n_embed::fluent::{FluentLanguageLoader, fluent_language_loader};
 use i18n_embed::unic_langid::LanguageIdentifier;
 use rust_embed::RustEmbed;
-use serde::{Deserialize, Serialize};
 
 #[derive(RustEmbed)]
 #[folder = "i18n/"]
@@ -49,65 +48,20 @@ macro_rules! tr {
 }
 pub(crate) use tr;
 
-/// The languages the interface has. Adding one is a variant here and its own
-/// `i18n/<id>/tabbyfin.ftl`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Language {
-    #[serde(rename = "en")]
-    English,
-    #[serde(rename = "pt-PT")]
-    PortuguesePortugal,
-    #[serde(rename = "es")]
-    Spanish,
-}
+pub use tabbyfin_core::language::Language;
 
-impl Language {
-    pub const ALL: [Language; 3] = [Language::English, Language::PortuguesePortugal, Language::Spanish];
-
-    /// Its translations' folder, and the language id Fluent's plural rules go by.
-    pub fn id(self) -> &'static str {
-        match self {
-            Language::English => "en",
-            Language::PortuguesePortugal => "pt-PT",
-            Language::Spanish => "es",
-        }
+/// The first of the system's preferred languages the app has, else English. Tests always get
+/// English, whatever the machine running them speaks. The OS locale list stays in this shell.
+pub fn system() -> Language {
+    if cfg!(test) {
+        return Language::English;
     }
-
-    /// Its name in itself, as language pickers show them: whoever looks for it may not read the
-    /// language the interface is in.
-    pub fn name(self) -> &'static str {
-        match self {
-            Language::English => "English",
-            Language::PortuguesePortugal => "Português (Portugal)",
-            Language::Spanish => "Español",
-        }
-    }
-
-    /// The language that stands in for a system locale (`pt-BR`, `en_US.UTF-8`, `pt`): ours in
-    /// the same language. Any Portuguese gets Portugal's and any Spanish Spain's, the only ones
-    /// there are.
-    fn for_locale(locale: &str) -> Option<Language> {
-        let language = locale.split(['-', '_', '.', '@']).next()?.to_ascii_lowercase();
-        Language::ALL
-            .into_iter()
-            .find(|ours| ours.id().split('-').next() == Some(language.as_str()))
-    }
-
-    /// The first of the system's preferred languages the app has, else English. Tests always
-    /// get English, whatever the machine running them speaks.
-    pub fn system() -> Language {
-        if cfg!(test) {
-            return Language::English;
-        }
-        sys_locale::get_locales()
-            .find_map(|locale| Language::for_locale(&locale))
-            .unwrap_or(Language::English)
-    }
+    Language::system_from(sys_locale::get_locales())
 }
 
 /// The interface's language for a config's `language`; `None` follows the system.
 pub fn resolve(setting: Option<Language>) -> Language {
-    setting.unwrap_or_else(Language::system)
+    setting.unwrap_or_else(system)
 }
 
 /// Switches the interface to `language`, from the next frame on.
@@ -124,26 +78,24 @@ struct Separators {
     group_from: usize,
 }
 
-impl Language {
-    fn separators(self) -> Separators {
-        match self {
-            Language::English => Separators {
-                decimal: '.',
-                group: ',',
-                // English groups four digits: "1,284".
-                group_from: 4,
-            },
-            // Spain's norm (RAE) writes numbers the way Portugal's does.
-            Language::PortuguesePortugal | Language::Spanish => Separators {
-                decimal: ',',
-                // A no-break space keeps a number together across a line break. The app draws
-                // with egui's built-in Ubuntu, which has U+00A0; U+202F, the narrow space the
-                // Portuguese norm prefers, isn't in it.
-                group: '\u{a0}',
-                // Portuguese leaves four digits together: "1284", "12 840".
-                group_from: 5,
-            },
-        }
+fn separators(language: Language) -> Separators {
+    match language {
+        Language::English => Separators {
+            decimal: '.',
+            group: ',',
+            // English groups four digits: "1,284".
+            group_from: 4,
+        },
+        // Spain's norm (RAE) writes numbers the way Portugal's does.
+        Language::PortuguesePortugal | Language::Spanish => Separators {
+            decimal: ',',
+            // A no-break space keeps a number together across a line break. The app draws
+            // with egui's built-in Ubuntu, which has U+00A0; U+202F, the narrow space the
+            // Portuguese norm prefers, isn't in it.
+            group: '\u{a0}',
+            // Portuguese leaves four digits together: "1284", "12 840".
+            group_from: 5,
+        },
     }
 }
 
@@ -164,7 +116,7 @@ pub fn decimal(text: impl AsRef<str>) -> String {
 
 /// [`decimal`] in `language`, for tests and anything holding its own language.
 pub fn decimal_in(language: Language, text: impl AsRef<str>) -> String {
-    let mark = language.separators().decimal.to_string();
+    let mark = separators(language).decimal.to_string();
     text.as_ref().replace('.', &mark)
 }
 
@@ -175,15 +127,15 @@ pub fn grouped(count: u64) -> String {
 
 /// [`grouped`] in `language`.
 pub fn grouped_in(language: Language, count: u64) -> String {
-    let separators = language.separators();
+    let rules = separators(language);
     let digits = count.to_string();
-    if digits.len() < separators.group_from {
+    if digits.len() < rules.group_from {
         return digits;
     }
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (i, digit) in digits.chars().enumerate() {
         if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(separators.group);
+            out.push(rules.group);
         }
         out.push(digit);
     }
@@ -350,15 +302,6 @@ b = { $name }
             )
         });
         assert!(result.is_err(), "a default other than `other`");
-    }
-
-    #[test]
-    fn follows_the_system_language() {
-        assert_eq!(Language::for_locale("pt-PT"), Some(Language::PortuguesePortugal));
-        assert_eq!(Language::for_locale("pt_BR.UTF-8"), Some(Language::PortuguesePortugal));
-        assert_eq!(Language::for_locale("en-US"), Some(Language::English));
-        assert_eq!(Language::for_locale("es-MX"), Some(Language::Spanish));
-        assert_eq!(Language::for_locale("de-DE"), None);
     }
 
     /// Numbers are written each language's way; the tests name the language rather than switch

@@ -6,6 +6,7 @@
 pub mod audio;
 pub mod credentials;
 pub mod error;
+pub mod language;
 pub mod local_queue;
 pub mod markers;
 pub mod playback;
@@ -17,6 +18,7 @@ pub mod track_languages;
 pub use audio::{AudioDevice, AudioSettings, Channels, MAX_VOLUME, Passthrough};
 pub use credentials::{CredentialStore, Credentials};
 pub use error::CoreError;
+pub use language::Language;
 pub use playback::Engine;
 pub use request_slot::{RequestSlot, SlotOwner};
 pub use shuffle::shuffle;

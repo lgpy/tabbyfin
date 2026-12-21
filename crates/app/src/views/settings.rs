@@ -2122,7 +2122,7 @@ impl SettingsPage {
         }
 
         // Each language by its own name; following the system says which one that is.
-        let system = tr!("settings-language-system", language = i18n::Language::system().name());
+        let system = tr!("settings-language-system", language = i18n::system().name());
         let languages: Vec<(Option<i18n::Language>, String)> = std::iter::once((None, system))
             .chain(i18n::Language::ALL.map(|language| (Some(language), language.name().to_owned())))
             .collect();
