@@ -40,11 +40,11 @@ use crate::toasts::Toast;
 use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
 use tabbyfin_core::playback::{
-    Outgoing, Reporting, StepQuiet, VolumeOwner, deinterlaces_by_default, is_early_end, reconnect_delay, subtitle_index,
+    Outgoing, Reporting, StepQuiet, VolumeOwner, is_early_end, reconnect_delay, subtitle_index,
 };
 
 pub use tabbyfin_core::playback::{
-    AbLoop, Adjustments, Aspect, DEFAULT_SEEK_STEP, LanguageOverrides, SEEK_STEPS, StreamInfo, SubtitleChoice,
+    AbLoop, Adjustments, Aspect, DEFAULT_SEEK_STEP, LanguageOverrides, Picture, SEEK_STEPS, StreamInfo, SubtitleChoice,
     seek_step_or_default, step_volume, volume_level,
 };
 
@@ -100,72 +100,6 @@ pub struct PlayOptions {
     /// the GPU fallback) rather than starting the item over (played again, repeat), so what
     /// belongs to the playthrough (the segments skipped, an end-of-item sleep timer) stays.
     pub continues: bool,
-}
-
-/// What a restart of the same item keeps of the picture choices, which belong to the item and
-/// are applied to the new player again.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Picture {
-    /// The media source (version) these choices were made on.
-    pub source_id: String,
-    pub aspect: Aspect,
-    pub deinterlace: bool,
-    /// The user turned deinterlacing on or off, rather than it being what the stream asks for.
-    pub deinterlace_chosen: bool,
-    /// A stream index of the second subtitle.
-    pub secondary_subtitle: Option<i32>,
-    pub ab_loop: AbLoop,
-}
-
-impl Picture {
-    /// The choices a new session of `source` starts with. Those `carried` over from the same
-    /// version stay (the second subtitle only if that track is still there and still a text
-    /// track other than the first; the tracks of a transcode are the ones sent as files), and
-    /// deinterlacing is worked out again unless the user set it. Another version of the item
-    /// keeps only the aspect: its tracks, length and interlacing are its own. Without anything
-    /// carried, the defaults of a new item.
-    fn starting(
-        carried: Option<&Picture>,
-        source: &MediaSourceInfo,
-        stream: &StreamInfo,
-        subtitle: SubtitleChoice,
-    ) -> Self {
-        let by_default = deinterlaces_by_default(source, stream.method);
-        let fresh = Self {
-            source_id: source.id.clone(),
-            deinterlace: by_default,
-            ..Self::default()
-        };
-        let Some(carried) = carried else {
-            return fresh;
-        };
-        if carried.source_id != source.id {
-            return Self {
-                aspect: carried.aspect,
-                ..fresh
-            };
-        }
-        let primary = match subtitle {
-            SubtitleChoice::Stream(index) => Some(index),
-            SubtitleChoice::Off => None,
-            SubtitleChoice::Auto => source.default_subtitle_stream_index.filter(|&index| index >= 0),
-        };
-        let files = (stream.method == PlayMethod::Transcode).then_some(stream.subtitle_files.as_slice());
-        let secondary_subtitle = carried.secondary_subtitle.filter(|&wanted| {
-            tracks::secondary_streams(source, files, primary)
-                .iter()
-                .any(|stream| stream.index == wanted)
-        });
-        Self {
-            deinterlace: if carried.deinterlace_chosen {
-                carried.deinterlace
-            } else {
-                by_default
-            },
-            secondary_subtitle,
-            ..carried.clone()
-        }
-    }
 }
 
 /// Requests from the player UI to the running session.
@@ -4120,128 +4054,6 @@ mod tests {
             ],
             ..source
         }
-    }
-
-    #[test]
-    fn a_restart_keeps_the_picture_choices_and_a_new_item_starts_fresh() {
-        use super::{AbLoop, Aspect, Picture, StreamInfo, SubtitleChoice};
-        use jellyfin::PlayMethod;
-
-        let text = |index: i32| -> MediaStream {
-            serde_json::from_value(serde_json::json!({
-                "Index": index,
-                "Type": "Subtitle",
-                "IsTextSubtitleStream": true,
-            }))
-            .unwrap()
-        };
-        let source = MediaSourceInfo {
-            media_streams: vec![text(7), text(8)],
-            ..source()
-        };
-        let direct = StreamInfo::default();
-        let at = Duration::from_secs;
-        let carried = Picture {
-            source_id: "s".into(),
-            aspect: Aspect::Fill,
-            deinterlace: false,
-            deinterlace_chosen: true,
-            secondary_subtitle: Some(8),
-            ab_loop: AbLoop::Loop(at(30), at(60)),
-        };
-
-        // Everything comes back, the second subtitle too while its track is there.
-        let again = Picture::starting(Some(&carried), &source, &direct, SubtitleChoice::Stream(7));
-        assert_eq!(again, carried);
-        // Not when it's the first subtitle now, or the track is gone.
-        let first = Picture::starting(Some(&carried), &source, &direct, SubtitleChoice::Stream(8));
-        assert_eq!(first.secondary_subtitle, None);
-        assert_eq!(first.aspect, Aspect::Fill);
-        let gone = MediaSourceInfo {
-            media_streams: vec![text(7)],
-            ..source.clone()
-        };
-        assert_eq!(
-            Picture::starting(Some(&carried), &gone, &direct, SubtitleChoice::Off).secondary_subtitle,
-            None
-        );
-        // A transcode only has the tracks it sends as files.
-        let transcode = StreamInfo {
-            method: PlayMethod::Transcode,
-            subtitle_files: vec![7],
-            ..StreamInfo::default()
-        };
-        let sent = Picture::starting(Some(&carried), &source, &transcode, SubtitleChoice::Off);
-        assert_eq!(sent.secondary_subtitle, None);
-        // The deinterlace choice is the user's, even when the video is interlaced.
-        let interlaced = interlaced_source("s");
-        assert!(!Picture::starting(Some(&carried), &interlaced, &direct, SubtitleChoice::Off).deinterlace);
-        // One the user never made is worked out again, and follows the stream.
-        let unchosen = Picture {
-            deinterlace_chosen: false,
-            ..carried.clone()
-        };
-        let worked_out = Picture::starting(Some(&unchosen), &interlaced, &direct, SubtitleChoice::Off);
-        assert!(worked_out.deinterlace && !worked_out.deinterlace_chosen);
-
-        // Without anything carried (another item), the defaults, and the stream's own deinterlacing.
-        let fresh = Picture::starting(None, &interlaced, &direct, SubtitleChoice::Off);
-        assert_eq!(
-            fresh,
-            Picture {
-                source_id: "s".into(),
-                deinterlace: true,
-                ..Picture::default()
-            }
-        );
-    }
-
-    fn interlaced_source(id: &str) -> MediaSourceInfo {
-        serde_json::from_value(serde_json::json!({
-            "Id": id,
-            "MediaStreams": [{ "Index": 0, "Type": "Video", "IsInterlaced": true }],
-        }))
-        .unwrap()
-    }
-
-    #[test]
-    fn a_version_switch_carries_only_the_aspect() {
-        use super::{AbLoop, Aspect, Picture, StreamInfo, SubtitleChoice};
-
-        let direct = StreamInfo::default();
-        let at = Duration::from_secs;
-        // Version "s" was progressive, and the user never touched deinterlacing.
-        let carried = Picture {
-            source_id: "s".into(),
-            aspect: Aspect::Fill,
-            deinterlace: false,
-            deinterlace_chosen: false,
-            secondary_subtitle: Some(8),
-            ab_loop: AbLoop::Loop(at(30), at(60)),
-        };
-        // Version "t" is interlaced and has a text track under the same index.
-        let other: MediaSourceInfo = serde_json::from_value(serde_json::json!({
-            "Id": "t",
-            "MediaStreams": [
-                { "Index": 0, "Type": "Video", "IsInterlaced": true },
-                { "Index": 8, "Type": "Subtitle", "IsTextSubtitleStream": true },
-            ],
-        }))
-        .unwrap();
-        let started = Picture::starting(Some(&carried), &other, &direct, SubtitleChoice::Off);
-        assert_eq!(started.aspect, Aspect::Fill);
-        assert!(started.deinterlace, "worked out afresh for the new version");
-        assert_eq!(started.secondary_subtitle, None);
-        assert_eq!(started.ab_loop, AbLoop::Off);
-        assert_eq!(started.source_id, "t");
-
-        // Even a deinterlace choice the user made belongs to the old file.
-        let chosen = Picture {
-            deinterlace_chosen: true,
-            ..carried
-        };
-        let started = Picture::starting(Some(&chosen), &other, &direct, SubtitleChoice::Off);
-        assert!(started.deinterlace && !started.deinterlace_chosen);
     }
 
     #[test]
