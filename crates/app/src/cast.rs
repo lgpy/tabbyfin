@@ -22,6 +22,7 @@ use jellyfin::models::{BaseItemDto, ItemField};
 use jellyfin::{Client, Ticks};
 use serde_json::Value;
 pub use tabbyfin_core::cast::Reconnect;
+use tabbyfin_core::cast::server_address;
 use tabbyfin_core::playback::subtitle_index;
 use tokio::sync::mpsc;
 
@@ -676,23 +677,6 @@ fn lock_multicast(held: bool) {
 /// 100: the same step the player's own volume keys take.
 fn stepped_volume(volume: f64, steps: i32) -> f64 {
     (volume + f64::from(steps) * crate::views::player::VOLUME_STEP).clamp(0., 100.)
-}
-
-/// The server address to give the TV. A loopback address means this computer to the TV, so the
-/// server's own LAN address (`/System/Info/Public`'s `LocalAddress`) goes instead, as the web
-/// client does.
-fn server_address(base: &url::Url, local_address: Option<&str>) -> String {
-    let loopback = match base.host() {
-        Some(url::Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
-        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
-        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
-        None => false,
-    };
-    let address = match local_address.filter(|address| !address.is_empty()) {
-        Some(local) if loopback => local.to_owned(),
-        _ => base.as_str().to_owned(),
-    };
-    address.trim_end_matches('/').to_owned()
 }
 
 /// An item as the receiver gets it: it fetches the rest itself.
@@ -1897,32 +1881,6 @@ mod tests {
     use jellyfin::models::BaseItemKind;
 
     use super::*;
-
-    #[test]
-    fn a_loopback_server_is_given_as_its_lan_address() {
-        let local = Some("http://192.168.1.20:8096");
-        let url = |s: &str| url::Url::parse(s).unwrap();
-        assert_eq!(
-            server_address(&url("http://localhost:8096/"), local),
-            "http://192.168.1.20:8096"
-        );
-        assert_eq!(
-            server_address(&url("http://127.0.0.1:8096"), local),
-            "http://192.168.1.20:8096"
-        );
-        assert_eq!(
-            server_address(&url("http://[::1]:8096"), local),
-            "http://192.168.1.20:8096"
-        );
-        assert_eq!(
-            server_address(&url("http://localhost:8096"), None),
-            "http://localhost:8096"
-        );
-        assert_eq!(
-            server_address(&url("https://jf.example.com/jellyfin/"), local),
-            "https://jf.example.com/jellyfin"
-        );
-    }
 
     /// The position is the device's number: one at the end of what a `Duration` holds neither
     /// overflows as time passes nor panics a seek from it.

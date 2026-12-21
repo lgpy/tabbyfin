@@ -36,11 +36,28 @@ impl Reconnect {
     }
 }
 
+/// The server address to give the TV. A loopback address means this computer to the TV, so the
+/// server's own LAN address (`/System/Info/Public`'s `LocalAddress`) goes instead, as the web
+/// client does.
+pub fn server_address(base: &url::Url, local_address: Option<&str>) -> String {
+    let loopback = match base.host() {
+        Some(url::Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    };
+    let address = match local_address.filter(|address| !address.is_empty()) {
+        Some(local) if loopback => local.to_owned(),
+        _ => base.as_str().to_owned(),
+    };
+    address.trim_end_matches('/').to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
-    use super::Reconnect;
+    use super::{Reconnect, server_address};
 
     #[test]
     fn the_backoff_doubles_up_to_its_cap() {
@@ -53,5 +70,39 @@ mod tests {
         assert_eq!(delays, [1, 2, 4, 8, 8, 8]);
         assert_eq!(policy.delay(0), Duration::from_secs(1));
         assert_eq!(policy.delay(u32::MAX), Duration::from_secs(8));
+    }
+
+    #[test]
+    fn a_loopback_server_is_given_as_its_lan_address() {
+        let local = Some("http://192.168.1.20:8096");
+        let url = |s: &str| url::Url::parse(s).unwrap();
+        assert_eq!(
+            server_address(&url("http://localhost:8096/"), local),
+            "http://192.168.1.20:8096"
+        );
+        assert_eq!(
+            server_address(&url("http://127.0.0.1:8096"), local),
+            "http://192.168.1.20:8096"
+        );
+        assert_eq!(
+            server_address(&url("http://[::1]:8096"), local),
+            "http://192.168.1.20:8096"
+        );
+        assert_eq!(
+            server_address(&url("http://localhost:8096"), None),
+            "http://localhost:8096"
+        );
+        assert_eq!(
+            server_address(&url("https://jf.example.com/jellyfin/"), local),
+            "https://jf.example.com/jellyfin"
+        );
+        assert_eq!(
+            server_address(&url("http://LOCALHOST:8096/"), local),
+            "http://192.168.1.20:8096"
+        );
+        assert_eq!(
+            server_address(&url("http://localhost:8096/"), Some("")),
+            "http://localhost:8096"
+        );
     }
 }
