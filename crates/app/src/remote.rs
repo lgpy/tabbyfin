@@ -13,7 +13,8 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use jellyfin::models::BaseItemDto;
-use jellyfin::{Client, GeneralCommand, ItemsQuery, PlayCommand, PlayRequest, PlaystateCommand, PlaystateRequest};
+use jellyfin::{Client, GeneralCommand, ItemsQuery, PlayRequest, PlaystateCommand, PlaystateRequest};
+use tabbyfin_core::remote::{Placement, in_order, placement};
 
 use crate::playback::{PlayOptions, SubtitleChoice, UiCommand, step_volume};
 use crate::services::{AppEvent, Services};
@@ -24,15 +25,6 @@ use crate::views::player::VOLUME_STEP;
 
 /// A remote "previous" goes back to the start of the item unless it's this close to it.
 const RESTART_WITHIN: Duration = Duration::from_secs(5);
-
-/// How a play request places its items.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Placement {
-    Now,
-    Shuffled,
-    Next,
-    Last,
-}
 
 /// What a play request asks for, with the items it names once they arrive.
 struct Placing {
@@ -73,32 +65,6 @@ impl Remote {
     /// stale items over the newer action.
     pub(crate) fn cancel_pending(&mut self) {
         self.placing.clear();
-    }
-}
-
-/// The fetched items in the requested order (the server returns them in its own), leaving
-/// out ids it didn't return.
-fn in_order(ids: &[String], items: Vec<BaseItemDto>) -> Vec<BaseItemDto> {
-    let mut items: Vec<Option<BaseItemDto>> = items.into_iter().map(Some).collect();
-    ids.iter()
-        .filter_map(|id| {
-            items
-                .iter_mut()
-                .find(|item| item.as_ref().is_some_and(|i| &i.id == id))?
-                .take()
-        })
-        .collect()
-}
-
-/// How a `Play` request places its items; `None` for the commands that aren't for this app
-/// (instant mixes are for music).
-fn placement(command: PlayCommand) -> Option<Placement> {
-    match command {
-        PlayCommand::PlayNow => Some(Placement::Now),
-        PlayCommand::PlayShuffle => Some(Placement::Shuffled),
-        PlayCommand::PlayNext => Some(Placement::Next),
-        PlayCommand::PlayLast => Some(Placement::Last),
-        PlayCommand::PlayInstantMix | PlayCommand::Other => None,
     }
 }
 
@@ -330,9 +296,9 @@ mod tests {
     use std::time::Duration;
 
     use jellyfin::models::BaseItemDto;
-    use jellyfin::{PlayCommand, PlaystateCommand, PlaystateRequest};
+    use jellyfin::{PlaystateCommand, PlaystateRequest};
 
-    use super::{Placement, Placing, in_order, placement, stepped_volume};
+    use super::{Placement, Placing, stepped_volume};
     use crate::playback::{PlayOptions, UiCommand};
     use crate::services::Services;
     use crate::task::Task;
@@ -382,14 +348,6 @@ mod tests {
 
     fn item(id: &str) -> BaseItemDto {
         serde_json::from_value(serde_json::json!({ "Id": id, "Name": id })).expect("item")
-    }
-
-    #[test]
-    fn items_keep_the_requested_order() {
-        let ids = ["c", "a", "b", "gone"].map(String::from);
-        let items = in_order(&ids, vec![item("a"), item("b"), item("c")]);
-        let order: Vec<&str> = items.iter().map(|item| item.id.as_str()).collect();
-        assert_eq!(order, ["c", "a", "b"]);
     }
 
     #[test]
@@ -509,16 +467,5 @@ mod tests {
             1,
             "remote Previous must not drop a same-client pending PlayNow"
         );
-    }
-
-    #[test]
-    fn play_commands_place_their_items() {
-        assert_eq!(placement(PlayCommand::PlayNow), Some(Placement::Now));
-        assert_eq!(placement(PlayCommand::PlayShuffle), Some(Placement::Shuffled));
-        assert_eq!(placement(PlayCommand::PlayNext), Some(Placement::Next));
-        assert_eq!(placement(PlayCommand::PlayLast), Some(Placement::Last));
-        // Instant mixes are for music, and unknown commands aren't ours to act on.
-        assert_eq!(placement(PlayCommand::PlayInstantMix), None);
-        assert_eq!(placement(PlayCommand::Other), None);
     }
 }

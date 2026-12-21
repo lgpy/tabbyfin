@@ -11,6 +11,7 @@ pub mod language;
 pub mod local_queue;
 pub mod markers;
 pub mod playback;
+pub mod remote;
 pub mod request_slot;
 pub mod runtime;
 mod shuffle;
