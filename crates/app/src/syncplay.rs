@@ -33,7 +33,8 @@ use jellyfin::{
     RepeatMode, ServerClock, ShuffleMode, Ticks,
 };
 use tabbyfin_core::syncplay::{
-    Correction, correction, failure_holds_group_up, plan_unpause, resume_target, should_load, skip_target,
+    Correction, correction, failure_holds_group_up, plan_unpause, ready_restart, resume_target, should_load,
+    skip_target,
 };
 use tokio::sync::mpsc;
 
@@ -1031,20 +1032,17 @@ impl Services {
         let Some(state) = self.group_player() else {
             return;
         };
-        if state.restarts > watched.seen && !state.loading {
-            tracing::trace!(
-                restarts = state.restarts,
-                seen = watched.seen,
-                "SyncPlay player restarted"
-            );
-            let (position, playing, restarts) = (Ticks::from(state.position), !state.paused, state.restarts);
-            self.syncplay.ready_due = false;
-            self.syncplay.watched = Some(Watched {
-                seen: restarts,
-                ..watched
-            });
-            self.syncplay.report(true, position, playing);
-        }
+        let Some(restarts) = ready_restart(self.syncplay.ready_due, watched.seen, state.restarts, state.loading) else {
+            return;
+        };
+        tracing::trace!(restarts, seen = watched.seen, "SyncPlay player restarted");
+        let (position, playing) = (Ticks::from(state.position), !state.paused);
+        self.syncplay.ready_due = false;
+        self.syncplay.watched = Some(Watched {
+            seen: restarts,
+            ..watched
+        });
+        self.syncplay.report(true, position, playing);
     }
 
     /// Restarts so far don't count towards the next `Ready`.

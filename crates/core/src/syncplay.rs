@@ -1,7 +1,7 @@
-//! SyncPlay timing and queue policy shared by playback shells.
+//! SyncPlay timing, queue, and playback policy shared by playback shells.
 //!
 //! Server-clock estimation, command scheduling, queue state, and engine commands stay at the
-//! shell edge. This module owns only the pure drift, unpause, queue, and stop/resume decisions.
+//! shell edge. This module owns only the pure drift, unpause, Ready, queue, and stop/resume decisions.
 
 use std::time::Duration;
 
@@ -66,6 +66,13 @@ pub fn plan_unpause(local: Duration, position: Duration, delay: Result<Duration,
             }
         }
     }
+}
+
+/// The restart count to report `Ready` for: a report must be due, and the player must have
+/// finished a load or seek newer than the last one seen. A still-loading player and restarts
+/// already seen do not count.
+pub fn ready_restart(due: bool, seen: u64, restarts: u64, loading: bool) -> Option<u64> {
+    (due && !loading && restarts > seen).then_some(restarts)
 }
 
 /// The entry a skip from `from` (a playlist item id) goes to: the one after it, or before it
@@ -157,8 +164,8 @@ mod tests {
     use jellyfin::{Command, CommandKind, PlayQueue, QueueItem, RepeatMode, Ticks};
 
     use super::{
-        Correction, UnpausePlan, correction, failure_holds_group_up, plan_unpause, resume_target, should_load,
-        skip_target,
+        Correction, UnpausePlan, correction, failure_holds_group_up, plan_unpause, ready_restart, resume_target,
+        should_load, skip_target,
     };
 
     fn secs(s: f64) -> Duration {
@@ -219,6 +226,16 @@ mod tests {
         let plan = plan_unpause(secs(10.), secs(10.), Err(secs(0.1)));
         assert_eq!(plan.seek, None);
         assert_eq!(plan.from, secs(10.1));
+    }
+
+    #[test]
+    fn ready_waits_for_a_due_newer_finished_restart() {
+        assert_eq!(ready_restart(false, 1, 2, false), None, "not due");
+        assert_eq!(ready_restart(true, 1, 1, false), None, "already seen");
+        assert_eq!(ready_restart(true, 2, 1, false), None, "older than the one seen");
+        assert_eq!(ready_restart(true, 1, 2, true), None, "still loading");
+        assert_eq!(ready_restart(true, 0, 0, false), None, "no restart");
+        assert_eq!(ready_restart(true, 1, 2, false), Some(2));
     }
 
     fn queue_of(entries: &[&str], repeat: RepeatMode) -> PlayQueue {
