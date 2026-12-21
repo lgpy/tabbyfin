@@ -69,6 +69,16 @@ pub fn classify_session_end(facts: SessionEndFacts) -> SessionOutcome {
     }
 }
 
+/// Settles a classified end with the shell's user-stop mark. A user stop turns a finish or lost
+/// stream into `Stopped`, preventing reconnect and autoplay; failures and every unmarked outcome
+/// are returned unchanged, including a lost stream's position and crash flag.
+pub fn settle_session_outcome(outcome: SessionOutcome, stopped: bool) -> SessionOutcome {
+    match (outcome, stopped) {
+        (SessionOutcome::Finished | SessionOutcome::Lost { .. }, true) => SessionOutcome::Stopped,
+        (outcome, _) => outcome,
+    }
+}
+
 /// The version and track choices a dying session had when its stream was lost.
 #[derive(Debug, Clone)]
 pub struct ReconnectTracks {
@@ -103,7 +113,7 @@ mod tests {
 
     use super::{
         LanguageOverrides, PlayOptions, ReconnectTracks, SessionEndFacts, SessionOutcome, SubtitleChoice,
-        classify_session_end, is_early_end, reconnect_delay, reconnect_options,
+        classify_session_end, is_early_end, reconnect_delay, reconnect_options, settle_session_outcome,
     };
 
     #[test]
@@ -202,6 +212,42 @@ mod tests {
             }),
             SessionOutcome::Stopped
         );
+    }
+
+    #[test]
+    fn a_user_stop_overrides_only_finished_and_lost_outcomes() {
+        let lost = SessionOutcome::Lost {
+            position: Duration::from_secs(90),
+            crashed: true,
+        };
+        assert_eq!(
+            settle_session_outcome(SessionOutcome::Finished, true),
+            SessionOutcome::Stopped
+        );
+        assert_eq!(settle_session_outcome(lost, true), SessionOutcome::Stopped);
+        assert_eq!(
+            settle_session_outcome(SessionOutcome::Stopped, true),
+            SessionOutcome::Stopped
+        );
+        assert_eq!(
+            settle_session_outcome(SessionOutcome::Failed, true),
+            SessionOutcome::Failed
+        );
+    }
+
+    #[test]
+    fn without_a_user_stop_every_outcome_is_unchanged() {
+        for outcome in [
+            SessionOutcome::Finished,
+            SessionOutcome::Stopped,
+            SessionOutcome::Lost {
+                position: Duration::from_secs(90),
+                crashed: true,
+            },
+            SessionOutcome::Failed,
+        ] {
+            assert_eq!(settle_session_outcome(outcome, false), outcome);
+        }
     }
 
     #[test]

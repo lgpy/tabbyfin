@@ -30,7 +30,7 @@ pub use port::{
 pub use prompts::{autoplay_allowed, resume_prompt, up_next_from, up_next_visible};
 pub use reconnect::{
     ReconnectTracks, SessionEndFacts, SessionOutcome, classify_session_end, is_early_end, reconnect_delay,
-    reconnect_options,
+    reconnect_options, settle_session_outcome,
 };
 pub use reporting::{Outgoing, Reporting, VOLUME_REPORT_AFTER};
 pub use seek::{DEFAULT_SEEK_STEP, SEEK_STEPS, seek_step_or_default};

@@ -44,7 +44,7 @@ use tabbyfin_core::playback::{
     FencedSender, Outgoing, PlayCommand, PlaybackEventQueue, PlaybackSession, ReconnectTracks, Reporting, Retirement,
     SessionBook, SessionEndFacts, SessionOutcome, StepQuiet, VolumeOwner, classify_session_end,
     drop_end_timer as core_drop_end_timer, hold_after_end as core_hold_after_end, reconnect_delay,
-    reconnect_options as core_reconnect_options, subtitle_index,
+    reconnect_options as core_reconnect_options, settle_session_outcome as core_settle_session_outcome, subtitle_index,
 };
 use tabbyfin_core::tracks::{subtitle_number as mpv_subtitle_id, track_number as mpv_track_id};
 
@@ -2406,10 +2406,21 @@ fn ended_from_outcome(
 /// when it quit. Without it a lost stream would reconnect, and the end of a file would play the
 /// next episode, after the user had left.
 fn settle(result: Result<Ended, PlaybackError>, stopped: bool) -> Result<Ended, PlaybackError> {
-    match result {
-        Ok(Ended::Finished | Ended::Lost { .. }) if stopped => Ok(Ended::Stopped),
-        result => result,
-    }
+    result.map(|ended| {
+        let outcome = match &ended {
+            Ended::Finished => SessionOutcome::Finished,
+            Ended::Stopped => SessionOutcome::Stopped,
+            Ended::Lost { position, crashed, .. } => SessionOutcome::Lost {
+                position: Duration::from(*position),
+                crashed: *crashed,
+            },
+        };
+        // Only the outcome crosses core; the original wire value survives unless a stop wins.
+        match core_settle_session_outcome(outcome, stopped) {
+            SessionOutcome::Stopped => Ended::Stopped,
+            _ => ended,
+        }
+    })
 }
 
 /// What a reconnect after a lost stream plays: from `position`, on the version and tracks the
@@ -4604,11 +4615,24 @@ mod tests {
     fn a_stopped_session_neither_reconnects_nor_autoplays() {
         assert!(matches!(settle(lost(), true), Ok(Ended::Stopped)));
         assert!(matches!(settle(Ok(Ended::Finished), true), Ok(Ended::Stopped)));
-        // Not stopped: the end is what it was.
-        assert!(matches!(settle(lost(), false), Ok(Ended::Lost { .. })));
+        // Not stopped: the end and all its wire metadata are what they were.
+        let Ok(Ended::Lost {
+            position,
+            message,
+            crashed,
+        }) = settle(lost(), false)
+        else {
+            panic!("an unmarked lost stream must stay lost");
+        };
+        assert_eq!(position, Ticks(1));
+        assert_eq!(message, "gone");
+        assert!(!crashed);
         assert!(matches!(settle(Ok(Ended::Finished), false), Ok(Ended::Finished)));
-        // A failure is still shown.
-        assert!(settle(Err("no".to_owned().into()), true).is_err());
+        // A failure is still shown with its original message.
+        assert!(matches!(
+            settle(Err("no".to_owned().into()), true),
+            Err(PlaybackError::Message(message)) if message == "no"
+        ));
     }
 
     #[test]
