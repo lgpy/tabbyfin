@@ -7,6 +7,7 @@
 //! [`tabbyfin_core::item_menu`] item user-data/action policy,
 //! [`tabbyfin_core::markers`] chapter/segment navigation and skip policy,
 //! [`tabbyfin_core::local_queue`] solo queue history/repeat/end policy,
+//! [`tabbyfin_core::playback`] finished/lost-stream dispositions,
 //! [`tabbyfin_core::library`] value filters and [`tabbyfin_core::library_menu`] menu/year/jump-bar policy,
 //! [`tabbyfin_core::layout`] adaptive/scroll policies and [`tabbyfin_core::images`] queue/memory
 //! eviction, [`tabbyfin_core::remote`] wire-request projection and [`tabbyfin_core::trickplay`]
@@ -30,6 +31,7 @@ pub mod local_queue;
 pub mod markers;
 pub mod page_scroll;
 pub mod pip;
+pub mod playback_end;
 pub mod remote;
 pub mod trickplay;
 
