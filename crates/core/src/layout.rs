@@ -77,6 +77,31 @@ pub fn wide_scale(width: f32) -> f32 {
     (width / 1000.).clamp(1., 1.5)
 }
 
+/// How a page's main scroll area moved across the samples taken since the shell last read it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PageScroll {
+    /// Points the content moved up (the offset grew); negative when it moved down.
+    pub delta: f32,
+    /// The area's offset from its top now.
+    pub offset: f32,
+    /// Scrolled as far down as it goes, within one point. The offset moves back here when the
+    /// area grows (as the bar slides away), which isn't a scroll up.
+    pub at_end: bool,
+    /// How far it scrolls at all.
+    pub max: f32,
+}
+
+impl PageScroll {
+    /// Adds one area sample. `previous` is that area's previous offset, or `None` for its first
+    /// sample, which adds no jump. The shell owns area IDs and when the accumulated value is taken.
+    pub fn note(&mut self, previous: Option<f32>, offset: f32, max: f32) {
+        self.delta += previous.map_or(0., |previous| offset - previous);
+        self.offset = offset;
+        self.at_end = offset >= max - 1.;
+        self.max = max;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,5 +147,44 @@ mod tests {
         assert_eq!(bar_room(true, true), 0.);
         assert_eq!(bar_room(false, false), SPOTLIGHT_BAR_H);
         assert_eq!(bar_room(false, true), SPOTLIGHT_BAR_H);
+    }
+
+    #[test]
+    fn page_scroll_accumulates_deltas_without_a_first_sample_jump() {
+        let mut scroll = PageScroll::default();
+        scroll.note(None, 10., 100.);
+        assert_eq!(
+            scroll,
+            PageScroll {
+                delta: 0.,
+                offset: 10.,
+                at_end: false,
+                max: 100.,
+            }
+        );
+
+        scroll.note(Some(10.), 25., 100.);
+        scroll.note(Some(25.), 20., 100.);
+        assert_eq!(scroll.delta, 10.);
+        assert_eq!(scroll.offset, 20.);
+
+        scroll.note(None, 50., 100.);
+        assert_eq!(scroll.delta, 10., "a new area adds no jump");
+        assert_eq!(scroll.offset, 50.);
+    }
+
+    #[test]
+    fn page_scroll_marks_the_end_with_one_point_tolerance() {
+        let mut scroll = PageScroll::default();
+        scroll.note(None, 98.9, 100.);
+        assert!(!scroll.at_end);
+        scroll.note(Some(98.9), 99., 100.);
+        assert!(scroll.at_end);
+
+        scroll.note(Some(99.), 110., 120.);
+        assert!(!scroll.at_end, "growth alone is not a new end position");
+        assert_eq!(scroll.max, 120.);
+        scroll.note(Some(110.), 119., 120.);
+        assert!(scroll.at_end);
     }
 }
