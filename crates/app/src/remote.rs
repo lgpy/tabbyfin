@@ -117,7 +117,7 @@ impl Services {
             return;
         }
         let options = PlayOptions {
-            start: request.start_position_ticks,
+            start: request.start_position_ticks.map(Duration::from),
             media_source_id: request.media_source_id,
             audio_stream_index: request.audio_stream_index,
             subtitle: match request.subtitle_stream_index {

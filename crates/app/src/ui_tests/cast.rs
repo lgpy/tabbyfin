@@ -169,7 +169,7 @@ fn playing_while_casting_goes_to_the_tv() {
     casting.services.play(
         &movie,
         PlayOptions {
-            start: Some(Ticks(600_000_000)),
+            start: Some(Duration::from_secs(60)),
             audio_stream_index: Some(1),
             subtitle: SubtitleChoice::Off,
             ..Default::default()
@@ -595,7 +595,7 @@ fn a_play_made_while_connecting_replaces_the_handover() {
     casting.services.play(
         &other_movie(),
         PlayOptions {
-            start: Some(Ticks(600_000_000)),
+            start: Some(Duration::from_secs(60)),
             ..Default::default()
         },
     );

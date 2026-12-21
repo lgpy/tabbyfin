@@ -17,6 +17,7 @@
 //! remembered and only that one draws it.
 
 use std::collections::VecDeque;
+use std::time::Duration;
 
 use egui::{Id, Response};
 use egui_material_icons::icons::{
@@ -274,7 +275,7 @@ impl Services {
                 self.play(
                     item,
                     PlayOptions {
-                        start,
+                        start: start.map(Duration::from),
                         ..Default::default()
                     },
                 );
@@ -486,7 +487,7 @@ impl Services {
                 Ok(Some(episode)) => self.play(
                     &episode,
                     PlayOptions {
-                        start: item_menu::resume_point(&episode),
+                        start: item_menu::resume_point(&episode).map(Duration::from),
                         ..Default::default()
                     },
                 ),

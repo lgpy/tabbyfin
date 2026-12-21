@@ -2743,7 +2743,8 @@ impl Shell {
                     .user_data
                     .as_ref()
                     .map(|d| d.playback_position_ticks)
-                    .filter(|t| t.0 > 0);
+                    .filter(|t| t.0 > 0)
+                    .map(std::time::Duration::from);
                 cx.services.play(&item, playback::PlayOptions { start, ..options });
             }
             Err(err) => tracing::error!("TABBYFIN_ROUTE: couldn't load the item to play: {err}"),

@@ -3,6 +3,7 @@
 mod ab_loop;
 mod adjustments;
 mod aspect;
+mod options;
 mod picture;
 mod port;
 mod prompts;
@@ -16,6 +17,7 @@ mod subtitles;
 pub use ab_loop::AbLoop;
 pub use adjustments::Adjustments;
 pub use aspect::Aspect;
+pub use options::PlayOptions;
 pub use picture::Picture;
 pub use port::{
     PlayCommand, PlaybackEnd, PlaybackEvent, PlaybackFuture, PlaybackSession, VolumeEvent, VolumeOrigin, VolumeOwner,

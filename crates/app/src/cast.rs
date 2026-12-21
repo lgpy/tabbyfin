@@ -742,7 +742,10 @@ fn play_request(items: &[BaseItemDto], options: &PlayOptions, server_id: &str) -
     PlayRequest {
         items: items.iter().map(|item| stub(item, server_id)).collect(),
         start_index: None,
-        start_position_ticks: options.start.map(|ticks| ticks.0).filter(|&ticks| ticks > 0),
+        start_position_ticks: options
+            .start
+            .map(|start| Ticks::from(start).0)
+            .filter(|&ticks| ticks > 0),
         media_source_id: options.media_source_id.clone(),
         audio_stream_index: options.audio_stream_index,
         subtitle_stream_index: subtitle_index(options.subtitle),
@@ -857,7 +860,7 @@ impl Services {
             let mut items = vec![state.item.clone()];
             items.extend(self.playback.queued().cloned());
             let options = PlayOptions {
-                start: Some(Ticks::from(state.position)),
+                start: Some(state.position),
                 media_source_id: Some(state.source.id.clone()),
                 audio_stream_index: state.audio,
                 subtitle: state.subtitle,
@@ -965,7 +968,7 @@ impl Services {
             session.casting.name = items[0].name.clone();
             session.casting.series_name = items[0].series_name.clone();
             session.casting.item = Some(items[0].clone());
-            session.casting.position = options.start.map(Duration::from).unwrap_or_default();
+            session.casting.position = options.start.unwrap_or_default();
             session.casting.position_at = None;
             session.casting.duration = items[0].run_time_ticks.map(Duration::from);
             session.stopped.cancel();
@@ -1138,7 +1141,7 @@ impl Services {
                     return;
                 };
                 if let Some(start) = options.start {
-                    request.start_position_ticks = Some(start.0).filter(|&ticks| ticks > 0);
+                    request.start_position_ticks = Some(Ticks::from(start).0).filter(|&ticks| ticks > 0);
                 }
                 let same_version = options
                     .media_source_id
@@ -1178,7 +1181,7 @@ impl Services {
             return;
         };
         // Whole ticks: the server rejects a fractional `StartTimeTicks`.
-        options.start = options.start.or(Some(Ticks::from(casting.position())));
+        options.start = options.start.or(Some(casting.position()));
         let same_version = options
             .media_source_id
             .as_ref()
@@ -2087,7 +2090,7 @@ mod tests {
             ..Default::default()
         };
         let options = PlayOptions {
-            start: Some(Ticks(1_200_000_000)),
+            start: Some(Duration::from_secs(120)),
             media_source_id: Some("src".into()),
             audio_stream_index: Some(1),
             subtitle: SubtitleChoice::Off,

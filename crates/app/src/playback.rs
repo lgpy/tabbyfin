@@ -44,8 +44,8 @@ use tabbyfin_core::playback::{
 };
 
 pub use tabbyfin_core::playback::{
-    AbLoop, Adjustments, Aspect, DEFAULT_SEEK_STEP, LanguageOverrides, Picture, SEEK_STEPS, StreamInfo, SubtitleChoice,
-    seek_step_or_default, step_volume, volume_level,
+    AbLoop, Adjustments, Aspect, DEFAULT_SEEK_STEP, LanguageOverrides, Picture, PlayOptions, SEEK_STEPS, StreamInfo,
+    SubtitleChoice, seek_step_or_default, step_volume, volume_level,
 };
 
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
@@ -75,32 +75,6 @@ fn set_system_volume(_percent: f64) {
 /// How long quitting the app waits for a running session to report its stop. The next launch
 /// reports it instead if this runs out (`report_unfinished`).
 const EXIT_WAIT: Duration = Duration::from_secs(3);
-
-/// What to play. Stream indexes are Jellyfin's `MediaStream.Index`; `None` leaves the choice
-/// to mpv (and the user's mpv config).
-#[derive(Debug, Clone, Default)]
-pub struct PlayOptions {
-    pub start: Option<Ticks>,
-    pub media_source_id: Option<String>,
-    pub audio_stream_index: Option<i32>,
-    pub subtitle: SubtitleChoice,
-    /// Automatic overrides carried to a continuation of this item.
-    pub(crate) language_overrides: LanguageOverrides,
-    /// Load paused (SyncPlay starts playback with a scheduled command).
-    pub start_paused: bool,
-    /// The SyncPlay queue entry this plays, when the group controls playback.
-    pub group_item: Option<String>,
-    /// `start` is the item's resume point, taken without asking (next episode, autoplay), so
-    /// the player offers to start over.
-    pub resumed: bool,
-    /// The picture choices of the playback this restarts (the same item again, in another
-    /// version or with other tracks, or after a lost stream); `None` starts as a new item does.
-    pub picture: Option<Picture>,
-    /// This continues the playthrough that's running (a lost stream, another version or track,
-    /// the GPU fallback) rather than starting the item over (played again, repeat), so what
-    /// belongs to the playthrough (the segments skipped, an end-of-item sleep timer) stays.
-    pub continues: bool,
-}
 
 /// Requests from the player UI to the running session.
 #[derive(Debug, Clone)]
@@ -946,7 +920,7 @@ impl PlaybackManager {
         let skip_actions = config.skip_actions;
         let mpv =
             !cfg!(target_os = "android") || config.android_player.unwrap_or_default().engine() == player::Engine::Mpv;
-        let resumed_from = options.start.filter(|_| options.resumed).map(Duration::from);
+        let resumed_from = options.start.filter(|_| options.resumed);
         let (updates_tx, updates) = task::channel(&self.ctx);
         let (commands_tx, commands_rx) = mpsc::unbounded_channel();
 
@@ -1440,7 +1414,7 @@ impl Services {
         // In a SyncPlay group, starting something means giving the group a new queue; the
         // server then has every member (this one included) load it.
         if options.group_item.is_none() && self.in_group() {
-            let start = options.start.unwrap_or_default();
+            let start = options.start.map(Ticks::from).unwrap_or_default();
             self.group_start_queue(item, start);
             return;
         }
@@ -1893,7 +1867,7 @@ impl Services {
             return;
         };
         let options = PlayOptions {
-            start: Some(Ticks::from(state.position)),
+            start: Some(state.position),
             picture: Some(state.picture()),
             ..state.track_options()
         };
@@ -1914,7 +1888,7 @@ impl Services {
         let Some(state) = self.playback.now_playing() else {
             return;
         };
-        options.start = options.start.or(Some(Ticks::from(state.position)));
+        options.start = options.start.or(Some(state.position));
         options.continues = true;
         if options.picture.is_none() {
             options.picture = Some(state.picture());
@@ -2289,9 +2263,10 @@ fn resume_options(item: &BaseItemDto) -> PlayOptions {
         .as_ref()
         .map(|d| d.playback_position_ticks)
         .filter(|t| t.0 > 0);
+    let resumed = start.is_some();
     PlayOptions {
-        start,
-        resumed: start.is_some(),
+        start: start.map(Duration::from),
+        resumed,
         ..Default::default()
     }
 }
@@ -2364,7 +2339,7 @@ fn settle(result: Result<Ended, PlaybackError>, stopped: bool) -> Result<Ended, 
 /// command) isn't in the options the session started with.
 fn reconnect_options(options: PlayOptions, position: Ticks, last: Option<&NowPlaying>) -> PlayOptions {
     let mut options = PlayOptions {
-        start: Some(position),
+        start: Some(Duration::from(position)),
         resumed: false,
         ..options
     };
@@ -3025,7 +3000,7 @@ async fn run_session(
         None => {
             let req = PlaybackInfoRequest {
                 media_source_id: options.media_source_id.clone(),
-                start_position: options.start,
+                start_position: options.start.map(Ticks::from),
                 audio_stream_index: options.audio_stream_index,
                 subtitle_stream_index: subtitle_index(options.subtitle),
                 max_streaming_bitrate: max_bitrate(&client).await,
@@ -3233,7 +3208,7 @@ async fn run_session(
         .load(LoadRequest {
             url: url.to_string(),
             title: Some(title(&item)),
-            start: options.start.map(Duration::from),
+            start: options.start,
         })
         .await
         .map_err(|err| tr!("player-stream-open-failed", error = err.to_string()))?;
@@ -3258,7 +3233,7 @@ async fn run_session(
         item_id: item.id.clone(),
         media_source_id: source.id.clone(),
         play_session_id: play_session_id.clone(),
-        position: options.start.unwrap_or_default(),
+        position: options.start.map(Ticks::from).unwrap_or_default(),
         audio_stream_index: audio.filter(|_| !stream.language_overrides.audio),
         subtitle_stream_index: subtitle_index(subtitle).filter(|_| !stream.language_overrides.subtitle),
         play_method: method,
@@ -4277,7 +4252,7 @@ mod tests {
         let mut manager = manager();
         manager.start_for_test(item("a"), source());
         let started = PlayOptions {
-            start: Some(Ticks(0)),
+            start: Some(Duration::ZERO),
             resumed: true,
             ..PlayOptions::default()
         };
@@ -4289,7 +4264,7 @@ mod tests {
 
         let position = Ticks::from(Duration::from_secs(90));
         let options = reconnect_options(started.clone(), position, manager.now_playing());
-        assert_eq!(options.start, Some(position));
+        assert_eq!(options.start, Some(Duration::from(position)));
         assert!(!options.resumed);
         assert_eq!(options.media_source_id.as_deref(), Some("s"));
         assert_eq!(options.audio_stream_index, Some(3));

@@ -36,6 +36,7 @@ mod shelves;
 mod spotlight;
 
 use std::collections::HashSet;
+use std::time::Duration;
 
 use egui::{Align, Id, Margin, Rect, RectAlign, Response, Ui};
 use egui_material_icons::icons::{
@@ -857,7 +858,7 @@ impl ItemPage {
             })
             .unwrap_or_default();
         let options = PlayOptions {
-            start,
+            start: start.map(Duration::from),
             media_source_id: media_source_id.map(str::to_owned),
             subtitle,
             ..Default::default()
@@ -1921,7 +1922,7 @@ impl ItemPage {
         }
         if let Some(episode) = asked.play_episode {
             let options = PlayOptions {
-                start: resume_point(&episode),
+                start: resume_point(&episode).map(Duration::from),
                 ..Default::default()
             };
             cx.services.play(&episode, options);

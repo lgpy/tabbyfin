@@ -757,7 +757,7 @@ impl Services {
         syncplay.watched = None;
         syncplay.drift.cancel();
         syncplay.ready_due = true;
-        syncplay.report(false, options.start.unwrap_or_default(), false);
+        syncplay.report(false, options.start.map(Ticks::from).unwrap_or_default(), false);
         self.play(item, options);
     }
 
@@ -1021,7 +1021,7 @@ impl Services {
             Ok(item) if self.syncplay.loaded.as_ref() == Some(&playlist_item_id) => {
                 self.syncplay.ready_due = true;
                 let options = PlayOptions {
-                    start: Some(start),
+                    start: Some(Duration::from(start)),
                     start_paused: true,
                     group_item: Some(playlist_item_id),
                     ..Default::default()
