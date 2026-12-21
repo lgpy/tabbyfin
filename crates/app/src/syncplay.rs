@@ -32,7 +32,7 @@ use jellyfin::{
     BufferReport, Client, ClockSample, Command, CommandKind, GroupInfo, GroupUpdate, ItemsQuery, PlayQueue, QueueItem,
     RepeatMode, ServerClock, ShuffleMode, Ticks,
 };
-use tabbyfin_core::syncplay::{Correction, correction, plan_unpause, skip_target};
+use tabbyfin_core::syncplay::{Correction, correction, failure_holds_group_up, plan_unpause, should_load, skip_target};
 use tokio::sync::mpsc;
 
 use crate::i18n::tr;
@@ -568,33 +568,6 @@ fn request_queue(client: Client, inbox: task::Sender<Inbound>) -> mpsc::Unbounde
         }
     });
     sender
-}
-
-/// Whether the failure to load or play the queue entry `failed` is this member's to leave the
-/// group over: it is the entry loaded here. One the group has moved past doesn't count, its
-/// successor is what the server waits on.
-fn failure_holds_group_up(loaded: Option<&str>, failed: &str) -> bool {
-    loaded == Some(failed)
-}
-
-/// Whether a queue update with this `reason` says "play the current entry now", as opposed to
-/// editing the queue around it (`RemoveItems`, `MoveItem`, `Queue`, `QueueNext`, `RepeatMode`,
-/// `ShuffleMode`). `NextItem` counts even when the entry is the same one (repeat one, or a
-/// queue of one on repeat all): the server re-announces it and marks every member buffering.
-fn starts_playback(reason: &str) -> bool {
-    matches!(reason, "NewPlaylist" | "SetCurrentItem" | "NextItem" | "PreviousItem")
-}
-
-/// Whether a queue update loads its current entry `current` here, from the entry the group last
-/// had as current (`last`), the one loaded, and the update's `reason`. An update that says "play
-/// the current entry now" does, even when that entry is the one loaded: the server has the group
-/// waiting for every member's `Ready` (repeat one's next item, a click on the playing entry), so
-/// a member that stayed put would hold everyone up. Otherwise it is a queue edit, which brings
-/// nothing back: not merely because nothing is loaded, since that's also so after a stop, when
-/// the server keeps the queue and the same current entry, and a shuffle toggle or an added entry
-/// must not bring the finished item back; only a new current entry loads.
-fn should_load(last: Option<&str>, loaded: Option<&str>, reason: &str, current: &str) -> bool {
-    starts_playback(reason) || (loaded != Some(current) && last != Some(current))
 }
 
 /// SyncPlay where it involves playback, and the seam playback (`playback.rs`) calls: whether
@@ -1147,106 +1120,7 @@ mod tests {
 
     use jellyfin::{Command, CommandKind, PlayQueue, QueueItem, RepeatMode, Ticks};
 
-    use super::{Services, SyncPlay, failure_holds_group_up, should_load};
-
-    /// Loads for an update the way `on_group_queue` does: `last` and `loaded` move with it, and
-    /// a stop clears `loaded` only.
-    struct Member {
-        last: Option<String>,
-        loaded: Option<String>,
-    }
-
-    impl Member {
-        fn queue(&mut self, reason: &str, current: &str) -> bool {
-            let load = should_load(self.last.as_deref(), self.loaded.as_deref(), reason, current);
-            self.last = Some(current.to_owned());
-            if load {
-                self.loaded = Some(current.to_owned());
-            }
-            load
-        }
-
-        fn stop(&mut self) {
-            self.loaded = None;
-        }
-    }
-
-    fn member() -> Member {
-        Member {
-            last: None,
-            loaded: None,
-        }
-    }
-
-    #[test]
-    fn the_first_update_loads_and_the_same_entry_again_does_not() {
-        let mut m = member();
-        assert!(m.queue("NewPlaylist", "a"));
-        assert!(!m.queue("ShuffleMode", "a"));
-        assert!(!m.queue("Queue", "a"));
-    }
-
-    #[test]
-    fn a_play_request_for_the_loaded_entry_loads_it_again() {
-        // Repeat one's next item is announced for the entry every member has loaded, and the
-        // server waits for each to report ready.
-        for reason in ["NewPlaylist", "SetCurrentItem", "NextItem", "PreviousItem"] {
-            let mut m = member();
-            assert!(m.queue("NewPlaylist", "a"));
-            assert!(m.queue(reason, "a"), "{reason}");
-        }
-        // Edits around it never do.
-        for reason in [
-            "RemoveItems",
-            "MoveItem",
-            "Queue",
-            "QueueNext",
-            "RepeatMode",
-            "ShuffleMode",
-        ] {
-            let mut m = member();
-            assert!(m.queue("NewPlaylist", "a"));
-            assert!(!m.queue(reason, "a"), "{reason}");
-        }
-    }
-
-    #[test]
-    fn joining_a_group_loads_whatever_its_reason() {
-        for reason in ["NewPlaylist", "SetCurrentItem", "Queue", "RepeatMode"] {
-            assert!(member().queue(reason, "a"), "{reason}");
-        }
-    }
-
-    #[test]
-    fn queue_edits_after_a_stop_do_not_bring_the_item_back() {
-        for reason in [
-            "ShuffleMode",
-            "RepeatMode",
-            "Queue",
-            "QueueNext",
-            "RemoveItems",
-            "MoveItem",
-        ] {
-            let mut m = member();
-            assert!(m.queue("NewPlaylist", "a"));
-            m.stop();
-            assert!(!m.queue(reason, "a"), "{reason}");
-            // Nor the next edit.
-            assert!(!m.queue(reason, "a"), "{reason}");
-        }
-    }
-
-    #[test]
-    fn a_new_current_entry_loads() {
-        let mut m = member();
-        assert!(m.queue("NewPlaylist", "a"));
-        assert!(m.queue("NextItem", "b"));
-        // An edit that moves the current entry (removing the playing one) loads the new one.
-        assert!(m.queue("RemoveItems", "c"));
-        // Also after a stop.
-        m.stop();
-        assert!(m.queue("Queue", "d"));
-    }
+    use super::{Services, SyncPlay};
 
     fn queue_of(entries: &[&str], repeat: RepeatMode) -> PlayQueue {
         PlayQueue {
@@ -1263,25 +1137,6 @@ mod tests {
             is_playing: true,
             shuffle_mode: Default::default(),
             repeat_mode: repeat,
-        }
-    }
-
-    #[test]
-    fn only_a_failure_of_the_loaded_entry_leaves_the_group() {
-        assert!(failure_holds_group_up(Some("a"), "a"));
-        // The group moved on to "b" while "a" failed: "b" is what the server waits for.
-        assert!(!failure_holds_group_up(Some("b"), "a"));
-        // Stopped or already left: nothing is waiting.
-        assert!(!failure_holds_group_up(None, "a"));
-    }
-
-    #[test]
-    fn a_play_request_for_the_stopped_entry_loads_it_again() {
-        for reason in ["NewPlaylist", "SetCurrentItem", "NextItem", "PreviousItem"] {
-            let mut m = member();
-            assert!(m.queue("NewPlaylist", "a"));
-            m.stop();
-            assert!(m.queue(reason, "a"), "{reason}");
         }
     }
 
