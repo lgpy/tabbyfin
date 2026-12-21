@@ -21,7 +21,7 @@ pub use port::{
     PlayCommand, PlaybackEnd, PlaybackEvent, PlaybackFuture, PlaybackSession, VolumeEvent, VolumeOrigin, VolumeOwner,
     extrapolate_position, step_volume, volume_level,
 };
-pub use prompts::{autoplay_allowed, resume_prompt, up_next_from};
+pub use prompts::{autoplay_allowed, resume_prompt, up_next_from, up_next_visible};
 pub use reconnect::{is_early_end, reconnect_delay};
 pub use reporting::{Outgoing, Reporting, VOLUME_REPORT_AFTER};
 pub use seek::{DEFAULT_SEEK_STEP, SEEK_STEPS, seek_step_or_default};

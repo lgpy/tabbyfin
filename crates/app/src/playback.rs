@@ -353,10 +353,13 @@ impl NowPlaying {
     /// Whether to show the up-next card: from the credits (or near the end) of an episode
     /// with a next one, unless dismissed.
     pub fn show_up_next(&self) -> bool {
-        if self.next.is_none() || self.next_cancelled || self.loading {
-            return false;
-        }
-        self.up_next_from().is_some_and(|from| self.position >= from)
+        tabbyfin_core::playback::up_next_visible(
+            self.next.is_some(),
+            self.next_cancelled,
+            self.loading,
+            self.position,
+            self.up_next_from(),
+        )
     }
 
     /// Where the up-next card comes up: the credits' start, or a little before the end.

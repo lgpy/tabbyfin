@@ -18,6 +18,21 @@ pub fn up_next_from(segments: &[Segment], duration: Option<Duration>) -> Option<
     credits.or_else(|| duration.map(|duration| duration.saturating_sub(UP_NEXT_BEFORE_END)))
 }
 
+/// Whether to show the up-next card: there is a next item, it wasn't dismissed, the player isn't
+/// loading, and playback reached the credits or near-end start in [`up_next_from`].
+pub fn up_next_visible(
+    has_next: bool,
+    cancelled: bool,
+    loading: bool,
+    position: Duration,
+    from: Option<Duration>,
+) -> bool {
+    if !has_next || cancelled || loading {
+        return false;
+    }
+    from.is_some_and(|from| position >= from)
+}
+
 /// The resume point to offer starting over from: shown for the first ten seconds of playback
 /// from it, beginning two seconds early, and gone while loading or after a seek elsewhere.
 pub fn resume_prompt(resumed_from: Option<Duration>, position: Duration, loading: bool) -> Option<Duration> {
@@ -39,7 +54,7 @@ mod tests {
 
     use crate::markers::{Segment, SegmentKind};
 
-    use super::{autoplay_allowed, resume_prompt, up_next_from};
+    use super::{autoplay_allowed, resume_prompt, up_next_from, up_next_visible};
 
     fn secs(seconds: u64) -> Duration {
         Duration::from_secs(seconds)
@@ -64,6 +79,17 @@ mod tests {
         assert_eq!(up_next_from(&[], Some(secs(120))), Some(secs(100)));
         assert_eq!(up_next_from(&[], Some(secs(10))), Some(Duration::ZERO));
         assert_eq!(up_next_from(&[], None), None);
+    }
+
+    #[test]
+    fn up_next_visibility_requires_an_active_next_item_and_reaches_its_start() {
+        let from = Some(secs(40));
+        assert!(up_next_visible(true, false, false, secs(40), from));
+        assert!(!up_next_visible(true, false, false, secs(39), from));
+        assert!(!up_next_visible(true, false, false, secs(40), None));
+        assert!(!up_next_visible(false, false, false, secs(40), from));
+        assert!(!up_next_visible(true, true, false, secs(40), from));
+        assert!(!up_next_visible(true, false, true, secs(40), from));
     }
 
     #[test]
