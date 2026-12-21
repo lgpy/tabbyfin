@@ -10,22 +10,9 @@
 
 use egui::{Align, Context, Id, Rect, Ui, Vec2, pos2};
 
-/// Under this many points wide, the layout is [`Size::Compact`]: a phone in portrait.
-pub const COMPACT_BELOW: f32 = 600.;
-/// Under this, [`Size::Medium`]: a phone in landscape, a small tablet in portrait.
-pub const MEDIUM_BELOW: f32 = 840.;
-/// The least a touch target measures across: Android's 48 dp.
-pub const TARGET: f32 = 48.;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Size {
-    /// A phone in portrait: a floating top row and dock for navigation, one column for the rest.
-    Compact,
-    /// The desktop's layout with touch targets.
-    Medium,
-    /// The desktop's layout.
-    Expanded,
-}
+pub use tabbyfin_core::layout::{
+    PHONE_DOCK_H, PHONE_DOCK_LIFT, PHONE_DOCK_ROOM, PHONE_TOP_H, SPOTLIGHT_BAR_H, Size, TARGET, wide_scale,
+};
 
 fn touch_id() -> Id {
     Id::unique("layout_touch")
@@ -45,21 +32,7 @@ pub fn set_touch(ctx: &Context, on: bool) {
 
 /// The layout size for the window's width; [`Size::Expanded`] without touch.
 pub fn size(ctx: &Context) -> Size {
-    if !touch(ctx) {
-        return Size::Expanded;
-    }
-    of_width(ctx.content_rect().width())
-}
-
-/// The size for a window `width` points wide, with touch.
-pub fn of_width(width: f32) -> Size {
-    if width < COMPACT_BELOW {
-        Size::Compact
-    } else if width < MEDIUM_BELOW {
-        Size::Medium
-    } else {
-        Size::Expanded
-    }
+    tabbyfin_core::layout::size_for(ctx.content_rect().width(), touch(ctx))
 }
 
 pub fn compact(ctx: &Context) -> bool {
@@ -68,23 +41,8 @@ pub fn compact(ctx: &Context) -> bool {
 
 /// A page's distance from the window's sides: 24 points, 16 on a phone.
 pub fn side(ctx: &Context) -> f32 {
-    if compact(ctx) { 16. } else { 24. }
+    tabbyfin_core::layout::side_for(compact(ctx))
 }
-
-/// The room Spotlight's bar takes at the top of the window: a page that doesn't lead with a
-/// picture keeps clear of it there.
-pub const SPOTLIGHT_BAR_H: f32 = 76.;
-
-/// The room a phone's floating top row takes from the window's top: its 40-point buttons 8
-/// down, and 8 under them. A page that doesn't lead with a picture keeps clear of it.
-pub const PHONE_TOP_H: f32 = 56.;
-
-/// A phone's floating dock: 60 tall, 8 above the gesture bar. Its bottom sits the gesture inset
-/// plus [`PHONE_DOCK_LIFT`] above the window's bottom.
-pub const PHONE_DOCK_H: f32 = 60.;
-pub const PHONE_DOCK_LIFT: f32 = 8.;
-/// What a page keeps at its end so its last row clears the dock.
-pub const PHONE_DOCK_ROOM: f32 = PHONE_DOCK_H + PHONE_DOCK_LIFT;
 
 fn phone_dock_id() -> Id {
     Id::unique("layout_phone_dock")
@@ -104,11 +62,7 @@ pub fn phone_dock(ctx: &Context) -> bool {
 /// height and lift on a tab root, none on a pushed page or the desktop's layouts (whose bar
 /// floats at the top).
 pub fn page_end(ctx: &Context) -> f32 {
-    if compact(ctx) && phone_dock(ctx) {
-        PHONE_DOCK_ROOM
-    } else {
-        0.
-    }
+    tabbyfin_core::layout::page_end(compact(ctx), phone_dock(ctx))
 }
 
 fn solid_bar_id() -> Id {
@@ -131,18 +85,7 @@ pub fn solid_bar(ctx: &Context) -> bool {
 /// the page's scroll instead of standing empty under a bar that has slid away. A phone page
 /// under a solid top bar starts below it and needs none.
 pub fn bar_room(ctx: &Context) -> f32 {
-    if compact(ctx) {
-        if solid_bar(ctx) { 0. } else { PHONE_TOP_H }
-    } else {
-        SPOTLIGHT_BAR_H
-    }
-}
-
-/// How much bigger Spotlight's cards get on a wide window: 1 up to a 1000-point one, then with the
-/// width up to half again at 1500, so a 1920-point window shows bigger posters rather than a few
-/// of them and a lot of nothing.
-pub fn wide_scale(width: f32) -> f32 {
-    (width / 1000.).clamp(1., 1.5)
+    tabbyfin_core::layout::bar_room(compact(ctx), solid_bar(ctx))
 }
 
 /// Reveals `rect` in the page's scroll area, as [`Ui::scroll_to_rect`] with no alignment does,
@@ -230,15 +173,6 @@ pub fn keyboard_open(ctx: &Context) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn sizes_follow_androids_window_classes() {
-        assert_eq!(of_width(369.), Size::Compact);
-        assert_eq!(of_width(599.), Size::Compact);
-        assert_eq!(of_width(600.), Size::Medium);
-        assert_eq!(of_width(820.), Size::Medium);
-        assert_eq!(of_width(840.), Size::Expanded);
-    }
 
     #[test]
     fn the_desktop_is_always_expanded() {

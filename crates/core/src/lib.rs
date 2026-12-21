@@ -13,6 +13,7 @@ pub mod error;
 pub mod images;
 pub mod item_menu;
 pub mod language;
+pub mod layout;
 pub mod local_queue;
 pub mod markers;
 pub mod pip;

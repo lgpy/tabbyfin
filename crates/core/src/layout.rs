@@ -1,0 +1,126 @@
+//! UI-independent adaptive layout policy. Shells supply their content width and navigation state;
+//! this module owns the shared size classes and spacing decisions without prescribing a toolkit.
+
+/// Under this many points wide, the layout is [`Size::Compact`]: a phone in portrait.
+pub const COMPACT_BELOW: f32 = 600.;
+/// Under this, [`Size::Medium`]: a phone in landscape, a small tablet in portrait.
+pub const MEDIUM_BELOW: f32 = 840.;
+/// The least a touch target measures across: Android's 48 dp.
+pub const TARGET: f32 = 48.;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Size {
+    /// A phone in portrait: a floating top row and dock for navigation, one column for the rest.
+    Compact,
+    /// The desktop's layout with touch targets.
+    Medium,
+    /// The desktop's layout.
+    Expanded,
+}
+
+/// The size for a window `width` points wide, with touch.
+pub fn of_width(width: f32) -> Size {
+    if width < COMPACT_BELOW {
+        Size::Compact
+    } else if width < MEDIUM_BELOW {
+        Size::Medium
+    } else {
+        Size::Expanded
+    }
+}
+
+/// The layout size for a window `width`, or [`Size::Expanded`] without touch.
+pub fn size_for(width: f32, touch: bool) -> Size {
+    if touch { of_width(width) } else { Size::Expanded }
+}
+
+/// A page's distance from the window's sides: 24 points, 16 on a compact phone layout.
+pub fn side_for(compact: bool) -> f32 {
+    if compact { 16. } else { 24. }
+}
+
+/// The room Spotlight's bar takes at the top of the window: a page that doesn't lead with a
+/// picture keeps clear of it there.
+pub const SPOTLIGHT_BAR_H: f32 = 76.;
+
+/// The room a phone's floating top row takes from the window's top: its 40-point buttons 8
+/// down, and 8 under them. A page that doesn't lead with a picture keeps clear of it.
+pub const PHONE_TOP_H: f32 = 56.;
+
+/// A phone's floating dock: 60 tall, 8 above the gesture bar. Its bottom sits the gesture inset
+/// plus [`PHONE_DOCK_LIFT`] above the window's bottom.
+pub const PHONE_DOCK_H: f32 = 60.;
+pub const PHONE_DOCK_LIFT: f32 = 8.;
+/// What a page keeps at its end so its last row clears the dock.
+pub const PHONE_DOCK_ROOM: f32 = PHONE_DOCK_H + PHONE_DOCK_LIFT;
+
+/// The room a page keeps at its end so its last row clears a phone's floating dock: the dock's
+/// height and lift on a compact tab root, none on a pushed page or the wider layouts.
+pub fn page_end(compact: bool, phone_dock: bool) -> f32 {
+    if compact && phone_dock { PHONE_DOCK_ROOM } else { 0. }
+}
+
+/// [`SPOTLIGHT_BAR_H`] or [`PHONE_TOP_H`] where the page's own top is free. A compact page under
+/// a solid top bar starts below it and needs none.
+pub fn bar_room(compact: bool, solid_bar: bool) -> f32 {
+    if compact {
+        if solid_bar { 0. } else { PHONE_TOP_H }
+    } else {
+        SPOTLIGHT_BAR_H
+    }
+}
+
+/// How much bigger Spotlight's cards get on a wide window: 1 up to a 1000-point one, then with the
+/// width up to half again at 1500, so a 1920-point window shows bigger posters rather than a few
+/// of them and a lot of nothing.
+pub fn wide_scale(width: f32) -> f32 {
+    (width / 1000.).clamp(1., 1.5)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_follow_androids_window_classes() {
+        assert_eq!(of_width(369.), Size::Compact);
+        assert_eq!(of_width(599.), Size::Compact);
+        assert_eq!(of_width(600.), Size::Medium);
+        assert_eq!(of_width(820.), Size::Medium);
+        assert_eq!(of_width(840.), Size::Expanded);
+    }
+
+    #[test]
+    fn desktop_is_expanded_at_every_width() {
+        for width in [0., 369., 599., 600., 839., 840., 1920.] {
+            assert_eq!(size_for(width, false), Size::Expanded);
+        }
+        assert_eq!(size_for(599., true), Size::Compact);
+        assert_eq!(size_for(600., true), Size::Medium);
+        assert_eq!(size_for(840., true), Size::Expanded);
+    }
+
+    #[test]
+    fn wide_scale_grows_only_between_1000_and_1500_points() {
+        assert_eq!(wide_scale(0.), 1.);
+        assert_eq!(wide_scale(1000.), 1.);
+        assert_eq!(wide_scale(1250.), 1.25);
+        assert_eq!(wide_scale(1500.), 1.5);
+        assert_eq!(wide_scale(1920.), 1.5);
+    }
+
+    #[test]
+    fn shell_flags_choose_side_and_bar_room() {
+        assert_eq!(side_for(true), 16.);
+        assert_eq!(side_for(false), 24.);
+
+        assert_eq!(page_end(true, true), PHONE_DOCK_ROOM);
+        assert_eq!(page_end(true, false), 0.);
+        assert_eq!(page_end(false, true), 0.);
+
+        assert_eq!(bar_room(true, false), PHONE_TOP_H);
+        assert_eq!(bar_room(true, true), 0.);
+        assert_eq!(bar_room(false, false), SPOTLIGHT_BAR_H);
+        assert_eq!(bar_room(false, true), SPOTLIGHT_BAR_H);
+    }
+}
