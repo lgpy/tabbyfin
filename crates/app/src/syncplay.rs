@@ -32,6 +32,7 @@ use jellyfin::{
     BufferReport, Client, ClockSample, Command, CommandKind, GroupInfo, GroupUpdate, ItemsQuery, PlayQueue, QueueItem,
     RepeatMode, ServerClock, ShuffleMode, Ticks,
 };
+use tabbyfin_core::playback::{TerminalDisposition, TerminalKind, terminal_disposition};
 use tabbyfin_core::syncplay::{
     Correction, correction, failure_holds_group_up, missing_item_ids, plan_unpause, ready_restart, resume_target,
     sample_drift, should_load, skip_target,
@@ -41,7 +42,7 @@ use tokio::sync::mpsc;
 use crate::i18n::tr;
 use crate::playback::{NowPlaying, PlayOptions, PlayerCommands, UiCommand};
 use crate::runtime;
-use crate::services::Services;
+use crate::services::{AppEvent, Services};
 use crate::task::{self, Deadline, Task};
 use crate::toasts::Toast;
 use crate::widgets::text::card_text;
@@ -598,6 +599,23 @@ impl Services {
         self.syncplay.can_skip(forward)
     }
 
+    /// Applies core's terminal-end disposition with this member's loaded group entry and cast
+    /// ownership. KeepPlayer emits nothing; Ended and GroupFailed emit PlaybackEnded first, and
+    /// GroupFailed then uses the existing guarded group-leave path.
+    pub(crate) fn terminal_end(&mut self, kind: TerminalKind, group_item: Option<&str>) {
+        let disposition = terminal_disposition(kind, group_item, self.syncplay.loaded.as_deref(), || {
+            self.cast.owns_player()
+        });
+        match disposition {
+            TerminalDisposition::KeepPlayer => {}
+            TerminalDisposition::Ended => self.events.push(AppEvent::PlaybackEnded),
+            TerminalDisposition::GroupFailed(group_item) => {
+                self.events.push(AppEvent::PlaybackEnded);
+                self.group_item_failed(&group_item);
+            }
+        }
+    }
+
     /// This member can't play the group's item `playlist_item_id`: it didn't load, didn't start,
     /// or was lost. The server waits for every member to be ready, so a member that stays
     /// "buffering" holds everyone up; leaving is the honest outcome, and the usual "left" notice
@@ -1114,6 +1132,7 @@ mod tests {
     use std::time::{Duration, Instant, SystemTime};
 
     use jellyfin::{Command, CommandKind, PlayQueue, QueueItem, RepeatMode, Ticks};
+    use tabbyfin_core::playback::TerminalKind;
 
     use super::{Services, SyncPlay};
 
@@ -1187,6 +1206,51 @@ mod tests {
         services.syncplay.names.insert("b".into(), "Second".into());
         services.leave_group_playback();
         assert!(services.syncplay.names.is_empty(), "names outlived the group");
+    }
+
+    #[test]
+    fn terminal_end_maps_normal_end_and_loaded_group_failure() {
+        let _config = crate::ui_tests::ConfigDir::new("syncplay-terminal-end");
+        let server = crate::ui_tests::FixtureServer::start();
+        server.status("POST", "/SyncPlay/Leave", 204);
+        let ctx = egui::Context::default();
+        let mut services = Services::offline(crate::ui_tests::session(&server), &ctx);
+        services
+            .syncplay
+            .join_for_test(queue_of(&["a"], RepeatMode::RepeatNone), "a");
+        services.events.clear();
+        let ended = |services: &Services| {
+            services
+                .events
+                .iter()
+                .filter(|event| matches!(event, crate::services::AppEvent::PlaybackEnded))
+                .count()
+        };
+
+        services.terminal_end(TerminalKind::Failed, Some("b"));
+        assert_eq!(ended(&services), 1);
+        assert_eq!(services.syncplay.loaded.as_deref(), Some("a"));
+        assert!(!services.syncplay.leaving);
+
+        services.terminal_end(TerminalKind::Stopped, Some("a"));
+        assert_eq!(ended(&services), 2);
+        assert_eq!(services.syncplay.loaded.as_deref(), Some("a"));
+        assert!(!services.syncplay.leaving);
+
+        services.terminal_end(TerminalKind::Failed, Some("a"));
+        assert_eq!(ended(&services), 3);
+        assert!(services.syncplay.leaving);
+        assert_eq!(services.syncplay.loaded, None);
+        let start = Instant::now();
+        while server.requests("POST", "/SyncPlay/Leave") == 0 {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "the group leave was never sent"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(server.requests("POST", "/SyncPlay/Leave"), 1);
+        services.tick_syncplay();
     }
 
     /// A failed listing surfaces its message (and can be retried by opening the panel again)

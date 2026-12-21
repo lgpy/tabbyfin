@@ -17,6 +17,7 @@ mod sleep;
 mod step_quiet;
 mod stream;
 mod subtitles;
+mod terminal;
 
 pub use ab_loop::AbLoop;
 pub use adjustments::Adjustments;
@@ -41,6 +42,7 @@ pub use sleep::{SleepTimer, drop_end_timer, hold_after_end};
 pub use step_quiet::StepQuiet;
 pub use stream::{DeliveryMethod, LanguageOverrides, StreamInfo, deinterlaces_by_default};
 pub use subtitles::{SubtitleChoice, subtitle_index};
+pub use terminal::{TerminalDisposition, TerminalKind, terminal_disposition};
 
 /// Which player engine plays. Adapters interpret this choice; the core does not implement either
 /// engine.

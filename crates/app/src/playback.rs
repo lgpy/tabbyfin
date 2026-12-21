@@ -42,8 +42,8 @@ use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
 use tabbyfin_core::playback::{
     FencedSender, FinishedDisposition, LostDisposition, Outgoing, PlayCommand, PlaybackEventQueue, PlaybackSession,
-    ReconnectTracks, Reporting, Retirement, SessionBook, SessionEndFacts, SessionOutcome, StepQuiet, VolumeOwner,
-    classify_session_end, drop_end_timer as core_drop_end_timer, finished_disposition,
+    ReconnectTracks, Reporting, Retirement, SessionBook, SessionEndFacts, SessionOutcome, StepQuiet, TerminalKind,
+    VolumeOwner, classify_session_end, drop_end_timer as core_drop_end_timer, finished_disposition,
     hold_after_end as core_hold_after_end, lost_disposition, reconnect_options as core_reconnect_options,
     settle_session_outcome as core_settle_session_outcome, subtitle_index,
 };
@@ -2282,18 +2282,14 @@ impl Services {
                         tr!("player-connection-lost")
                     };
                     self.toast(Toast::error(error));
-                    self.events.push(AppEvent::PlaybackEnded);
                     // A group's item isn't reconnected (the group is waiting on this member); the
                     // member can't keep up, so it leaves rather than hold the others.
-                    if let Some(group_item) = &group_item {
-                        self.group_item_failed(group_item);
-                    }
+                    self.terminal_end(TerminalKind::Failed, group_item.as_deref());
                 }
             },
             // The TV has the player: a handover, or a cast playing or starting (the stopped local
             // session's end can come after the user played something on the TV). Its page stays up.
-            Ok(_) if self.cast.owns_player() => {}
-            Ok(_) => self.events.push(AppEvent::PlaybackEnded),
+            Ok(Ended::Stopped) => self.terminal_end(TerminalKind::Stopped, group_item.as_deref()),
             Err(err) => {
                 let unauthorized = matches!(err, PlaybackError::Unauthorized);
                 let message = match err {
@@ -2307,11 +2303,8 @@ impl Services {
                 if unauthorized {
                     self.handle_error(&jellyfin::Error::Unauthorized);
                 }
-                self.events.push(AppEvent::PlaybackEnded);
                 // The group's item never started: this member would stay "buffering".
-                if let Some(group_item) = &group_item {
-                    self.group_item_failed(group_item);
-                }
+                self.terminal_end(TerminalKind::Failed, group_item.as_deref());
             }
         }
         // Release only after the end handling: replay/autoplay may already have claimed a newer
