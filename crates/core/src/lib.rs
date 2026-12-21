@@ -15,6 +15,7 @@ pub mod images;
 pub mod item_menu;
 pub mod language;
 pub mod layout;
+pub mod library;
 pub mod live;
 pub mod local_queue;
 pub mod markers;

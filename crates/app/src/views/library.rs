@@ -60,6 +60,8 @@ use crate::widgets::round_button::RoundButton;
 use crate::widgets::text::{POSTER_H, POSTER_W};
 use crate::widgets::{backdrop, button, card, label, pill, select, state};
 
+pub use tabbyfin_core::library::{FilterValues, ValueKind};
+
 /// Items per request: rows show placeholders until the page holding them arrives.
 const PAGE_SIZE: usize = 100;
 /// Spotlight's grid: the page's left padding, the posters' width at a 1000-point window (they grow
@@ -209,22 +211,6 @@ pub fn jump_target(letter: char, descending: bool) -> Jump {
         (letter, false) => Jump::After(letter),
         (letter, true) => Jump::After(char::from(letter as u8 + 1)),
     }
-}
-
-/// The library's genres, tags and official ratings, which the popover and the rating picker
-/// offer.
-#[derive(Clone, Default)]
-pub struct FilterValues {
-    pub genres: Vec<String>,
-    pub tags: Vec<String>,
-    pub ratings: Vec<String>,
-}
-
-/// The kinds of values in the genres and tags popover.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ValueKind {
-    Genre,
-    Tag,
 }
 
 /// What the grid lists.

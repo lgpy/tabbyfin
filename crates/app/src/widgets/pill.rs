@@ -14,6 +14,8 @@ use crate::theme::{self, text};
 use crate::widgets::focus::{self, Place};
 use crate::widgets::round_button;
 
+pub use tabbyfin_core::library::Mark;
+
 /// A tag's room either side of its text, and above and below it, 1 point of each its outline.
 const TAG_PAD_X: f32 = 11.;
 const TAG_PAD_Y: f32 = 4.;
@@ -25,14 +27,6 @@ const ICON_GAP: f32 = 4.;
 /// A filter's room above and below its text at the larger text sizes, and its least height.
 const FILTER_PAD_Y: f32 = 7.;
 const FILTER_MIN_H: f32 = 28.;
-
-/// Where a value stands in a filter.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mark {
-    Off,
-    Included,
-    Excluded,
-}
 
 /// The shape both sizes share.
 fn shape(ui: &Ui, rect: Rect, fill: Color32, stroke: Stroke) {
