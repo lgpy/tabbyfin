@@ -44,6 +44,7 @@ use tabbyfin_core::playback::{
     Outgoing, PlayCommand, PlaybackEventQueue, PlaybackSession, Reporting, SessionEndFacts, SessionOutcome, StepQuiet,
     VolumeOwner, classify_session_end, reconnect_delay, subtitle_index,
 };
+use tabbyfin_core::tracks::{subtitle_number as mpv_subtitle_id, track_number as mpv_track_id};
 
 pub use tabbyfin_core::playback::{
     AbLoop, Adjustments, Aspect, DEFAULT_SEEK_STEP, LanguageOverrides, Picture, PlayOptions, SEEK_STEPS, StreamInfo,
@@ -2391,33 +2392,6 @@ pub fn title(item: &BaseItemDto) -> String {
     }
 }
 
-/// mpv numbers the tracks of each type in a file from 1, in stream order. External subtitles
-/// are added separately, so only embedded streams count.
-fn mpv_track_id(source: &MediaSourceInfo, kind: MediaStreamType, index: i32) -> Option<usize> {
-    let mut embedded: Vec<&MediaStream> = source
-        .media_streams
-        .iter()
-        .filter(|s| s.kind == kind && !s.is_external_file())
-        .collect();
-    embedded.sort_by_key(|s| s.index);
-    embedded.iter().position(|s| s.index == index).map(|i| i + 1)
-}
-
-/// mpv's id for a subtitle once the file is loaded and the external ones were added (after
-/// the embedded tracks, in `media_streams` order).
-fn mpv_subtitle_id(source: &MediaSourceInfo, files: &[i32], index: i32) -> Option<usize> {
-    if let Some(id) = mpv_track_id(source, MediaStreamType::Subtitle, index) {
-        return Some(id);
-    }
-    let embedded = source
-        .media_streams
-        .iter()
-        .filter(|s| s.kind == MediaStreamType::Subtitle && !s.is_external_file())
-        .count();
-    let position = files.iter().position(|&file| file == index)?;
-    Some(embedded + position + 1)
-}
-
 /// How an external subtitle is told from the others when the server's list of streams is read
 /// again: by its file, or by its labels when it has none (a downloaded copy's).
 fn subtitle_key(stream: &MediaStream) -> (Option<&str>, Option<&str>, Option<&str>, Option<&str>) {
@@ -3738,9 +3712,9 @@ mod tests {
 
     use super::{
         Ended, Outgoing, PlayOptions, PlaybackError, PlaybackManager, Reporting, StepQuiet, SubtitleChoice, UiCommand,
-        added_subtitle, adjacent, command_report, ended_from_outcome, into_play_command, mpv_subtitle_id, mpv_track_id,
-        playback_error, playback_start_position, reconnect_options, settle, step_quiet_command, step_volume,
-        volume_level, wrap_playback_url,
+        added_subtitle, adjacent, command_report, ended_from_outcome, into_play_command, playback_error,
+        playback_start_position, reconnect_options, settle, step_quiet_command, step_volume, volume_level,
+        wrap_playback_url,
     };
 
     fn semantic_volume(percent: f64) -> SemanticEvent {
@@ -4298,44 +4272,6 @@ mod tests {
         step_quiet_command(&mut quiet, &UiCommand::FrameStep(false), now);
         step_quiet_command(&mut quiet, &UiCommand::SetVolume(40.), later(50));
         assert!(quiet.hushes(&seek, later(100)));
-    }
-
-    #[test]
-    fn maps_jellyfin_indexes_to_mpv_track_ids() {
-        let source = source();
-        assert_eq!(mpv_track_id(&source, MediaStreamType::Audio, 2), Some(1));
-        assert_eq!(mpv_track_id(&source, MediaStreamType::Audio, 3), Some(2));
-        assert_eq!(mpv_track_id(&source, MediaStreamType::Subtitle, 4), Some(1));
-        // External streams aren't in the file.
-        assert_eq!(mpv_track_id(&source, MediaStreamType::Subtitle, 0), None);
-    }
-
-    /// A subtitle in a `Subs` folder can come with its path but `IsExternal` false: it's loaded
-    /// as a file, so it doesn't count among the file's own subtitles.
-    #[test]
-    fn a_path_makes_a_subtitle_a_file_for_mpv() {
-        let source: MediaSourceInfo = serde_json::from_value(serde_json::json!({
-            "Id": "s",
-            "MediaStreams": [
-                { "Index": 0, "Type": "Video" },
-                { "Index": 1, "Type": "Subtitle", "Path": "/media/movie.eng.srt" }
-            ]
-        }))
-        .unwrap();
-        assert_eq!(mpv_track_id(&source, MediaStreamType::Subtitle, 1), None);
-        assert_eq!(mpv_subtitle_id(&source, &[1], 1), Some(1));
-    }
-
-    #[test]
-    fn external_subtitles_follow_embedded_ones() {
-        let source = source();
-        let files = [0, 5];
-        assert_eq!(mpv_subtitle_id(&source, &files, 4), Some(1));
-        assert_eq!(mpv_subtitle_id(&source, &files, 0), Some(2));
-        assert_eq!(mpv_subtitle_id(&source, &files, 5), Some(3));
-        assert_eq!(mpv_subtitle_id(&source, &files, 9), None);
-        // mpv's order is the order they were added in, not the streams' order.
-        assert_eq!(mpv_subtitle_id(&source, &[5, 0], 5), Some(2));
     }
 
     fn external(index: i32, path: &str) -> MediaStream {
