@@ -1,13 +1,13 @@
 //! Headless Rune integration for the shared Home hero frame-timing policy.
 //!
-//! This is a scheduling harness, not a production Home screen. The shell owns item count, turn
-//! state, waiting, and the animation-scale input; core owns the next-frame deadline. Rune owns
-//! one replaceable keyed wake, with no wall-clock reads in the policy.
+//! This is a scheduling harness, not a production Home screen. The shell owns item count, waiting,
+//! and the animation-scale input; core owns turn state and the next-frame deadline. Rune owns one
+//! replaceable keyed wake, with no wall-clock reads in the policy.
 
 use std::time::Duration;
 
 use rune::{AppSpec, Cx, El, Tx, WakeKey, el};
-use tabbyfin_core::hero::{TURN, next_frame};
+use tabbyfin_core::hero::Turn;
 
 const HERO_WAKE: WakeKey = WakeKey::new(2);
 
@@ -20,13 +20,12 @@ pub struct Observation {
     pub delay: f64,
 }
 
-/// Shell-owned hero inputs and turn state. The logical Rune clock replaces egui's input time.
+/// Shell-owned hero inputs and observations. The logical Rune clock replaces egui's input time.
 pub struct State {
     pub count: usize,
     pub waiting: bool,
     pub pixels_per_point: Option<f32>,
-    index: usize,
-    started: Option<f64>,
+    turn: Turn,
     observations: Vec<Observation>,
     turns: Vec<(usize, f64)>,
 }
@@ -37,8 +36,7 @@ impl Default for State {
             count: 2,
             waiting: false,
             pixels_per_point: Some(1.),
-            index: 0,
-            started: None,
+            turn: Turn::default(),
             observations: Vec::new(),
             turns: Vec::new(),
         }
@@ -49,26 +47,25 @@ fn view(_: &State, _: &mut Cx<State>) -> El {
     el()
 }
 
-/// Mirrors the egui turn guard and rollover, but maps core's delay to Rune's real poll/wake
-/// interface. Re-arming the same key replaces the previous deadline instead of accumulating them.
+/// Maps core's turn result to Rune's real poll/wake interface. Re-arming the same key replaces
+/// the previous deadline instead of accumulating them; rollover recording is only test observation.
 fn poll(state: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    state.index %= state.count.max(1);
-    if state.count < 2 || state.waiting {
-        state.started = None;
+    let previous_started = state.turn.started();
+    let tick = state
+        .turn
+        .tick(clock, state.count, state.waiting, state.pixels_per_point);
+    let Some(elapsed) = tick.elapsed() else {
         tx.cancel_wake(HERO_WAKE);
         return false;
+    };
+    let index = tick.index();
+    let started = state.turn.started().expect("a running turn has a start");
+    if elapsed == 0. && previous_started.is_some_and(|previous| previous != started) {
+        state.turns.push((index, clock));
     }
-    let started = *state.started.get_or_insert(clock);
-    let mut elapsed = clock - started;
-    if elapsed >= TURN {
-        state.index = (state.index + 1) % state.count;
-        state.started = Some(clock);
-        elapsed = 0.;
-        state.turns.push((state.index, clock));
-    }
-    let delay = next_frame(elapsed, state.pixels_per_point);
+    let delay = tick.next_frame().expect("a running turn schedules a frame");
     state.observations.push(Observation {
-        index: state.index,
+        index,
         clock,
         elapsed,
         delay,
@@ -93,7 +90,7 @@ pub fn spec() -> AppSpec<State> {
 #[cfg(test)]
 mod tests {
     use rune::Env;
-    use tabbyfin_core::hero::BAR_SHOWN_W;
+    use tabbyfin_core::hero::{BAR_SHOWN_W, TURN};
 
     use super::*;
 
@@ -159,7 +156,7 @@ mod tests {
 
         rt.step_headless(0.001);
         assert_wake(&rt, TURN);
-        assert_eq!(rt.state.index, 1);
+        assert_eq!(rt.state.turn.index(), 1);
         assert_eq!(rt.state.turns.len(), 1);
         assert_eq!(rt.state.turns[0].0, 1);
         close(rt.state.turns[0].1, TURN + 0.0004);
@@ -171,12 +168,12 @@ mod tests {
         let pixel = TURN / f64::from(BAR_SHOWN_W);
         let mut rt = runtime(Some(1.));
         assert_wake(&rt, pixel);
-        assert_eq!(rt.state.started, Some(0.));
+        assert_eq!(rt.state.turn.started(), Some(0.));
 
         rt.update(|state, _| state.waiting = true);
         rt.step_headless(0.0);
         assert_eq!(rt.next_wake(), None);
-        assert_eq!(rt.state.started, None);
+        assert_eq!(rt.state.turn.started(), None);
 
         rt.step_headless(0.05);
         rt.update(|state, _| state.waiting = false);
@@ -189,7 +186,7 @@ mod tests {
         rt.update(|state, _| state.count = 1);
         rt.step_headless(0.0);
         assert_eq!(rt.next_wake(), None);
-        assert_eq!(rt.state.started, None);
-        assert_eq!(rt.state.index, 0);
+        assert_eq!(rt.state.turn.started(), None);
+        assert_eq!(rt.state.turn.index(), 0);
     }
 }
