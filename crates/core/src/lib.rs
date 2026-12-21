@@ -4,6 +4,7 @@
 //! platform services and render the state and events exposed here.
 
 pub mod audio;
+pub mod cast;
 pub mod config;
 pub mod credentials;
 pub mod downloads;
