@@ -5,6 +5,8 @@
 
 use std::time::Duration;
 
+use crate::playback::SubtitleChoice;
+
 /// How a dropped connection is retried: `GET_STATUS`, and if the receiver still runs, `CONNECT`
 /// and `Identify`, which answers with what it plays (docs/chromecast.md, *Staying connected*).
 #[derive(Debug, Clone)]
@@ -55,6 +57,16 @@ pub fn position_now(
     }
 }
 
+/// A receiver-reported subtitle index as the player's menus show it. Every negative index is
+/// off and `None` is automatic; unlike a remote `Play` request, this is not a `-1`-only rule.
+pub fn subtitle_from_index(index: Option<i32>) -> SubtitleChoice {
+    match index {
+        Some(index) if index >= 0 => SubtitleChoice::Stream(index),
+        Some(_) => SubtitleChoice::Off,
+        None => SubtitleChoice::Auto,
+    }
+}
+
 /// The server address to give the TV. A loopback address means this computer to the TV, so the
 /// server's own LAN address (`/System/Info/Public`'s `LocalAddress`) goes instead, as the web
 /// client does.
@@ -76,7 +88,8 @@ pub fn server_address(base: &url::Url, local_address: Option<&str>) -> String {
 mod tests {
     use std::time::Duration;
 
-    use super::{Reconnect, position_now, server_address};
+    use super::{Reconnect, position_now, server_address, subtitle_from_index};
+    use crate::playback::SubtitleChoice;
 
     #[test]
     fn the_backoff_doubles_up_to_its_cap() {
@@ -107,6 +120,14 @@ mod tests {
             Duration::from_secs(11)
         );
         assert_eq!(position_now(Duration::MAX, elapsed, true, false, None), Duration::MAX);
+    }
+
+    #[test]
+    fn receiver_subtitle_indexes_keep_their_menu_meaning() {
+        assert_eq!(subtitle_from_index(None), SubtitleChoice::Auto);
+        assert_eq!(subtitle_from_index(Some(3)), SubtitleChoice::Stream(3));
+        assert_eq!(subtitle_from_index(Some(-1)), SubtitleChoice::Off);
+        assert_eq!(subtitle_from_index(Some(-2)), SubtitleChoice::Off);
     }
 
     #[test]

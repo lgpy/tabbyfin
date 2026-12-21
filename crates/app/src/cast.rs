@@ -22,7 +22,7 @@ use jellyfin::models::{BaseItemDto, ItemField};
 use jellyfin::{Client, Ticks};
 use serde_json::Value;
 pub use tabbyfin_core::cast::Reconnect;
-use tabbyfin_core::cast::{position_now, server_address};
+use tabbyfin_core::cast::{position_now, server_address, subtitle_from_index};
 use tabbyfin_core::playback::subtitle_index;
 use tokio::sync::mpsc;
 
@@ -270,11 +270,7 @@ impl Casting {
 
     /// The subtitle choice as the player's menus show it.
     pub fn subtitle_choice(&self) -> SubtitleChoice {
-        match self.subtitle {
-            Some(index) if index >= 0 => SubtitleChoice::Stream(index),
-            Some(_) => SubtitleChoice::Off,
-            None => SubtitleChoice::Auto,
-        }
+        subtitle_from_index(self.subtitle)
     }
 
     /// Takes in what the receiver reported. Returns whether the item changed.
