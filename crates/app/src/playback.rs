@@ -3247,7 +3247,6 @@ async fn run_session(
     };
     let mut reporting = Reporting::default();
     let mut semantic_events = PlaybackEventQueue::default();
-    let mut stopping = false;
     // Stepping frames pauses and resumes mpv each time; the server hears of it from the next
     // progress report instead of a pair for every frame.
     let mut step_quiet = StepQuiet::default();
@@ -3309,7 +3308,7 @@ async fn run_session(
                         }
                     }
                     PlayerEvent::Duration(length) => duration = Some(*length),
-                    PlayerEvent::EndFile(EndReason::Eof) if !stopping => finished = true,
+                    PlayerEvent::EndFile(EndReason::Eof) if !reporting.stopping() => finished = true,
                     PlayerEvent::EndFile(EndReason::Error(message)) => {
                         error = Some(tr!("player-play-failed", error = message));
                     }
@@ -3331,7 +3330,7 @@ async fn run_session(
                         Outgoing::Nothing => {}
                     }
                 }
-                if matches!(&event, PlayerEvent::Exited) {
+                if reporting.exited() {
                     break;
                 }
             }
@@ -3396,10 +3395,10 @@ async fn run_session(
                 }
                 save_unfinished(Some(&report), &account);
             }
-            _ = &mut channels.stop, if !stopping => {
+            _ = &mut channels.stop, if !reporting.stopping() => {
                 // Replaced by a new session or signed out: ask the engine to quit and keep going
                 // until it exits, so the final position gets reported.
-                stopping = true;
+                reporting.request_stop();
                 let _ = session.command(PlayCommand::Stop).await;
             }
         }
@@ -3411,7 +3410,7 @@ async fn run_session(
         position: Duration::from(report.position),
         duration,
         started,
-        stopping,
+        stopping: reporting.stopping(),
         finished,
         failed: error.is_some(),
         crashed: error
@@ -3421,7 +3420,7 @@ async fn run_session(
     // The local watch state and the session result use the same classification, so a completed
     // download cannot drift from the end the UI and reconnect logic see.
     let completed = matches!(outcome, SessionOutcome::Finished);
-    if started {
+    if reporting.take_final_report() {
         let reported = online && {
             let stopped = client.report_playback_stopped(&report).await;
             let reported = stopped.is_ok();
@@ -4189,7 +4188,10 @@ mod tests {
         assert_eq!(starts, 1);
         assert_eq!(report.position, Ticks(420_000_000));
         assert!(queue.is_exited());
+        assert!(reporting.exited());
         assert_eq!(queue.drain().count(), 0);
+        assert!(reporting.take_final_report());
+        assert!(!reporting.take_final_report());
     }
 
     #[test]
