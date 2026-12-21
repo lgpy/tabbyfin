@@ -41,22 +41,34 @@ pub fn client_info(device_id: &str) -> ClientInfo {
     }
 }
 
-/// User-facing message for an API error.
+/// User-facing message for an API error. Core owns the variant mapping; this shell only renders
+/// its stable message IDs and arguments in the current interface language.
 pub fn describe_error(err: &jellyfin::Error) -> String {
-    use jellyfin::Error;
-    match err {
-        Error::InvalidUrl(_) => tr!("shell-error-invalid-url"),
-        Error::Http(e) if e.is_timeout() => tr!("shell-error-timeout"),
-        Error::Http(e) if e.is_connect() => tr!("shell-error-connect"),
-        Error::Http(_) => tr!("shell-error-broken"),
-        Error::ServerStarting => tr!("shell-error-starting"),
-        Error::Unauthorized => tr!("shell-error-expired"),
-        Error::Forbidden => tr!("shell-error-forbidden"),
-        Error::NotFound => tr!("shell-error-not-found"),
-        Error::Decode { .. } => tr!("shell-error-decode"),
-        Error::Stalled => tr!("shell-error-stalled"),
-        Error::Socket(_) => tr!("shell-error-socket"),
-        Error::Proxy(_) => tr!("shell-error-proxy"),
-        Error::Status { status, .. } => tr!("shell-error-status", status = status.to_string()),
+    let error = tabbyfin_core::CoreError::from_jellyfin(err);
+    match error.message_id.as_str() {
+        "shell-error-invalid-url" => tr!("shell-error-invalid-url"),
+        "shell-error-timeout" => tr!("shell-error-timeout"),
+        "shell-error-connect" => tr!("shell-error-connect"),
+        "shell-error-broken" => tr!("shell-error-broken"),
+        "shell-error-starting" => tr!("shell-error-starting"),
+        "shell-error-expired" => tr!("shell-error-expired"),
+        "shell-error-forbidden" => tr!("shell-error-forbidden"),
+        "shell-error-not-found" => tr!("shell-error-not-found"),
+        "shell-error-decode" => tr!("shell-error-decode"),
+        "shell-error-stalled" => tr!("shell-error-stalled"),
+        "shell-error-socket" => tr!("shell-error-socket"),
+        "shell-error-proxy" => tr!("shell-error-proxy"),
+        "shell-error-status" => {
+            let status = error
+                .args
+                .get("status")
+                .expect("status errors carry their HTTP status")
+                .clone();
+            tr!("shell-error-status", status = status)
+        }
+        other => {
+            tracing::warn!("unhandled core error message ID: {other}");
+            tr!("shell-error-broken")
+        }
     }
 }

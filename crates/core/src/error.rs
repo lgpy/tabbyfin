@@ -27,6 +27,43 @@ impl CoreError {
         self.args.insert(key.into(), value.into());
         self
     }
+
+    /// Maps a Jellyfin client error to the stable error contract shared by shells.
+    ///
+    /// Only the HTTP status is carried as an argument. Server response bodies, URLs, socket
+    /// details, and source error strings stay out of the contract so they cannot leak tokens or
+    /// other sensitive data through logs or a bridge.
+    pub fn from_jellyfin(error: &jellyfin::Error) -> Self {
+        use jellyfin::Error;
+
+        match error {
+            Error::InvalidUrl(_) => Self::new("invalid-url", "shell-error-invalid-url"),
+            Error::Http(error) => http_error(error.is_timeout(), error.is_connect()),
+            Error::ServerStarting => Self::new("server-starting", "shell-error-starting"),
+            Error::Unauthorized => Self::new("unauthorized", "shell-error-expired"),
+            Error::Forbidden => Self::new("forbidden", "shell-error-forbidden"),
+            Error::NotFound => Self::new("not-found", "shell-error-not-found"),
+            Error::Status { status, .. } => {
+                Self::new("status", "shell-error-status").with_arg("status", status.to_string())
+            }
+            Error::Stalled => Self::new("stalled", "shell-error-stalled"),
+            Error::Socket(_) => Self::new("socket", "shell-error-socket"),
+            Error::Proxy(_) => Self::new("proxy", "shell-error-proxy"),
+            Error::Decode { .. } => Self::new("decode", "shell-error-decode"),
+        }
+    }
+}
+
+/// The three user-facing HTTP classes, separated so every branch is testable without constructing
+/// a platform-specific `reqwest::Error`.
+fn http_error(is_timeout: bool, is_connect: bool) -> CoreError {
+    if is_timeout {
+        CoreError::new("timeout", "shell-error-timeout")
+    } else if is_connect {
+        CoreError::new("connect", "shell-error-connect")
+    } else {
+        CoreError::new("http", "shell-error-broken")
+    }
 }
 
 impl fmt::Display for CoreError {
@@ -43,7 +80,9 @@ impl std::error::Error for CoreError {}
 
 #[cfg(test)]
 mod tests {
-    use super::CoreError;
+    use jellyfin::Error;
+
+    use super::{CoreError, http_error};
 
     #[test]
     fn coded_errors_keep_their_message_and_arguments_structured() {
@@ -51,5 +90,68 @@ mod tests {
         assert_eq!(error.code, "server");
         assert_eq!(error.message_id, "shell-error-status");
         assert_eq!(error.args.get("status").map(String::as_str), Some("500"));
+    }
+
+    #[test]
+    fn jellyfin_errors_keep_stable_codes_and_message_ids() {
+        let decode_source = serde_json::from_str::<serde_json::Value>("{").unwrap_err();
+        for (error, code, message_id) in [
+            (
+                Error::InvalidUrl("bad".into()),
+                "invalid-url",
+                "shell-error-invalid-url",
+            ),
+            (Error::ServerStarting, "server-starting", "shell-error-starting"),
+            (Error::Unauthorized, "unauthorized", "shell-error-expired"),
+            (Error::Forbidden, "forbidden", "shell-error-forbidden"),
+            (Error::NotFound, "not-found", "shell-error-not-found"),
+            (
+                Error::Status {
+                    status: 503,
+                    message: "secret response body".into(),
+                },
+                "status",
+                "shell-error-status",
+            ),
+            (Error::Stalled, "stalled", "shell-error-stalled"),
+            (
+                Error::Socket("secret socket detail".into()),
+                "socket",
+                "shell-error-socket",
+            ),
+            (Error::Proxy("secret proxy detail".into()), "proxy", "shell-error-proxy"),
+            (
+                Error::Decode {
+                    path: "/Items".into(),
+                    source: decode_source,
+                },
+                "decode",
+                "shell-error-decode",
+            ),
+        ] {
+            let mapped = CoreError::from_jellyfin(&error);
+            assert_eq!(mapped.code, code);
+            assert_eq!(mapped.message_id, message_id);
+            if code == "status" {
+                assert_eq!(mapped.args.get("status").map(String::as_str), Some("503"));
+                assert_eq!(mapped.args.len(), 1, "response bodies stay out of the contract");
+            } else {
+                assert!(mapped.args.is_empty(), "{code} carried unexpected arguments");
+            }
+        }
+    }
+
+    #[test]
+    fn http_errors_cover_timeout_connect_and_other_failures() {
+        for (is_timeout, is_connect, code, message_id) in [
+            (true, false, "timeout", "shell-error-timeout"),
+            (false, true, "connect", "shell-error-connect"),
+            (false, false, "http", "shell-error-broken"),
+        ] {
+            let mapped = http_error(is_timeout, is_connect);
+            assert_eq!(mapped.code, code);
+            assert_eq!(mapped.message_id, message_id);
+            assert!(mapped.args.is_empty());
+        }
     }
 }
