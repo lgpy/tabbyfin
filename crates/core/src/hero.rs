@@ -1,7 +1,7 @@
-//! Pure Home hero selection, timing, and Spotlight sizing policy.
+//! Pure Home hero selection, crossfade, timing, and Spotlight sizing policy.
 //!
-//! Shells own crossfade state, the animation setting, frame scheduling, and actual layout. This
-//! module owns item selection, shared constants, turn timing state, and geometry decisions.
+//! Shells own crossfade presentation, the animation setting, frame scheduling, and actual layout.
+//! This module owns item selection, crossfade state, shared constants, turn timing, and geometry.
 
 use jellyfin::models::{BaseItemDto, BaseItemKind};
 
@@ -9,6 +9,9 @@ use jellyfin::models::{BaseItemDto, BaseItemKind};
 pub const ITEM_LIMIT: usize = 5;
 /// How long each hero item's turn lasts, in seconds.
 pub const TURN: f64 = 10.;
+/// How long a hero's picture takes to crossfade to the next item's: long enough that a bright
+/// backdrop doesn't read as a flash, short enough that the words are up early in a turn.
+pub const CROSSFADE: f64 = 0.400;
 /// The shown hero bar's width in points; its fill advances one physical pixel per frame deadline.
 pub const BAR_SHOWN_W: f32 = 44.;
 
@@ -208,11 +211,33 @@ impl Turn {
     }
 }
 
+/// The item on show and the one it turned from with when, while a hero crossfade lasts.
+#[derive(Debug, Default)]
+pub struct Crossfade {
+    shown: Option<BaseItemDto>,
+    turning: Option<(BaseItemDto, f64)>,
+}
+
+impl Crossfade {
+    /// Notes the item on show and returns the one the hero is turning from with when it started,
+    /// while that lasts. The first item and repeated visits to the same item return `None`; a new
+    /// item starts a fade from its predecessor, and the fade is forgotten after [`CROSSFADE`].
+    pub fn update(&mut self, item: &BaseItemDto, now: f64) -> Option<(&BaseItemDto, f64)> {
+        if self.shown.as_ref().is_none_or(|shown| shown.id != item.id) {
+            self.turning = self.shown.replace(item.clone()).map(|shown| (shown, now));
+        }
+        if self.turning.as_ref().is_some_and(|(_, since)| now - since >= CROSSFADE) {
+            self.turning = None;
+        }
+        self.turning.as_ref().map(|(from, since)| (from, *since))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use jellyfin::models::BaseItemDto;
 
-    use super::{BAR_SHOWN_W, HeroFrom, HeroSize, TURN, Turn, TurnTick, next_frame, select};
+    use super::{BAR_SHOWN_W, CROSSFADE, Crossfade, HeroFrom, HeroSize, TURN, Turn, TurnTick, next_frame, select};
 
     fn item(id: &str) -> BaseItemDto {
         serde_json::from_value(serde_json::json!({ "Id": id, "Name": id, "Type": "Movie" })).expect("item")
@@ -358,5 +383,27 @@ mod tests {
         assert!(select(&movies, &shows, &unwatched).is_empty(), "nothing it can show");
         let unwatched = vec![with_backdrop("film")];
         assert_eq!(select(&[], &[], &unwatched).len(), 1, "the unwatched alone");
+    }
+
+    /// A turn — the timer's or a bar's — crossfades from the item it left, and once that's over
+    /// the hero is simply the new item: no fade is left to draw.
+    #[test]
+    fn a_turn_crossfades_from_the_item_it_left() {
+        let (first, second) = (with_backdrop("first"), with_backdrop("second"));
+        let mut turn = Crossfade::default();
+        assert!(turn.update(&first, 0.).is_none(), "the first item just shows");
+        assert!(turn.update(&first, 1.).is_none(), "the same item keeps its place");
+        let (from, since) = turn.update(&second, 2.).expect("a turn crossfades");
+        assert_eq!(from.id, first.id);
+        assert_eq!(since, 2.);
+        // Still turning from it halfway through, then simply there.
+        let (from, _) = turn.update(&second, 2. + CROSSFADE / 2.).expect("still crossfading");
+        assert_eq!(from.id, first.id);
+        // A hair past the crossfade's end (floating point keeps 2. + 0.4 just under 0.4 over).
+        assert!(turn.update(&second, 2. + CROSSFADE + 0.01).is_none());
+        assert!(turn.update(&second, 3.).is_none());
+        // A bar's click turns the same way, from whatever was showing.
+        let (from, _) = turn.update(&first, 4.).expect("a click crossfades too");
+        assert_eq!(from.id, second.id);
     }
 }

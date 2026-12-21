@@ -37,7 +37,8 @@ use std::time::Duration;
 use jellyfin::models::{BaseItemDto, BaseItemKind, CollectionType, ItemField, ItemFilter, ItemSortBy};
 use jellyfin::{Client, ItemsQuery, SortOrder};
 use tabbyfin_core::hero::{
-    BAR_SHOWN_W, HeroFrom, HeroSize, ITEM_LIMIT as HERO_ITEMS, Turn as HeroTiming, select as select_hero_items,
+    BAR_SHOWN_W, Crossfade as HeroCrossfade, HeroFrom, HeroSize, ITEM_LIMIT as HERO_ITEMS, Turn as HeroTiming,
+    select as select_hero_items,
 };
 
 use crate::browse::{self, Browse, Cursor, Position, Section};
@@ -240,10 +241,7 @@ fn hero_items(data: &HomeData) -> Vec<(&BaseItemDto, HeroFrom)> {
 #[derive(Debug, Default)]
 struct HeroTurn {
     timing: HeroTiming,
-    /// The item on show, and the one it turned from with when: a turn crossfades the picture and
-    /// brings the new item's words in, then is forgotten once that's over.
-    shown: Option<BaseItemDto>,
-    turning: Option<(BaseItemDto, f64)>,
+    fade: HeroCrossfade,
 }
 
 impl HeroTurn {
@@ -268,21 +266,9 @@ impl HeroTurn {
         self.timing.index()
     }
 
-    /// Notes the item on show, and returns the one the hero is turning from with when it started,
-    /// while that lasts: the picture crossfades from it and the new item's words rise in, whether
-    /// the turn was the timer's or a bar's.
+    /// Delegates the item/crossfade state to core; the picture and words remain egui's to draw.
     fn crossfade(&mut self, item: &BaseItemDto, now: f64) -> Option<(&BaseItemDto, f64)> {
-        if self.shown.as_ref().is_none_or(|shown| shown.id != item.id) {
-            self.turning = self.shown.replace(item.clone()).map(|shown| (shown, now));
-        }
-        if self
-            .turning
-            .as_ref()
-            .is_some_and(|(_, since)| now - since >= motion::CROSSFADE)
-        {
-            self.turning = None;
-        }
-        self.turning.as_ref().map(|(from, since)| (from, *since))
+        self.fade.update(item, now)
     }
 }
 
@@ -1000,17 +986,10 @@ impl Browse for HomePage {
 mod tests {
     use jellyfin::models::BaseItemDto;
 
-    use super::{HeroTurn, HomeData, ShelfId, bands};
-    use crate::motion;
+    use super::{HomeData, ShelfId, bands};
 
     fn item(id: &str) -> BaseItemDto {
         serde_json::from_value(serde_json::json!({ "Id": id, "Name": id, "Type": "Movie" })).expect("item")
-    }
-
-    fn with_backdrop(id: &str) -> BaseItemDto {
-        let mut item = item(id);
-        item.backdrop_image_tags = vec!["tag".into()];
-        item
     }
 
     fn data() -> HomeData {
@@ -1072,29 +1051,5 @@ mod tests {
             .collect();
         assert_eq!(ids, ["film", "film-2", "show"]);
         assert!(latest.item(3).is_none());
-    }
-
-    /// A turn — the timer's or a bar's — crossfades from the item it left, and once that's over
-    /// the hero is simply the new item: no fade is left to draw.
-    #[test]
-    fn a_turn_crossfades_from_the_item_it_left() {
-        let (first, second) = (with_backdrop("first"), with_backdrop("second"));
-        let mut turn = HeroTurn::default();
-        assert!(turn.crossfade(&first, 0.).is_none(), "the first item just shows");
-        assert!(turn.crossfade(&first, 1.).is_none(), "the same item keeps its place");
-        let (from, since) = turn.crossfade(&second, 2.).expect("a turn crossfades");
-        assert_eq!(from.id, first.id);
-        assert_eq!(since, 2.);
-        // Still turning from it halfway through, then simply there.
-        let (from, _) = turn
-            .crossfade(&second, 2. + motion::CROSSFADE / 2.)
-            .expect("still crossfading");
-        assert_eq!(from.id, first.id);
-        // A hair past the crossfade's end (floating point keeps 2. + 0.4 just under 0.4 over).
-        assert!(turn.crossfade(&second, 2. + motion::CROSSFADE + 0.01).is_none());
-        assert!(turn.crossfade(&second, 3.).is_none());
-        // A bar's click turns the same way, from whatever was showing.
-        let (from, _) = turn.crossfade(&first, 4.).expect("a click crossfades too");
-        assert_eq!(from.id, second.id);
     }
 }

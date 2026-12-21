@@ -20,6 +20,8 @@ use egui::{Id, Rect, Ui, UiBuilder, vec2};
 
 use crate::theme;
 
+pub use tabbyfin_core::hero::CROSSFADE;
+
 /// How far an element rises as it fades in.
 pub const LIFT: f32 = 12.;
 /// How long an element takes to rise and fade in.
@@ -37,9 +39,6 @@ pub const TOAST_IN: f64 = 0.400;
 pub const TOAST_OUT: f64 = 0.200;
 /// How far, in points, a toast slides in from and out to the window's right edge.
 pub const TOAST_SLIDE: f32 = 16.;
-/// How long a hero's picture takes to crossfade to the next item's: long enough that a bright
-/// backdrop doesn't read as a flash, short enough that the words are up early in a turn.
-pub const CROSSFADE: f64 = 0.400;
 /// How long a chosen pill (the segmented control's, the top bar's open tab) takes to glide to
 /// the choice clicked.
 pub const PILL: f64 = 0.200;
