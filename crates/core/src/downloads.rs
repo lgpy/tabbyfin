@@ -1,8 +1,10 @@
-//! Download file-naming policy shared by playback shells.
+//! Download file-naming and offline watch-state policy shared by playback shells.
 //!
-//! Directory selection, transfers, and index persistence stay at the shell edge. These rules
-//! define existing on-disk names, so changing them requires persisted-data compatibility evidence.
+//! Directory selection, transfers, timestamps, and index/item persistence stay at the shell edge.
+//! These rules define existing on-disk names and resume behavior, so changing them requires
+//! persisted-data compatibility evidence.
 
+use jellyfin::Ticks;
 use url::Url;
 
 /// A single safe child folder name. No dots either: `..` would name the parent folder. A value
@@ -58,11 +60,74 @@ pub fn image_extension(body: &[u8]) -> &'static str {
     }
 }
 
+/// The watch state an offline shell persists after playback stops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OfflineProgress {
+    pub played: bool,
+    /// Where the next play resumes; zero once the item counts as played.
+    pub position: Ticks,
+}
+
+/// How much of an item has to have played for it to count as watched: the server's default
+/// `MaxResumePct`, past which it marks the item played and clears the resume point.
+const PLAYED_SHARE: f64 = 0.9;
+
+/// The offline watch state for `position`, with the shell having chosen the item's runtime.
+/// Finishing counts as played even when no runtime is known.
+pub fn offline_watch_state(position: Ticks, total: Option<Ticks>, finished: bool) -> OfflineProgress {
+    let played = finished || total.is_some_and(|total| position.0 as f64 >= total.0 as f64 * PLAYED_SHARE);
+    OfflineProgress {
+        played,
+        position: if played { Ticks::ZERO } else { position },
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use jellyfin::Ticks;
     use url::Url;
 
-    use super::{extension, file_extension, image_extension, safe_name};
+    use super::{OfflineProgress, extension, file_extension, image_extension, offline_watch_state, safe_name};
+
+    #[test]
+    fn offline_watch_state_marks_the_last_tenth_and_clears_resume() {
+        let total = Some(Ticks(1000));
+        assert_eq!(
+            offline_watch_state(Ticks(899), total, false),
+            OfflineProgress {
+                played: false,
+                position: Ticks(899),
+            }
+        );
+        assert_eq!(
+            offline_watch_state(Ticks(900), total, false),
+            OfflineProgress {
+                played: true,
+                position: Ticks::ZERO,
+            }
+        );
+        assert_eq!(
+            offline_watch_state(Ticks(1200), total, false),
+            OfflineProgress {
+                played: true,
+                position: Ticks::ZERO,
+            }
+        );
+        assert_eq!(
+            offline_watch_state(Ticks(12), None, false),
+            OfflineProgress {
+                played: false,
+                position: Ticks(12),
+            }
+        );
+        assert_eq!(
+            offline_watch_state(Ticks(12), None, true),
+            OfflineProgress {
+                played: true,
+                position: Ticks::ZERO,
+            }
+        );
+    }
 
     #[test]
     fn safe_names_stay_in_one_child_folder() {

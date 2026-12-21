@@ -54,7 +54,7 @@ use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::watch;
 use url::Url;
 
-use tabbyfin_core::downloads::{extension, file_extension, image_extension, safe_name};
+use tabbyfin_core::downloads::{extension, file_extension, image_extension, offline_watch_state, safe_name};
 
 use crate::config;
 use crate::i18n::{self, tr};
@@ -93,10 +93,6 @@ const INDEX_FILE: &str = "index.json";
 const ITEM_FILE: &str = "item.json";
 const SESSION_FILE: &str = "session.json";
 const PENDING_FILE: &str = "pending.json";
-/// How much of an item has to have played for it to count as watched: the server's default
-/// `MaxResumePct`, past which it marks the item played and clears the resume point.
-const PLAYED_SHARE: f64 = 0.9;
-
 /// What a page shows for one item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DownloadState {
@@ -1471,11 +1467,11 @@ pub fn record_progress(account_key: &str, item_id: &str, position: Ticks, finish
         return;
     };
     let total = local.item.run_time_ticks.or(local.source.run_time_ticks);
-    let played = finished || total.is_some_and(|total| position.0 as f64 >= total.0 as f64 * PLAYED_SHARE);
+    let progress = offline_watch_state(position, total, finished);
     let data = local.item.user_data.get_or_insert_with(Default::default);
-    data.played = played;
-    data.playback_position_ticks = if played { Ticks::ZERO } else { position };
-    if played {
+    data.played = progress.played;
+    data.playback_position_ticks = progress.position;
+    if progress.played {
         data.last_played_date = Some(jellyfin::time::format_utc(std::time::SystemTime::now()));
     }
     if let Err(err) = write_json(&path, &local) {
