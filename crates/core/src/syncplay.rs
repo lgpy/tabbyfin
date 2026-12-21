@@ -1,11 +1,11 @@
 //! SyncPlay timing and queue policy shared by playback shells.
 //!
 //! Server-clock estimation, command scheduling, queue state, and engine commands stay at the
-//! shell edge. This module owns only the pure drift, unpause, and queue decisions.
+//! shell edge. This module owns only the pure drift, unpause, queue, and stop/resume decisions.
 
 use std::time::Duration;
 
-use jellyfin::{PlayQueue, QueueItem, RepeatMode};
+use jellyfin::{Command, CommandKind, PlayQueue, QueueItem, RepeatMode};
 
 /// Off by more than this, a member seeks to the group's position before unpausing.
 const SEEK_THRESHOLD: Duration = Duration::from_millis(400);
@@ -124,13 +124,42 @@ pub fn should_load(last: Option<&str>, loaded: Option<&str>, reason: &str, curre
     starts_playback(reason) || (loaded != Some(current) && last != Some(current))
 }
 
+/// The queue entry a `Seek` or `Unpause` resumes after the group's `Stop`.
+///
+/// The member must have been stopped with nothing loaded since, and the command must name both
+/// the group's current entry and an entry still in `queue`. This member's own item ending also
+/// clears `loaded`, but leaves `stopped` false: others may still be watching, so their commands
+/// must not reopen the item here.
+pub fn resume_target<'a>(
+    queue: Option<&'a PlayQueue>,
+    stopped: bool,
+    loaded: Option<&str>,
+    current: Option<&str>,
+    command: &Command,
+) -> Option<&'a QueueItem> {
+    if !stopped
+        || loaded.is_some()
+        || current != Some(command.playlist_item_id.as_str())
+        || !matches!(command.kind, CommandKind::Seek | CommandKind::Unpause)
+    {
+        return None;
+    }
+    queue?
+        .playlist
+        .iter()
+        .find(|entry| entry.playlist_item_id == command.playlist_item_id)
+}
+
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::time::{Duration, SystemTime};
 
-    use jellyfin::{PlayQueue, QueueItem, RepeatMode};
+    use jellyfin::{Command, CommandKind, PlayQueue, QueueItem, RepeatMode, Ticks};
 
-    use super::{Correction, UnpausePlan, correction, failure_holds_group_up, plan_unpause, should_load, skip_target};
+    use super::{
+        Correction, UnpausePlan, correction, failure_holds_group_up, plan_unpause, resume_target, should_load,
+        skip_target,
+    };
 
     fn secs(s: f64) -> Duration {
         Duration::from_secs_f64(s)
@@ -208,6 +237,27 @@ mod tests {
             shuffle_mode: Default::default(),
             repeat_mode: repeat,
         }
+    }
+
+    fn command(kind: CommandKind, entry: &str) -> Command {
+        Command {
+            kind,
+            playlist_item_id: entry.into(),
+            when: SystemTime::UNIX_EPOCH,
+            position: Ticks::default(),
+        }
+    }
+
+    fn resumed<'a>(
+        queue: &'a PlayQueue,
+        stopped: bool,
+        loaded: Option<&str>,
+        current: Option<&str>,
+        kind: CommandKind,
+        entry: &str,
+    ) -> Option<&'a str> {
+        let command = command(kind, entry);
+        resume_target(Some(queue), stopped, loaded, current, &command).map(|entry| entry.playlist_item_id.as_str())
     }
 
     fn target<'a>(queue: &'a PlayQueue, from: &str, forward: bool) -> Option<&'a str> {
@@ -382,5 +432,51 @@ mod tests {
             m.stop();
             assert!(m.queue(reason, "a"), "{reason}");
         }
+    }
+
+    #[test]
+    fn only_a_seek_or_unpause_resumes_the_groups_stopped_entry() {
+        let queue = queue_of(&["a", "b"], RepeatMode::RepeatNone);
+
+        // This member's own item ending is not a group stop, even with nothing loaded.
+        for kind in [
+            CommandKind::Seek,
+            CommandKind::Unpause,
+            CommandKind::Pause,
+            CommandKind::Stop,
+        ] {
+            assert_eq!(resumed(&queue, false, None, Some("a"), kind, "a"), None, "{kind:?}");
+        }
+
+        // A group stop resumes its current entry for a seek or unpause only.
+        assert_eq!(
+            resumed(&queue, true, None, Some("a"), CommandKind::Unpause, "a"),
+            Some("a")
+        );
+        assert_eq!(
+            resumed(&queue, true, None, Some("a"), CommandKind::Seek, "a"),
+            Some("a")
+        );
+        for kind in [CommandKind::Pause, CommandKind::Stop] {
+            assert_eq!(resumed(&queue, true, None, Some("a"), kind, "a"), None, "{kind:?}");
+        }
+        assert_eq!(
+            resumed(&queue, true, None, Some("a"), CommandKind::Unpause, "b"),
+            None,
+            "a command for another entry"
+        );
+
+        // Loading since the stop, or losing the group's current entry, ends the resume.
+        assert_eq!(
+            resumed(&queue, true, Some("a"), Some("a"), CommandKind::Unpause, "a"),
+            None
+        );
+        assert_eq!(resumed(&queue, true, None, None, CommandKind::Unpause, "a"), None);
+
+        // The entry must still be queued, and a queue must exist.
+        let missing = command(CommandKind::Unpause, "gone");
+        assert!(resume_target(Some(&queue), true, None, Some("gone"), &missing).is_none());
+        let current = command(CommandKind::Unpause, "a");
+        assert!(resume_target(None, true, None, Some("a"), &current).is_none());
     }
 }

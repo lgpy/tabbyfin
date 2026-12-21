@@ -32,7 +32,9 @@ use jellyfin::{
     BufferReport, Client, ClockSample, Command, CommandKind, GroupInfo, GroupUpdate, ItemsQuery, PlayQueue, QueueItem,
     RepeatMode, ServerClock, ShuffleMode, Ticks,
 };
-use tabbyfin_core::syncplay::{Correction, correction, failure_holds_group_up, plan_unpause, should_load, skip_target};
+use tabbyfin_core::syncplay::{
+    Correction, correction, failure_holds_group_up, plan_unpause, resume_target, should_load, skip_target,
+};
 use tokio::sync::mpsc;
 
 use crate::i18n::tr;
@@ -459,17 +461,14 @@ impl SyncPlay {
     /// The entry a `Seek` or `Unpause` `command` resumes here: the one the group was stopped on
     /// by a `Stop` (and not since loaded), when the command is for it.
     fn resumed_entry(&self, command: &Command) -> Option<QueueItem> {
-        let stopped =
-            self.stopped && self.loaded.is_none() && self.current.as_deref() == Some(&command.playlist_item_id);
-        if !stopped || !matches!(command.kind, CommandKind::Seek | CommandKind::Unpause) {
-            return None;
-        }
-        self.queue
-            .as_ref()?
-            .playlist
-            .iter()
-            .find(|e| e.playlist_item_id == command.playlist_item_id)
-            .cloned()
+        resume_target(
+            self.queue.as_ref(),
+            self.stopped,
+            self.loaded.as_deref(),
+            self.current.as_deref(),
+            command,
+        )
+        .cloned()
     }
 
     /// Fetches the names of queued items not seen yet, for the queue list. Replacing an earlier
