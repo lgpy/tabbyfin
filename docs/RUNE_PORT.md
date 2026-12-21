@@ -21,6 +21,7 @@ Execution plan for the active full-port goal. This is a living checklist: record
 8. Video frames and decoded image bitmaps do not cross the Kotlin FFI. Playback/download/SyncPlay work continues without a UI frame or event subscriber.
 9. No global tool installation, Docker dev tasks, project-named Android AVDs, or emulator use during a large build. Use the existing kiri Jellyfin server and shared `pixel` AVD; real hardware gates remain explicit.
 10. Do not claim unrun checks passed. macOS, real Linux/NVIDIA/Intel GPUs, physical phones, Google TV, casting hardware, and signing/notarization require real environments or an explicit user waiver before the goal can be complete.
+11. Fencing a stale response is not enough: stale work must not mutate core state. A newer request for the same logical slot supersedes older work, and each mutation is generation-checked at commit.
 
 ## Target architecture
 
@@ -35,7 +36,7 @@ Kotlin phone/TV -----/                    +--> PlaybackEngine port
 - Desktop injects libmpv. Kotlin injects Media3/mpv through the same semantic playback interface.
 - Platform adapters own credential stores, paths, network callbacks, multicast locks, foreground downloads, and OS integration.
 - Core owns accounts/session/domain state and long-lived Tokio work. Shells own navigation, focus, scroll, dialogs, text editing, and animation.
-- Narrow feature interfaces replace the exported `Services` god-object. Requests carry IDs/cancellation; stale replies are fenced.
+- Narrow feature interfaces replace the exported `Services` god-object. Requests carry IDs/cancellation; core-side, slot-scoped generations fence both stale replies and stale state mutations at commit.
 - Video goes libmpv → Rune on desktop and Media3/mpv → `SurfaceView`/`PlayerView` on Android, bypassing core events/FFI.
 - Images share URL/auth/disk-cache policy; Rune and Coil own decoding and memory budgets.
 
@@ -66,7 +67,7 @@ Kotlin phone/TV -----/                    +--> PlaybackEngine port
 - [ ] Linux producer plan: current Vulkan opaque fd → Rune dmabuf planes, explicit DRM modifiers, and fences. Real GPU verification remains unrun until a Linux GPU environment exists.
 - [ ] Public/API stability audit for handshake and surface APIs, including doc-hidden items.
 - [ ] Tokio/Rune wakeup coexistence using the existing `reqwest-websocket`; no replacement socket stack merely because Rune lacks one.
-- [ ] UniFFI async query/event/foreign-callback/cancellation spike and Android compile. Host build and 9 behavior tests pass offline, including drop-safe request cleanup; bindgen, generated-contract inspection, arm64 `.so`, and Gradle APK compilation pass. The APK currently resolves the JVM JNA jar rather than the Android AAR, so runtime behavior remains unverified. The repo's Rust 1.99.0 already includes `x86_64-linux-android`; shared-`pixel` emulator verification is next after builds, with no physical-device installation.
+- [ ] UniFFI async query/event/foreign-callback/cancellation spike and Android compile. Host 9/9 tests, bindgen/contract inspection, both ABI builds, Gradle, and shared-`pixel` runtime pass with JNA `@aar`: native load, coded errors, callbacks/threading, explicit cancel versus unsubscribe, frame-independent commands, and ~1 Hz position are proven. One correctness finding keeps the gate open: stale playback work mutated the active session after its response was fenced. Core-side supersession and a commit-time generation check must be added and rerun on host + emulator.
 - [ ] Fluent-to-Kotlin resource generation probe with plural/select coverage.
 
 **Exit:** reviewed go/no-go evidence for UI, video, and bridge. No full UI port before this gate.
@@ -78,7 +79,7 @@ Kotlin phone/TV -----/                    +--> PlaybackEngine port
 - [ ] Extract the remaining pure logic, then config/session and playback/downloads/SyncPlay/live/remote/cast vertical slices.
 - [x] Shared audio/engine types moved out of config's player-facing API. Core owns the data and Serde representation; `player` re-exports the types and owns all mpv property translation. The config audio fixture re-serializes byte-identically; core/player tests, app regressions, and `cargo check --workspace --all-targets` pass.
 - [x] Process-long Tokio runtime moved into core with the same two-worker configuration and `start`/`detach` semantics; egui keeps its old `crate::runtime` path through a re-export. The full workspace suite passes explicitly on Rust 1.99.0.
-- [ ] Introduce semantic `PlaybackEngine` and `Platform` ports plus stable domain/error models. Use the reviewed Shape C direction: core-owned session lifecycle/fencing, narrow semantic engine commands, explicit units and volume ownership; never export raw mpv commands or `Services`.
+- [ ] Introduce semantic `PlaybackEngine` and `Platform` ports plus stable domain/error models. Use the reviewed Shape C direction: core-owned session lifecycle/fencing, narrow semantic engine commands, explicit units and volume ownership; never export raw mpv commands or `Services`. Each logical request slot needs core-side supersession and a generation check immediately before every state mutation, with a regression test for the emulator-found stale-playback divergence.
 - [ ] Migrate egui to consume the core; retain all current tests and add fake-engine/platform contract tests.
 - [ ] Prove playback, downloads, SyncPlay, and reconnect work without UI frames.
 
@@ -129,7 +130,7 @@ Kotlin phone/TV -----/                    +--> PlaybackEngine port
 | Base update | Port branch fast-forwarded to `78ea3fcb`; spike worktree initially created at `512e3a09` and corrected before edits. | Done |
 | Rune UI | Report: `C:/Users/lgpy/.vibe/worktrees/tabbyfin-b5accc2c29f2/rune-ui-video-spike/spikes/rune-ui/REPORT.md`. Pinned downstream build/check pass on Rust 1.99.0; 7/7 headless behavior tests pass. Two `--snap` runs hung on RX 6600/DX12 and wrote no PNG; font probe and windowed run unrun. Focus routing needs a design decision. | Conditional UI go; snapshots no-go |
 | Rune video | Report: `C:/Users/lgpy/.vibe/worktrees/tabbyfin-b5accc2c29f2/rune-ui-video-spike/spikes/rune-video/REPORT.md`. Software/WGL/shared-texture probes and Linux dmabuf plan are source-prepared only; no compile, frame, or GPU result exists. | Prepared; not run |
-| UniFFI/Android | Report: `C:/Users/lgpy/.vibe/worktrees/tabbyfin-b5accc2c29f2/uniffi-android-bridge-spike/spikes/uniffi/REPORT.md`. Exact `uniffi = "=0.33.0"` pin; host 9/9 tests, bindgen, generated-contract inspection, arm64 `.so`, and Gradle APK build pass. Generated Kotlin renames `BridgeError` to `BridgeException`. Current APK resolves JVM JNA jar, not Android AAR; runtime is unverified. Rust 1.99.0 already has the x86_64 Android target. | Compile go; emulator runtime pending |
+| UniFFI/Android | Report and logs: `C:/Users/lgpy/.vibe/worktrees/tabbyfin-b5accc2c29f2/uniffi-android-bridge-spike/spikes/uniffi/REPORT.md`, `spikes/uniffi/artifacts/logcat-uniffispike.txt`. Host 9/9, bindgen/contract, both ABIs on Rust 1.99.0, Gradle, and shared-emulator runtime pass with JNA `@aar`. Log proves request 4 accepted as session 1 but stale request 3 left session 2 active: response fencing did not stop mutation. | Runtime proven; stale-mutation fix pending |
 | Core queue extraction | `cargo test -p tabbyfin-core`: 15 passed, 2 suites. `cargo test -p tabbyfin ui_tests::queue`: 20 passed. `cargo test -p tabbyfin queue`: 57 passed. | Targeted slice done |
 | Core track-language extraction | `cargo test -p tabbyfin-core`: 23 passed, 2 suites. App regressions: `config::tests` 19 passed, `ui_tests::settings` 40 passed, `playback::tests` 33 passed. `cargo fmt --all -- --check` and `git diff --check`: clean. | Targeted slice done |
 | Core shared types | `cargo test -p tabbyfin-core -p player`: 37 passed, 4 suites. App: config 19, playback 33, settings UI 40 passed. Config audio fixture re-serializes byte-identically. `cargo check --workspace --all-targets`: 324 crates compiled, pass. Format/diff checks clean. | Targeted slice done |
