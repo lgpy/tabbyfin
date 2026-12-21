@@ -2,11 +2,12 @@
 //!
 //! These are not production screens or visual designs. They prove that a real Rune runtime can
 //! drive the UI-independent [`tabbyfin_core::browse`] cursor, [`tabbyfin_core::live`] refresh,
-//! and [`tabbyfin_core::layout`] adaptive/scroll policies plus [`tabbyfin_core::pip`] aspect
-//! geometry while the shell retains input mapping, activation, pointer handling, wakeups, area
-//! IDs, sources, and shell flags. No element is focusable, so Rune's focus navigation does not
-//! consume the app's keys.
+//! [`tabbyfin_core::hero`] Home frame timing, and [`tabbyfin_core::layout`] adaptive/scroll
+//! policies plus [`tabbyfin_core::pip`] aspect geometry while the shell retains input mapping,
+//! activation, pointer handling, turn state, wakeups, area IDs, sources, and shell flags. No
+//! element is focusable, so Rune's focus navigation does not consume the app's keys.
 
+pub mod hero;
 pub mod layout;
 pub mod live;
 pub mod page_scroll;
