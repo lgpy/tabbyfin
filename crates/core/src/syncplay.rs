@@ -1,9 +1,11 @@
-//! SyncPlay timing policy shared by playback shells.
+//! SyncPlay timing and queue policy shared by playback shells.
 //!
 //! Server-clock estimation, command scheduling, queue state, and engine commands stay at the
-//! shell edge. This module owns only the pure drift and unpause decisions made from positions.
+//! shell edge. This module owns only the pure drift, unpause, and queue-navigation decisions.
 
 use std::time::Duration;
+
+use jellyfin::{PlayQueue, QueueItem, RepeatMode};
 
 /// Off by more than this, a member seeks to the group's position before unpausing.
 const SEEK_THRESHOLD: Duration = Duration::from_millis(400);
@@ -66,11 +68,42 @@ pub fn plan_unpause(local: Duration, position: Duration, delay: Result<Duration,
     }
 }
 
+/// The entry a skip from `from` (a playlist item id) goes to: the one after it, or before it
+/// with `!forward`. The ends have none, except on repeat all, where the server wraps round
+/// (unless the queue has the one entry, which would only load again).
+///
+/// On repeat one a forward skip goes to `from` itself, at any position: the server's next-item
+/// request doesn't move the queue then, it announces the same entry again with reason
+/// `NextItem` and has every member load it again (from Jellyfin's source as remembered, not
+/// checked against a server). So the Next button is there, and restarts the entry for the group.
+/// Going back plays the entry before directly, which doesn't depend on the repeat mode.
+pub fn skip_target<'a>(queue: &'a PlayQueue, from: &str, forward: bool) -> Option<&'a QueueItem> {
+    let index = queue.playlist.iter().position(|entry| entry.playlist_item_id == from)?;
+    if forward && queue.repeat_mode == RepeatMode::RepeatOne {
+        return queue.playlist.get(index);
+    }
+    let last = queue.playlist.len() - 1;
+    let wraps = queue.repeat_mode == RepeatMode::RepeatAll;
+    let target = match (forward, index) {
+        (true, index) if index < last => index + 1,
+        (false, index) if index > 0 => index - 1,
+        (true, _) if wraps => 0,
+        (false, _) if wraps => last,
+        _ => return None,
+    };
+    queue
+        .playlist
+        .get(target)
+        .filter(|entry| entry.playlist_item_id != from)
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
-    use super::{Correction, UnpausePlan, correction, plan_unpause};
+    use jellyfin::{PlayQueue, QueueItem, RepeatMode};
+
+    use super::{Correction, UnpausePlan, correction, plan_unpause, skip_target};
 
     fn secs(s: f64) -> Duration {
         Duration::from_secs_f64(s)
@@ -130,5 +163,79 @@ mod tests {
         let plan = plan_unpause(secs(10.), secs(10.), Err(secs(0.1)));
         assert_eq!(plan.seek, None);
         assert_eq!(plan.from, secs(10.1));
+    }
+
+    fn queue_of(entries: &[&str], repeat: RepeatMode) -> PlayQueue {
+        PlayQueue {
+            reason: "NewPlaylist".into(),
+            playlist: entries
+                .iter()
+                .map(|id| QueueItem {
+                    item_id: format!("item-{id}"),
+                    playlist_item_id: (*id).into(),
+                })
+                .collect(),
+            playing_item_index: 0,
+            start_position_ticks: Default::default(),
+            is_playing: true,
+            shuffle_mode: Default::default(),
+            repeat_mode: repeat,
+        }
+    }
+
+    fn target<'a>(queue: &'a PlayQueue, from: &str, forward: bool) -> Option<&'a str> {
+        skip_target(queue, from, forward).map(|entry| entry.playlist_item_id.as_str())
+    }
+
+    #[test]
+    fn next_and_previous_move_along_the_groups_queue() {
+        let queue = queue_of(&["a", "b", "c"], RepeatMode::RepeatNone);
+        assert_eq!(target(&queue, "b", true), Some("c"));
+        assert_eq!(target(&queue, "b", false), Some("a"));
+        assert_eq!(target(&queue, "a", true), Some("b"));
+    }
+
+    #[test]
+    fn next_and_previous_at_the_ends_of_the_queue_send_nothing() {
+        // A next at the last entry would make the server stop the group.
+        let queue = queue_of(&["a", "b", "c"], RepeatMode::RepeatNone);
+        assert_eq!(target(&queue, "c", true), None);
+        assert_eq!(target(&queue, "a", false), None);
+        // Repeat one doesn't go back past the first entry either.
+        let queue = queue_of(&["a", "b"], RepeatMode::RepeatOne);
+        assert_eq!(target(&queue, "a", false), None);
+        // A film alone in the queue has nothing to skip to.
+        let queue = queue_of(&["a"], RepeatMode::RepeatNone);
+        assert_eq!(target(&queue, "a", true), None);
+        assert_eq!(target(&queue, "a", false), None);
+    }
+
+    #[test]
+    fn on_repeat_one_next_restarts_the_entry_as_the_server_does() {
+        // The server doesn't move on repeat one: it announces the same entry again, whether it
+        // is in the middle of the queue, the last, or alone.
+        let queue = queue_of(&["a", "b", "c"], RepeatMode::RepeatOne);
+        assert_eq!(target(&queue, "b", true), Some("b"));
+        assert_eq!(target(&queue, "c", true), Some("c"));
+        // Going back plays the entry before directly.
+        assert_eq!(target(&queue, "b", false), Some("a"));
+        let queue = queue_of(&["a"], RepeatMode::RepeatOne);
+        assert_eq!(target(&queue, "a", true), Some("a"));
+    }
+
+    #[test]
+    fn repeat_all_wraps_round_unless_the_queue_is_one_entry() {
+        let queue = queue_of(&["a", "b", "c"], RepeatMode::RepeatAll);
+        assert_eq!(target(&queue, "c", true), Some("a"));
+        assert_eq!(target(&queue, "a", false), Some("c"));
+        let queue = queue_of(&["a"], RepeatMode::RepeatAll);
+        assert_eq!(target(&queue, "a", true), None);
+    }
+
+    #[test]
+    fn a_skip_from_an_entry_not_in_the_queue_goes_nowhere() {
+        let queue = queue_of(&["a", "b"], RepeatMode::RepeatAll);
+        assert_eq!(target(&queue, "gone", true), None);
+        assert_eq!(target(&queue_of(&[], RepeatMode::RepeatNone), "a", true), None);
     }
 }
