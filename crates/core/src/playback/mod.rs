@@ -1,10 +1,12 @@
 //! Playback choices shared by the shells and engine adapters.
 
+mod ab_loop;
 mod adjustments;
 mod aspect;
 mod port;
 mod reconnect;
 
+pub use ab_loop::AbLoop;
 pub use adjustments::Adjustments;
 pub use aspect::Aspect;
 pub use port::{
