@@ -1,0 +1,12 @@
+[package]
+name = "tabbyfin-rune"
+description = "Headless Rune integration harness for Tabbyfin's shared core policies"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+rune.workspace = true
+tabbyfin-core.workspace = true

@@ -1,0 +1,181 @@
+//! Headless Rune integration harness for Tabbyfin's shared browse policy.
+//!
+//! This is not a production screen or a visual design. It proves that a real Rune runtime can
+//! drive the UI-independent [`tabbyfin_core::browse`] cursor while the shell retains key mapping,
+//! activation, and pointer handling. No element is focusable, so Rune's focus navigation does not
+//! consume the app's keys.
+
+use rune::{AppSpec, Color, Cx, El, Key, KeyEvent, Tx, col, el, hex, row, text};
+use tabbyfin_core::browse::{Cursor, Move, Position, Section};
+
+const TITLES: [&[&str]; 2] = [
+    &["Arrival", "Blade Runner 2049", "Dune", "Heat"],
+    &["Severance", "Dark", "Fargo"],
+];
+
+fn sections() -> [Section; 2] {
+    [Section::row(4), Section::row(3)]
+}
+
+/// State inspected by the headless tests. Fields stay private to the harness.
+#[derive(Default)]
+pub struct State {
+    cursor: Cursor,
+    open: Option<Position>,
+}
+
+impl State {
+    fn title(&self, position: Position) -> &'static str {
+        TITLES[position.section][position.index]
+    }
+}
+
+/// Maps Rune's keys to the shared cursor. Enter activates the selection, or shows a hidden cursor
+/// like the egui adapter; Escape closes the opened card before hiding the cursor.
+fn on_key(state: &mut State, event: &KeyEvent, _: &mut Tx) -> bool {
+    match &event.key {
+        Key::Enter => {
+            if let Some(position) = state.cursor.selected() {
+                state.open = Some(position);
+            } else {
+                state.cursor.apply(Move::Left, &sections());
+            }
+            return true;
+        }
+        Key::Escape => {
+            if state.open.take().is_none() {
+                state.cursor.hide();
+            }
+            return true;
+        }
+        _ => {}
+    }
+    let mv = match &event.key {
+        Key::Left => Move::Left,
+        Key::Right => Move::Right,
+        Key::Up => Move::Up,
+        Key::Down => Move::Down,
+        Key::Tab => Move::NextSection,
+        _ => return false,
+    };
+    state.cursor.apply(mv, &sections()).is_some()
+}
+
+fn color(value: &str) -> Color {
+    hex(value).expect("a valid harness colour")
+}
+
+/// A minimal element fixture, not a proposed Tabbyfin layout.
+fn view(state: &State, _: &mut Cx<State>) -> El {
+    let mut page = col().padding(24.0).gap(12.0);
+    for (section, titles) in TITLES.iter().enumerate() {
+        let mut line = row().gap(8.0);
+        for (index, title) in titles.iter().enumerate() {
+            let position = Position { section, index };
+            let selected = state.cursor.is_selected(section, index);
+            line = line.child(
+                el().key(format!("card-{section}-{index}"))
+                    .size(140.0, 48.0)
+                    .padding(8.0)
+                    .fill(if selected { color("#221b31") } else { color("#1a1526") })
+                    .on_hover(|state: &mut State| {
+                        state.cursor.hide();
+                    })
+                    .on_press(move |state: &mut State| {
+                        state.cursor.hide();
+                        state.open = Some(position);
+                    })
+                    .child(text(*title)),
+            );
+        }
+        page = page.child(line);
+    }
+    if let Some(position) = state.open {
+        page = page.child(text(state.title(position)).key("open-title"));
+    }
+    page
+}
+
+/// The Rune app specification used by the headless integration tests.
+pub fn spec() -> AppSpec<State> {
+    AppSpec::<State> {
+        on_key: Some(on_key),
+        ..AppSpec::new("Tabbyfin Rune browse harness", (640.0, 360.0), State::default, view)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{App, Env, Mods};
+
+    use super::*;
+
+    fn pos(section: usize, index: usize) -> Position {
+        Position { section, index }
+    }
+
+    fn runtime() -> rune::Runtime<State> {
+        let mut rt = App::new(spec()).headless_runtime((640.0, 360.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt
+    }
+
+    fn press(rt: &mut rune::Runtime<State>, key: Key) {
+        rt.key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
+    }
+
+    #[test]
+    fn rune_keys_drive_the_shared_cursor() {
+        let mut rt = runtime();
+        assert_eq!(rt.state.cursor.selected(), None);
+        press(&mut rt, Key::Right);
+        assert_eq!(
+            rt.state.cursor.selected(),
+            Some(pos(0, 0)),
+            "the first press only shows"
+        );
+        press(&mut rt, Key::Right);
+        assert_eq!(rt.state.cursor.selected(), Some(pos(0, 1)));
+        press(&mut rt, Key::Down);
+        assert_eq!(rt.state.cursor.selected(), Some(pos(1, 1)));
+        press(&mut rt, Key::Up);
+        assert_eq!(rt.state.cursor.selected(), Some(pos(0, 1)));
+        press(&mut rt, Key::Tab);
+        assert_eq!(rt.state.cursor.selected(), Some(pos(1, 0)));
+    }
+
+    #[test]
+    fn enter_and_escape_keep_activation_in_the_shell() {
+        let mut rt = runtime();
+        press(&mut rt, Key::Enter);
+        assert_eq!(rt.state.open, None);
+        assert_eq!(rt.state.cursor.selected(), Some(pos(0, 0)));
+        press(&mut rt, Key::Enter);
+        assert_eq!(rt.state.open, Some(pos(0, 0)));
+        press(&mut rt, Key::Escape);
+        assert_eq!(rt.state.open, None);
+        assert_eq!(rt.state.cursor.selected(), Some(pos(0, 0)));
+        press(&mut rt, Key::Escape);
+        assert_eq!(rt.state.cursor.selected(), None);
+    }
+
+    #[test]
+    fn pointer_input_hides_the_cursor_and_opens_a_card() {
+        let mut rt = runtime();
+        press(&mut rt, Key::Right);
+        assert_eq!(rt.state.cursor.selected(), Some(pos(0, 0)));
+        let (x, y) = rt.find("card-0-1").expect("the second card");
+        rt.pointer_move(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.cursor.selected(), None);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.open, Some(pos(0, 1)));
+        assert_eq!(rt.state.cursor.selected(), None);
+    }
+}
