@@ -7,6 +7,7 @@ pub mod audio;
 pub mod credentials;
 pub mod error;
 pub mod local_queue;
+pub mod markers;
 pub mod playback;
 pub mod request_slot;
 pub mod runtime;

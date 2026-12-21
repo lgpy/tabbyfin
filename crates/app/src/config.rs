@@ -10,7 +10,8 @@ use anyhow::Context;
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 
-use crate::markers::SegmentKind;
+use tabbyfin_core::markers::SegmentKind;
+pub use tabbyfin_core::markers::{SkipAction, SkipActions};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Config {
@@ -202,33 +203,6 @@ pub enum SubtitleStyle {
     Box,
 }
 
-/// What the player does when a segment starts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SkipAction {
-    /// Offer a button to skip it.
-    Ask,
-    /// Skip it as it starts, with a notice that can undo it.
-    Skip,
-    /// Leave it alone.
-    Off,
-}
-
-/// The [`SkipAction`] for each kind of segment; `None` means the kind's default.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SkipActions {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub intro: Option<SkipAction>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub recap: Option<SkipAction>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub preview: Option<SkipAction>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub commercial: Option<SkipAction>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub outro: Option<SkipAction>,
-}
-
 /// What Home shows, set in Settings → Home on this device: the app's own layout, whatever the
 /// account's Jellyfin profile says about the web client's Home.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -249,53 +223,6 @@ impl HomeSettings {
 
     pub fn hide_watched_in_latest(&self) -> bool {
         self.hide_watched_in_latest.unwrap_or(true)
-    }
-}
-
-impl SkipActions {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-
-    /// What to do at a `kind` segment. Credits default to Off: the up-next card is what
-    /// they offer, not a skip button.
-    pub fn get(&self, kind: SegmentKind) -> SkipAction {
-        self.setting(kind).unwrap_or_else(|| Self::default_for(kind))
-    }
-
-    pub fn default_for(kind: SegmentKind) -> SkipAction {
-        match kind {
-            SegmentKind::Outro => SkipAction::Off,
-            _ => SkipAction::Ask,
-        }
-    }
-
-    pub fn setting(&self, kind: SegmentKind) -> Option<SkipAction> {
-        *self.slot_ref(kind)
-    }
-
-    pub fn set(&mut self, kind: SegmentKind, action: Option<SkipAction>) {
-        *self.slot(kind) = action;
-    }
-
-    fn slot_ref(&self, kind: SegmentKind) -> &Option<SkipAction> {
-        match kind {
-            SegmentKind::Intro => &self.intro,
-            SegmentKind::Recap => &self.recap,
-            SegmentKind::Preview => &self.preview,
-            SegmentKind::Commercial => &self.commercial,
-            SegmentKind::Outro => &self.outro,
-        }
-    }
-
-    fn slot(&mut self, kind: SegmentKind) -> &mut Option<SkipAction> {
-        match kind {
-            SegmentKind::Intro => &mut self.intro,
-            SegmentKind::Recap => &mut self.recap,
-            SegmentKind::Preview => &mut self.preview,
-            SegmentKind::Commercial => &mut self.commercial,
-            SegmentKind::Outro => &mut self.outro,
-        }
     }
 }
 

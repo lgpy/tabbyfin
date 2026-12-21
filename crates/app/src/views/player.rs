@@ -1622,7 +1622,7 @@ impl PlayerPage {
                         segment.end.as_secs_f64(),
                     );
                     let colours = pill_colours();
-                    let label = segment.kind.skip_label();
+                    let label = markers::skip_label(segment.kind);
                     if countdown_pill::show(ui, &label, ICON_SKIP_NEXT, Some(fraction), colours).clicked() {
                         cx.services.control(UiCommand::SeekTo(segment.end));
                     }
