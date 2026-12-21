@@ -5611,6 +5611,7 @@ version = "0.4.0"
 dependencies = [
  "anyhow",
  "directories",
+ "futures-util",
  "jellyfin",
  "serde",
  "serde_json",

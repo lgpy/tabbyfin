@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 anyhow.workspace = true
 directories.workspace = true
+futures-util.workspace = true
 jellyfin.workspace = true
 serde.workspace = true
 sys-locale = "0.3"

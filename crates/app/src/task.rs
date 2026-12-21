@@ -8,49 +8,28 @@
 //! notice: the app stays near 0% CPU while idle.
 
 use std::future::Future;
-use std::panic::AssertUnwindSafe;
 use std::time::{Duration, Instant};
-
-use futures_util::FutureExt;
-use tokio::sync::oneshot;
-
-use crate::runtime;
 
 pub use tabbyfin_core::runtime::{Receiver, Sender};
 
-type Panic = Box<dyn std::any::Any + Send>;
-
-/// A future running on tokio, owned by UI code that polls for its result each frame.
-///
-/// Dropping the task aborts the future, so work never outlives the page or service that asked
-/// for it. Owners keep an `Option<Task<T>>`: replacing it cancels the work it held, and they
-/// clear it once [`Task::poll`] has handed the result over.
+/// A future owned by UI code that polls for its result each frame. Core owns cancellation,
+/// one-shot delivery, and panic propagation; this adapter requests egui's repaint after the
+/// result is queued. Dropping the wrapper drops core's task and aborts the future.
 #[must_use = "dropping a Task cancels it"]
-pub struct Task<T> {
-    result: oneshot::Receiver<Result<T, Panic>>,
-    abort: tokio::task::AbortHandle,
-}
+pub struct Task<T>(tabbyfin_core::runtime::Task<T>);
 
 impl<T: Send + 'static> Task<T> {
-    /// Runs `future` on the tokio runtime, and repaints when it's done so the next frame's
+    /// Runs `future` on the core runtime, and repaints when it's done so the next frame's
     /// [`Task::poll`] finds the result.
     pub fn spawn<F>(ctx: &egui::Context, future: F) -> Self
     where
         F: Future<Output = T> + Send + 'static,
     {
-        let (sender, result) = oneshot::channel();
         let ctx = ctx.clone();
-        let handle = runtime::start(async move {
-            let output = AssertUnwindSafe(future).catch_unwind().await;
-            // Sent before the repaint, so the frame it causes finds the result.
-            if sender.send(output).is_ok() {
-                ctx.request_repaint();
-            }
-        });
-        Self {
-            result,
-            abort: handle.abort_handle(),
-        }
+        Self(tabbyfin_core::runtime::Task::spawn(
+            move || ctx.request_repaint(),
+            future,
+        ))
     }
 }
 
@@ -59,17 +38,7 @@ impl<T> Task<T> {
     /// A panic in the future is raised again here, on the UI thread, rather than leaving its
     /// owner waiting forever.
     pub fn poll(&mut self) -> Option<T> {
-        match self.result.try_recv() {
-            Ok(Ok(output)) => Some(output),
-            Ok(Err(panic)) => std::panic::resume_unwind(panic),
-            Err(_) => None,
-        }
-    }
-}
-
-impl<T> Drop for Task<T> {
-    fn drop(&mut self) {
-        self.abort.abort();
+        self.0.poll()
     }
 }
 
@@ -148,35 +117,21 @@ mod tests {
     }
 
     #[test]
-    fn a_task_hands_its_result_over_once() {
+    fn a_task_requests_an_egui_repaint_when_its_result_arrives() {
         let ctx = egui::Context::default();
+        let woke = Arc::new(AtomicBool::new(false));
+        ctx.set_repaint_observer({
+            let woke = Arc::clone(&woke);
+            move |_| woke.store(true, Ordering::SeqCst)
+        });
         let mut task = Task::spawn(&ctx, async { 42 });
         assert_eq!(wait_for(&mut task), 42);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !woke.load(Ordering::SeqCst) {
+            assert!(Instant::now() < deadline, "the result never requested a repaint");
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert_eq!(task.poll(), None);
-    }
-
-    #[test]
-    fn dropping_a_task_cancels_it() {
-        let ctx = egui::Context::default();
-        let finished = Arc::new(AtomicBool::new(false));
-        let task = Task::spawn(&ctx, {
-            let finished = finished.clone();
-            async move {
-                tokio::time::sleep(Duration::from_millis(50)).await;
-                finished.store(true, Ordering::SeqCst);
-            }
-        });
-        drop(task);
-        std::thread::sleep(Duration::from_millis(150));
-        assert!(!finished.load(Ordering::SeqCst));
-    }
-
-    #[test]
-    #[should_panic(expected = "boom")]
-    fn a_panic_reaches_the_poller() {
-        let ctx = egui::Context::default();
-        let mut task = Task::spawn(&ctx, async { panic!("boom") });
-        wait_for::<()>(&mut task);
     }
 
     #[test]

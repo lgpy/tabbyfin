@@ -4,8 +4,10 @@
 //! bridge; UI threads never need to await Jellyfin calls directly.
 
 mod channel;
+mod task;
 
 pub use channel::{Receiver, Sender, channel};
+pub use task::Task;
 
 use std::future::Future;
 use std::sync::OnceLock;

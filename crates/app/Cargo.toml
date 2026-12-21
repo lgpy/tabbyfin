@@ -44,9 +44,9 @@ sys-locale = "0.3"
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-# `sync`: `Task`'s result and the UI's update channels (`task.rs`).
+# `sync`: tokio channels throughout the app; core owns the `Task`/UI update transports.
 tokio = { workspace = true, features = ["sync"] }
-# `catch_unwind` on a `Task`'s future, so its panic reaches the UI thread.
+# Future adapters and `catch_unwind` in downloads, images, playback, and SyncPlay.
 futures-util.workspace = true
 url.workspace = true
 tracing.workspace = true
