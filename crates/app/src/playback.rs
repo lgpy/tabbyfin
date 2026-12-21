@@ -39,7 +39,7 @@ use crate::task::{self, Deadline};
 use crate::toasts::Toast;
 use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
-use tabbyfin_core::playback::{VolumeOwner, is_early_end, reconnect_delay, subtitle_index};
+use tabbyfin_core::playback::{VolumeOwner, deinterlaces_by_default, is_early_end, reconnect_delay, subtitle_index};
 
 pub use tabbyfin_core::playback::{
     AbLoop, Adjustments, Aspect, LanguageOverrides, StreamInfo, SubtitleChoice, step_volume, volume_level,
@@ -2553,17 +2553,6 @@ fn added_subtitle<'a>(
     Some((added, files))
 }
 
-/// Whether a session starts with deinterlacing on: when the server says the video stream is
-/// interlaced, and mpv gets the stream as it is. A transcode comes out of the server's encoder
-/// already progressive.
-fn deinterlaces_by_default(source: &MediaSourceInfo, method: PlayMethod) -> bool {
-    method == PlayMethod::DirectPlay
-        && source
-            .media_streams
-            .iter()
-            .any(|stream| stream.kind == MediaStreamType::Video && stream.is_interlaced)
-}
-
 /// mpv's id for the subtitle with Jellyfin stream `index`. A transcode has only the tracks sent as
 /// files, in the order they were added.
 fn subtitle_track(source: &MediaSourceInfo, stream: &StreamInfo, index: i32) -> Option<usize> {
@@ -4446,31 +4435,6 @@ mod tests {
         quiet.on_command(&UiCommand::FrameStep(false), now);
         quiet.on_command(&UiCommand::SetVolume(40.), later(50));
         assert!(quiet.hushes(&seek, later(100)));
-    }
-
-    #[test]
-    fn deinterlacing_starts_on_for_an_interlaced_stream_played_as_it_is() {
-        use super::deinterlaces_by_default;
-        use jellyfin::PlayMethod;
-
-        let source = |interlaced: bool| -> MediaSourceInfo {
-            serde_json::from_value(serde_json::json!({
-                "Id": "s",
-                "MediaStreams": [{ "Index": 0, "Type": "Video", "IsInterlaced": interlaced }],
-            }))
-            .unwrap()
-        };
-        assert!(deinterlaces_by_default(&source(true), PlayMethod::DirectPlay));
-        assert!(!deinterlaces_by_default(&source(false), PlayMethod::DirectPlay));
-        // A transcode is already progressive.
-        assert!(!deinterlaces_by_default(&source(true), PlayMethod::Transcode));
-        // The server leaves the field out of a stream it didn't probe.
-        let unknown: MediaSourceInfo = serde_json::from_value(serde_json::json!({
-            "Id": "s",
-            "MediaStreams": [{ "Index": 0, "Type": "Video", "IsInterlaced": null }],
-        }))
-        .unwrap();
-        assert!(!deinterlaces_by_default(&unknown, PlayMethod::DirectPlay));
     }
 
     #[test]

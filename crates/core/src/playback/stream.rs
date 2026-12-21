@@ -1,6 +1,9 @@
 //! Stream setup data shared by playback shells.
 
-use jellyfin::PlayMethod;
+use jellyfin::{
+    PlayMethod,
+    models::{MediaSourceInfo, MediaStreamType},
+};
 
 /// How the session's stream was set up, for switching tracks.
 #[derive(Debug, Clone, Default)]
@@ -28,11 +31,23 @@ pub struct LanguageOverrides {
     pub subtitle: bool,
 }
 
+/// Whether a session starts with deinterlacing on: when the server says the video stream is
+/// interlaced and direct play receives it as it is. A transcode comes out of the server's encoder
+/// already progressive.
+pub fn deinterlaces_by_default(source: &MediaSourceInfo, method: PlayMethod) -> bool {
+    method == PlayMethod::DirectPlay
+        && source
+            .media_streams
+            .iter()
+            .any(|stream| stream.kind == MediaStreamType::Video && stream.is_interlaced)
+}
+
 #[cfg(test)]
 mod tests {
-    use jellyfin::PlayMethod;
+    use jellyfin::{PlayMethod, models::MediaSourceInfo};
+    use serde_json::json;
 
-    use super::StreamInfo;
+    use super::{StreamInfo, deinterlaces_by_default};
 
     #[test]
     fn a_default_stream_is_direct_play_with_no_overrides() {
@@ -46,5 +61,27 @@ mod tests {
         assert_eq!(stream.transcode_audio_codec, None);
         assert!(!stream.language_overrides.audio);
         assert!(!stream.language_overrides.subtitle);
+    }
+
+    #[test]
+    fn deinterlacing_starts_on_for_an_interlaced_stream_played_as_it_is() {
+        let source = |interlaced: bool| -> MediaSourceInfo {
+            serde_json::from_value(json!({
+                "Id": "s",
+                "MediaStreams": [{ "Index": 0, "Type": "Video", "IsInterlaced": interlaced }],
+            }))
+            .unwrap()
+        };
+        assert!(deinterlaces_by_default(&source(true), PlayMethod::DirectPlay));
+        assert!(!deinterlaces_by_default(&source(false), PlayMethod::DirectPlay));
+        // A transcode is already progressive.
+        assert!(!deinterlaces_by_default(&source(true), PlayMethod::Transcode));
+        // The server leaves the field out of a stream it didn't probe.
+        let unknown: MediaSourceInfo = serde_json::from_value(json!({
+            "Id": "s",
+            "MediaStreams": [{ "Index": 0, "Type": "Video", "IsInterlaced": null }],
+        }))
+        .unwrap();
+        assert!(!deinterlaces_by_default(&unknown, PlayMethod::DirectPlay));
     }
 }
