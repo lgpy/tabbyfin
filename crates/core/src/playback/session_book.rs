@@ -1,8 +1,9 @@
 //! Generation ownership and the values belonging to live playback sessions.
 //!
-//! A start claims its generation's commit slot and inserts a pending entry. The owner then
-//! registers the session value before any of its updates are drained. Retirement removes the
-//! entry and returns its value at most once, so completion side effects have one authority.
+//! A start claims its generation's commit slot and inserts a pending entry. Only its current
+//! owner can register the session value, before any updates are drained; a superseded pending
+//! start stays unregistered. Retirement removes the entry and returns its value at most once, so
+//! completion side effects have one authority.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -64,7 +65,9 @@ impl<T> SessionBook<T> {
         generation
     }
 
-    /// Registers a pending start's value. Returns false for an absent or already registered one.
+    /// Registers a pending start's value only while its generation owns the current slot. Returns
+    /// false for an absent, already registered, or superseded start; the registry check and value
+    /// installation share the same current-slot commit as every other mutation.
     pub fn register(&self, generation: u64, value: T) -> bool {
         let mut values = self.values_lock();
         let Some(entry) = values.get_mut(&generation) else {
@@ -73,8 +76,9 @@ impl<T> SessionBook<T> {
         if entry.is_some() {
             return false;
         }
-        *entry = Some(value);
-        true
+        self.slot
+            .commit_if_current(Self::owner(generation), || *entry = Some(value))
+            .is_ok()
     }
 
     /// Creates a command sender fenced by this book. Creation takes no lock and is valid inside
@@ -301,6 +305,20 @@ mod tests {
         assert_eq!(third, 3, "released IDs are never reused");
         assert!(!book.is_current(first));
         assert!(book.is_current(third));
+    }
+
+    #[test]
+    fn a_superseded_pending_start_cannot_register() {
+        let mut book = SessionBook::<&str>::new();
+        let first = book.start();
+        let second = book.start();
+
+        assert!(!book.register(first, "stale"));
+        assert!(book.with_mut(first, |_| ()).is_none());
+        assert!(book.register(second, "current"));
+        assert_eq!(book.retire(first), Retirement::Pending);
+        assert_eq!(book.retire(second), Retirement::Registered("current"));
+        assert!(book.release(second));
     }
 
     #[test]

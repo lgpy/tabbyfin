@@ -4693,6 +4693,30 @@ mod tests {
     }
 
     #[test]
+    fn a_superseded_pending_start_has_no_registration_or_end_side_effects() {
+        let _config = crate::ui_tests::ConfigDir::new("playback-stale-pending-start");
+        let server = crate::ui_tests::FixtureServer::start();
+        let ctx = egui::Context::default();
+        let mut services = crate::services::Services::offline(crate::ui_tests::session(&server), &ctx);
+        services.playback.start_for_test(item("a"), source());
+        let first = services.playback.generation();
+        // B claims the slot while A is still pending; A's late registration must not install it.
+        let second = services.playback.book.start();
+        let user_data = services.user_data;
+        services.events.clear();
+
+        assert!(!services.playback.book.register(first, running(&ctx, first, "stale")));
+        services.session_ended(first, Ok(Ended::Stopped));
+        assert_eq!(services.user_data, user_data);
+        assert!(
+            services.events.is_empty(),
+            "a stale pending start ends no shell side effects"
+        );
+        assert!(services.playback.book.is_current(second));
+        assert_eq!(services.playback.now_playing().map(|state| state.session), Some(first));
+    }
+
+    #[test]
     fn started_commits_only_the_current_session_and_its_side_effects() {
         let _config = crate::ui_tests::ConfigDir::new("playback-started-commit");
         let server = crate::ui_tests::FixtureServer::start();
@@ -4832,9 +4856,9 @@ mod tests {
         let mut services = crate::services::Services::offline(crate::ui_tests::session(&server), &ctx);
         services.playback.start_for_test(item("a"), source());
         let first = services.playback.generation();
+        assert!(services.playback.book.register(first, running(&ctx, first, "a")));
         services.playback.start_for_test(item("b"), source());
         let second = services.playback.generation();
-        assert!(services.playback.book.register(first, running(&ctx, first, "a")));
         services.session_ended(first, Ok(Ended::Stopped));
         assert!(services.playback.book.is_current(second));
         assert_eq!(services.playback.generation(), second);
