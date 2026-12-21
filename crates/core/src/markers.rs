@@ -184,6 +184,22 @@ pub fn at(segments: &[Segment], position: Duration, actions: &SkipActions, actio
         .copied()
 }
 
+/// The segment to skip by itself right now, if the kind's action is `Skip`. Not while loading or
+/// before the player has reported a position: a session resuming at 40:00 starts at zero, inside
+/// an intro that begins there, and skipping that would seek away from the resume point.
+pub fn auto_skippable(
+    segments: &[Segment],
+    position: Duration,
+    actions: &SkipActions,
+    loading: bool,
+    position_known: bool,
+) -> Option<Segment> {
+    if loading || !position_known {
+        return None;
+    }
+    at(segments, position, actions, SkipAction::Skip)
+}
+
 /// PgDn: the next chapter's start. `None` in the last chapter (rather than ending the file).
 pub fn next_chapter(chapters: &[Chapter], position: Duration) -> Option<Duration> {
     chapters
@@ -212,8 +228,8 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        Chapter, Segment, SegmentKind, SkipAction, SkipActions, at, current_chapter, from_chapters, kind_for_name,
-        next_chapter, prev_chapter,
+        Chapter, Segment, SegmentKind, SkipAction, SkipActions, at, auto_skippable, current_chapter, from_chapters,
+        kind_for_name, next_chapter, prev_chapter,
     };
 
     fn secs(s: u64) -> Duration {
@@ -309,6 +325,27 @@ mod tests {
         actions.set(SegmentKind::Intro, Some(SkipAction::Off));
         assert_eq!(at(&segments, secs(3), &actions, SkipAction::Ask), None);
         assert_eq!(at(&segments, secs(3), &actions, SkipAction::Skip), None);
+    }
+
+    #[test]
+    fn auto_skip_waits_for_a_known_position_outside_the_last_second() {
+        let segment = Segment {
+            kind: SegmentKind::Intro,
+            start: secs(10),
+            end: secs(20),
+        };
+        let segments = [segment];
+        let mut actions = SkipActions::default();
+        actions.set(SegmentKind::Intro, Some(SkipAction::Skip));
+        assert_eq!(auto_skippable(&segments, secs(12), &actions, true, true), None);
+        assert_eq!(auto_skippable(&segments, secs(12), &actions, false, false), None);
+        assert_eq!(
+            auto_skippable(&segments, secs(12), &actions, false, true),
+            Some(segment)
+        );
+        assert_eq!(auto_skippable(&segments, secs(19), &actions, false, true), None);
+        actions.set(SegmentKind::Intro, Some(SkipAction::Ask));
+        assert_eq!(auto_skippable(&segments, secs(12), &actions, false, true), None);
     }
 
     #[test]

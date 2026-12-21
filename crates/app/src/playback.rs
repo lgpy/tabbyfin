@@ -407,10 +407,13 @@ impl NowPlaying {
     /// player has said where playback is: a session resuming at 40:00 starts at zero, inside an
     /// intro that begins there, and skipping that would seek away from the resume point.
     pub fn auto_skippable(&self) -> Option<Segment> {
-        if self.loading || !self.position_known {
-            return None;
-        }
-        markers::at(&self.segments, self.position, &self.skip_actions, SkipAction::Skip)
+        markers::auto_skippable(
+            &self.segments,
+            self.position,
+            &self.skip_actions,
+            self.loading,
+            self.position_known,
+        )
     }
 
     /// Whether to show the up-next card: from the credits (or near the end) of an episode
