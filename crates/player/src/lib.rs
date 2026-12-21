@@ -32,7 +32,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 pub use adapter::PlayerSession;
-pub use aspect::{media3_mode, mpv_properties};
+pub use aspect::{apply_aspect, media3_mode, mpv_properties};
 pub use audio::{audio_properties, channels_mpv, passthrough_mpv};
 pub use events::{Cue, CueImage, Cues, EndReason, PlayerEvent};
 pub use subtitles::subtitle_properties;

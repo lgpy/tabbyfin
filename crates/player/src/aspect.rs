@@ -3,6 +3,8 @@
 use serde_json::{Value, json};
 use tabbyfin_core::playback::Aspect;
 
+use crate::{Player, Result};
+
 /// The mode Media3's `set_aspect` takes.
 pub fn media3_mode(aspect: Aspect) -> &'static str {
     match aspect {
@@ -30,6 +32,17 @@ pub fn mpv_properties(aspect: Aspect) -> [(&'static str, Value); 3] {
         ("keepaspect", json!(keep)),
         ("video-aspect-override", json!(ratio)),
     ]
+}
+
+/// Sets how the picture fills the window: Media3's own mode, or mpv's properties.
+pub async fn apply_aspect(player: &Player, aspect: Aspect) -> Result<()> {
+    if player.is_media3() {
+        return player.set_aspect(media3_mode(aspect)).await;
+    }
+    for (name, value) in mpv_properties(aspect) {
+        player.set_property(name, value).await?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

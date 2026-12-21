@@ -3315,7 +3315,7 @@ async fn run_session(
         .map_err(|err| err.to_string())?;
     // A restart of the item keeps how its picture fills the window; a new item starts at Fit.
     if picture.aspect != Aspect::Fit
-        && let Err(err) = apply_aspect(player, picture.aspect).await
+        && let Err(err) = player::apply_aspect(player, picture.aspect).await
     {
         tracing::debug!("couldn't set the aspect {}: {err}", player::media3_mode(picture.aspect));
     }
@@ -3608,17 +3608,6 @@ fn command_report(reporting: &Reporting, command: &UiCommand) -> Outgoing {
     }
 }
 
-/// Sets how the picture fills the window: Media3's own modes, or mpv's properties.
-async fn apply_aspect(player: &Player, aspect: Aspect) -> player::Result<()> {
-    if player.is_media3() {
-        return player.set_aspect(player::media3_mode(aspect)).await;
-    }
-    for (name, value) in player::mpv_properties(aspect) {
-        player.set_property(name, value).await?;
-    }
-    Ok(())
-}
-
 async fn apply_command(
     player: &Player,
     source: &MediaSourceInfo,
@@ -3704,7 +3693,7 @@ async fn apply_command(
                 None => Ok(()),
             }
         }
-        UiCommand::SetAspect(aspect) => apply_aspect(player, aspect).await,
+        UiCommand::SetAspect(aspect) => player::apply_aspect(player, aspect).await,
         UiCommand::SetDeinterlace(on) => player.set_property("deinterlace", on).await,
         UiCommand::FrameStep(true) => player.command(json!(["frame-step"])).await,
         UiCommand::FrameStep(false) => player.command(json!(["frame-back-step"])).await,
