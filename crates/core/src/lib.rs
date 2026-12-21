@@ -6,6 +6,7 @@
 pub mod audio;
 pub mod config;
 pub mod credentials;
+pub mod downloads;
 pub mod error;
 pub mod language;
 pub mod local_queue;

@@ -54,6 +54,8 @@ use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::watch;
 use url::Url;
 
+use tabbyfin_core::downloads::{extension, file_extension, image_extension, safe_name};
+
 use crate::config;
 use crate::i18n::{self, tr};
 use crate::playback;
@@ -2252,16 +2254,6 @@ fn item_dir(account_key: &str, item_id: &str) -> PathBuf {
     account_dir(account_key).join(safe_name(item_id))
 }
 
-fn safe_name(value: &str) -> String {
-    // No dots either: `..` would name the parent folder. A value that sanitises to nothing
-    // (an empty id or account key) still names a child of the parent, never the parent itself.
-    let name: String = value
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
-        .collect();
-    if name.is_empty() { "unknown".to_owned() } else { name }
-}
-
 /// A finished download as its folder holds it: the item as `item.json` has it, the media
 /// file's size, and its poster when one was saved with it.
 struct Finished {
@@ -2395,48 +2387,6 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
     written?;
     sync_dir(dir);
     Ok(())
-}
-
-/// The file extension for a media source's container (`mkv`); `bin` when the server doesn't say,
-/// which mpv still plays (it sniffs the content).
-fn extension(container: Option<&str>) -> String {
-    let name = container
-        .unwrap_or_default()
-        .split(',')
-        .next()
-        .unwrap_or_default()
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .collect::<String>();
-    if name.is_empty() {
-        "bin".to_owned()
-    } else {
-        name.to_ascii_lowercase()
-    }
-}
-
-/// The extension in a subtitle URL, which `Client::subtitle_url` builds with the format in its
-/// path (`Stream.ass`).
-fn file_extension(url: &Url) -> String {
-    url.path()
-        .rsplit('/')
-        .next()
-        .and_then(|name| name.rsplit_once('.'))
-        .map(|(_, ext)| ext)
-        .filter(|ext| (1..=5).contains(&ext.len()) && ext.chars().all(|c| c.is_ascii_alphanumeric()))
-        .unwrap_or("srt")
-        .to_ascii_lowercase()
-}
-
-/// The image's format from its magic bytes, for the file name (the server sends no name).
-fn image_extension(body: &[u8]) -> &'static str {
-    match body {
-        [0xFF, 0xD8, 0xFF, ..] => "jpg",
-        [0x89, b'P', b'N', b'G', ..] => "png",
-        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "webp",
-        [b'G', b'I', b'F', b'8', ..] => "gif",
-        _ => "img",
-    }
 }
 
 /// A byte count for a message: `4.3 GB`, `512 MB`, `12 kB`.
