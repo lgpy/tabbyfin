@@ -1,9 +1,11 @@
-//! Headless Rune integration harness for Tabbyfin's shared browse policy.
+//! Headless Rune integration harnesses for Tabbyfin's shared core policies.
 //!
-//! This is not a production screen or a visual design. It proves that a real Rune runtime can
-//! drive the UI-independent [`tabbyfin_core::browse`] cursor while the shell retains key mapping,
-//! activation, and pointer handling. No element is focusable, so Rune's focus navigation does not
-//! consume the app's keys.
+//! These are not production screens or visual designs. They prove that a real Rune runtime can
+//! drive the UI-independent [`tabbyfin_core::browse`] cursor and [`tabbyfin_core::live`] refresh
+//! policy while the shell retains input mapping, activation, pointer handling, and wakeups. No
+//! element is focusable, so Rune's focus navigation does not consume the app's keys.
+
+pub mod live;
 
 use rune::{AppSpec, Color, Cx, El, Key, KeyEvent, Tx, col, el, hex, row, text};
 use tabbyfin_core::browse::{Cursor, Move, Position, Section};
