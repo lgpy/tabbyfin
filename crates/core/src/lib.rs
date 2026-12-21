@@ -6,6 +6,7 @@
 pub mod audio;
 pub mod local_queue;
 pub mod playback;
+pub mod runtime;
 mod shuffle;
 pub mod track_languages;
 

@@ -1,7 +1,7 @@
-//! The tokio runtime, which `reqwest` needs.
+//! The process-long Tokio runtime shared by core services and their shells.
 //!
-//! UI code never awaits `jellyfin` calls. It runs them here through a [`crate::task::Task`],
-//! whose result it polls each frame.
+//! Shells spawn asynchronous work here and consume results through their own event/repaint
+//! bridge; UI threads never need to await Jellyfin calls directly.
 
 use std::future::Future;
 use std::sync::OnceLock;

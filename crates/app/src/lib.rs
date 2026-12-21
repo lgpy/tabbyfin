@@ -32,7 +32,7 @@ mod nav;
 mod pip;
 mod playback;
 mod remote;
-mod runtime;
+pub(crate) use tabbyfin_core::runtime;
 mod services;
 mod session;
 mod smooth_scroll;
