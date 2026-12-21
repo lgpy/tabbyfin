@@ -4,7 +4,7 @@
 //! state. Each controller claims its slot for a new request and commits mutations only while it
 //! still owns that slot. The ownership check and mutation share one lock hold.
 
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use crate::error::CoreError;
 
@@ -26,11 +26,17 @@ impl RequestSlot {
         Self::default()
     }
 
+    /// Locks the owner even after a panicking commit, preserving the ownership state for the
+    /// next claim or completion path.
+    fn lock(&self) -> MutexGuard<'_, Option<SlotOwner>> {
+        self.owner.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
     /// Claims the slot for `owner`, returning the previous owner so its work can be cancelled
     /// after this lock is released. Claim first, then cancel: cancellation must never open a
     /// window where the old owner can commit after the new claim.
     pub fn claim(&self, owner: SlotOwner) -> Option<SlotOwner> {
-        self.owner.lock().unwrap().replace(owner)
+        self.lock().replace(owner)
     }
 
     /// Runs `commit` only if `owner` still owns the slot. The check and mutation are atomic with
@@ -39,7 +45,7 @@ impl RequestSlot {
     /// The closure runs under the slot lock: keep it short, non-panicking, and do not re-enter
     /// this slot from it. A fallible mutation can return its own `Result` as the closure's value.
     pub fn commit_if_current<T>(&self, owner: SlotOwner, commit: impl FnOnce() -> T) -> Result<T, CoreError> {
-        let current = self.owner.lock().unwrap();
+        let current = self.lock();
         if current.as_ref() == Some(&owner) {
             Ok(commit())
         } else {
@@ -47,11 +53,16 @@ impl RequestSlot {
         }
     }
 
+    /// Whether `owner` still owns the slot, without running a mutation.
+    pub fn is_current(&self, owner: SlotOwner) -> bool {
+        self.lock().as_ref() == Some(&owner)
+    }
+
     /// Releases the slot on request exit, but only if `owner` still owns it. Returns whether this
     /// call released it. Every completion/cancellation path should release its own owner so a
     /// late or duplicate commit cannot succeed after the request is over.
     pub fn release_if_current(&self, owner: SlotOwner) -> bool {
-        let mut current = self.owner.lock().unwrap();
+        let mut current = self.lock();
         if current.as_ref() == Some(&owner) {
             *current = None;
             true
@@ -95,6 +106,28 @@ mod tests {
         assert!(slot.release_if_current(current));
         assert!(slot.commit_if_current(current, || mutations += 1).is_err());
         assert_eq!(mutations, 1);
+    }
+
+    #[test]
+    fn a_panicking_commit_does_not_poison_the_slot() {
+        let slot = RequestSlot::new();
+        let first = SlotOwner {
+            request_id: 1,
+            generation: 1,
+        };
+        let second = SlotOwner {
+            request_id: 2,
+            generation: 2,
+        };
+        slot.claim(first);
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = slot.commit_if_current(first, || panic!("commit panic"));
+        }));
+        assert!(panicked.is_err());
+        assert!(slot.is_current(first), "the owner survives a panicking commit");
+        assert_eq!(slot.claim(second), Some(first));
+        assert!(slot.is_current(second));
+        assert!(!slot.is_current(first));
     }
 
     #[test]

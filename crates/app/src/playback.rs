@@ -41,8 +41,8 @@ use crate::toasts::Toast;
 use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
 use tabbyfin_core::playback::{
-    Outgoing, PlayCommand, PlaybackEventQueue, PlaybackSession, Reporting, SessionEndFacts, SessionOutcome, StepQuiet,
-    VolumeOwner, classify_session_end, reconnect_delay, subtitle_index,
+    Outgoing, PlayCommand, PlaybackEventQueue, PlaybackSession, Reporting, SessionBook, SessionEndFacts,
+    SessionOutcome, StepQuiet, VolumeOwner, classify_session_end, reconnect_delay, subtitle_index,
 };
 use tabbyfin_core::tracks::{subtitle_number as mpv_subtitle_id, track_number as mpv_track_id};
 
@@ -468,14 +468,9 @@ pub struct PlaybackManager {
     online: bool,
     /// Stops the running session when sent or dropped.
     stop: Option<oneshot::Sender<()>>,
-    /// The session the user last stopped. A session's loop is over once it has quit, but it still
-    /// reports its stop to the server (up to 30 s when the network is what failed), so the stop
-    /// is remembered here for `Services::session_ended`: a stopped session doesn't reconnect or
-    /// autoplay when its end arrives. Sessions are numbered, so it never applies to the one a
-    /// later start creates.
-    stopped: Option<u64>,
-    /// Counts sessions, so the end of a replaced session doesn't close its successor's player.
-    generation: u64,
+    /// Generation IDs, current-slot ownership, and the latest generation-scoped stop mark. The
+    /// session registry and `NowPlaying` transition state remain here in the shell.
+    book: SessionBook,
     /// A session is running (from `play` until its end is handled).
     active: bool,
     /// Sessions whose end hasn't been handled yet: the current one, and replaced ones still
@@ -537,6 +532,11 @@ struct Reconnect {
 }
 
 impl PlaybackManager {
+    /// The latest session ID. Ownership is checked separately through `book`.
+    fn generation(&self) -> u64 {
+        self.book.generation()
+    }
+
     /// The manager for a signed-in session.
     pub fn new(ctx: &egui::Context, client: Client, account: String) -> Self {
         let config = Config::load();
@@ -559,8 +559,7 @@ impl PlaybackManager {
             account,
             online: true,
             stop: None,
-            stopped: None,
-            generation: 0,
+            book: SessionBook::new(),
             active: false,
             sessions: Vec::new(),
             reconnect: None,
@@ -735,11 +734,11 @@ impl PlaybackManager {
         source: MediaSourceInfo,
     ) -> mpsc::UnboundedReceiver<UiCommand> {
         let (commands, received) = mpsc::unbounded_channel();
-        self.generation += 1;
+        let generation = self.book.start();
         self.active = true;
         self.started = Some(item.clone());
         self.now_playing = Some(NowPlaying {
-            session: self.generation,
+            session: generation,
             playthrough: self.playthrough,
             item,
             source,
@@ -791,7 +790,7 @@ impl PlaybackManager {
     fn current(&self) -> Option<&NowPlaying> {
         self.now_playing
             .as_ref()
-            .filter(|state| state.session == self.generation)
+            .filter(|state| self.book.is_current(state.session))
     }
 
     /// The state of the session numbered `generation`, if it's the one held.
@@ -810,18 +809,19 @@ impl PlaybackManager {
 
     /// Remembers that the user stopped the current session, for when its end arrives.
     fn note_stop(&mut self) {
-        self.stopped = Some(self.generation);
+        let generation = self.generation();
+        self.book.note_stop(generation);
     }
 
     /// The user stopped the session numbered `generation`.
     fn was_stopped(&self, generation: u64) -> bool {
-        self.stopped == Some(generation)
+        self.book.was_stopped(generation)
     }
 
     /// Whether the current session's stop was noted, for the cast tests.
     #[cfg(test)]
     pub fn stop_noted_for_test(&self) -> bool {
-        self.was_stopped(self.generation)
+        self.was_stopped(self.generation())
     }
 
     /// The running half of a session, with nothing behind it, for the cast tests: it ends when
@@ -832,11 +832,12 @@ impl PlaybackManager {
         let (_updates_tx, updates) = task::channel(&self.ctx);
         let (commands, _received) = mpsc::unbounded_channel();
         if self.now_playing.is_none() {
-            self.generation += 1;
+            self.book.start();
         }
+        let generation = self.generation();
         self.active = true;
         self.sessions.push(Running {
-            generation: self.generation,
+            generation,
             item,
             attempt: 0,
             options: PlayOptions::default(),
@@ -903,10 +904,11 @@ impl PlaybackManager {
             self.playthrough += 1;
         }
         self.started = Some(item.clone());
-        // Dropping the previous sender stops that session; it still reports its final position.
+        // Claim the new generation before dropping the previous sender, which stops that session;
+        // it still reports its final position.
         let (stop_tx, stop_rx) = oneshot::channel();
+        let generation = self.book.start();
         self.stop = Some(stop_tx);
-        self.generation += 1;
         self.active = true;
         let (volume, muted, import, online) = (self.volume, self.muted, self.video_import, self.online);
         let modes = self.queue.modes();
@@ -955,7 +957,7 @@ impl PlaybackManager {
         }
 
         self.sessions.push(Running {
-            generation: self.generation,
+            generation,
             item: item.clone(),
             attempt,
             options,
@@ -1006,7 +1008,10 @@ impl PlaybackManager {
             let _ = done_tx.send(());
             return done;
         }
-        let (current, mut volume, adjustments) = (self.generation, self.volume, self.adjustments);
+        for session in &sessions {
+            self.book.release(session.generation);
+        }
+        let (current, mut volume, adjustments) = (self.generation(), self.volume, self.adjustments);
         runtime::detach(async move {
             for mut session in sessions {
                 while let Some(update) = session.updates.recv().await {
@@ -1328,7 +1333,7 @@ impl Services {
     #[cfg(test)]
     fn end_session_for_test(&mut self, result: Result<Ended, PlaybackError>, options: PlayOptions) -> Option<String> {
         let state = self.playback.now_playing()?;
-        let generation = self.playback.generation;
+        let generation = self.playback.generation();
         let (commands, _) = mpsc::unbounded_channel();
         let (_, updates) = task::channel(&self.playback.ctx);
         let running = Running {
@@ -1347,7 +1352,7 @@ impl Services {
             resumed_from: None,
         };
         self.session_ended(running, result);
-        (self.playback.generation != generation)
+        (self.playback.generation() != generation)
             .then(|| self.playback.started.as_ref().map(|item| item.id.clone()))
             .flatten()
     }
@@ -1366,7 +1371,7 @@ impl Services {
     /// An event from the running session's player, as the session forwards it.
     #[cfg(test)]
     pub fn player_event_for_test(&mut self, event: PlayerEvent) {
-        let generation = self.playback.generation;
+        let generation = self.playback.generation();
         self.on_session_update(generation, SessionUpdate::Player(event));
     }
 
@@ -1796,13 +1801,15 @@ impl Services {
         if self.is_casting() {
             return;
         }
-        let generation = self.playback.generation;
+        let Some(state) = self.playback.now_playing.as_ref() else {
+            return;
+        };
+        if !state.mpv || state.group_item.is_some() || !self.playback.book.is_current(state.session) {
+            return;
+        }
         let Some(state) = self.playback.now_playing.as_mut() else {
             return;
         };
-        if !state.mpv || state.group_item.is_some() || state.session != generation {
-            return;
-        }
         state.ab_loop = state.ab_loop.next(state.position_now());
         state.send(UiCommand::CycleAbLoop);
     }
@@ -1981,7 +1988,7 @@ impl Services {
                 picture,
             } => {
                 // A replaced session that got this far is stopping; its player never shows.
-                if generation != playback.generation {
+                if !playback.book.is_current(generation) {
                     return;
                 }
                 let Some(running) = playback.sessions.iter().find(|s| s.generation == generation) else {
@@ -2057,17 +2064,18 @@ impl Services {
                 }
             }
             SessionUpdate::Player(event) => {
-                if generation == playback.generation {
-                    match event {
-                        PlayerEvent::Volume(volume)
-                            if crate::config::platform_caps().volume_owner == VolumeOwner::Player =>
-                        {
-                            playback.volume = volume;
-                        }
-                        PlayerEvent::Muted(muted) => playback.muted = muted,
-                        _ => {}
+                let book = &playback.book;
+                let volume = &mut playback.volume;
+                let muted = &mut playback.muted;
+                let _ = book.commit_if_current(generation, || match &event {
+                    PlayerEvent::Volume(level)
+                        if crate::config::platform_caps().volume_owner == VolumeOwner::Player =>
+                    {
+                        *volume = *level;
                     }
-                }
+                    PlayerEvent::Muted(value) => *muted = *value,
+                    _ => {}
+                });
                 if let Some(state) = playback.state_of(generation) {
                     // On Android the player's own volume stays at full: the system stream's
                     // volume is the player's.
@@ -2103,7 +2111,7 @@ impl Services {
     /// The end of the session [`PlaybackManager::start_loading_for_test`] started, as a stop.
     #[cfg(test)]
     pub fn end_loading_for_test(&mut self) {
-        let current = self.playback.generation;
+        let current = self.playback.generation();
         if let Some(index) = self.playback.sessions.iter().position(|s| s.generation == current) {
             let running = self.playback.sessions.remove(index);
             self.session_ended(running, Ok(Ended::Stopped));
@@ -2111,6 +2119,7 @@ impl Services {
     }
 
     fn session_ended(&mut self, running: Running, result: Result<Ended, PlaybackError>) {
+        let generation = running.generation;
         self.playback.save_preferences();
         // A downloaded file's playback writes its new watch state to the item's `item.json` on
         // its way out; the Downloads page's own copy follows.
@@ -2118,11 +2127,13 @@ impl Services {
         // Watched state and resume points may have changed.
         self.user_data += 1;
         // A newer session took over (another item, version or episode); its player is
-        // already showing.
-        if running.generation != self.playback.generation {
+        // already showing. The retiring session still gets the side effects above and its own
+        // release attempt, which cannot release the successor's slot.
+        if !self.playback.book.is_current(generation) {
+            self.playback.book.release(generation);
             return;
         }
-        let stopped = self.playback.was_stopped(running.generation);
+        let stopped = self.playback.was_stopped(generation);
         let playback = &mut self.playback;
         playback.active = false;
         let result = settle(result, stopped);
@@ -2256,6 +2267,9 @@ impl Services {
                 }
             }
         }
+        // Release only after the end handling: replay/autoplay may already have claimed a newer
+        // generation, and release_if_current deliberately leaves that newer owner alone.
+        self.playback.book.release(generation);
     }
 }
 
@@ -3720,15 +3734,16 @@ mod tests {
 
     use jellyfin::models::BaseItemDto;
     use jellyfin::{Client, PlaybackInfoRequest, PlaybackReport, Ticks};
+    use player::PlayerEvent;
     use tabbyfin_core::playback::{
         PlayCommand, PlaybackEvent as SemanticEvent, PlaybackEventQueue, SessionOutcome, VolumeEvent, VolumeOrigin,
     };
 
     use super::{
-        Ended, Outgoing, PlayOptions, PlaybackError, PlaybackManager, Reporting, StepQuiet, SubtitleChoice, UiCommand,
-        added_subtitle, adjacent, command_report, ended_from_outcome, from_play_command, into_play_command,
-        playback_error, playback_start_position, reconnect_options, settle, step_quiet_command, step_volume,
-        volume_level, wrap_playback_url,
+        Ended, Outgoing, PlayOptions, PlaybackError, PlaybackManager, Reporting, Running, SessionUpdate, StepQuiet,
+        SubtitleChoice, UiCommand, added_subtitle, adjacent, command_report, ended_from_outcome, from_play_command,
+        into_play_command, playback_error, playback_start_position, reconnect_options, settle, step_quiet_command,
+        step_volume, volume_level, wrap_playback_url,
     };
 
     fn semantic_volume(percent: f64) -> SemanticEvent {
@@ -4592,10 +4607,67 @@ mod tests {
     }
 
     #[test]
+    fn a_retiring_sessions_event_cannot_mutate_the_successors_state() {
+        let _config = crate::ui_tests::ConfigDir::new("playback-retiring-event");
+        let server = crate::ui_tests::FixtureServer::start();
+        let ctx = egui::Context::default();
+        let mut services = crate::services::Services::offline(crate::ui_tests::session(&server), &ctx);
+        services.playback.start_for_test(item("a"), source());
+        let first = services.playback.generation();
+        services.playback.start_for_test(item("b"), source());
+        let second = services.playback.generation();
+        services.playback.muted = false;
+
+        services.on_session_update(first, SessionUpdate::Player(PlayerEvent::Muted(true)));
+        assert!(!services.playback.muted, "the retiring session cannot commit");
+        services.on_session_update(second, SessionUpdate::Player(PlayerEvent::Muted(true)));
+        assert!(services.playback.muted, "the current session still commits");
+    }
+
+    #[test]
+    fn a_retiring_end_preserves_the_successors_slot_and_state() {
+        let _config = crate::ui_tests::ConfigDir::new("playback-retiring-end");
+        let server = crate::ui_tests::FixtureServer::start();
+        let ctx = egui::Context::default();
+        let mut services = crate::services::Services::offline(crate::ui_tests::session(&server), &ctx);
+        services.playback.start_for_test(item("a"), source());
+        let first = services.playback.generation();
+        services.playback.start_for_test(item("b"), source());
+        let second = services.playback.generation();
+        let (commands, _) = tokio::sync::mpsc::unbounded_channel();
+        let (_, updates) = crate::task::channel(&ctx);
+        let running = Running {
+            generation: first,
+            item: item("a"),
+            attempt: 0,
+            options: PlayOptions::default(),
+            updates,
+            commands,
+            volume: 100.,
+            muted: false,
+            adjustments: Default::default(),
+            autoplay: false,
+            skip_actions: Default::default(),
+            resumed_from: None,
+            mpv: true,
+        };
+
+        services.session_ended(running, Ok(Ended::Stopped));
+        assert!(services.playback.book.is_current(second));
+        assert_eq!(services.playback.generation(), second);
+        assert_eq!(
+            services.playback.current().map(|state| state.item.id.as_str()),
+            Some("b")
+        );
+        services.on_session_update(second, SessionUpdate::Player(PlayerEvent::Muted(true)));
+        assert!(services.playback.muted, "the successor still owns the commit slot");
+    }
+
+    #[test]
     fn a_stop_is_remembered_for_its_session_only() {
         let mut manager = manager();
         manager.start_for_test(item("a"), source());
-        let first = manager.generation;
+        let first = manager.generation();
         assert!(!manager.was_stopped(first));
         // Esc after the loop quit: nothing is running to signal, but the end that arrives later
         // still counts as a stop.
@@ -4603,7 +4675,7 @@ mod tests {
         assert!(manager.was_stopped(first));
         // The next session is a deliberate start; the old stop isn't its own.
         manager.start_for_test(item("b"), source());
-        assert!(!manager.was_stopped(manager.generation));
+        assert!(!manager.was_stopped(manager.generation()));
         assert!(manager.was_stopped(first));
     }
 }
