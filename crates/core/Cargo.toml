@@ -11,6 +11,7 @@ repository.workspace = true
 jellyfin.workspace = true
 serde.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

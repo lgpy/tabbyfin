@@ -748,6 +748,7 @@ shell-error-socket = The live connection to the server failed.
 shell-error-proxy = The app's local stream proxy failed to start.
 shell-error-status = The server returned an error ({ $status }).
 shell-error-superseded = A newer action replaced this one.
+shell-error-credentials = The app couldn't store its sign-in credentials.
 
 login-cancel = Cancel
 login-use-another-server = Use another server

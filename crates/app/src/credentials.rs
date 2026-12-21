@@ -2,181 +2,80 @@
 //! Secret Service). Where none is available, for example WSL or a minimal Linux session without
 //! a Secret Service daemon, falls back to a file only the current user can read.
 //!
-//! All operations run in order on one blocking worker thread, so a sign-in's token store can't
-//! land after a later delete. The public functions block until their operation completes; call
-//! them off the main thread (or use the *_ordered variants, which queue without waiting).
+//! The platform store lives here; `tabbyfin-core` owns the ordered worker. All operations run in
+//! order on one blocking worker thread, so a sign-in's token store can't land after a later
+//! delete. The public functions block until their operation completes; call them off the main
+//! thread (or use the *_ordered variants, which queue without waiting).
 
-use std::collections::VecDeque;
-use std::path::PathBuf;
-use std::sync::{Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use anyhow::Context;
 use keyring::Entry;
+use tabbyfin_core::CoreError;
+use tabbyfin_core::credentials::{CredentialStore, Credentials};
 
 const SERVICE: &str = "tabbyfin";
 
-type Job = Box<dyn FnOnce() + Send + 'static>;
+struct KeyringFileStore;
 
-struct Queue {
-    jobs: VecDeque<Job>,
-    working: bool,
-}
-
-static QUEUE: Mutex<Option<Queue>> = Mutex::new(None);
-static WORK_READY: Condvar = Condvar::new();
-static QUEUE_IDLE: Condvar = Condvar::new();
-
-/// How long the close hook waits for queued credential work before giving up.
-const FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
-
-/// Runs `job` after every credential operation queued before it, on the credential worker.
-fn enqueue(job: impl FnOnce() + Send + 'static) {
-    let mut guard = QUEUE.lock().unwrap_or_else(|err| err.into_inner());
-    if let Some(queue) = guard.as_mut() {
-        queue.jobs.push_back(Box::new(job));
-        WORK_READY.notify_one();
-        return;
+impl CredentialStore for KeyringFileStore {
+    fn load(&self, account: &str) -> Option<String> {
+        raw_load(account)
     }
-    let job: Job = Box::new(job);
-    *guard = Some(Queue {
-        jobs: VecDeque::from([job]),
-        working: false,
-    });
-    match std::thread::Builder::new().name("credentials".into()).spawn(run_queue) {
-        Ok(_) => WORK_READY.notify_all(),
-        Err(err) => {
-            tracing::error!("couldn't start the credential writer: {err}");
-            // Better to block this caller than to lose the write or leave it waiting forever.
-            if let Some(queue) = guard.take() {
-                drop(guard);
-                for job in queue.jobs {
-                    run_job(job);
-                }
-            }
-        }
+
+    fn store(&self, account: &str, token: &str) -> Result<(), CoreError> {
+        raw_store(account, token).map_err(|err| {
+            CoreError::new("credential-store", "shell-error-credentials").with_arg("detail", format!("{err:#}"))
+        })
+    }
+
+    fn delete(&self, account: &str) {
+        raw_delete(account);
     }
 }
 
-fn run_queue() {
-    loop {
-        let job = {
-            let mut guard = QUEUE.lock().unwrap_or_else(|err| err.into_inner());
-            loop {
-                let Some(queue) = guard.as_mut() else {
-                    return;
-                };
-                if let Some(job) = queue.jobs.pop_front() {
-                    queue.working = true;
-                    break job;
-                }
-                queue.working = false;
-                QUEUE_IDLE.notify_all();
-                guard = WORK_READY.wait(guard).unwrap_or_else(|err| err.into_inner());
-            }
-        };
-        run_job(job);
-        let mut guard = QUEUE.lock().unwrap_or_else(|err| err.into_inner());
-        if let Some(queue) = guard.as_mut()
-            && queue.jobs.is_empty()
-        {
-            queue.working = false;
-            QUEUE_IDLE.notify_all();
-        }
-    }
-}
+static CREDENTIALS: OnceLock<Credentials> = OnceLock::new();
 
-fn run_job(job: Job) {
-    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).is_err() {
-        tracing::error!("a credential store task panicked");
-    }
+fn credentials() -> &'static Credentials {
+    CREDENTIALS.get_or_init(|| Credentials::new(Arc::new(KeyringFileStore)))
 }
 
 /// Waits, bounded, for all queued credential writes and deletes to finish. The close hook calls
 /// this (through [`crate::config::Config::flush_stores`]) before the process ends.
 pub fn flush() {
-    let deadline = Instant::now() + FLUSH_TIMEOUT;
-    let mut guard = QUEUE.lock().unwrap_or_else(|err| err.into_inner());
-    loop {
-        let busy = guard
-            .as_ref()
-            .is_some_and(|queue| queue.working || !queue.jobs.is_empty());
-        if !busy {
-            return;
-        }
-        let now = Instant::now();
-        if now >= deadline {
-            return;
-        }
-        let (next, timeout) = QUEUE_IDLE
-            .wait_timeout(guard, deadline - now)
-            .unwrap_or_else(|err| err.into_inner());
-        guard = next;
-        if timeout.timed_out() {
-            return;
-        }
-    }
+    credentials().flush();
 }
 
 pub fn load(account: &str) -> Option<String> {
-    let account = account.to_owned();
-    let (send, receive) = std::sync::mpsc::sync_channel(1);
-    enqueue(move || {
-        let _ = send.send(raw_load(&account));
-    });
-    receive.recv().ok().flatten()
+    credentials().load(account)
 }
 
 #[allow(dead_code)]
 pub fn store(account: &str, token: &str) -> anyhow::Result<()> {
-    let account = account.to_owned();
-    let token = token.to_owned();
-    let (send, receive) = std::sync::mpsc::sync_channel(1);
-    enqueue(move || {
-        let _ = send.send(raw_store(&account, &token));
-    });
-    match receive.recv() {
-        Ok(result) => result,
-        Err(_) => Err(anyhow::anyhow!(
-            "the credential writer stopped before storing the token"
-        )),
-    }
+    credentials().store(account, token).map_err(|err| anyhow::anyhow!(err))
 }
 
 #[allow(dead_code)]
 pub fn delete(account: &str) {
-    let account = account.to_owned();
-    let (send, receive) = std::sync::mpsc::sync_channel(1);
-    enqueue(move || {
-        raw_delete(&account);
-        let _ = send.send(());
-    });
-    let _ = receive.recv();
+    credentials().delete(account);
 }
 
 /// Queues storing `token`, in order with every other credential operation. Doesn't wait.
 pub fn store_ordered(account: String, token: String) {
-    enqueue(move || {
-        if let Err(err) = raw_store(&account, &token) {
-            tracing::error!("failed to store access token: {err:#}");
-        }
-    });
+    credentials().store_ordered(account, token);
 }
 
 /// Queues deleting an account's token, in order with every other credential operation. Doesn't
 /// wait, so a preceding store finishes first and can't land after the delete.
 pub fn delete_ordered(account: String) {
-    enqueue(move || raw_delete(&account));
+    credentials().delete_ordered(account);
 }
 
 /// Loads then deletes an account's token as one ordered operation, handing the loaded token to
 /// `then` on the credential worker (for a best-effort server-side revoke). Doesn't wait.
 pub fn take_and_delete_ordered(account: String, then: impl FnOnce(Option<String>) + Send + 'static) {
-    enqueue(move || {
-        let token = raw_load(&account);
-        raw_delete(&account);
-        then(token);
-    });
+    credentials().take_and_delete_ordered(account, then);
 }
 
 fn raw_load(account: &str) -> Option<String> {
@@ -186,10 +85,7 @@ fn raw_load(account: &str) -> Option<String> {
         Some(Err(err)) => tracing::warn!("credential store unavailable, using file fallback: {err}"),
         None => {}
     }
-    std::fs::read_to_string(fallback_path(account))
-        .ok()
-        .map(|t| t.trim().to_owned())
-        .filter(|t| !t.is_empty())
+    read_fallback(&fallback_path(account))
 }
 
 fn raw_store(account: &str, token: &str) -> anyhow::Result<()> {
@@ -226,11 +122,22 @@ fn entry(account: &str) -> Option<Entry> {
 }
 
 fn fallback_path(account: &str) -> PathBuf {
-    let file = account.replace(['/', '\\', ':'], "_");
-    crate::config::dir().join("tokens").join(file)
+    fallback_path_in(&crate::config::dir(), account)
 }
 
-fn write_private(path: &PathBuf, contents: &str) -> anyhow::Result<()> {
+fn fallback_path_in(config_dir: &Path, account: &str) -> PathBuf {
+    let file = account.replace(['/', '\\', ':'], "_");
+    config_dir.join("tokens").join(file)
+}
+
+fn read_fallback(path: &Path) -> Option<String> {
+    std::fs::read_to_string(path)
+        .ok()
+        .map(|token| token.trim().to_owned())
+        .filter(|token| !token.is_empty())
+}
+
+fn write_private(path: &Path, contents: &str) -> anyhow::Result<()> {
     let dir = path.parent().context("token path has no parent")?;
     std::fs::create_dir_all(dir)?;
     #[cfg(unix)]
@@ -249,4 +156,63 @@ fn write_private(path: &PathBuf, contents: &str) -> anyhow::Result<()> {
     #[cfg(not(unix))]
     std::fs::write(path, contents)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use super::{SERVICE, fallback_path_in, read_fallback, write_private};
+
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            let sequence = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!("tabbyfin-credentials-{}-{sequence}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn credential_names_and_fallback_paths_keep_their_persisted_format() {
+        assert_eq!(SERVICE, "tabbyfin");
+        let config = Path::new("config");
+        assert_eq!(
+            fallback_path_in(config, "server/user:name\\part"),
+            config.join("tokens").join("server_user_name_part")
+        );
+    }
+
+    #[test]
+    fn private_fallback_files_round_trip_and_filter_blank_tokens() {
+        let temp = TempDir::new();
+        let path = temp.0.join("tokens").join("account");
+        write_private(&path, "  secret\n").unwrap();
+        assert_eq!(read_fallback(&path).as_deref(), Some("secret"));
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(
+                std::fs::metadata(path.parent().unwrap()).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
+        }
+
+        write_private(&path, " \n").unwrap();
+        assert!(read_fallback(&path).is_none());
+    }
 }
