@@ -15,6 +15,7 @@ pub mod item_menu;
 pub mod language;
 pub mod local_queue;
 pub mod markers;
+pub mod pip;
 pub mod playback;
 pub mod remote;
 pub mod request_slot;
