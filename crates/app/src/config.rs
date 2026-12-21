@@ -943,9 +943,13 @@ fn store_text(
 
 #[cfg(test)]
 mod tests {
-    use super::{Config, LibraryView, SavedServer, SkipAction, ThemePreference};
+    use super::{
+        AndroidPlayer, Config, HomeSettings, LibraryView, SavedServer, SignIns, SkipAction, SkipActions, SubtitleColor,
+        SubtitleStyle, ThemePreference, UnfinishedPlayback, WindowGeometry,
+    };
+    use crate::i18n::Language;
     use crate::markers::SegmentKind;
-    use crate::track_languages::Preference;
+    use crate::track_languages::{Preference, TrackDefaults, TrackLanguages};
     use crate::ui_tests::ConfigDir;
 
     #[test]
@@ -1347,5 +1351,157 @@ volume = 80.0
         config.use_account(account("s1", "u1"));
         config.forget_account(&account("s2", "u2").credential_account());
         assert_eq!(config.server, Some(account("s1", "u1")));
+    }
+
+    const CANONICAL_CONFIG_FIXTURE: &str = include_str!("../tests/fixtures/config.toml");
+    const CANONICAL_SIGN_INS_FIXTURE: &str = include_str!("../tests/fixtures/accounts.toml");
+
+    fn canonical_account(server_id: &str, user_id: &str, username: &str, server_name: &str) -> SavedServer {
+        SavedServer {
+            url: format!("https://{server_id}.example.test"),
+            server_id: server_id.into(),
+            user_id: user_id.into(),
+            username: username.into(),
+            server_name: Some(server_name.into()),
+        }
+    }
+
+    /// Every field is explicit: adding a persisted field requires a deliberate fixture update.
+    fn canonical_config() -> Config {
+        let current = canonical_account("server-one", "user-one", "alice", "Primary");
+        let other = canonical_account("server-two", "user-two", "bob", "Second");
+        let unfinished_account = current.credential_account();
+        Config {
+            device_id: "0123456789abcdef0123456789abcdef".into(),
+            server: Some(current.clone()),
+            accounts: vec![current, other],
+            volume: Some(72.5),
+            theme: ThemePreference::Dark,
+            text_size: Some(110),
+            show_remaining_time: Some(true),
+            check_for_updates: Some(false),
+            update_checked_at: Some(1_767_225_600),
+            subtitle_color: Some(SubtitleColor::Yellow),
+            subtitle_style: Some(SubtitleStyle::Box),
+            subtitle_scale: Some(1.25),
+            subtitle_position: Some(88),
+            subtitle_sync_auto_select: Some(false),
+            subtitle_sync_reset_delay: Some(false),
+            android_player: Some(AndroidPlayer::Mpv),
+            download_wifi_only: Some(false),
+            max_streaming_bitrate: Some(20_000_000),
+            automatic_bitrate: Some(true),
+            prefer_hevc: Some(true),
+            prefer_av1: Some(false),
+            cast_device: Some("cast-living-room".into()),
+            cast_max_bitrate: Some(8_000_000),
+            audio_device: Some("wasapi/{synthetic}".into()),
+            audio_channels: Some(player::Channels::Surround7_1),
+            passthrough_ac3: Some(true),
+            passthrough_eac3: Some(false),
+            passthrough_dts: Some(true),
+            passthrough_dts_hd: Some(false),
+            passthrough_truehd: Some(true),
+            audio_exclusive: Some(true),
+            volume_boost: Some(true),
+            autoplay_next_episode: Some(false),
+            seek_step: Some(30),
+            default_speed: Some(1.25),
+            auto_skip_intro: None,
+            skip_actions: SkipActions {
+                intro: Some(SkipAction::Skip),
+                recap: Some(SkipAction::Ask),
+                preview: Some(SkipAction::Off),
+                commercial: Some(SkipAction::Skip),
+                outro: Some(SkipAction::Ask),
+            },
+            home: HomeSettings {
+                hide_watched_in_latest: Some(false),
+                latest_hidden: vec!["library-hidden".into()],
+            },
+            animations: Some(false),
+            hide_spoilers: Some(true),
+            language: Some(Language::Spanish),
+            track_languages: TrackLanguages {
+                known: Some(vec!["en".into(), "pt".into(), "fr".into()]),
+                movie: TrackDefaults {
+                    audio: Some(Preference::Original),
+                    subtitles: Some(Preference::Language("en".into())),
+                },
+                series: TrackDefaults {
+                    audio: Some(Preference::Language("pt".into())),
+                    subtitles: Some(Preference::Off),
+                },
+                anime: TrackDefaults {
+                    audio: Some(Preference::Language("ja".into())),
+                    subtitles: Some(Preference::Original),
+                },
+            },
+            ui_zoom: Some(1.1),
+            unfinished_playback: Some(UnfinishedPlayback {
+                account: Some(unfinished_account),
+                item_id: "item-one".into(),
+                media_source_id: "source-one".into(),
+                play_session_id: Some("play-session-one".into()),
+                position_ticks: 12_345_678,
+            }),
+            library_views: std::collections::BTreeMap::from([(
+                "library-one".into(),
+                LibraryView {
+                    sort: "name".into(),
+                    descending: true,
+                    filter: "all".into(),
+                    genres: vec!["Drama".into()],
+                    tags: vec!["favorite".into()],
+                    exclude_genres: vec!["Horror".into()],
+                    exclude_tags: vec!["watched".into()],
+                    rating: Some("PG-13".into()),
+                    ratings: Vec::new(),
+                    genre: None,
+                    year: Some("2020s".into()),
+                    resolution: Some("1080p".into()),
+                },
+            )]),
+            recent_searches: vec!["Dune".into(), "Arrival".into()],
+            window_bounds: Some(WindowGeometry {
+                x: 10.5,
+                y: 20.25,
+                width: 1280.0,
+                height: 720.0,
+                scale: Some(1.5),
+            }),
+            window_maximized: true,
+        }
+    }
+
+    fn canonical_sign_ins(config: &Config) -> SignIns {
+        SignIns {
+            device_id: config.device_id.clone(),
+            server: config.server.clone(),
+            accounts: config.accounts.clone(),
+        }
+    }
+
+    #[test]
+    fn canonical_config_and_sign_ins_fixtures_are_byte_stable() {
+        let config = canonical_config();
+        let sign_ins = canonical_sign_ins(&config);
+        assert_eq!(toml::to_string_pretty(&config).unwrap(), CANONICAL_CONFIG_FIXTURE);
+        assert_eq!(toml::to_string_pretty(&sign_ins).unwrap(), CANONICAL_SIGN_INS_FIXTURE);
+
+        let _config_dir = ConfigDir::new("config-canonical-golden");
+        std::fs::write(super::path(), CANONICAL_CONFIG_FIXTURE).unwrap();
+        std::fs::write(super::sign_ins_path(), CANONICAL_SIGN_INS_FIXTURE).unwrap();
+        let loaded = Config::load();
+        loaded.save().unwrap();
+        loaded.save_sign_ins().unwrap();
+        assert_eq!(
+            std::fs::read_to_string(super::path()).unwrap(),
+            CANONICAL_CONFIG_FIXTURE
+        );
+        assert_eq!(
+            std::fs::read_to_string(super::sign_ins_path()).unwrap(),
+            CANONICAL_SIGN_INS_FIXTURE
+        );
     }
 }
