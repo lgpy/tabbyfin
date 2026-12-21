@@ -748,6 +748,7 @@ shell-error-stalled = El servidor no ha enviado nada en 30 segundos.
 shell-error-socket = Ha fallado la conexión en directo con el servidor.
 shell-error-proxy = El proxy local de transmisión de la aplicación no pudo iniciarse.
 shell-error-status = El servidor ha devuelto un error ({ $status }).
+shell-error-superseded = Una acción más reciente reemplazó esta.
 
 login-cancel = Cancelar
 login-use-another-server = Usar otro servidor
