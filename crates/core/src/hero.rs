@@ -1,7 +1,7 @@
 //! Pure Home hero timing and Spotlight sizing policy.
 //!
-//! Shells own item selection, turn state, the animation setting, frame scheduling, and actual
-//! layout. This module owns the shared constants and the timing/geometry decisions between them.
+//! Shells own item selection, crossfade state, the animation setting, frame scheduling, and actual
+//! layout. This module owns the shared constants, turn timing state, and geometry decisions.
 
 /// How long each hero item's turn lasts, in seconds.
 pub const TURN: f64 = 10.;
@@ -58,9 +58,100 @@ pub fn next_frame(elapsed: f64, pixels_per_point: Option<f32>) -> f64 {
     next.min(left).max(0.001)
 }
 
+/// The result of advancing a hero turn at one shell-supplied clock reading.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TurnTick {
+    /// Fewer than two items, or the shell is waiting: no frame is scheduled and the next start
+    /// begins a fresh turn.
+    Waiting { index: usize },
+    /// An active turn, with seconds and a unitless progress fraction explicit at the interface.
+    Running {
+        index: usize,
+        elapsed: f64,
+        progress: f32,
+        next_frame: f64,
+    },
+}
+
+impl TurnTick {
+    pub fn index(&self) -> usize {
+        match *self {
+            Self::Waiting { index } | Self::Running { index, .. } => index,
+        }
+    }
+
+    pub fn elapsed(&self) -> Option<f64> {
+        match *self {
+            Self::Waiting { .. } => None,
+            Self::Running { elapsed, .. } => Some(elapsed),
+        }
+    }
+
+    pub fn progress(&self) -> Option<f32> {
+        match *self {
+            Self::Waiting { .. } => None,
+            Self::Running { progress, .. } => Some(progress),
+        }
+    }
+
+    pub fn next_frame(&self) -> Option<f64> {
+        match *self {
+            Self::Waiting { .. } => None,
+            Self::Running { next_frame, .. } => Some(next_frame),
+        }
+    }
+}
+
+/// Shell-clock-independent hero turn state. Item selection and crossfade presentation stay in
+/// the shell; this type owns only index, start time, waiting, and rollover.
+#[derive(Debug, Default)]
+pub struct Turn {
+    index: usize,
+    started: Option<f64>,
+}
+
+impl Turn {
+    /// Advances at `now` in the shell's clock units (seconds for the existing shells). Waiting or
+    /// fewer than two items clears the start; otherwise the next frame comes from [`next_frame`].
+    pub fn tick(&mut self, now: f64, count: usize, waiting: bool, pixels_per_point: Option<f32>) -> TurnTick {
+        self.index %= count.max(1);
+        if count < 2 || waiting {
+            self.started = None;
+            return TurnTick::Waiting { index: self.index };
+        }
+        let mut elapsed = now - *self.started.get_or_insert(now);
+        if elapsed >= TURN {
+            self.index = (self.index + 1) % count;
+            self.started = Some(now);
+            elapsed = 0.;
+        }
+        TurnTick::Running {
+            index: self.index,
+            elapsed,
+            progress: (elapsed / TURN) as f32,
+            next_frame: next_frame(elapsed, pixels_per_point),
+        }
+    }
+
+    /// Shows the item at `index` now, with a full turn ahead of it.
+    pub fn show(&mut self, index: usize) {
+        self.index = index;
+        self.started = None;
+    }
+
+    pub fn index(&self) -> usize {
+        self.index
+    }
+
+    /// The current turn's start in the shell clock, or `None` while turns wait.
+    pub fn started(&self) -> Option<f64> {
+        self.started
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{BAR_SHOWN_W, HeroSize, TURN, next_frame};
+    use super::{BAR_SHOWN_W, HeroSize, TURN, Turn, TurnTick, next_frame};
 
     /// The hero's next frame is the bar's next pixel, cut at the turn's end, and never zero or
     /// a panic, even in the turn's last instant.
@@ -89,5 +180,75 @@ mod tests {
         assert_eq!(at_900.height, 456.);
         assert_eq!(HeroSize::for_window(1400.).flow, 394.);
         assert_eq!(HeroSize::for_window(600.).flow, 280.);
+    }
+
+    #[test]
+    fn turn_rollover_and_show_keep_index_start_and_progress_consistent() {
+        let mut turn = Turn::default();
+        let first = turn.tick(2., 3, false, None);
+        assert_eq!(first.index(), 0);
+        assert_eq!(first.elapsed(), Some(0.));
+        assert_eq!(first.progress(), Some(0.));
+        assert_eq!(first.next_frame(), Some(TURN));
+        assert_eq!(turn.started(), Some(2.));
+
+        let rolled = turn.tick(12., 3, false, None);
+        assert_eq!(rolled.index(), 1);
+        assert_eq!(rolled.elapsed(), Some(0.));
+        assert_eq!(rolled.next_frame(), Some(TURN));
+        assert_eq!(turn.started(), Some(12.));
+
+        let later = turn.tick(13.5, 3, false, None);
+        assert_eq!(later.index(), 1);
+        assert_eq!(later.elapsed(), Some(1.5));
+        assert_eq!(later.progress(), Some(0.15));
+        assert_eq!(later.next_frame(), Some(8.5));
+
+        turn.show(2);
+        assert_eq!(turn.index(), 2);
+        assert_eq!(turn.started(), None);
+        let shown = turn.tick(20., 3, false, None);
+        assert_eq!(shown.index(), 2);
+        assert_eq!(shown.elapsed(), Some(0.));
+    }
+
+    #[test]
+    fn waiting_and_single_item_clear_the_start_and_restart_cleanly() {
+        let mut turn = Turn::default();
+        turn.tick(1., 2, false, Some(1.));
+        let waiting = turn.tick(2., 2, true, Some(1.));
+        assert!(matches!(waiting, TurnTick::Waiting { index: 0 }));
+        assert_eq!(waiting.elapsed(), None);
+        assert_eq!(waiting.progress(), None);
+        assert_eq!(waiting.next_frame(), None);
+        assert_eq!(turn.started(), None);
+
+        let restarted = turn.tick(5., 2, false, Some(1.));
+        assert_eq!(restarted.elapsed(), Some(0.));
+        assert_eq!(turn.started(), Some(5.));
+        let single = turn.tick(6., 1, false, Some(1.));
+        assert!(matches!(single, TurnTick::Waiting { index: 0 }));
+        assert_eq!(turn.started(), None);
+
+        turn.show(7);
+        let shrunk = turn.tick(8., 3, false, None);
+        assert_eq!(shrunk.index(), 1, "the index is reduced modulo the new count");
+        let empty = turn.tick(9., 0, false, None);
+        assert!(matches!(empty, TurnTick::Waiting { index: 0 }));
+    }
+
+    #[test]
+    fn turn_rollover_preserves_the_near_end_millisecond_floor() {
+        let mut turn = Turn::default();
+        turn.tick(0., 2, false, None);
+        let near = turn.tick(TURN - 0.0006, 2, false, None);
+        assert_eq!(near.index(), 0);
+        assert_eq!(near.next_frame(), Some(0.001));
+
+        let rolled = turn.tick(TURN + 0.0004, 2, false, None);
+        assert_eq!(rolled.index(), 1);
+        assert_eq!(rolled.elapsed(), Some(0.));
+        assert_eq!(rolled.next_frame(), Some(TURN));
+        assert_eq!(turn.started(), Some(TURN + 0.0004));
     }
 }

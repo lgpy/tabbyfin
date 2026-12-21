@@ -25,7 +25,7 @@
 //! across the page (`Hero::phone`), and the shelves stack: Continue Watching as landscape cards,
 //! then Latest Movies and Latest TV Shows as sideways shelves of posters. The hero takes turns
 //! with up to five items ([`hero_items`]: what was just added, and films and shows not watched
-//! yet), each for [`HERO_TURN`] seconds, with a bar per item at its right (centred under the
+//! yet), each for [`TURN`](tabbyfin_core::hero::TURN) seconds, with a bar per item at its right (centred under the
 //! buttons on a phone) that shows it when clicked. The turns wait while the pointer or the cursor
 //! is on the hero, or the window is in the background. There's no *My Media* on either layout: the
 //! bar's tabs (and the phone's dock) are the libraries.
@@ -36,7 +36,7 @@ use std::time::Duration;
 
 use jellyfin::models::{BaseItemDto, BaseItemKind, CollectionType, ItemField, ItemFilter, ItemSortBy};
 use jellyfin::{Client, ItemsQuery, SortOrder};
-use tabbyfin_core::hero::{BAR_SHOWN_W, HeroSize, TURN as HERO_TURN, next_frame};
+use tabbyfin_core::hero::{BAR_SHOWN_W, HeroSize, Turn as HeroTiming};
 
 use crate::browse::{self, Browse, Cursor, Position, Section};
 use crate::config::HomeSettings;
@@ -285,9 +285,7 @@ fn hero_items(data: &HomeData) -> Vec<(&BaseItemDto, HeroFrom)> {
 /// Whose turn it is in the hero, and since when.
 #[derive(Debug, Default)]
 struct HeroTurn {
-    index: usize,
-    /// When the shown item's turn began (egui's clock), or `None` while the turns wait.
-    started: Option<f64>,
+    timing: HeroTiming,
     /// The item on show, and the one it turned from with when: a turn crossfades the picture and
     /// brings the new item's words in, then is forgotten once that's over.
     shown: Option<BaseItemDto>,
@@ -295,35 +293,25 @@ struct HeroTurn {
 }
 
 impl HeroTurn {
-    /// Moves on to the next of `count` items once the turn is over, unless `waiting`, and asks
-    /// for the frame that's due: while the shown bar fills (with animations on), the one where
-    /// its fill reaches the next physical pixel, since a frame between two of those draws the
-    /// same bar (44 points over 10 s is a frame every 0.23 s at 100 %, 0.11 s at 200 %); else
-    /// the one at the turn's end. egui redraws the whole window on any frame, so asking for no
-    /// more than the bar can show is what keeps a turning hero cheap. Returns how far through
-    /// its turn the item is, or `None` while the turns wait (a wait starts the turn over).
+    /// Delegates waiting, rollover, progress, and the next-frame deadline to core, then maps the
+    /// delay to egui. Asking only for what the bar can show keeps a turning hero cheap.
     fn tick(&mut self, ctx: &egui::Context, count: usize, waiting: bool) -> Option<f32> {
-        self.index %= count.max(1);
-        if count < 2 || waiting {
-            self.started = None;
-            return None;
-        }
         let now = ctx.input(|input| input.time);
-        let mut elapsed = now - *self.started.get_or_insert(now);
-        if elapsed >= HERO_TURN {
-            self.index = (self.index + 1) % count;
-            self.started = Some(now);
-            elapsed = 0.;
-        }
         let pixels = theme::animations(ctx).then(|| ctx.pixels_per_point());
-        ctx.request_repaint_after(Duration::from_secs_f64(next_frame(elapsed, pixels)));
-        Some((elapsed / HERO_TURN) as f32)
+        let tick = self.timing.tick(now, count, waiting, pixels);
+        if let Some(next) = tick.next_frame() {
+            ctx.request_repaint_after(Duration::from_secs_f64(next));
+        }
+        tick.progress()
     }
 
     /// Shows the item at `index` now, with a full turn ahead of it.
     fn show(&mut self, index: usize) {
-        self.index = index;
-        self.started = None;
+        self.timing.show(index);
+    }
+
+    fn index(&self) -> usize {
+        self.timing.index()
     }
 
     /// Notes the item on show, and returns the one the hero is turning from with when it started,
@@ -775,7 +763,7 @@ fn show_hero(
         || cursor.selected().is_some_and(|position| position.section == 0)
         || !ctx.input(|input| input.viewport().focused.unwrap_or(true));
     let through = turn.tick(&ctx, items.len(), waiting);
-    let index = turn.index;
+    let index = turn.index();
     let (item, _) = items[index];
     // The next items first, so the one a turn brings is the first to be ready.
     for offset in 1..items.len() {
@@ -864,14 +852,14 @@ fn show_hero(
                 ui.max_rect().center().x,
                 out.rect.bottom() + 2.,
                 &titles,
-                turn.index,
+                turn.index(),
                 through,
                 ringed,
             );
             ui.add_space(2. + hero::PHONE_BAR_H + 14.);
             clicked
         } else {
-            bars(ui, out.rect, size, items, turn.index, through, ringed)
+            bars(ui, out.rect, size, items, turn.index(), through, ringed)
         };
         if let Some(index) = clicked {
             turn.show(index);
@@ -1033,7 +1021,7 @@ impl Browse for HomePage {
         let hero = hero_items(data);
         let offset = usize::from(!hero.is_empty());
         if !hero.is_empty() && position.section == 0 {
-            let (item, _) = hero[self.hero.index % hero.len()];
+            let (item, _) = hero[self.hero.index() % hero.len()];
             match position.index {
                 0 => {
                     if let Some(action) = play_action(item) {
