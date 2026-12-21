@@ -26,7 +26,7 @@ use serde_json::json;
 use tokio::sync::{mpsc, oneshot};
 use url::Url;
 
-use crate::config::{Config, SkipAction, SkipActions, SubtitleColor, SubtitleStyle, UnfinishedPlayback};
+use crate::config::{Config, SkipAction, SkipActions, UnfinishedPlayback};
 use crate::i18n::tr;
 use crate::info::{self, Stats};
 use crate::local_queue::{AfterEnd, LocalQueue};
@@ -3293,7 +3293,7 @@ async fn run_session(
         .map_err(|err| err.to_string())?;
     // Cosmetic, so a property this mpv doesn't have is skipped: before 0.38 there's no
     // `sub-border-style`, and a visible `sub-back-color` draws the box on its own.
-    for (name, value) in subtitle_look(
+    for (name, value) in player::subtitle_properties(
         config.subtitle_color.unwrap_or_default(),
         config.subtitle_style.unwrap_or_default(),
     ) {
@@ -3606,24 +3606,6 @@ fn command_report(reporting: &Reporting, command: &UiCommand) -> Outgoing {
         | UiCommand::AddSubtitle(_) => reporting.progress(),
         _ => Outgoing::Nothing,
     }
-}
-
-/// mpv options for the text subtitle appearance from the settings. ASS subtitles keep their own
-/// styling (mpv only scales them).
-fn subtitle_look(color: SubtitleColor, style: SubtitleStyle) -> [(&'static str, &'static str); 3] {
-    let color = match color {
-        SubtitleColor::White => "#FFFFFFFF",
-        SubtitleColor::Yellow => "#FFFFE14D",
-    };
-    let (border_style, back_color) = match style {
-        SubtitleStyle::Outline => ("outline-and-shadow", "#00000000"),
-        SubtitleStyle::Box => ("background-box", "#B0000000"),
-    };
-    [
-        ("sub-color", color),
-        ("sub-border-style", border_style),
-        ("sub-back-color", back_color),
-    ]
 }
 
 /// Sets how the picture fills the window: Media3's own modes, or mpv's properties.

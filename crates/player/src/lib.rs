@@ -22,6 +22,7 @@ pub mod libmpv;
 #[cfg(target_os = "android")]
 mod media3;
 mod remote;
+mod subtitles;
 mod wire;
 
 use std::sync::Arc;
@@ -34,6 +35,7 @@ pub use adapter::PlayerSession;
 pub use aspect::{media3_mode, mpv_properties};
 pub use audio::{audio_properties, channels_mpv, passthrough_mpv};
 pub use events::{Cue, CueImage, Cues, EndReason, PlayerEvent};
+pub use subtitles::subtitle_properties;
 pub use tabbyfin_core::{AudioDevice, AudioSettings, Channels, Engine, MAX_VOLUME, Passthrough};
 
 /// How long the player host process may take to answer the start request (and how long the host
