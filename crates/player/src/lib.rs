@@ -9,7 +9,8 @@
 //! be used from within a tokio runtime.
 //!
 //! On Android there's a second engine, Media3's ExoPlayer ([`Engine::Media3`], the default
-//! there), behind the same API: it takes the app's mpv commands and properties too.
+//! there), behind the same API. It takes the app's mpv commands and properties except for loading,
+//! which goes directly as a semantic URL/start request.
 
 mod adapter;
 #[cfg(target_os = "android")]
@@ -71,13 +72,6 @@ pub enum Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
-
-#[derive(Debug, Clone, Default)]
-pub struct LoadRequest {
-    pub url: String,
-    pub title: Option<String>,
-    pub start: Option<Duration>,
-}
 
 /// A player: mpv, or on Android possibly Media3 ([`Engine`]).
 pub struct Player(Backend);
@@ -238,19 +232,22 @@ impl Player {
         audio::parse_devices(&list)
     }
 
-    /// Loads a file. Options are set as properties first so this works with every mpv
+    /// Loads a file. On mpv, options are set as properties first so this works with every mpv
     /// version (the `loadfile` argument list changed in 0.38). A stream URL arrives already
     /// wrapped in the app's loopback proxy, which authenticates it.
-    pub async fn load(&self, req: LoadRequest) -> Result<()> {
-        if let Some(title) = req.title {
-            self.set_property("force-media-title", title).await?;
+    pub async fn load(&self, url: &str, title: Option<String>, start: Option<Duration>) -> Result<()> {
+        #[cfg(target_os = "android")]
+        if let Backend::Media3(player) = &self.0 {
+            let (player, url) = (player.clone(), url.to_owned());
+            return blocking(move || player.load(&url, title.as_deref(), start)).await;
         }
-        let start = req
-            .start
-            .map(|d| format!("{:.3}", d.as_secs_f64()))
-            .unwrap_or_else(|| "none".into());
-        self.set_property("start", start).await?;
-        self.command(json!(["loadfile", req.url, "replace"])).await
+        for operation in load_plan(url, title.as_deref(), start) {
+            match operation {
+                LoadOperation::Property(name, value) => self.set_property(name, value).await?,
+                LoadOperation::Command(command) => self.command(command).await?,
+            }
+        }
+        Ok(())
     }
 
     /// Adds an external subtitle track, selecting it if `select`. Call after
@@ -268,6 +265,43 @@ impl Player {
             Err(err) => Err(err),
         }
     }
+}
+
+#[derive(Debug, PartialEq)]
+enum LoadOperation {
+    Property(&'static str, Value),
+    Command(Value),
+}
+
+/// mpv's start property. Media3's old property arm parsed this same string, so sharing it keeps
+/// its three-decimal rounding as well as the `none` to zero fallback.
+fn formatted_start(start: Option<Duration>) -> String {
+    start
+        .map(|duration| format!("{:.3}", duration.as_secs_f64()))
+        .unwrap_or_else(|| "none".into())
+}
+
+/// The mpv load sequence, kept pure so its ordering and units are tested without an engine.
+fn load_plan(url: &str, title: Option<&str>, start: Option<Duration>) -> Vec<LoadOperation> {
+    let mut plan = Vec::with_capacity(3);
+    if let Some(title) = title {
+        plan.push(LoadOperation::Property("force-media-title", json!(title)));
+    }
+    plan.push(LoadOperation::Property("start", json!(formatted_start(start))));
+    plan.push(LoadOperation::Command(json!(["loadfile", url, "replace"])));
+    plan
+}
+
+/// Media3's semantic load payload. The title is deliberately unused, as its old
+/// `force-media-title` property arm was a no-op; the Java bridge reads only these fields.
+#[cfg(any(target_os = "android", test))]
+fn media3_load_payload(url: &str, _title: Option<&str>, start: Option<Duration>) -> Value {
+    let start: f64 = formatted_start(start).parse().unwrap_or(0.);
+    json!({
+        "op": "load",
+        "url": url,
+        "start": start,
+    })
 }
 
 async fn blocking(f: impl FnOnce() -> Result<()> + Send + 'static) -> Result<()> {
@@ -291,4 +325,49 @@ pub async fn list_audio_devices() -> Result<Vec<AudioDevice>> {
     let devices = player.audio_devices().await;
     let _ = player.quit().await;
     devices
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mpv_load_plan_preserves_order_title_and_start_units() {
+        let url = "http://127.0.0.1:8096/movie?token-free=1";
+        assert_eq!(
+            load_plan(url, Some("Pilot"), Some(Duration::from_micros(1_234_567))),
+            vec![
+                LoadOperation::Property("force-media-title", json!("Pilot")),
+                LoadOperation::Property("start", json!("1.235")),
+                LoadOperation::Command(json!(["loadfile", url, "replace"])),
+            ]
+        );
+        assert_eq!(
+            load_plan("file:///movie", None, Some(Duration::from_millis(90_500))),
+            vec![
+                LoadOperation::Property("start", json!("90.500")),
+                LoadOperation::Command(json!(["loadfile", "file:///movie", "replace"])),
+            ]
+        );
+        assert_eq!(
+            load_plan("file:///movie", None, None),
+            vec![
+                LoadOperation::Property("start", json!("none")),
+                LoadOperation::Command(json!(["loadfile", "file:///movie", "replace"])),
+            ]
+        );
+    }
+
+    #[test]
+    fn media3_load_payload_preserves_the_existing_bridge_contract() {
+        let url = "http://127.0.0.1:8096/movie?token-free=1";
+        let start = Some(Duration::from_micros(1_234_567));
+        let expected = json!({"op": "load", "url": url, "start": 1.235});
+        assert_eq!(media3_load_payload(url, Some("Ignored by Media3"), start), expected);
+        assert_eq!(media3_load_payload(url, None, start), expected);
+        assert_eq!(
+            media3_load_payload("file:///movie", None, None),
+            json!({"op": "load", "url": "file:///movie", "start": 0.0})
+        );
+    }
 }

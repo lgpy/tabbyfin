@@ -1,7 +1,8 @@
 //! Media3's ExoPlayer behind the [`Player`](crate::Player) API, Android's default player
 //! (docs/android.md, *Decision*). `Media3Bridge.java` runs ExoPlayer on its own thread; this side
 //! turns the app's mpv commands and properties into the bridge's JSON commands, and the bridge's
-//! callbacks into [`PlayerEvent`]s.
+//! callbacks into [`PlayerEvent`]s. Loading is the exception: it goes directly as a semantic
+//! URL/start request rather than mimicking mpv's start property and `loadfile` command.
 //!
 //! ExoPlayer draws into the video surface (`crate::android`) itself. Subtitles don't go there:
 //! their cues come back as [`PlayerEvent::Cues`] for the UI to draw. Track ids are mpv's: the
@@ -10,14 +11,15 @@
 use std::ffi::{CStr, CString, c_void};
 use std::mem::ManuallyDrop;
 use std::ptr;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::time::Duration;
 
 use jni_sys::{JNIEnv, jclass, jdouble, jint, jlong, jobject, jobjectArray, jstring, jvalue};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use crate::android::{self, SurfaceRef, check, load_class, lock, with_env};
+use crate::android::{self, SurfaceRef, check, load_class, with_env};
 use crate::libmpv::VideoOutput;
 use crate::{Cue, CueImage, Cues, EndReason, Error, PlayerEvent, Result};
 
@@ -126,8 +128,6 @@ pub(crate) struct Media3Player {
     shared: ManuallyDrop<Box<Shared>>,
     /// Which player the video surface was shown for, so this one's drop hides only its own.
     surface: u64,
-    /// `start`, which mpv takes as a property before `loadfile`.
-    pending: Mutex<f64>,
 }
 
 type Started = (Media3Player, mpsc::UnboundedReceiver<PlayerEvent>, VideoOutput);
@@ -170,19 +170,19 @@ impl Media3Player {
             bridge,
             shared: ManuallyDrop::new(shared),
             surface,
-            pending: Mutex::new(0.),
         };
         Ok((player, events_rx, VideoOutput::external()))
+    }
+
+    /// Loads a file directly rather than mimicking mpv's start-property/`loadfile` pair.
+    pub fn load(&self, url: &str, title: Option<&str>, start: Option<Duration>) -> Result<()> {
+        self.send(super::media3_load_payload(url, title, start))
     }
 
     /// An mpv command, as the app sends it.
     pub fn command(&self, args: &[Value]) -> Result<()> {
         let arg = |i: usize| args.get(i).and_then(Value::as_str);
         match arg(0).unwrap_or_default() {
-            "loadfile" => {
-                let start = *lock(&self.pending);
-                self.send(json!({"op": "load", "url": arg(1), "start": start}))
-            }
             "cycle" if arg(1) == Some("pause") => self.send(json!({"op": "toggle_pause"})),
             "cycle" if arg(1) == Some("mute") => self.send(json!({"op": "toggle_mute"})),
             "seek" => {
@@ -219,10 +219,6 @@ impl Media3Player {
     /// An mpv property, as the app sets it.
     pub fn set_property(&self, name: &str, value: &Value) -> Result<()> {
         match name {
-            "start" => {
-                *lock(&self.pending) = number(value).unwrap_or(0.);
-                Ok(())
-            }
             "pause" | "mute" => self.send(json!({"op": name, "value": flag(value)})),
             "volume" | "speed" => match number(value) {
                 Some(n) => self.send(json!({"op": name, "value": n})),

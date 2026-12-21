@@ -66,7 +66,7 @@ pub(crate) fn with_env<T>(f: impl FnOnce(*mut JNIEnv, jobject) -> Result<T>) -> 
     }
 }
 
-/// A lock on one of the statics below, or on the Media3 player's pending state.
+/// A lock on one of the statics below.
 ///
 /// A panic elsewhere leaves these poisoned. What they hold is replaced whole, never edited into
 /// an inconsistent half-state, so recovering the guard beats failing (or panicking on) the call.

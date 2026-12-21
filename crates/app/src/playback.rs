@@ -21,7 +21,7 @@ use jellyfin::{
     Client, PlayMethod, PlaybackInfoRequest, PlaybackInfoResponse, PlaybackOrder, PlaybackReport, RepeatMode, Ticks,
 };
 use player::libmpv::{VideoImport, VideoOutput};
-use player::{Cues, EndReason, LoadRequest, Player, PlayerEvent};
+use player::{Cues, EndReason, Player, PlayerEvent};
 use serde_json::json;
 use tokio::sync::{mpsc, oneshot};
 use url::Url;
@@ -3205,11 +3205,7 @@ async fn run_session(
     }
 
     player
-        .load(LoadRequest {
-            url: url.to_string(),
-            title: Some(title(&item)),
-            start: options.start,
-        })
+        .load(url.as_str(), Some(title(&item)), options.start)
         .await
         .map_err(|err| tr!("player-stream-open-failed", error = err.to_string()))?;
 
