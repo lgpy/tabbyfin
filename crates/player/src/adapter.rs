@@ -115,12 +115,14 @@ enum EngineCommand {
 
 fn translate_command(command: PlayCommand) -> EngineCommand {
     match command {
+        PlayCommand::TogglePause => EngineCommand::Command(json!(["cycle", "pause"])),
         PlayCommand::SetPaused(paused) => EngineCommand::Property("pause", json!(paused)),
         PlayCommand::SeekBy(seconds) => EngineCommand::Command(json!(["seek", seconds, "relative"])),
         PlayCommand::SeekTo(position) => EngineCommand::Command(json!(["seek", position.as_secs_f64(), "absolute"])),
         PlayCommand::SetSpeed(speed) => EngineCommand::Property("speed", json!(speed)),
         PlayCommand::SetVolume(volume) => EngineCommand::Property("volume", json!(volume.clamp(0., MAX_VOLUME))),
         PlayCommand::SetMuted(muted) => EngineCommand::Property("mute", json!(muted)),
+        PlayCommand::ToggleMute => EngineCommand::Command(json!(["cycle", "mute"])),
         PlayCommand::Stop => EngineCommand::Quit,
     }
 }
@@ -200,6 +202,10 @@ mod tests {
     #[test]
     fn semantic_commands_translate_to_player_operations() {
         assert_eq!(
+            translate_command(PlayCommand::TogglePause),
+            EngineCommand::Command(json!(["cycle", "pause"]))
+        );
+        assert_eq!(
             translate_command(PlayCommand::SetPaused(true)),
             EngineCommand::Property("pause", json!(true))
         );
@@ -222,6 +228,10 @@ mod tests {
         assert_eq!(
             translate_command(PlayCommand::SetMuted(true)),
             EngineCommand::Property("mute", json!(true))
+        );
+        assert_eq!(
+            translate_command(PlayCommand::ToggleMute),
+            EngineCommand::Command(json!(["cycle", "mute"]))
         );
         assert_eq!(translate_command(PlayCommand::Stop), EngineCommand::Quit);
     }

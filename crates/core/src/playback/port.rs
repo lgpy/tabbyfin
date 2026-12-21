@@ -17,6 +17,9 @@ pub type PlaybackFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 /// own vertical slices rather than making this initial interface a second `UiCommand`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PlayCommand {
+    /// Cycle pause in the engine. A future controller may resolve this against fenced state;
+    /// current shells retain the engine's toggle semantics.
+    TogglePause,
     SetPaused(bool),
     /// Relative seconds, applied by the engine to its current position. A group controller that
     /// needs an absolute target converts from its last reported position, not an extrapolated one.
@@ -28,6 +31,8 @@ pub enum PlayCommand {
     /// by the platform adapter, never sent to the engine.
     SetVolume(f64),
     SetMuted(bool),
+    /// Cycle mute in the engine, with the same current-toggle semantics as `TogglePause`.
+    ToggleMute,
     /// Signals quit. The caller keeps draining events through `Exited` so the final position and
     /// stop report are not lost; this command does not itself mark the session ended.
     Stop,

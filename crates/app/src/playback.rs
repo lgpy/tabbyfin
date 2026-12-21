@@ -40,7 +40,8 @@ use crate::toasts::Toast;
 use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
 use tabbyfin_core::playback::{
-    Outgoing, Reporting, StepQuiet, VolumeOwner, is_early_end, reconnect_delay, subtitle_index,
+    Outgoing, PlayCommand, PlaybackSession, Reporting, StepQuiet, VolumeOwner, is_early_end, reconnect_delay,
+    subtitle_index,
 };
 
 pub use tabbyfin_core::playback::{
@@ -3350,7 +3351,7 @@ async fn run_session(
                         Err(err) => tracing::warn!("couldn't add the downloaded subtitle: {err}"),
                     }
                 }
-                if let Err(err) = apply_command(player, &source, &stream, &mut report, command).await {
+                if let Err(err) = apply_command(&session, &source, &stream, &mut report, command).await {
                     tracing::warn!("player command failed: {err}");
                 }
                 if let Some(event) = system_volume_event {
@@ -3376,10 +3377,10 @@ async fn run_session(
                 save_unfinished(Some(&report), &account);
             }
             _ = &mut channels.stop, if !stopping => {
-                // Replaced by a new session or signed out: ask mpv to quit and keep going until
-                // it exits, so the final position gets reported.
+                // Replaced by a new session or signed out: ask the engine to quit and keep going
+                // until it exits, so the final position gets reported.
                 stopping = true;
-                let _ = player.quit().await;
+                let _ = session.command(PlayCommand::Stop).await;
             }
         }
     }
@@ -3477,44 +3478,102 @@ fn command_report(reporting: &Reporting, command: &UiCommand) -> Outgoing {
     }
 }
 
+#[derive(Debug)]
+enum CommandError {
+    Player(player::Error),
+    Core(tabbyfin_core::CoreError),
+}
+
+impl std::fmt::Display for CommandError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Player(error) => std::fmt::Display::fmt(error, f),
+            Self::Core(error) => std::fmt::Display::fmt(error, f),
+        }
+    }
+}
+
+impl std::error::Error for CommandError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Player(error) => Some(error),
+            Self::Core(error) => Some(error),
+        }
+    }
+}
+
+impl From<player::Error> for CommandError {
+    fn from(error: player::Error) -> Self {
+        Self::Player(error)
+    }
+}
+
+impl From<tabbyfin_core::CoreError> for CommandError {
+    fn from(error: tabbyfin_core::CoreError) -> Self {
+        Self::Core(error)
+    }
+}
+
+/// The transport subset crosses the semantic session seam; everything else stays on the raw path.
+fn into_play_command(command: UiCommand) -> Result<PlayCommand, UiCommand> {
+    match command {
+        UiCommand::TogglePause => Ok(PlayCommand::TogglePause),
+        UiCommand::SetPause(paused) => Ok(PlayCommand::SetPaused(paused)),
+        UiCommand::SetSpeed(speed) => Ok(PlayCommand::SetSpeed(speed)),
+        UiCommand::SeekBy(seconds) => Ok(PlayCommand::SeekBy(seconds)),
+        UiCommand::SeekTo(position) => Ok(PlayCommand::SeekTo(position)),
+        UiCommand::SetVolume(volume) => Ok(PlayCommand::SetVolume(volume)),
+        UiCommand::SetMute(muted) => Ok(PlayCommand::SetMuted(muted)),
+        UiCommand::ToggleMute => Ok(PlayCommand::ToggleMute),
+        UiCommand::Stop => Ok(PlayCommand::Stop),
+        command => Err(command),
+    }
+}
+
+fn player_result(result: player::Result<()>) -> Result<(), CommandError> {
+    result.map_err(CommandError::Player)
+}
+
 async fn apply_command(
-    player: &Player,
+    session: &player::PlayerSession,
     source: &MediaSourceInfo,
     stream: &StreamInfo,
     report: &mut PlaybackReport,
     command: UiCommand,
-) -> player::Result<()> {
+) -> Result<(), CommandError> {
+    // The platform write happens before the semantic conversion: the adapter rejects engine
+    // volume under system ownership, and writing it here too would echo the stream change.
+    if let UiCommand::SetVolume(volume) = &command
+        && crate::config::platform_caps().volume_owner == VolumeOwner::SystemStream
+    {
+        set_system_volume(*volume);
+        return Ok(());
+    }
+    let command = match into_play_command(command) {
+        Ok(command) => return session.command(command).await.map_err(CommandError::Core),
+        Err(command) => command,
+    };
+    let player = session.player();
     match command {
-        UiCommand::TogglePause => player.command(json!(["cycle", "pause"])).await,
-        UiCommand::SetPause(paused) => player.set_property("pause", paused).await,
-        UiCommand::SetSpeed(speed) => player.set_property("speed", speed).await,
-        UiCommand::SeekBy(seconds) => player.command(json!(["seek", seconds, "relative"])).await,
-        UiCommand::SeekTo(position) => {
-            player
-                .command(json!(["seek", position.as_secs_f64(), "absolute"]))
-                .await
-        }
-        UiCommand::SetVolume(volume) => match crate::config::platform_caps().volume_owner {
-            VolumeOwner::SystemStream => {
-                set_system_volume(volume);
-                Ok(())
-            }
-            VolumeOwner::Player => {
-                player
-                    .set_property("volume", volume.clamp(0., player::MAX_VOLUME))
-                    .await
-            }
-        },
+        UiCommand::TogglePause
+        | UiCommand::SetPause(_)
+        | UiCommand::SetSpeed(_)
+        | UiCommand::SeekBy(_)
+        | UiCommand::SeekTo(_)
+        | UiCommand::SetVolume(_)
+        | UiCommand::SetMute(_)
+        | UiCommand::ToggleMute
+        | UiCommand::Stop => unreachable!("transport commands return through PlaybackSession above"),
         // The stream already changed; run_session's system_volume path follows it in the
         // report. Writing it back here would echo: the write reports the stream again, and its
         // steps don't round-trip through percent.
         UiCommand::SystemVolume(_) => Ok(()),
-        UiCommand::SetMute(muted) => player.set_property("mute", muted).await,
-        UiCommand::SetSubtitleDelay(seconds) => player.set_property("sub-delay", seconds).await,
-        UiCommand::SetAudioDelay(seconds) => player.set_property("audio-delay", seconds).await,
-        UiCommand::SetSubtitleScale(scale) => player.set_property("sub-scale", scale).await,
-        UiCommand::SetSubtitlePosition(position) => player.set_property("sub-pos", i64::from(position)).await,
-        UiCommand::ToggleMute => player.command(json!(["cycle", "mute"])).await,
+        UiCommand::SetSubtitleDelay(seconds) => player_result(player.set_property("sub-delay", seconds).await),
+        UiCommand::SetAudioDelay(seconds) => player_result(player.set_property("audio-delay", seconds).await),
+        UiCommand::SetSubtitleScale(scale) => player_result(player.set_property("sub-scale", scale).await),
+        UiCommand::SetSubtitlePosition(position) => {
+            player_result(player.set_property("sub-pos", i64::from(position)).await)
+        }
         // A transcode restarts for a new audio track instead (`NowPlaying::change_audio`), but an
         // idempotent command still names the track in the session's reports.
         UiCommand::Audio(index) if stream.method == PlayMethod::Transcode => {
@@ -3558,16 +3617,15 @@ async fn apply_command(
                 None => Some(json!("no")),
             };
             match sid {
-                Some(sid) => player.set_property("secondary-sid", sid).await,
+                Some(sid) => player_result(player.set_property("secondary-sid", sid).await),
                 None => Ok(()),
             }
         }
-        UiCommand::SetAspect(aspect) => player::apply_aspect(player, aspect).await,
-        UiCommand::SetDeinterlace(on) => player.set_property("deinterlace", on).await,
-        UiCommand::FrameStep(true) => player.command(json!(["frame-step"])).await,
-        UiCommand::FrameStep(false) => player.command(json!(["frame-back-step"])).await,
-        UiCommand::CycleAbLoop => player.command(json!(["ab-loop"])).await,
-        UiCommand::Stop => player.quit().await,
+        UiCommand::SetAspect(aspect) => player_result(player::apply_aspect(player, aspect).await),
+        UiCommand::SetDeinterlace(on) => player_result(player.set_property("deinterlace", on).await),
+        UiCommand::FrameStep(true) => player_result(player.command(json!(["frame-step"])).await),
+        UiCommand::FrameStep(false) => player_result(player.command(json!(["frame-back-step"])).await),
+        UiCommand::CycleAbLoop => player_result(player.command(json!(["ab-loop"])).await),
         UiCommand::PollInfo => Ok(()),
     }
 }
@@ -3634,12 +3692,12 @@ mod tests {
 
     use jellyfin::Ticks;
     use jellyfin::models::BaseItemDto;
-    use tabbyfin_core::playback::{PlaybackEvent as SemanticEvent, VolumeEvent, VolumeOrigin};
+    use tabbyfin_core::playback::{PlayCommand, PlaybackEvent as SemanticEvent, VolumeEvent, VolumeOrigin};
 
     use super::{
         Ended, Outgoing, PlayOptions, PlaybackError, PlaybackManager, Reporting, StepQuiet, SubtitleChoice, UiCommand,
-        added_subtitle, adjacent, command_report, mpv_subtitle_id, mpv_track_id, playback_error, reconnect_options,
-        settle, step_quiet_command, step_volume, volume_level,
+        added_subtitle, adjacent, command_report, into_play_command, mpv_subtitle_id, mpv_track_id, playback_error,
+        reconnect_options, settle, step_quiet_command, step_volume, volume_level,
     };
 
     fn semantic_volume(percent: f64) -> SemanticEvent {
@@ -3647,6 +3705,38 @@ mod tests {
             percent,
             origin: VolumeOrigin::Engine,
         })
+    }
+
+    #[test]
+    fn transport_commands_cross_the_semantic_seam() {
+        let cases = [
+            (UiCommand::TogglePause, PlayCommand::TogglePause),
+            (UiCommand::SetPause(true), PlayCommand::SetPaused(true)),
+            (UiCommand::SetSpeed(1.25), PlayCommand::SetSpeed(1.25)),
+            (UiCommand::SeekBy(-2.5), PlayCommand::SeekBy(-2.5)),
+            (
+                UiCommand::SeekTo(Duration::from_secs(5)),
+                PlayCommand::SeekTo(Duration::from_secs(5)),
+            ),
+            (UiCommand::SetVolume(120.), PlayCommand::SetVolume(120.)),
+            (UiCommand::SetMute(true), PlayCommand::SetMuted(true)),
+            (UiCommand::ToggleMute, PlayCommand::ToggleMute),
+            (UiCommand::Stop, PlayCommand::Stop),
+        ];
+        for (command, expected) in cases {
+            let actual = into_play_command(command).unwrap_or_else(|_| panic!("transport command stayed raw"));
+            assert_eq!(actual, expected);
+        }
+        for command in [
+            UiCommand::SystemVolume(50.),
+            UiCommand::SetSubtitleDelay(1.),
+            UiCommand::PollInfo,
+        ] {
+            assert!(
+                into_play_command(command).is_err(),
+                "non-transport command crossed the seam"
+            );
+        }
     }
 
     #[tokio::test]
