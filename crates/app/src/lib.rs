@@ -135,6 +135,7 @@ fn init_host_logging() {
 
 /// The desktop app: `main`.
 pub fn run() {
+    config::set_platform_caps(config::PlatformCaps::DESKTOP);
     // This executable is also the player host process (`::player::host`).
     if ::player::is_host_process() {
         init_host_logging();
@@ -175,6 +176,7 @@ pub fn run() {
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(android_app: winit::platform::android::activity::AndroidApp) {
+    config::set_platform_caps(config::PlatformCaps::ANDROID);
     // The config, logs and image cache go in the app's private storage: `directories` knows no
     // Android folders.
     if let Some(dir) = android_app.internal_data_path() {

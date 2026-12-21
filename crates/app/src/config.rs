@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::Context;
@@ -12,6 +13,43 @@ use serde::{Deserialize, Serialize};
 
 use tabbyfin_core::markers::SegmentKind;
 pub use tabbyfin_core::markers::{SkipAction, SkipActions};
+
+/// Platform behavior that differs between shells. Shells set this once before the first config
+/// load; deterministic tests pass it directly to the `_with` methods.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlatformCaps {
+    pub wifi_only_applies: bool,
+    pub volume_boost_allowed: bool,
+}
+
+impl PlatformCaps {
+    pub const DESKTOP: Self = Self {
+        wifi_only_applies: false,
+        volume_boost_allowed: true,
+    };
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    pub const ANDROID: Self = Self {
+        wifi_only_applies: true,
+        volume_boost_allowed: false,
+    };
+}
+
+static PLATFORM_CAPS: OnceLock<PlatformCaps> = OnceLock::new();
+
+/// Sets the process-wide capabilities used by the legacy no-arg config methods. Calling again
+/// with the same value is harmless; changing them after initialization is a programming error.
+/// If a shell does not set them, the desktop value preserves the existing desktop/test behavior.
+pub fn set_platform_caps(caps: PlatformCaps) {
+    let current = PLATFORM_CAPS.get_or_init(|| caps);
+    assert_eq!(
+        *current, caps,
+        "platform capabilities must not change during the process"
+    );
+}
+
+fn platform_caps() -> PlatformCaps {
+    PLATFORM_CAPS.get().copied().unwrap_or(PlatformCaps::DESKTOP)
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Config {
@@ -494,7 +532,12 @@ impl Config {
 
     /// Whether downloads wait for Wi-Fi: the setting on Android, never elsewhere.
     pub fn download_wifi_only(&self) -> bool {
-        cfg!(target_os = "android") && self.download_wifi_only.unwrap_or(true)
+        self.download_wifi_only_with(platform_caps())
+    }
+
+    /// The Wi-Fi policy for an explicit platform, without reading process-wide state.
+    pub fn download_wifi_only_with(&self, caps: PlatformCaps) -> bool {
+        caps.wifi_only_applies && self.download_wifi_only.unwrap_or(true)
     }
 
     /// Whether a sync's corrected track is selected and kept for later plays. The default is on.
@@ -511,7 +554,12 @@ impl Config {
     /// The most the volume reaches, in percent: 100, or mpv's boost when Settings allows it on
     /// the desktop. Android's players have no boost.
     pub fn volume_max(&self) -> f64 {
-        if !cfg!(target_os = "android") && self.volume_boost.unwrap_or(false) {
+        self.volume_max_with(platform_caps())
+    }
+
+    /// The volume ceiling for an explicit platform, without reading process-wide state.
+    pub fn volume_max_with(&self, caps: PlatformCaps) -> f64 {
+        if caps.volume_boost_allowed && self.volume_boost.unwrap_or(false) {
             tabbyfin_core::MAX_VOLUME
         } else {
             100.
@@ -944,8 +992,8 @@ fn store_text(
 #[cfg(test)]
 mod tests {
     use super::{
-        AndroidPlayer, Config, HomeSettings, LibraryView, SavedServer, SignIns, SkipAction, SkipActions, SubtitleColor,
-        SubtitleStyle, ThemePreference, UnfinishedPlayback, WindowGeometry,
+        AndroidPlayer, Config, HomeSettings, LibraryView, PlatformCaps, SavedServer, SignIns, SkipAction, SkipActions,
+        SubtitleColor, SubtitleStyle, ThemePreference, UnfinishedPlayback, WindowGeometry,
     };
     use crate::ui_tests::ConfigDir;
     use tabbyfin_core::Language;
@@ -1062,6 +1110,54 @@ intro = \"off\"
         config.list_current_account();
         config.list_current_account();
         assert_eq!(config.accounts, [account("s1", "u1")]);
+    }
+
+    #[test]
+    fn wifi_only_policy_is_explicit_per_platform() {
+        for (setting, desktop, android) in [
+            (None, false, true),
+            (Some(true), false, true),
+            (Some(false), false, false),
+        ] {
+            let config = Config {
+                download_wifi_only: setting,
+                ..Default::default()
+            };
+            assert_eq!(
+                config.download_wifi_only_with(PlatformCaps::DESKTOP),
+                desktop,
+                "desktop setting {setting:?}"
+            );
+            assert_eq!(
+                config.download_wifi_only_with(PlatformCaps::ANDROID),
+                android,
+                "Android setting {setting:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn volume_boost_is_explicit_per_platform() {
+        for (setting, desktop, android) in [
+            (None, 100., 100.),
+            (Some(false), 100., 100.),
+            (Some(true), tabbyfin_core::MAX_VOLUME, 100.),
+        ] {
+            let config = Config {
+                volume_boost: setting,
+                ..Default::default()
+            };
+            assert_eq!(
+                config.volume_max_with(PlatformCaps::DESKTOP),
+                desktop,
+                "desktop setting {setting:?}"
+            );
+            assert_eq!(
+                config.volume_max_with(PlatformCaps::ANDROID),
+                android,
+                "Android setting {setting:?}"
+            );
+        }
     }
 
     #[test]
