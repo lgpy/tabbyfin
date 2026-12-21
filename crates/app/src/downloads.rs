@@ -54,7 +54,10 @@ use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::watch;
 use url::Url;
 
-use tabbyfin_core::downloads::{extension, file_extension, image_extension, offline_watch_state, safe_name};
+use tabbyfin_core::downloads::{
+    extension, file_extension, image_extension, offline_watch_state, safe_name,
+    subtitle_files as offline_subtitle_files,
+};
 
 use crate::config;
 use crate::i18n::{self, tr};
@@ -219,20 +222,9 @@ pub struct LocalMedia {
 }
 
 impl LocalMedia {
-    /// The external subtitles as mpv loads them, in `source.media_streams` order, which is how
-    /// `playback::mpv_subtitle_id` numbers them.
+    /// The external subtitles as the player loads them, in `source.media_streams` order.
     pub fn subtitle_files(&self) -> Vec<(MediaStream, Url)> {
-        let files = &self.subtitles;
-        self.source
-            .media_streams
-            .iter()
-            .filter(|stream| stream.kind == MediaStreamType::Subtitle && stream.is_external_file())
-            .filter_map(|stream| {
-                let (_, path) = files.iter().find(|(index, _)| *index == stream.index)?;
-                let url = Url::from_file_path(path).ok()?;
-                Some((stream.clone(), url))
-            })
-            .collect()
+        offline_subtitle_files(&self.source, &self.subtitles)
     }
 }
 

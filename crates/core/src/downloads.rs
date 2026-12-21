@@ -1,10 +1,15 @@
-//! Download file-naming and offline watch-state policy shared by playback shells.
+//! Download file-naming and offline playback policy shared by playback shells.
 //!
-//! Directory selection, transfers, timestamps, and index/item persistence stay at the shell edge.
-//! These rules define existing on-disk names and resume behavior, so changing them requires
-//! persisted-data compatibility evidence.
+//! Directory selection, transfers, timestamps, file discovery, and index/item persistence stay at
+//! the shell edge. These rules define existing on-disk names, subtitle selection, and resume
+//! behavior, so changing them requires persisted-data compatibility evidence.
 
-use jellyfin::Ticks;
+use std::path::PathBuf;
+
+use jellyfin::{
+    Ticks,
+    models::{MediaSourceInfo, MediaStream, MediaStreamType},
+};
 use url::Url;
 
 /// A single safe child folder name. No dots either: `..` would name the parent folder. A value
@@ -49,6 +54,22 @@ pub fn file_extension(url: &Url) -> String {
         .to_ascii_lowercase()
 }
 
+/// The external subtitle streams with a supplied file, in `source.media_streams` order. The shell
+/// discovers existing files; this matches their Jellyfin indexes and converts absolute paths to
+/// URLs, skipping embedded streams, missing files, and paths that aren't valid file URLs.
+pub fn subtitle_files(source: &MediaSourceInfo, files: &[(i32, PathBuf)]) -> Vec<(MediaStream, Url)> {
+    source
+        .media_streams
+        .iter()
+        .filter(|stream| stream.kind == MediaStreamType::Subtitle && stream.is_external_file())
+        .filter_map(|stream| {
+            let (_, path) = files.iter().find(|(index, _)| *index == stream.index)?;
+            let url = Url::from_file_path(path).ok()?;
+            Some((stream.clone(), url))
+        })
+        .collect()
+}
+
 /// The image's format from its magic bytes, for the file name (the server sends no name).
 pub fn image_extension(body: &[u8]) -> &'static str {
     match body {
@@ -84,10 +105,46 @@ pub fn offline_watch_state(position: Ticks, total: Option<Ticks>, finished: bool
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use jellyfin::Ticks;
+    use jellyfin::models::MediaSourceInfo;
     use url::Url;
 
-    use super::{OfflineProgress, extension, file_extension, image_extension, offline_watch_state, safe_name};
+    use super::{
+        OfflineProgress, extension, file_extension, image_extension, offline_watch_state, safe_name, subtitle_files,
+    };
+
+    #[test]
+    fn offline_subtitles_follow_source_order_and_valid_file_urls() {
+        let source: MediaSourceInfo = serde_json::from_value(serde_json::json!({
+            "Id": "s",
+            "MediaStreams": [
+                { "Index": 1, "Type": "Subtitle", "IsExternal": true },
+                { "Index": 2, "Type": "Audio" },
+                { "Index": 3, "Type": "Subtitle" },
+                { "Index": 4, "Type": "Subtitle", "Path": "/media/missing.srt" },
+                { "Index": 5, "Type": "Subtitle", "IsExternal": false, "Path": "/media/present.srt" },
+                { "Index": 6, "Type": "Subtitle", "IsExternal": true }
+            ]
+        }))
+        .expect("a source");
+        let first = std::env::temp_dir().join("first.ass");
+        let fifth = std::env::temp_dir().join("fifth.srt");
+        let files = vec![
+            (5, fifth.clone()),
+            (3, std::env::temp_dir().join("embedded.srt")),
+            (1, first.clone()),
+            (6, PathBuf::from("relative.srt")),
+            (2, std::env::temp_dir().join("audio.srt")),
+        ];
+
+        let subtitles = subtitle_files(&source, &files);
+        let indexes: Vec<i32> = subtitles.iter().map(|(stream, _)| stream.index).collect();
+        assert_eq!(indexes, [1, 5]);
+        assert_eq!(subtitles[0].1, Url::from_file_path(&first).expect("the first URL"));
+        assert_eq!(subtitles[1].1, Url::from_file_path(&fifth).expect("the fifth URL"));
+    }
 
     #[test]
     fn offline_watch_state_marks_the_last_tenth_and_clears_resume() {
