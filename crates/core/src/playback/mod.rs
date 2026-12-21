@@ -4,6 +4,7 @@ mod ab_loop;
 mod adjustments;
 mod aspect;
 mod port;
+mod prompts;
 mod reconnect;
 mod reporting;
 mod step_quiet;
@@ -17,6 +18,7 @@ pub use port::{
     PlayCommand, PlaybackEnd, PlaybackEvent, PlaybackFuture, PlaybackSession, VolumeEvent, VolumeOrigin, VolumeOwner,
     extrapolate_position, step_volume, volume_level,
 };
+pub use prompts::{resume_prompt, up_next_from};
 pub use reconnect::{is_early_end, reconnect_delay};
 pub use reporting::{Outgoing, Reporting, VOLUME_REPORT_AFTER};
 pub use step_quiet::StepQuiet;

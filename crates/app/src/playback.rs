@@ -274,12 +274,6 @@ struct Details {
 /// Trickplay tile sets by media source id, then thumbnail width (see [`crate::trickplay`]).
 pub type TrickplayTiles = HashMap<String, HashMap<String, TrickplayInfo>>;
 
-/// How long into playback from a resume point the player offers to start over.
-const RESUME_PROMPT_FOR: Duration = Duration::from_secs(10);
-
-/// When the up-next card shows without an Outro segment: this long before the end.
-const UP_NEXT_BEFORE_END: Duration = Duration::from_secs(20);
-
 /// Pauses playback after a while, or holds autoplay when the item ends. Not saved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SleepTimer {
@@ -432,20 +426,13 @@ impl NowPlaying {
 
     /// Where the up-next card comes up: the credits' start, or a little before the end.
     pub fn up_next_from(&self) -> Option<Duration> {
-        let credits = self
-            .segments
-            .iter()
-            .find(|s| s.kind == SegmentKind::Outro)
-            .map(|s| s.start);
-        credits.or_else(|| self.duration.map(|d| d.saturating_sub(UP_NEXT_BEFORE_END)))
+        tabbyfin_core::playback::up_next_from(&self.segments, self.duration)
     }
 
-    /// The resume point to offer starting over from: shown for the first [`RESUME_PROMPT_FOR`]
-    /// of playback from it, and gone after a seek elsewhere.
+    /// The resume point to offer starting over from: shown for the first ten seconds of playback
+    /// from it, and gone after a seek elsewhere.
     pub fn resume_prompt(&self) -> Option<Duration> {
-        let from = self.resumed_from.filter(|_| !self.loading)?;
-        let window = from.saturating_sub(Duration::from_secs(2))..from + RESUME_PROMPT_FOR;
-        window.contains(&self.position).then_some(from)
+        tabbyfin_core::playback::resume_prompt(self.resumed_from, self.position, self.loading)
     }
 
     /// Whether the next item starts by itself at the end: the setting allows it, and it isn't a
