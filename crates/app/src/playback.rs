@@ -1998,14 +1998,12 @@ impl Services {
                 stream,
                 picture,
             } => {
-                // A replaced session that got this far is stopping; its player never shows.
-                if !playback.book.is_current(generation) {
-                    return;
-                }
+                // Construction only reads shell state. The assignment below is the ownership
+                // commit, so a replaced session's player never shows.
                 let Some(running) = playback.sessions.iter().find(|s| s.generation == generation) else {
                     return;
                 };
-                playback.now_playing = Some(NowPlaying {
+                let state = NowPlaying {
                     session: generation,
                     playthrough: playback.playthrough,
                     item: running.item.clone(),
@@ -2056,7 +2054,16 @@ impl Services {
                     cues: Cues::default(),
                     cues_changed: 0,
                     commands: running.commands.clone(),
-                });
+                };
+                let book = &playback.book;
+                let now_playing = &mut playback.now_playing;
+                if book
+                    .commit_if_current(generation, || *now_playing = Some(state))
+                    .is_err()
+                {
+                    return;
+                }
+                // Only a successful commit produces the shell's start side effects.
                 self.events.push(AppEvent::PlaybackStarted);
                 self.group_playback_started();
             }
@@ -4615,6 +4622,76 @@ mod tests {
         assert!(
             matches!((toast, expired), (Some(toast), Some(expired)) if toast < expired),
             "the toast comes before the expiry: {kinds:?}"
+        );
+    }
+
+    #[test]
+    fn started_commits_only_the_current_session_and_its_side_effects() {
+        let _config = crate::ui_tests::ConfigDir::new("playback-started-commit");
+        let server = crate::ui_tests::FixtureServer::start();
+        let ctx = egui::Context::default();
+        let mut services = crate::services::Services::offline(crate::ui_tests::session(&server), &ctx);
+        let running = |generation, id: &str| {
+            let (commands, _) = tokio::sync::mpsc::unbounded_channel();
+            let (_, updates) = crate::task::channel(&ctx);
+            Running {
+                generation,
+                item: item(id),
+                attempt: 0,
+                options: PlayOptions::default(),
+                updates,
+                commands,
+                volume: 100.,
+                muted: false,
+                adjustments: Default::default(),
+                autoplay: false,
+                skip_actions: Default::default(),
+                resumed_from: None,
+                mpv: true,
+            }
+        };
+        let started = |id: &str| {
+            let mut source = source();
+            source.id = id.to_owned();
+            SessionUpdate::Started {
+                source: Box::new(source),
+                video: player::libmpv::VideoOutput::external(),
+                audio: None,
+                subtitle: SubtitleChoice::Auto,
+                stream: Default::default(),
+                picture: Box::new(tabbyfin_core::playback::Picture::default()),
+            }
+        };
+        services.playback.start_for_test(item("a"), source());
+        let first = services.playback.generation();
+        services.playback.sessions.push(running(first, "a"));
+        let second = services.playback.book.start();
+        services.playback.sessions.push(running(second, "b"));
+        services.events.clear();
+
+        services.on_session_update(first, started("stale"));
+        let state = services.playback.now_playing().expect("A is still shown");
+        assert_eq!(state.session, first);
+        assert_eq!(state.source.id, "s");
+        assert!(
+            !services
+                .events
+                .iter()
+                .any(|event| matches!(event, crate::services::AppEvent::PlaybackStarted))
+        );
+
+        services.on_session_update(second, started("current"));
+        let state = services.playback.now_playing().expect("B started");
+        assert_eq!(state.session, second);
+        assert_eq!(state.item.id, "b");
+        assert_eq!(state.source.id, "current");
+        assert_eq!(
+            services
+                .events
+                .iter()
+                .filter(|event| matches!(event, crate::services::AppEvent::PlaybackStarted))
+                .count(),
+            1
         );
     }
 
