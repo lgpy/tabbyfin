@@ -5,6 +5,7 @@ mod adjustments;
 mod aspect;
 mod port;
 mod reconnect;
+mod stream;
 mod subtitles;
 
 pub use ab_loop::AbLoop;
@@ -15,6 +16,7 @@ pub use port::{
     extrapolate_position, step_volume, volume_level,
 };
 pub use reconnect::{is_early_end, reconnect_delay};
+pub use stream::{LanguageOverrides, StreamInfo};
 pub use subtitles::{SubtitleChoice, subtitle_index};
 
 /// Which player engine plays. Adapters interpret this choice; the core does not implement either

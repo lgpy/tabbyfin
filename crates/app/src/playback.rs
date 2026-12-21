@@ -41,7 +41,9 @@ use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
 use tabbyfin_core::playback::{VolumeOwner, is_early_end, reconnect_delay, subtitle_index};
 
-pub use tabbyfin_core::playback::{AbLoop, Adjustments, Aspect, SubtitleChoice, step_volume, volume_level};
+pub use tabbyfin_core::playback::{
+    AbLoop, Adjustments, Aspect, LanguageOverrides, StreamInfo, SubtitleChoice, step_volume, volume_level,
+};
 
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
 /// How long after a volume or mute change its progress report goes out. A wheel spin or held
@@ -251,31 +253,6 @@ enum SessionUpdate {
     /// `run_session` returned: the last message of a session. A panic in it is a failed
     /// session, with the reason in the log, never one raised on the UI thread.
     Finished(std::thread::Result<Result<Ended, PlaybackError>>),
-}
-
-/// How the session's stream was set up, for switching tracks.
-#[derive(Debug, Clone, Default)]
-pub struct StreamInfo {
-    pub method: PlayMethod,
-    pub from_disk: bool,
-    /// Subtitles added to mpv as files (Jellyfin stream indexes), in mpv's order after the
-    /// tracks embedded in the stream.
-    pub subtitle_files: Vec<i32>,
-    /// A subtitle the transcoder burns into the video.
-    pub burned_subtitle: Option<i32>,
-    /// Why the server transcodes (`TranscodeReasons` of its URL, e.g. `VideoCodecNotSupported`).
-    pub transcode_reasons: Vec<String>,
-    /// The codecs the transcode produces (`VideoCodec` and `AudioCodec` of its URL).
-    pub transcode_video_codec: Option<String>,
-    pub transcode_audio_codec: Option<String>,
-    /// Tracks picked by a device default are kept out of Jellyfin's remembered selections.
-    pub(crate) language_overrides: LanguageOverrides,
-}
-
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct LanguageOverrides {
-    pub(crate) audio: bool,
-    pub(crate) subtitle: bool,
 }
 
 /// Another version (media source) of the playing item.
