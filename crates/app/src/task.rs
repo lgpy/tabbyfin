@@ -12,9 +12,11 @@ use std::panic::AssertUnwindSafe;
 use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::oneshot;
 
 use crate::runtime;
+
+pub use tabbyfin_core::runtime::{Receiver, Sender};
 
 type Panic = Box<dyn std::any::Any + Send>;
 
@@ -72,64 +74,12 @@ impl<T> Drop for Task<T> {
 }
 
 /// A channel from async code to the UI whose sends wake the UI: for long-lived streams like a
-/// playback session's updates or the session websocket's messages. `Services::tick` drains the
-/// receivers; it runs from `App::logic`, which eframe also calls while the window is hidden, so
-/// the stream keeps flowing when the window is minimised.
+/// playback session's updates or the session websocket's messages. Core owns the lossless queue
+/// and receive contract; this adapter supplies egui's repaint after each value is queued.
+/// `Services::tick` drains the receivers, including while eframe calls `App::logic` when hidden.
 pub fn channel<T>(ctx: &egui::Context) -> (Sender<T>, Receiver<T>) {
-    let (sender, receiver) = mpsc::unbounded_channel();
-    (
-        Sender {
-            inner: sender,
-            ctx: ctx.clone(),
-        },
-        Receiver(receiver),
-    )
-}
-
-/// The sending half of a [`channel`].
-pub struct Sender<T> {
-    inner: mpsc::UnboundedSender<T>,
-    ctx: egui::Context,
-}
-
-impl<T> Clone for Sender<T> {
-    fn clone(&self) -> Self {
-        Self {
-            inner: self.inner.clone(),
-            ctx: self.ctx.clone(),
-        }
-    }
-}
-
-impl<T> Sender<T> {
-    /// Sends `value` and wakes the UI. Gives it back if the receiver is gone, which means its
-    /// owner was dropped and the sender should stop.
-    pub fn send(&self, value: T) -> Result<(), T> {
-        self.inner.send(value).map_err(|err| err.0)?;
-        self.ctx.request_repaint();
-        Ok(())
-    }
-
-    /// Resolves once the receiver is gone, for async code to stop work nobody listens to.
-    pub async fn closed(&self) {
-        self.inner.closed().await;
-    }
-}
-
-/// The UI's half of a [`channel`].
-pub struct Receiver<T>(mpsc::UnboundedReceiver<T>);
-
-impl<T> Receiver<T> {
-    /// Everything sent since the last call, oldest first. Never waits.
-    pub fn drain(&mut self) -> impl Iterator<Item = T> + '_ {
-        std::iter::from_fn(|| self.0.try_recv().ok())
-    }
-
-    /// The next value, waiting for it; `None` once every sender is gone. For async code that
-    /// takes a stream over from the UI (playback finishing its sessions after sign-out).
-    pub async fn recv(&mut self) -> Option<T> {
-        self.0.recv().await
-    }
+    let ctx = ctx.clone();
+    tabbyfin_core::runtime::channel(move || ctx.request_repaint())
 }
 
 /// A timer for UI code (hiding the player's controls, debouncing a search, saving the window's
@@ -230,32 +180,18 @@ mod tests {
     }
 
     #[test]
-    fn a_channel_drains_in_order() {
+    fn a_channel_queues_and_requests_an_egui_repaint() {
         let ctx = egui::Context::default();
-        let (sender, mut receiver) = channel(&ctx);
-        sender.send(1).unwrap();
-        sender.send(2).unwrap();
-        assert_eq!(receiver.drain().collect::<Vec<_>>(), [1, 2]);
-        assert_eq!(receiver.drain().count(), 0);
-        drop(receiver);
-        assert_eq!(sender.send(3), Err(3));
-    }
-
-    #[test]
-    fn a_channel_can_be_awaited_until_its_senders_are_gone() {
-        let ctx = egui::Context::default();
-        let (sender, mut receiver) = channel(&ctx);
-        sender.send(1).unwrap();
-        let mut received = Task::spawn(&ctx, async move {
-            let mut values = Vec::new();
-            while let Some(value) = receiver.recv().await {
-                values.push(value);
-            }
-            values
+        let woke = Arc::new(AtomicBool::new(false));
+        ctx.set_repaint_observer({
+            let woke = Arc::clone(&woke);
+            move |_| woke.store(true, Ordering::SeqCst)
         });
-        sender.send(2).unwrap();
-        drop(sender);
-        assert_eq!(wait_for(&mut received), [1, 2]);
+        let (sender, mut receiver) = channel(&ctx);
+        assert!(!woke.load(Ordering::SeqCst));
+        sender.send(1).unwrap();
+        assert!(woke.load(Ordering::SeqCst));
+        assert_eq!(receiver.drain().collect::<Vec<_>>(), [1]);
     }
 
     #[test]

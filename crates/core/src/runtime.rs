@@ -3,6 +3,10 @@
 //! Shells spawn asynchronous work here and consume results through their own event/repaint
 //! bridge; UI threads never need to await Jellyfin calls directly.
 
+mod channel;
+
+pub use channel::{Receiver, Sender, channel};
+
 use std::future::Future;
 use std::sync::OnceLock;
 
