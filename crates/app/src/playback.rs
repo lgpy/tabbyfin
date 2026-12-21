@@ -2139,6 +2139,11 @@ impl Services {
 
     fn session_ended(&mut self, running: Running, result: Result<Ended, PlaybackError>) {
         let generation = running.generation;
+        // Retire the active ID before any side effect, so duplicate completion is a no-op. Slot
+        // ownership deliberately stays until the end handling below has finished.
+        if !self.playback.book.retire(generation) {
+            return;
+        }
         self.playback.save_preferences();
         // A downloaded file's playback writes its new watch state to the item's `item.json` on
         // its way out; the Downloads page's own copy follows.
@@ -4412,6 +4417,26 @@ mod tests {
         PlaybackManager::new(&egui::Context::default(), client, "account".into())
     }
 
+    fn running(ctx: &egui::Context, generation: u64, id: &str) -> Running {
+        let (commands, _) = tokio::sync::mpsc::unbounded_channel();
+        let (_, updates) = crate::task::channel(ctx);
+        Running {
+            generation,
+            item: item(id),
+            attempt: 0,
+            options: PlayOptions::default(),
+            updates,
+            commands,
+            volume: 100.,
+            muted: false,
+            adjustments: Default::default(),
+            autoplay: false,
+            skip_actions: Default::default(),
+            resumed_from: None,
+            mpv: true,
+        }
+    }
+
     fn queued(manager: &PlaybackManager) -> Vec<String> {
         manager.queued().map(|item| item.id.clone()).collect()
     }
@@ -4631,25 +4656,6 @@ mod tests {
         let server = crate::ui_tests::FixtureServer::start();
         let ctx = egui::Context::default();
         let mut services = crate::services::Services::offline(crate::ui_tests::session(&server), &ctx);
-        let running = |generation, id: &str| {
-            let (commands, _) = tokio::sync::mpsc::unbounded_channel();
-            let (_, updates) = crate::task::channel(&ctx);
-            Running {
-                generation,
-                item: item(id),
-                attempt: 0,
-                options: PlayOptions::default(),
-                updates,
-                commands,
-                volume: 100.,
-                muted: false,
-                adjustments: Default::default(),
-                autoplay: false,
-                skip_actions: Default::default(),
-                resumed_from: None,
-                mpv: true,
-            }
-        };
         let started = |id: &str| {
             let mut source = source();
             source.id = id.to_owned();
@@ -4664,9 +4670,9 @@ mod tests {
         };
         services.playback.start_for_test(item("a"), source());
         let first = services.playback.generation();
-        services.playback.sessions.push(running(first, "a"));
+        services.playback.sessions.push(running(&ctx, first, "a"));
         let second = services.playback.book.start();
-        services.playback.sessions.push(running(second, "b"));
+        services.playback.sessions.push(running(&ctx, second, "b"));
         services.events.clear();
 
         services.on_session_update(first, started("stale"));
@@ -4761,25 +4767,7 @@ mod tests {
         let first = services.playback.generation();
         services.playback.start_for_test(item("b"), source());
         let second = services.playback.generation();
-        let (commands, _) = tokio::sync::mpsc::unbounded_channel();
-        let (_, updates) = crate::task::channel(&ctx);
-        let running = Running {
-            generation: first,
-            item: item("a"),
-            attempt: 0,
-            options: PlayOptions::default(),
-            updates,
-            commands,
-            volume: 100.,
-            muted: false,
-            adjustments: Default::default(),
-            autoplay: false,
-            skip_actions: Default::default(),
-            resumed_from: None,
-            mpv: true,
-        };
-
-        services.session_ended(running, Ok(Ended::Stopped));
+        services.session_ended(running(&ctx, first, "a"), Ok(Ended::Stopped));
         assert!(services.playback.book.is_current(second));
         assert_eq!(services.playback.generation(), second);
         assert_eq!(
@@ -4788,6 +4776,40 @@ mod tests {
         );
         services.on_session_update(second, SessionUpdate::Player(PlayerEvent::Muted(true)));
         assert!(services.playback.muted, "the successor still owns the commit slot");
+    }
+
+    #[test]
+    fn duplicate_completion_retires_side_effects_only_once() {
+        let _config = crate::ui_tests::ConfigDir::new("playback-duplicate-completion");
+        let server = crate::ui_tests::FixtureServer::start();
+        let ctx = egui::Context::default();
+        let mut services = crate::services::Services::offline(crate::ui_tests::session(&server), &ctx);
+        services.playback.start_for_test(item("a"), source());
+        let generation = services.playback.generation();
+        let initial_user_data = services.user_data;
+        services.events.clear();
+
+        services.session_ended(running(&ctx, generation, "a"), Ok(Ended::Stopped));
+        assert_eq!(services.user_data, initial_user_data + 1);
+        assert_eq!(
+            services
+                .events
+                .iter()
+                .filter(|event| matches!(event, crate::services::AppEvent::PlaybackEnded))
+                .count(),
+            1
+        );
+        let user_data = services.user_data;
+        let events = services.events.len();
+
+        services.session_ended(running(&ctx, generation, "a"), Ok(Ended::Stopped));
+        assert_eq!(
+            services.user_data, user_data,
+            "duplicate completion repeats no side effects"
+        );
+        assert_eq!(services.events.len(), events);
+        assert!(!services.playback.book.is_current(generation));
+        assert!(!services.playback.book.retire(generation));
     }
 
     #[test]
