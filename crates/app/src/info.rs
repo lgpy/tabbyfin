@@ -1,16 +1,16 @@
 //! The player's info overlay: how the item plays (direct play, direct stream or a transcode and
 //! why) from what the server negotiated, and what mpv reports of the running stream.
 //!
-//! The server's side is in the media source and [`StreamInfo`]; mpv's is [`Stats`], asked for about
-//! once a second while the overlay shows (`UiCommand::PollInfo`). Where mpv has nothing (Media3),
-//! the rows that need it are left out rather than shown empty.
+//! The server's side is in the media source and [`crate::playback::StreamInfo`]; mpv's is
+//! [`Stats`], asked for about once a second while the overlay shows (`UiCommand::PollInfo`).
+//! Where mpv has nothing (Media3), the rows that need it are left out rather than shown empty.
 
-use jellyfin::PlayMethod;
-use jellyfin::models::{MediaSourceInfo, MediaStream, MediaStreamType};
+use jellyfin::models::{MediaStream, MediaStreamType};
 pub use player::{STATS_PROPERTIES as PROPERTIES, Stats};
+pub use tabbyfin_core::playback::DeliveryMethod as Method;
 
 use crate::i18n::{self, tr};
-use crate::playback::{NowPlaying, StreamInfo};
+use crate::playback::NowPlaying;
 
 /// How the picture gets to the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,28 +21,6 @@ pub enum OutputPath {
     Software,
     /// The player draws into a surface of its own under the window (Android).
     Surface,
-}
-
-/// How the item plays.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Method {
-    DirectPlay,
-    DirectStream,
-    Transcode,
-}
-
-impl Method {
-    /// Direct play when the server can serve the file as is; direct stream when it only has to
-    /// remux it.
-    pub fn of(source: &MediaSourceInfo, stream: &StreamInfo) -> Self {
-        if stream.method == PlayMethod::Transcode {
-            Method::Transcode
-        } else if !source.supports_direct_play && source.supports_direct_stream {
-            Method::DirectStream
-        } else {
-            Method::DirectPlay
-        }
-    }
 }
 
 /// One line of the overlay. A row with no label continues the one above.

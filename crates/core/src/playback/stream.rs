@@ -24,6 +24,28 @@ pub struct StreamInfo {
     pub language_overrides: LanguageOverrides,
 }
 
+/// How the negotiated stream reaches the player.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeliveryMethod {
+    DirectPlay,
+    DirectStream,
+    Transcode,
+}
+
+impl DeliveryMethod {
+    /// Direct play when the server can serve the file as is; direct stream when it only has to
+    /// remux it.
+    pub fn of(source: &MediaSourceInfo, stream: &StreamInfo) -> Self {
+        if stream.method == PlayMethod::Transcode {
+            DeliveryMethod::Transcode
+        } else if !source.supports_direct_play && source.supports_direct_stream {
+            DeliveryMethod::DirectStream
+        } else {
+            DeliveryMethod::DirectPlay
+        }
+    }
+}
+
 /// Which automatic track choices came from a device default rather than an explicit user pick.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LanguageOverrides {
@@ -47,7 +69,7 @@ mod tests {
     use jellyfin::{PlayMethod, models::MediaSourceInfo};
     use serde_json::json;
 
-    use super::{StreamInfo, deinterlaces_by_default};
+    use super::{DeliveryMethod, StreamInfo, deinterlaces_by_default};
 
     #[test]
     fn a_default_stream_is_direct_play_with_no_overrides() {
@@ -61,6 +83,47 @@ mod tests {
         assert_eq!(stream.transcode_audio_codec, None);
         assert!(!stream.language_overrides.audio);
         assert!(!stream.language_overrides.subtitle);
+    }
+
+    #[test]
+    fn delivery_method_honors_transcode_and_source_capabilities() {
+        let source = |direct_play, direct_stream| -> MediaSourceInfo {
+            serde_json::from_value(json!({
+                "Id": "s",
+                "SupportsDirectPlay": direct_play,
+                "SupportsDirectStream": direct_stream,
+            }))
+            .unwrap()
+        };
+        let direct = StreamInfo::default();
+        assert_eq!(
+            DeliveryMethod::of(&source(true, false), &direct),
+            DeliveryMethod::DirectPlay
+        );
+        assert_eq!(
+            DeliveryMethod::of(&source(false, true), &direct),
+            DeliveryMethod::DirectStream
+        );
+        assert_eq!(
+            DeliveryMethod::of(&source(true, true), &direct),
+            DeliveryMethod::DirectPlay
+        );
+        // The existing fallback when the source advertises neither capability.
+        assert_eq!(
+            DeliveryMethod::of(&source(false, false), &direct),
+            DeliveryMethod::DirectPlay
+        );
+
+        let transcode = StreamInfo {
+            method: PlayMethod::Transcode,
+            ..StreamInfo::default()
+        };
+        for (direct_play, direct_stream) in [(true, true), (false, true), (false, false)] {
+            assert_eq!(
+                DeliveryMethod::of(&source(direct_play, direct_stream), &transcode),
+                DeliveryMethod::Transcode
+            );
+        }
     }
 
     #[test]
