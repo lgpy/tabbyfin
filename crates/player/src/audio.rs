@@ -7,7 +7,7 @@
 use serde_json::Value;
 use tabbyfin_core::{AudioDevice, AudioSettings, Channels, MAX_VOLUME, Passthrough};
 
-use crate::{Error, Result};
+use crate::{Error, Player, Result};
 
 /// The entries of `audio-device-list`'s JSON, without mpv's own `auto` entry (the app's
 /// "Automatic" is that).
@@ -73,6 +73,35 @@ pub fn audio_properties(settings: &AudioSettings) -> Vec<(&'static str, String)>
         ("volume-max", MAX_VOLUME.to_string()),
     ]);
     properties
+}
+
+/// Sets the audio output's mpv options from the settings, which only the desktop's mpv has
+/// (Android's mpv is `ao=aaudio` and its own default player is Media3). A device that's no
+/// longer there is left out, so playback goes to the automatic one; a rejected option is logged
+/// and skipped rather than failing the playback. Returns what was applied.
+pub async fn apply_audio(player: &Player, mut settings: AudioSettings) -> AudioSettings {
+    if cfg!(target_os = "android") {
+        return settings;
+    }
+    if let Some(device) = settings.device.clone() {
+        let present = match player.audio_devices().await {
+            Ok(devices) => devices.iter().any(|d| d.name == device),
+            Err(err) => {
+                tracing::debug!("couldn't list the audio devices: {err}");
+                false
+            }
+        };
+        if !present {
+            tracing::warn!(%device, "the chosen audio device isn't there; using the automatic one");
+            settings.device = None;
+        }
+    }
+    for (name, value) in audio_properties(&settings) {
+        if let Err(err) = player.set_property(name, value.as_str()).await {
+            tracing::warn!("mpv didn't take {name}={value}: {err}");
+        }
+    }
+    settings
 }
 
 #[cfg(test)]

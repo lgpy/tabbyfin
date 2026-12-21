@@ -33,7 +33,7 @@ use tokio::sync::mpsc;
 
 pub use adapter::PlayerSession;
 pub use aspect::{apply_aspect, media3_mode, mpv_properties};
-pub use audio::{audio_properties, channels_mpv, passthrough_mpv};
+pub use audio::{apply_audio, audio_properties, channels_mpv, passthrough_mpv};
 pub use events::{Cue, CueImage, Cues, EndReason, PlayerEvent};
 pub use subtitles::subtitle_properties;
 pub use tabbyfin_core::{AudioDevice, AudioSettings, Channels, Engine, MAX_VOLUME, Passthrough};

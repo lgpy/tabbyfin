@@ -2628,35 +2628,6 @@ fn subtitle_files(
         .collect()
 }
 
-/// Sets the audio output's mpv options from the settings, which only the desktop's mpv has
-/// (Android's mpv is `ao=aaudio` and its own default player is Media3). A device that's no
-/// longer there is left out, so playback goes to the automatic one; a rejected option is logged
-/// and skipped rather than failing the playback. Returns what was applied.
-async fn apply_audio(player: &Player, mut settings: player::AudioSettings) -> player::AudioSettings {
-    if cfg!(target_os = "android") {
-        return settings;
-    }
-    if let Some(device) = settings.device.clone() {
-        let present = match player.audio_devices().await {
-            Ok(devices) => devices.iter().any(|d| d.name == device),
-            Err(err) => {
-                tracing::debug!("couldn't list the audio devices: {err}");
-                false
-            }
-        };
-        if !present {
-            tracing::warn!(%device, "the chosen audio device isn't there; using the automatic one");
-            settings.device = None;
-        }
-    }
-    for (name, value) in player::audio_properties(&settings) {
-        if let Err(err) = player.set_property(name, value.as_str()).await {
-            tracing::warn!("mpv didn't take {name}={value}: {err}");
-        }
-    }
-    settings
-}
-
 async fn start_player(
     import: VideoImport,
 ) -> Result<(Player, mpsc::UnboundedReceiver<PlayerEvent>, VideoOutput), String> {
@@ -3267,7 +3238,7 @@ async fn run_session(
     // The audio output before the volume: `volume-max` sets how far the volume goes. On
     // Android the system's media stream is the volume, so the player stays at full.
     let config = Config::load();
-    apply_audio(player, config.audio_settings()).await;
+    player::apply_audio(player, config.audio_settings()).await;
     let player_volume = match crate::config::platform_caps().volume_owner {
         VolumeOwner::SystemStream => 100.,
         VolumeOwner::Player => volume.clamp(0., config.volume_max()),
