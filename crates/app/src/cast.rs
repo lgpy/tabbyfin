@@ -21,6 +21,7 @@ use cast::{Channel, ChannelConfig, Device, DiscoveryEvent, NS_MEDIA, NS_RECEIVER
 use jellyfin::models::{BaseItemDto, ItemField};
 use jellyfin::{Client, Ticks};
 use serde_json::Value;
+use tabbyfin_core::playback::subtitle_index;
 use tokio::sync::mpsc;
 
 use crate::config::Config;
@@ -733,16 +734,6 @@ fn stub(item: &BaseItemDto, server_id: &str) -> ItemStub {
         // The app plays video only.
         media_type: "Video".to_owned(),
         is_folder: item.is_folder,
-    }
-}
-
-/// The receiver's subtitle stream index for a choice: `-1` turns subtitles off, `None` leaves it
-/// to the server's choice.
-fn subtitle_index(choice: SubtitleChoice) -> Option<i32> {
-    match choice {
-        SubtitleChoice::Auto => None,
-        SubtitleChoice::Off => Some(-1),
-        SubtitleChoice::Stream(index) => Some(index),
     }
 }
 

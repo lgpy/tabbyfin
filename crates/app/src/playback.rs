@@ -39,9 +39,9 @@ use crate::task::{self, Deadline};
 use crate::toasts::Toast;
 use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
-use tabbyfin_core::playback::{VolumeOwner, is_early_end, reconnect_delay};
+use tabbyfin_core::playback::{VolumeOwner, is_early_end, reconnect_delay, subtitle_index};
 
-pub use tabbyfin_core::playback::{AbLoop, Adjustments, Aspect, step_volume, volume_level};
+pub use tabbyfin_core::playback::{AbLoop, Adjustments, Aspect, SubtitleChoice, step_volume, volume_level};
 
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
 /// How long after a volume or mute change its progress report goes out. A wheel spin or held
@@ -169,14 +169,6 @@ impl Picture {
             ..carried.clone()
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum SubtitleChoice {
-    #[default]
-    Auto,
-    Off,
-    Stream(i32),
 }
 
 /// Requests from the player UI to the running session.
@@ -2695,14 +2687,6 @@ fn subtitle_files(
             Some((stream.clone(), url))
         })
         .collect()
-}
-
-fn subtitle_index(choice: SubtitleChoice) -> Option<i32> {
-    match choice {
-        SubtitleChoice::Stream(index) => Some(index),
-        SubtitleChoice::Off => Some(-1),
-        SubtitleChoice::Auto => None,
-    }
 }
 
 /// Sets the audio output's mpv options from the settings, which only the desktop's mpv has
