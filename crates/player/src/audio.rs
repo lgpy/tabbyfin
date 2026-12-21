@@ -128,6 +128,12 @@ mod tests {
             truehd: true,
         };
         assert_eq!(passthrough_mpv(all), "ac3,eac3,dts,dts-hd,truehd");
+        let config_subset = Passthrough {
+            eac3: true,
+            truehd: true,
+            ..Passthrough::default()
+        };
+        assert_eq!(passthrough_mpv(config_subset), "eac3,truehd");
     }
 
     #[test]

@@ -101,7 +101,7 @@ pub struct Config {
     pub audio_device: Option<String>,
     /// The channel layout sent to the device. `None` is automatic (mpv's `auto-safe`).
     #[serde(default)]
-    pub audio_channels: Option<player::Channels>,
+    pub audio_channels: Option<tabbyfin_core::Channels>,
     /// Formats passed through to a receiver undecoded. `None` means no, for each.
     #[serde(default)]
     pub passthrough_ac3: Option<bool>,
@@ -116,7 +116,7 @@ pub struct Config {
     /// Exclusive access to the audio device, where the output has such a mode. `None` means no.
     #[serde(default)]
     pub audio_exclusive: Option<bool>,
-    /// Let the volume go past 100% (mpv's boost, up to `player::MAX_VOLUME`), which can
+    /// Let the volume go past 100% (mpv's boost, up to `tabbyfin_core::MAX_VOLUME`), which can
     /// distort. `None` means no.
     #[serde(default)]
     pub volume_boost: Option<bool>,
@@ -148,10 +148,10 @@ pub struct Config {
     pub hide_spoilers: Option<bool>,
     /// The interface's language. `None` follows the system's (`i18n.rs`).
     #[serde(default)]
-    pub language: Option<crate::i18n::Language>,
+    pub language: Option<tabbyfin_core::Language>,
     /// Language defaults for tracks on this device, independent of the interface language.
     #[serde(default)]
-    pub track_languages: crate::track_languages::TrackLanguages,
+    pub track_languages: tabbyfin_core::track_languages::TrackLanguages,
     /// UI zoom from Ctrl+= and Ctrl+-, 1.0 being 100%. `None` means 1.0.
     #[serde(default)]
     pub ui_zoom: Option<f32>,
@@ -238,10 +238,10 @@ pub enum AndroidPlayer {
 }
 
 impl AndroidPlayer {
-    pub fn engine(self) -> player::Engine {
+    pub fn engine(self) -> tabbyfin_core::Engine {
         match self {
-            AndroidPlayer::Media3 => player::Engine::Media3,
-            AndroidPlayer::Mpv => player::Engine::Mpv,
+            AndroidPlayer::Media3 => tabbyfin_core::Engine::Media3,
+            AndroidPlayer::Mpv => tabbyfin_core::Engine::Mpv,
         }
     }
 }
@@ -512,18 +512,18 @@ impl Config {
     /// the desktop. Android's players have no boost.
     pub fn volume_max(&self) -> f64 {
         if !cfg!(target_os = "android") && self.volume_boost.unwrap_or(false) {
-            player::MAX_VOLUME
+            tabbyfin_core::MAX_VOLUME
         } else {
             100.
         }
     }
 
-    pub fn audio_settings(&self) -> player::AudioSettings {
+    pub fn audio_settings(&self) -> tabbyfin_core::AudioSettings {
         let on = |setting: Option<bool>| setting.unwrap_or(false);
-        player::AudioSettings {
+        tabbyfin_core::AudioSettings {
             device: self.audio_device.clone(),
             channels: self.audio_channels.unwrap_or_default(),
-            passthrough: player::Passthrough {
+            passthrough: tabbyfin_core::Passthrough {
                 ac3: on(self.passthrough_ac3),
                 eac3: on(self.passthrough_eac3),
                 dts: on(self.passthrough_dts),
@@ -597,7 +597,7 @@ impl Config {
         if self.track_languages.known.is_some() {
             return false;
         }
-        let known = crate::track_languages::known_from_locales(locales());
+        let known = tabbyfin_core::track_languages::known_from_locales(locales());
         if known.is_empty() {
             // No usable locale (`LANG=C`, or Android's property is missing): leave the list
             // unset so a later launch can try again. A list the user cleared is `Some(Vec::new())`
@@ -947,10 +947,10 @@ mod tests {
         AndroidPlayer, Config, HomeSettings, LibraryView, SavedServer, SignIns, SkipAction, SkipActions, SubtitleColor,
         SubtitleStyle, ThemePreference, UnfinishedPlayback, WindowGeometry,
     };
-    use crate::i18n::Language;
-    use crate::markers::SegmentKind;
-    use crate::track_languages::{Preference, TrackDefaults, TrackLanguages};
     use crate::ui_tests::ConfigDir;
+    use tabbyfin_core::Language;
+    use tabbyfin_core::markers::SegmentKind;
+    use tabbyfin_core::track_languages::{Preference, TrackDefaults, TrackLanguages};
 
     #[test]
     fn a_config_seeds_known_languages_only_when_the_list_is_missing() {
@@ -1072,14 +1072,14 @@ volume = 80.0
 ",
         )
         .expect("parses");
-        assert_eq!(config.audio_settings(), player::AudioSettings::default());
+        assert_eq!(config.audio_settings(), tabbyfin_core::AudioSettings::default());
     }
 
     #[test]
     fn the_audio_settings_are_saved_and_read_back() {
         let config = Config {
             audio_device: Some("wasapi/{abc}".into()),
-            audio_channels: Some(player::Channels::Surround5_1),
+            audio_channels: Some(tabbyfin_core::Channels::Surround5_1),
             passthrough_eac3: Some(true),
             passthrough_truehd: Some(true),
             audio_exclusive: Some(true),
@@ -1090,8 +1090,15 @@ volume = 80.0
         let read: Config = toml::from_str(&saved).expect("parses");
         let settings = read.audio_settings();
         assert_eq!(settings.device.as_deref(), Some("wasapi/{abc}"));
-        assert_eq!(settings.channels, player::Channels::Surround5_1);
-        assert_eq!(player::passthrough_mpv(settings.passthrough), "eac3,truehd");
+        assert_eq!(settings.channels, tabbyfin_core::Channels::Surround5_1);
+        assert_eq!(
+            settings.passthrough,
+            tabbyfin_core::Passthrough {
+                eac3: true,
+                truehd: true,
+                ..Default::default()
+            }
+        );
         assert!(settings.exclusive);
         assert_eq!(toml::to_string(&read).expect("serializes"), saved);
     }
@@ -1396,7 +1403,7 @@ volume = 80.0
             cast_device: Some("cast-living-room".into()),
             cast_max_bitrate: Some(8_000_000),
             audio_device: Some("wasapi/{synthetic}".into()),
-            audio_channels: Some(player::Channels::Surround7_1),
+            audio_channels: Some(tabbyfin_core::Channels::Surround7_1),
             passthrough_ac3: Some(true),
             passthrough_eac3: Some(false),
             passthrough_dts: Some(true),
