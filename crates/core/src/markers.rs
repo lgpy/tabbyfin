@@ -184,6 +184,19 @@ pub fn at(segments: &[Segment], position: Duration, actions: &SkipActions, actio
         .copied()
 }
 
+/// The segment the skip button would skip, if one is playing. Credits are the up-next card's
+/// while it shows. `up_next_showing` is evaluated only for a credits segment that's actually
+/// present, preserving the button path's short-circuit for other segments and empty results.
+pub fn skippable(
+    segments: &[Segment],
+    position: Duration,
+    actions: &SkipActions,
+    up_next_showing: impl FnOnce() -> bool,
+) -> Option<Segment> {
+    at(segments, position, actions, SkipAction::Ask)
+        .filter(|segment| segment.kind != SegmentKind::Outro || !up_next_showing())
+}
+
 /// The segment to skip by itself right now, if the kind's action is `Skip`. Not while loading or
 /// before the player has reported a position: a session resuming at 40:00 starts at zero, inside
 /// an intro that begins there, and skipping that would seek away from the resume point.
@@ -225,11 +238,11 @@ pub fn current_chapter(chapters: &[Chapter], position: Duration) -> Option<&Chap
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::{cell::Cell, time::Duration};
 
     use super::{
         Chapter, Segment, SegmentKind, SkipAction, SkipActions, at, auto_skippable, current_chapter, from_chapters,
-        kind_for_name, next_chapter, prev_chapter,
+        kind_for_name, next_chapter, prev_chapter, skippable,
     };
 
     fn secs(s: u64) -> Duration {
@@ -325,6 +338,62 @@ mod tests {
         actions.set(SegmentKind::Intro, Some(SkipAction::Off));
         assert_eq!(at(&segments, secs(3), &actions, SkipAction::Ask), None);
         assert_eq!(at(&segments, secs(3), &actions, SkipAction::Skip), None);
+    }
+
+    #[test]
+    fn skip_button_lets_up_next_own_credits_without_eager_evaluation() {
+        let intro = Segment {
+            kind: SegmentKind::Intro,
+            start: secs(0),
+            end: secs(10),
+        };
+        let credits = Segment {
+            kind: SegmentKind::Outro,
+            start: secs(20),
+            end: secs(30),
+        };
+        let segments = [intro, credits];
+        let mut actions = SkipActions::default();
+        actions.set(SegmentKind::Outro, Some(SkipAction::Ask));
+
+        let other_calls = Cell::new(0);
+        assert_eq!(
+            skippable(&segments, secs(2), &actions, || {
+                other_calls.set(other_calls.get() + 1);
+                true
+            }),
+            Some(intro)
+        );
+        assert_eq!(other_calls.get(), 0);
+
+        let credit_calls = Cell::new(0);
+        assert_eq!(
+            skippable(&segments, secs(22), &actions, || {
+                credit_calls.set(credit_calls.get() + 1);
+                true
+            }),
+            None
+        );
+        assert_eq!(credit_calls.get(), 1);
+        assert_eq!(
+            skippable(&segments, secs(22), &actions, || {
+                credit_calls.set(credit_calls.get() + 1);
+                false
+            }),
+            Some(credits)
+        );
+        assert_eq!(credit_calls.get(), 2);
+
+        actions.set(SegmentKind::Outro, Some(SkipAction::Off));
+        let absent_calls = Cell::new(0);
+        assert_eq!(
+            skippable(&segments, secs(22), &actions, || {
+                absent_calls.set(absent_calls.get() + 1);
+                true
+            }),
+            None
+        );
+        assert_eq!(absent_calls.get(), 0);
     }
 
     #[test]

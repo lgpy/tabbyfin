@@ -1,8 +1,8 @@
 //! Localized labels for the UI-independent chapters and skippable segments in `tabbyfin-core`.
 
 pub use tabbyfin_core::markers::{
-    Chapter, Segment, SegmentKind, at, auto_skippable, chapters, current_chapter, from_chapters, from_server,
-    next_chapter, prev_chapter,
+    Chapter, Segment, SegmentKind, auto_skippable, chapters, current_chapter, from_chapters, from_server, next_chapter,
+    prev_chapter, skippable,
 };
 
 use crate::i18n::tr;

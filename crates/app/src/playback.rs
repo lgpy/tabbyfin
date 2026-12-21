@@ -26,11 +26,11 @@ use serde_json::json;
 use tokio::sync::{mpsc, oneshot};
 use url::Url;
 
-use crate::config::{Config, SkipAction, SkipActions, UnfinishedPlayback};
+use crate::config::{Config, SkipActions, UnfinishedPlayback};
 use crate::i18n::tr;
 use crate::info::{self, Stats};
 use crate::local_queue::{AfterEnd, LocalQueue};
-use crate::markers::{self, Chapter, Segment, SegmentKind};
+use crate::markers::{self, Chapter, Segment};
 use crate::runtime;
 use crate::services::{AppEvent, Services};
 use crate::session::describe_error;
@@ -333,8 +333,9 @@ impl NowPlaying {
     /// The segment the skip button would skip, if one is playing. Credits are the up-next
     /// card's while it shows.
     pub fn skippable(&self) -> Option<Segment> {
-        markers::at(&self.segments, self.position, &self.skip_actions, SkipAction::Ask)
-            .filter(|s| s.kind != SegmentKind::Outro || !self.show_up_next())
+        markers::skippable(&self.segments, self.position, &self.skip_actions, || {
+            self.show_up_next()
+        })
     }
 
     /// The segment to skip by itself right now, if the kind's action is Skip. Not before the
