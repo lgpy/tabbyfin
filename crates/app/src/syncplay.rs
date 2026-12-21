@@ -33,8 +33,8 @@ use jellyfin::{
     RepeatMode, ServerClock, ShuffleMode, Ticks,
 };
 use tabbyfin_core::syncplay::{
-    Correction, correction, failure_holds_group_up, plan_unpause, ready_restart, resume_target, should_load,
-    skip_target,
+    Correction, correction, failure_holds_group_up, plan_unpause, ready_restart, resume_target, sample_drift,
+    should_load, skip_target,
 };
 use tokio::sync::mpsc;
 
@@ -1069,9 +1069,14 @@ impl Services {
         if now < anchor_at || state.position_at <= anchor_at || state.paused || state.loading {
             return;
         }
-        let expected = anchor + (now - anchor_at);
-        let local = state.position + (now - state.position_at).mul_f64(self.syncplay.speed);
-        let drift = local.as_secs_f64() - expected.as_secs_f64();
+        let sample = sample_drift(
+            anchor,
+            now - anchor_at,
+            state.position,
+            now - state.position_at,
+            self.syncplay.speed,
+        );
+        let (expected, drift) = (sample.expected, sample.drift);
         tracing::debug!(
             drift_ms = (drift * 1000.) as i64,
             speed = self.syncplay.speed,

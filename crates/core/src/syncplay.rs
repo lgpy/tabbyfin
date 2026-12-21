@@ -35,6 +35,34 @@ pub fn correction(drift: f64) -> Correction {
     }
 }
 
+/// The group's and local player's positions compared at one instant.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DriftSample {
+    /// The group's position now; seek here when [`Correction::Seek`] is returned.
+    pub expected: Duration,
+    /// Local minus group position in seconds; positive means the local player is ahead.
+    pub drift: f64,
+}
+
+/// Extrapolates both timelines to now. `anchor` and `local` are the last group and player
+/// positions, with `anchor_elapsed` and `local_elapsed` time since those reports. The local
+/// elapsed time is scaled by the current `speed`, which must be finite and non-negative as
+/// required by [`Duration::mul_f64`].
+pub fn sample_drift(
+    anchor: Duration,
+    anchor_elapsed: Duration,
+    local: Duration,
+    local_elapsed: Duration,
+    speed: f64,
+) -> DriftSample {
+    let expected = anchor + anchor_elapsed;
+    let local = local + local_elapsed.mul_f64(speed);
+    DriftSample {
+        expected,
+        drift: local.as_secs_f64() - expected.as_secs_f64(),
+    }
+}
+
 /// How to carry out an `Unpause`, from the local position, the group's position and how far
 /// ahead (`Ok`) or late (`Err`) the command's time is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,7 +193,7 @@ mod tests {
 
     use super::{
         Correction, UnpausePlan, correction, failure_holds_group_up, plan_unpause, ready_restart, resume_target,
-        should_load, skip_target,
+        sample_drift, should_load, skip_target,
     };
 
     fn secs(s: f64) -> Duration {
@@ -191,6 +219,23 @@ mod tests {
     fn large_drift_seeks() {
         assert_eq!(correction(1.6), Correction::Seek);
         assert_eq!(correction(-3.), Correction::Seek);
+    }
+
+    #[test]
+    fn drift_sample_extrapolates_both_positions_to_now() {
+        let aligned = sample_drift(secs(10.), secs(2.), secs(12.), secs(0.), 1.);
+        assert_eq!(aligned.expected, secs(12.));
+        assert_eq!(aligned.drift, 0.);
+
+        // Two seconds at 1.05 puts the local player 1.1 seconds ahead of the group.
+        let ahead = sample_drift(secs(10.), secs(2.), secs(11.), secs(2.), 1.05);
+        assert_eq!(ahead.expected, secs(12.));
+        assert!((ahead.drift - 1.1).abs() < 1e-12);
+
+        // One second at 0.95 leaves the local player 0.05 seconds behind.
+        let behind = sample_drift(secs(10.), secs(2.), secs(11.), secs(1.), 0.95);
+        assert_eq!(behind.expected, secs(12.));
+        assert!((behind.drift + 0.05).abs() < 1e-12);
     }
 
     #[test]
