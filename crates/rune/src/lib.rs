@@ -6,8 +6,8 @@
 //! [`tabbyfin_core::item_menu`] item user-data/action policy,
 //! [`tabbyfin_core::library`] value filters and [`tabbyfin_core::library_menu`] menu/year/jump-bar policy,
 //! [`tabbyfin_core::layout`] adaptive/scroll policies and [`tabbyfin_core::images`] queue/memory
-//! eviction, [`tabbyfin_core::remote`] wire-request projection, plus [`tabbyfin_core::pip`] aspect
-//! geometry while the shell retains input mapping,
+//! eviction, [`tabbyfin_core::remote`] wire-request projection and [`tabbyfin_core::trickplay`]
+//! tile policy, plus [`tabbyfin_core::pip`] aspect geometry while the shell retains input mapping,
 //! activation, pointer handling, wakeups, area IDs, sources, and shell flags. No element is
 //! focusable, so Rune's focus navigation does not consume the app's keys.
 
@@ -25,6 +25,7 @@ pub mod live;
 pub mod page_scroll;
 pub mod pip;
 pub mod remote;
+pub mod trickplay;
 
 use rune::{AppSpec, Color, Cx, El, Key, KeyEvent, Tx, col, el, hex, row, text};
 use tabbyfin_core::browse::{Cursor, Move, Position, Section};
