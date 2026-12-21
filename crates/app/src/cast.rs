@@ -28,7 +28,7 @@ use tokio::sync::mpsc;
 
 use crate::config::Config;
 use crate::i18n::tr;
-use crate::playback::{PlayOptions, SubtitleChoice, UiCommand};
+use crate::playback::{PlayOptions, SubtitleChoice, UiCommand, step_volume};
 use crate::runtime;
 use crate::services::{AppEvent, Services};
 use crate::session::{Session, describe_error};
@@ -672,7 +672,7 @@ fn lock_multicast(held: bool) {
 /// The volume `steps` presses of the phone's volume keys move from `volume`, kept within 0 to
 /// 100: the same step the player's own volume keys take.
 fn stepped_volume(volume: f64, steps: i32) -> f64 {
-    (volume + f64::from(steps) * crate::views::player::VOLUME_STEP).clamp(0., 100.)
+    step_volume(volume, f64::from(steps) * crate::views::player::VOLUME_STEP, 100.)
 }
 
 /// An item as the receiver gets it: it fetches the rest itself.
