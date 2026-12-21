@@ -5,6 +5,8 @@ use jellyfin::models::{MediaSourceInfo, MediaStream, MediaStreamType};
 
 use crate::i18n::tr;
 
+pub use tabbyfin_core::tracks::{external_subtitle, secondary_streams};
+
 /// Subtitle picker value for "Off".
 pub const SUBTITLES_OFF: i32 = -1;
 
@@ -24,13 +26,6 @@ fn label(stream: &MediaStream) -> String {
         .unwrap_or_else(|| tr!("player-track-number", index = stream.index))
 }
 
-/// Finds an external subtitle after a refresh that may have changed its index.
-pub fn external_subtitle<'a>(source: &'a MediaSourceInfo, path: &str) -> Option<&'a MediaStream> {
-    source.media_streams.iter().find(|stream| {
-        stream.kind == MediaStreamType::Subtitle && stream.is_external_file() && stream.path.as_deref() == Some(path)
-    })
-}
-
 /// How many tracks of `kind` `source` has.
 pub fn count(source: &MediaSourceInfo, kind: MediaStreamType) -> usize {
     source.media_streams.iter().filter(|s| s.kind == kind).count()
@@ -40,15 +35,11 @@ pub fn count(source: &MediaSourceInfo, kind: MediaStreamType) -> usize {
 /// shown as the first (a bitmap one can't be styled or placed at the top). `files` is the
 /// subtitle streams a transcode carries, the only ones it has. Empty when there's none to pick.
 pub fn secondary_choices(source: &MediaSourceInfo, files: Option<&[i32]>, primary: Option<i32>) -> Vec<Choice> {
-    let mut choices: Vec<Choice> = source
-        .media_streams
-        .iter()
-        .filter(|s| s.kind == MediaStreamType::Subtitle && s.is_text_subtitle_stream)
-        .filter(|s| Some(s.index) != primary)
-        .filter(|s| files.is_none_or(|files| files.contains(&s.index)))
-        .map(|s| Choice {
-            label: label(s),
-            value: s.index,
+    let mut choices: Vec<Choice> = secondary_streams(source, files, primary)
+        .into_iter()
+        .map(|stream| Choice {
+            label: label(stream),
+            value: stream.index,
         })
         .collect();
     if !choices.is_empty() {

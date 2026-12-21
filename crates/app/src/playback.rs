@@ -152,9 +152,9 @@ impl Picture {
         };
         let files = (stream.method == PlayMethod::Transcode).then_some(stream.subtitle_files.as_slice());
         let secondary_subtitle = carried.secondary_subtitle.filter(|&wanted| {
-            tracks::secondary_choices(source, files, primary)
+            tracks::secondary_streams(source, files, primary)
                 .iter()
-                .any(|choice| choice.value == wanted)
+                .any(|stream| stream.index == wanted)
         });
         Self {
             deinterlace: if carried.deinterlace_chosen {

@@ -15,6 +15,7 @@ pub mod request_slot;
 pub mod runtime;
 mod shuffle;
 pub mod track_languages;
+pub mod tracks;
 
 pub use audio::{AudioDevice, AudioSettings, Channels, MAX_VOLUME, Passthrough};
 pub use credentials::{CredentialStore, Credentials};
