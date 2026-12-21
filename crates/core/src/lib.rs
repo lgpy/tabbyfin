@@ -14,6 +14,7 @@ pub mod playback;
 pub mod request_slot;
 pub mod runtime;
 mod shuffle;
+pub mod syncplay;
 pub mod track_languages;
 pub mod tracks;
 
