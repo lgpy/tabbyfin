@@ -54,8 +54,9 @@ use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::watch;
 use url::Url;
 
+pub use tabbyfin_core::downloads::PendingReport;
 use tabbyfin_core::downloads::{
-    extension, file_extension, image_extension, offline_watch_state, safe_name,
+    extension, file_extension, image_extension, latest_reports, offline_watch_state, safe_name,
     subtitle_files as offline_subtitle_files,
 };
 
@@ -1471,17 +1472,6 @@ pub fn record_progress(account_key: &str, item_id: &str, position: Ticks, finish
     }
 }
 
-/// A stop report the server didn't get, kept in the account's `pending.json` until it can.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct PendingReport {
-    pub item_id: String,
-    pub media_source_id: String,
-    pub position_ticks: Ticks,
-    /// When the playback ended, in the server's ISO-8601 format, to tell a later watch of the
-    /// item (here or on another device) apart.
-    pub played_at: String,
-}
-
 /// Held across each read-modify-write of `pending.json` ([`add_pending`], and what
 /// [`flush_pending`] writes back), and never across the network: each would otherwise write
 /// back what it read and lose the other's change. A plain mutex, since nothing waits on anything
@@ -1529,12 +1519,7 @@ pub async fn flush_pending(client: &Client, account_key: &str) {
     let snapshot = pending.clone();
     // Each item's last report only, as `add_pending` keeps them: the server would take an
     // earlier one's stop as a playback newer than the later one.
-    let pending: Vec<PendingReport> = pending
-        .iter()
-        .enumerate()
-        .filter(|(index, report)| !pending[index + 1..].iter().any(|later| later.item_id == report.item_id))
-        .map(|(_, report)| report.clone())
-        .collect();
+    let pending = latest_reports(&pending);
     tracing::info!(count = pending.len(), "sending the playback reports the server missed");
     let mut left: Vec<PendingReport> = Vec::new();
     let mut blocked = false;

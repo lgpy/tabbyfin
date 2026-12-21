@@ -10,6 +10,7 @@ use jellyfin::{
     Ticks,
     models::{MediaSourceInfo, MediaStream, MediaStreamType},
 };
+use serde::{Deserialize, Serialize};
 use url::Url;
 
 /// A single safe child folder name. No dots either: `..` would name the parent folder. A value
@@ -81,6 +82,28 @@ pub fn image_extension(body: &[u8]) -> &'static str {
     }
 }
 
+/// A stop report the server didn't get, kept in the account's `pending.json` until it can.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingReport {
+    pub item_id: String,
+    pub media_source_id: String,
+    pub position_ticks: Ticks,
+    /// When the playback ended, in the server's ISO-8601 format, to tell a later watch of the
+    /// item (here or on another device) apart.
+    pub played_at: String,
+}
+
+/// Each item's last report, in the order those last reports occur. Older duplicates are dropped
+/// so an earlier stop cannot overtake the later playback it would make the server skip.
+pub fn latest_reports(reports: &[PendingReport]) -> Vec<PendingReport> {
+    reports
+        .iter()
+        .enumerate()
+        .filter(|(index, report)| !reports[index + 1..].iter().any(|later| later.item_id == report.item_id))
+        .map(|(_, report)| report.clone())
+        .collect()
+}
+
 /// The watch state an offline shell persists after playback stops.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OfflineProgress {
@@ -112,8 +135,46 @@ mod tests {
     use url::Url;
 
     use super::{
-        OfflineProgress, extension, file_extension, image_extension, offline_watch_state, safe_name, subtitle_files,
+        OfflineProgress, PendingReport, extension, file_extension, image_extension, latest_reports,
+        offline_watch_state, safe_name, subtitle_files,
     };
+
+    fn report(item_id: &str, position: i64) -> PendingReport {
+        PendingReport {
+            item_id: item_id.into(),
+            media_source_id: "source".into(),
+            position_ticks: Ticks(position),
+            played_at: "2026-10-14T19:00:00.000000Z".into(),
+        }
+    }
+
+    #[test]
+    fn pending_reports_keep_their_persisted_shape() {
+        let report = report("item", 123);
+        let encoded = serde_json::to_string(&report).expect("serialize a report");
+        assert_eq!(
+            encoded,
+            r#"{"item_id":"item","media_source_id":"source","position_ticks":123,"played_at":"2026-10-14T19:00:00.000000Z"}"#
+        );
+        let decoded: PendingReport = serde_json::from_str(&encoded).expect("deserialize a report");
+        assert_eq!(decoded, report);
+    }
+
+    #[test]
+    fn only_each_items_last_report_is_kept_in_last_report_order() {
+        let reports = vec![
+            report("a", 1),
+            report("b", 2),
+            report("a", 3),
+            report("c", 4),
+            report("b", 5),
+        ];
+        assert_eq!(
+            latest_reports(&reports),
+            vec![reports[2].clone(), reports[3].clone(), reports[4].clone()]
+        );
+        assert!(latest_reports(&[]).is_empty());
+    }
 
     #[test]
     fn offline_subtitles_follow_source_order_and_valid_file_urls() {
