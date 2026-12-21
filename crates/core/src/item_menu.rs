@@ -1,5 +1,6 @@
-//! Pure item-menu decisions: played and favorite state, resume points, action eligibility, and
-//! the first episode to play. Server fetches, playlist edits, and presentation stay in shells.
+//! Pure item decisions: played and favorite state, resume points, action eligibility, spoiler
+//! visibility, and the first episode to play. Server fetches, playlist edits, and presentation
+//! stay in shells.
 
 use jellyfin::Ticks;
 use jellyfin::models::{BaseItemDto, BaseItemKind};
@@ -51,6 +52,11 @@ pub fn resume_point(item: &BaseItemDto) -> Option<Ticks> {
         .as_ref()
         .map(|d| d.playback_position_ticks)
         .filter(|t| t.0 > 0)
+}
+
+/// An episode that hasn't been watched or started.
+pub fn is_spoiler(item: &BaseItemDto) -> bool {
+    item.kind == BaseItemKind::Episode && !is_played(item) && resume_point(item).is_none()
 }
 
 pub fn is_playable(item: &BaseItemDto) -> bool {
@@ -108,7 +114,7 @@ mod tests {
 
     use super::{
         Mark, can_add_to_playlist, can_mark, can_queue, can_search_subtitles, first_unwatched, is_favorite,
-        is_playable, is_played, resume_point,
+        is_playable, is_played, is_spoiler, resume_point,
     };
 
     fn item(kind: &str, played: bool, favorite: bool, ticks: i64) -> BaseItemDto {
@@ -160,6 +166,15 @@ mod tests {
         let watched = [episode("special", 0, false), episode("a", 1, true)];
         assert_eq!(pick(&watched), Some("a"));
         assert_eq!(pick(&[episode("special", 0, false)]), Some("special"));
+    }
+
+    #[test]
+    fn only_unwatched_unstarted_episodes_are_spoilers() {
+        assert!(is_spoiler(&item("Episode", false, false, 0)));
+        assert!(is_spoiler(&item("Episode", false, false, -1)));
+        assert!(!is_spoiler(&item("Episode", true, false, 0)));
+        assert!(!is_spoiler(&item("Episode", false, false, 600_000_000)));
+        assert!(!is_spoiler(&item("Movie", false, false, 0)));
     }
 
     #[test]

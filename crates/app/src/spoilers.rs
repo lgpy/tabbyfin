@@ -2,13 +2,14 @@
 //! placeholder where its thumbnail would be, and hides its overview, wherever a card or row
 //! lists it (season lists, Next Up, search results). The episode's own page shows everything.
 //!
-//! The setting is the app's, kept in egui's context data so the widgets that draw a picture
-//! can ask without every page passing it down; Settings and the services set it.
+//! The item predicate is shared through `tabbyfin_core::item_menu`; the setting is the app's,
+//! kept in egui's context data so widgets can ask without every page passing it down. Settings
+//! and the services set it.
 
 use egui::Id;
-use jellyfin::models::{BaseItemDto, BaseItemKind};
+use jellyfin::models::BaseItemDto;
 
-use crate::item_menu::{is_played, resume_point};
+pub use tabbyfin_core::item_menu::is_spoiler;
 
 fn key() -> Id {
     Id::unique("spoiler_protection")
@@ -25,16 +26,11 @@ pub fn hides(ctx: &egui::Context, item: &BaseItemDto) -> bool {
     is_spoiler(item) && ctx.data(|data| data.get_temp::<bool>(key())).unwrap_or(false)
 }
 
-/// An episode that hasn't been watched or started.
-pub fn is_spoiler(item: &BaseItemDto) -> bool {
-    item.kind == BaseItemKind::Episode && !is_played(item) && resume_point(item).is_none()
-}
-
 #[cfg(test)]
 mod tests {
     use jellyfin::models::BaseItemDto;
 
-    use super::{hides, is_spoiler, set};
+    use super::{hides, set};
 
     fn item(kind: &str, played: bool, ticks: i64) -> BaseItemDto {
         serde_json::from_value(serde_json::json!({
@@ -44,14 +40,6 @@ mod tests {
             "UserData": { "Played": played, "PlaybackPositionTicks": ticks },
         }))
         .expect("an item")
-    }
-
-    #[test]
-    fn only_unwatched_unstarted_episodes_are_spoilers() {
-        assert!(is_spoiler(&item("Episode", false, 0)));
-        assert!(!is_spoiler(&item("Episode", true, 0)));
-        assert!(!is_spoiler(&item("Episode", false, 600_000_000)));
-        assert!(!is_spoiler(&item("Movie", false, 0)));
     }
 
     #[test]
