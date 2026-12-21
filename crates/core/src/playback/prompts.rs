@@ -26,13 +26,20 @@ pub fn resume_prompt(resumed_from: Option<Duration>, position: Duration, loading
     window.contains(&position).then_some(from)
 }
 
+/// Whether the next item starts by itself at the end: the setting allows it, and it isn't a
+/// collection's next movie. A queued item is an explicit choice and autoplays even when the
+/// following item would otherwise be a collection sequel.
+pub fn autoplay_allowed(enabled: bool, next_queued: bool, following_in_collection: bool) -> bool {
+    enabled && (next_queued || !following_in_collection)
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
     use crate::markers::{Segment, SegmentKind};
 
-    use super::{resume_prompt, up_next_from};
+    use super::{autoplay_allowed, resume_prompt, up_next_from};
 
     fn secs(seconds: u64) -> Duration {
         Duration::from_secs(seconds)
@@ -57,6 +64,15 @@ mod tests {
         assert_eq!(up_next_from(&[], Some(secs(120))), Some(secs(100)));
         assert_eq!(up_next_from(&[], Some(secs(10))), Some(Duration::ZERO));
         assert_eq!(up_next_from(&[], None), None);
+    }
+
+    #[test]
+    fn autoplay_requires_the_setting_and_excludes_collection_sequels() {
+        assert!(!autoplay_allowed(false, true, false));
+        assert!(!autoplay_allowed(false, false, false));
+        assert!(autoplay_allowed(true, true, true));
+        assert!(autoplay_allowed(true, false, false));
+        assert!(!autoplay_allowed(true, false, true));
     }
 
     #[test]

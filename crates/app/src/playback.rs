@@ -373,7 +373,7 @@ impl NowPlaying {
     /// Whether the next item starts by itself at the end: the setting allows it, and it isn't a
     /// collection's next movie (a sequel isn't started without asking; the card offers it).
     pub fn autoplays(&self) -> bool {
-        self.autoplay && (self.next_queued || !self.following_in_collection)
+        tabbyfin_core::playback::autoplay_allowed(self.autoplay, self.next_queued, self.following_in_collection)
     }
 
     /// What plays after this item ends by itself.
