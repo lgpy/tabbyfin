@@ -41,12 +41,12 @@ use crate::track_languages::MediaLanguage;
 use crate::tracks;
 use tabbyfin_core::playback::{
     FencedSender, FencedSubscription, FinishedDisposition, LanguageTracks, LostDisposition, NegotiatedStream, OpenGate,
-    OpenResource, Outgoing, PlayCommand, PlayOffer, PlaySpec, PlaybackEventQueue, PlaybackSession, ReconnectTracks,
-    Reporting, Retirement, SessionBook, SessionEndFacts, SessionFinalReport, SessionOutcome, StepQuiet, TerminalKind,
-    VolumeOwner, cancel_open_before_player, classify_session_end, drop_end_timer as core_drop_end_timer,
-    finished_disposition, hold_after_end as core_hold_after_end, lost_disposition, negotiate_tracks, open_resource,
-    reconnect_options as core_reconnect_options, settle_session_outcome as core_settle_session_outcome, start_claim,
-    subtitle_index,
+    OpenResource, Outgoing, PlayCommand, PlayOffer, PlaySpec, PlaybackEvent, PlaybackEventQueue, PlaybackSession,
+    ReconnectTracks, Reporting, Retirement, SessionBook, SessionEndFacts, SessionFinalReport, SessionOutcome,
+    StepQuiet, TerminalKind, VolumeOwner, cancel_open_before_player, classify_session_end,
+    drop_end_timer as core_drop_end_timer, finished_disposition, hold_after_end as core_hold_after_end,
+    lost_disposition, negotiate_tracks, open_resource, reconnect_options as core_reconnect_options,
+    settle_session_outcome as core_settle_session_outcome, start_claim, subtitle_index,
 };
 use tabbyfin_core::tracks::{subtitle_number as mpv_subtitle_id, track_number as mpv_track_id};
 
@@ -168,6 +168,9 @@ enum SessionUpdate {
     /// The player's answer to [`UiCommand::PollInfo`].
     Stats(Box<Stats>),
     Player(PlayerEvent),
+    /// A core-typed semantic event from the session's second fenced subscription; the app
+    /// consumes only the transport-state subset (see [`NowPlaying::apply_semantic`]).
+    Semantic(PlaybackEvent),
     /// `run_session` returned: the last message of a session. The completion carries core's
     /// final-report decision as one core-owned value (see [`SessionFinished`]). A panic in it is
     /// a failed session, with the reason in the log, never one raised on the UI thread.
@@ -419,23 +422,34 @@ impl NowPlaying {
         }
     }
 
+    /// Applies the raw engine event's remaining UI fields: volume and cues. The transport-state
+    /// fields moved to [`NowPlaying::apply_semantic`], so each field has exactly one writer.
     fn apply(&mut self, event: &PlayerEvent) {
         match event {
-            PlayerEvent::FileLoaded => self.loading = false,
-            PlayerEvent::Position(position) => {
-                self.position = *position;
-                self.position_known = true;
-                self.position_at = Instant::now();
-            }
-            PlayerEvent::Duration(duration) => self.duration = Some(*duration),
-            PlayerEvent::Paused(paused) => self.paused = *paused,
             PlayerEvent::Volume(volume) => self.volume = *volume,
-            PlayerEvent::Muted(muted) => self.muted = *muted,
-            PlayerEvent::Restarted => self.restarts += 1,
             PlayerEvent::Cues(cues) => {
                 self.cues = cues.clone();
                 self.cues_changed += 1;
             }
+            _ => {}
+        }
+    }
+
+    /// Applies the core-typed transport-state events; the only writer of these fields (the raw
+    /// [`NowPlaying::apply`] no longer touches them). Volume stays on the raw path because its
+    /// origin policy differs by owner, and cues are not semantic by design.
+    fn apply_semantic(&mut self, event: &PlaybackEvent) {
+        match event {
+            PlaybackEvent::FileLoaded => self.loading = false,
+            PlaybackEvent::Position(position) => {
+                self.position = *position;
+                self.position_known = true;
+                self.position_at = Instant::now();
+            }
+            PlaybackEvent::Duration(duration) => self.duration = Some(*duration),
+            PlaybackEvent::Paused(paused) => self.paused = *paused,
+            PlaybackEvent::Muted(muted) => self.muted = *muted,
+            PlaybackEvent::Restarted => self.restarts += 1,
             _ => {}
         }
     }
@@ -512,6 +526,8 @@ struct Running {
     /// What it was started with, to reconnect with.
     options: PlayOptions,
     updates: FencedSubscription<Running, SessionUpdate>,
+    /// The core-typed semantic events, fenced like `updates` and drained alongside them.
+    semantic: FencedSubscription<Running, PlaybackEvent>,
     commands: mpsc::UnboundedSender<UiCommand>,
     /// What its [`NowPlaying`] starts with.
     volume: f64,
@@ -851,6 +867,7 @@ impl PlaybackManager {
     #[cfg(test)]
     pub fn start_loading_for_test(&mut self, item: BaseItemDto) {
         let (_updates_tx, updates) = task::channel(&self.ctx);
+        let (_semantic_tx, semantic) = task::channel(&self.ctx);
         let (commands, _received) = mpsc::unbounded_channel();
         if self.now_playing.is_none() {
             self.book.start();
@@ -858,12 +875,14 @@ impl PlaybackManager {
         let generation = self.generation();
         self.active = true;
         let updates = self.book.fenced_subscription(generation, updates);
+        let semantic = self.book.fenced_subscription(generation, semantic);
         let running = Running {
             generation,
             item,
             attempt: 0,
             options: PlayOptions::default(),
             updates,
+            semantic,
             commands,
             volume: self.volume,
             muted: false,
@@ -954,6 +973,8 @@ impl PlaybackManager {
                 let resumed_from = options.start.filter(|_| options.resumed);
                 let (updates_tx, updates) = task::channel(&self.ctx);
                 let updates = book.fenced_subscription(generation, updates);
+                let (semantic_tx, semantic) = task::channel(&self.ctx);
+                let semantic = book.fenced_subscription(generation, semantic);
                 let (commands_tx, commands_rx) = mpsc::unbounded_channel();
                 let fence = book.fenced_sender(generation, commands_tx.clone());
 
@@ -966,6 +987,7 @@ impl PlaybackManager {
                         let channels = Channels {
                             stop: stop_rx,
                             updates: updates_tx.clone(),
+                            semantic: semantic_tx,
                             commands: commands_rx,
                             fence,
                         };
@@ -991,6 +1013,7 @@ impl PlaybackManager {
                     attempt,
                     options,
                     updates,
+                    semantic,
                     commands: commands_tx,
                     volume,
                     muted,
@@ -1005,6 +1028,12 @@ impl PlaybackManager {
     }
 
     /// Everything the sessions sent since the last call, each with its session's generation.
+    ///
+    /// Ordering caveat: raw and semantic events from one engine instant travel on two channels
+    /// and drain sequentially here, so they can reach the app in a different interleaving than
+    /// the old single channel. Safe in this slice because the semantic consumer's fields
+    /// (transport state) are disjoint from the raw-only fields (volume, cues); re-examine when
+    /// volume moves to the semantic channel.
     fn drain(&mut self) -> Vec<(u64, SessionUpdate)> {
         let mut updates = Vec::new();
         for generation in self.book.generations() {
@@ -1012,6 +1041,14 @@ impl PlaybackManager {
                 let subscribed = session.updates.generation();
                 debug_assert_eq!(generation, subscribed);
                 updates.extend(session.updates.drain().map(|update| (subscribed, update)));
+                let semantic = session.semantic.generation();
+                debug_assert_eq!(generation, semantic);
+                updates.extend(
+                    session
+                        .semantic
+                        .drain()
+                        .map(|event| (semantic, SessionUpdate::Semantic(event))),
+                );
             });
         }
         updates
@@ -1379,13 +1416,16 @@ impl Services {
         let generation = self.playback.generation();
         let (commands, _) = mpsc::unbounded_channel();
         let (_, updates) = task::channel(&self.playback.ctx);
+        let (_, semantic) = task::channel(&self.playback.ctx);
         let updates = self.playback.book.fenced_subscription(generation, updates);
+        let semantic = self.playback.book.fenced_subscription(generation, semantic);
         let running = Running {
             generation,
             item: state.item.clone(),
             attempt: 0,
             options,
             updates,
+            semantic,
             commands,
             volume: self.playback.volume,
             muted: false,
@@ -1415,11 +1455,25 @@ impl Services {
         self.end_session_for_test(Ok(lost), PlayOptions::default());
     }
 
-    /// An event from the running session's player, as the session forwards it.
+    /// An event from the running session's player, as the session forwards it: the raw update,
+    /// plus the core-typed semantic event for the transport-state subset the app now consumes on
+    /// the semantic channel (mirroring `run_session`'s two sends; volume and cues stay raw).
     #[cfg(test)]
     pub fn player_event_for_test(&mut self, event: PlayerEvent) {
         let generation = self.playback.generation();
-        self.on_session_update(generation, SessionUpdate::Player(event));
+        self.on_session_update(generation, SessionUpdate::Player(event.clone()));
+        let semantic = match &event {
+            PlayerEvent::FileLoaded => Some(PlaybackEvent::FileLoaded),
+            PlayerEvent::Position(position) => Some(PlaybackEvent::Position(*position)),
+            PlayerEvent::Duration(duration) => Some(PlaybackEvent::Duration(*duration)),
+            PlayerEvent::Paused(paused) => Some(PlaybackEvent::Paused(*paused)),
+            PlayerEvent::Muted(muted) => Some(PlaybackEvent::Muted(*muted)),
+            PlayerEvent::Restarted => Some(PlaybackEvent::Restarted),
+            _ => None,
+        };
+        if let Some(event) = semantic {
+            self.on_session_update(generation, SessionUpdate::Semantic(event));
+        }
     }
 
     /// A reconnect is waiting to start.
@@ -2150,6 +2204,17 @@ impl Services {
                     }
                 });
             }
+            SessionUpdate::Semantic(event) => {
+                // The core-typed transport-state subset, each field's only writer; volume and
+                // cues stay on the raw Player arm above.
+                let book = &playback.book;
+                let now_playing = &mut playback.now_playing;
+                let _ = book.commit_if_current(generation, || {
+                    if let Some(state) = now_playing.as_mut().filter(|state| state.session == generation) {
+                        state.apply_semantic(&event);
+                    }
+                });
+            }
             SessionUpdate::Finished(result) => {
                 let result = result.unwrap_or_else(|panic| {
                     // A session must not take the window down with it: its panic is a failed
@@ -2494,6 +2559,8 @@ fn reconnect_options(options: PlayOptions, position: Ticks, last: Option<&NowPla
 struct Channels {
     stop: oneshot::Receiver<()>,
     updates: task::Sender<SessionUpdate>,
+    /// The core-typed semantic events, sent right after each `PlaybackEventQueue::push`.
+    semantic: task::Sender<PlaybackEvent>,
     commands: mpsc::UnboundedReceiver<UiCommand>,
     fence: FencedSender<Running, UiCommand>,
 }
@@ -3201,10 +3268,16 @@ async fn run_session(
                 let _ = channels.updates.send(SessionUpdate::Player(event.clone()));
                 // Translate before the raw match so `Exited` enters the semantic stream. Raw cues,
                 // video, and engine-specific handling stay here; the loop breaks after the drain.
-                if let Some(event) = session.translate_event(&event)
-                    && let Err(event) = semantic_events.push(event)
-                {
-                    tracing::warn!(?event, "semantic event arrived after the session exited");
+                if let Some(event) = session.translate_event(&event) {
+                    // The queue takes a clone so the app's semantic channel carries the same
+                    // event right after the push, keeping one delivery order on both; the send
+                    // is not gated by the queue's post-`Exited` refusal — delivery stays
+                    // unfiltered, like the raw updates.
+                    let pushed = semantic_events.push(event.clone());
+                    let _ = channels.semantic.send(event);
+                    if let Err(event) = pushed {
+                        tracing::warn!(?event, "semantic event arrived after the session exited");
+                    }
                 }
                 match &event {
                     // External subtitles go in before the start report.
@@ -3283,10 +3356,12 @@ async fn run_session(
                     }
                     _ => None,
                 };
-                if let Some(event) = system_volume_event
-                    && let Err(event) = semantic_events.push(event)
-                {
-                    tracing::warn!(?event, "system volume arrived after the session exited");
+                if let Some(event) = system_volume_event {
+                    let pushed = semantic_events.push(event.clone());
+                    let _ = channels.semantic.send(event);
+                    if let Err(event) = pushed {
+                        tracing::warn!(?event, "system volume arrived after the session exited");
+                    }
                 }
                 if let UiCommand::AddSubtitle(added) = &command {
                     // Added later, so its URL is wrapped here rather than above.
@@ -4151,6 +4226,7 @@ mod tests {
         let ctx = egui::Context::default();
         let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
         let (updates_tx, mut updates) = crate::task::channel(&ctx);
+        let (semantic_tx, _semantic) = crate::task::channel(&ctx);
         let mut book = SessionBook::<Running>::new();
         let generation = book.start();
         let (commands_tx, commands_rx) = tokio::sync::mpsc::unbounded_channel();
@@ -4168,6 +4244,7 @@ mod tests {
             Channels {
                 stop: stop_rx,
                 updates: updates_tx,
+                semantic: semantic_tx,
                 commands: commands_rx,
                 fence,
             },
@@ -4744,9 +4821,24 @@ mod tests {
         generation: u64,
         id: &str,
     ) -> (Running, crate::task::Sender<SessionUpdate>) {
+        let (running, updates, _semantic) = running_with_semantic(manager, generation, id);
+        (running, updates)
+    }
+
+    fn running_with_semantic(
+        manager: &PlaybackManager,
+        generation: u64,
+        id: &str,
+    ) -> (
+        Running,
+        crate::task::Sender<SessionUpdate>,
+        crate::task::Sender<SemanticEvent>,
+    ) {
         let (commands, _) = tokio::sync::mpsc::unbounded_channel();
         let (updates_tx, updates) = crate::task::channel(&manager.ctx);
+        let (semantic_tx, semantic) = crate::task::channel(&manager.ctx);
         let updates = manager.book.fenced_subscription(generation, updates);
+        let semantic = manager.book.fenced_subscription(generation, semantic);
         (
             Running {
                 generation,
@@ -4754,6 +4846,7 @@ mod tests {
                 attempt: 0,
                 options: PlayOptions::default(),
                 updates,
+                semantic,
                 commands,
                 volume: 100.,
                 muted: false,
@@ -4764,6 +4857,7 @@ mod tests {
                 mpv: true,
             },
             updates_tx,
+            semantic_tx,
         )
     }
 
@@ -5261,6 +5355,38 @@ mod tests {
         // Preference stores write off-thread; drain the pending write before reading the file.
         let config = crate::config::Config::update(|_| {}).expect("the pending preference store flushes");
         assert_eq!(config.volume, Some(42.));
+    }
+
+    #[test]
+    fn semantic_drain_delivers_events_sent_after_retirement() {
+        // Mirrors `quit_drain_applies_updates_sent_after_retirement` for the semantic channel:
+        // `finish()` drains only the raw updates, so this pins the semantic subscription's
+        // post-retirement tail directly — retirement neither closes nor filters delivery, and
+        // the drain still tags the session's generation.
+        let _config = crate::ui_tests::ConfigDir::new("playback-semantic-quit-drain");
+        let mut manager = manager();
+        let generation = manager.book.start();
+        let (running, _updates, semantic_tx) = running_with_semantic(&manager, generation, "a");
+        assert!(manager.book.register(generation, running));
+
+        let Retirement::Registered(mut running) = manager.book.retire(generation) else {
+            panic!("the session was registered");
+        };
+        assert!(
+            semantic_tx.send(SemanticEvent::Paused(true)).is_ok(),
+            "retirement does not close the semantic subscription"
+        );
+        let semantic = &mut running.semantic;
+        assert_eq!(
+            semantic.generation(),
+            generation,
+            "the drain tags the session's generation"
+        );
+        assert_eq!(
+            semantic.drain().collect::<Vec<_>>(),
+            [SemanticEvent::Paused(true)],
+            "the post-retirement tail still drains"
+        );
     }
 
     #[test]
