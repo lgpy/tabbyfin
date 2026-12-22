@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/jellyfin", "crates/player", "crates/cast", "crates/core", "crates/i18n", "crates/app", "crates/gallery", "crates/rune", "crates/rune-shell"]
+members = ["crates/jellyfin", "crates/player", "crates/cast", "crates/core", "crates/i18n", "crates/app", "crates/gallery", "crates/rune", "crates/rune-shell", "crates/android-bridge"]
 default-members = ["crates/app"]
 
 [workspace.package]
@@ -17,6 +17,8 @@ cast = { path = "crates/cast" }
 tabbyfin-core = { path = "crates/core" }
 # The Fluent loader, catalogs and number formatting every shell renders through.
 tabbyfin-i18n = { path = "crates/i18n" }
+# The UniFFI cdylib exposing core sign-in/restore to the Kotlin Android app.
+tabbyfin-android-bridge = { path = "crates/android-bridge" }
 # The production Rune pin. The headless harness uses the curated subset proven by the UI spike;
 # windowed packaging and any feature changes need their own verification.
 rune = { git = "https://github.com/anomalyco/rune.git", rev = "e11cb372b9c51fd4b1597d4051a27e47ce9ac736", default-features = false, features = ["full-runtime", "headless", "embedded-fonts", "accessibility", "cpu-boot", "desktop-shell", "text-edit"] }
