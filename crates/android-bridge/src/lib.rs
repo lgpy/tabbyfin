@@ -47,9 +47,10 @@
 //!
 //! ## Boundaries of this slice (honest limits)
 //!
-//! - Host tests only (wiremock). NO generated Kotlin bindings, NO Gradle, NO
-//!   emulator, NO Android runtime — bindgen/Gradle are a later slice, and
-//!   nothing here claims generated bindings work.
+//! - Host tests only (wiremock). Kotlin bindings ARE generated and pinned
+//!   (`bindings/kotlin/`, freshness-gated by `tests/bindings_freshness.rs`);
+//!   NO Gradle, NO emulator, NO Android runtime — those are later slices, and
+//!   nothing here claims the generated Kotlin compiles or runs.
 //! - Android-specific pieces are STUBS, marked `todo!()` in [`store`]: the
 //!   Keystore credential store (keyring-core + android-native-keyring-store),
 //!   the one-time ndk-context JNI init from Kotlin, and `cfg(android)`
@@ -73,6 +74,6 @@ pub use dto::{CodedFailure, RestoreOutcome, RestoreResult, SavedAccount, ServerI
 pub use error::BridgeError;
 
 // Generates the FFI scaffolding from the proc-macro metadata. The namespace
-// defaults to the crate name; the Kotlin package and library name will be set
-// in uniffi.toml when the bindings slice lands.
+// defaults to the crate name; the Kotlin package and library name are set in
+// `uniffi.toml` (read by the bindgen, see `src/bin/uniffi-bindgen.rs`).
 uniffi::setup_scaffolding!();

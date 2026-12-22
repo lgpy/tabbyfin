@@ -8,8 +8,8 @@ license.workspace = true
 repository.workspace = true
 
 [lib]
-# cdylib for the Android .so and for the bindgen's library source (bindings are a
-# later slice); rlib so host tests (cargo test) exercise the same code.
+# cdylib for the Android .so and for the bindgen's library source; rlib so host
+# tests (cargo test) exercise the same code.
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
@@ -19,9 +19,17 @@ crate-type = ["cdylib", "rlib"]
 # The "tokio" feature is deliberately NOT enabled: it would pull async-compat (absent
 # from the local offline cache) and is unnecessary for the thin-await export pattern
 # this crate uses — export futures only await runtime-agnostic tokio channels, and all
-# Tokio-context work runs in tasks spawned on the bridge-owned runtime. The "cli"
-# feature (a local bindgen bin) is likewise a later slice.
+# Tokio-context work runs in tasks spawned on the bridge-owned runtime.
 uniffi = { version = "=0.33.0" }
+# Bindgen library for the local `uniffi-bindgen` bin (src/bin/uniffi-bindgen.rs) and
+# the bindings-freshness test (tests/bindings_freshness.rs). default-features = false
+# drops the cargo-metadata feature (which would shell out to `cargo metadata`); both
+# callers supply their own BindgenPathsLayer pointing at the crate root instead.
+# Already in Cargo.lock and packaging/flatpak/cargo-sources.json from the bridge
+# slice — adds zero new registry packages. Not referenced by the lib target, so the
+# linker drops it from the cdylib.
+uniffi_bindgen = { version = "=0.33.0", default-features = false }
+camino = "1"
 jellyfin.workspace = true
 tabbyfin-core.workspace = true
 thiserror.workspace = true
@@ -32,3 +40,7 @@ tracing.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 wiremock = "0.6.5"
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"

@@ -5770,6 +5770,7 @@ dependencies = [
 name = "tabbyfin-android-bridge"
 version = "0.4.0"
 dependencies = [
+ "camino",
  "jellyfin",
  "serde_json",
  "tabbyfin-core",
@@ -5777,6 +5778,7 @@ dependencies = [
  "tokio",
  "tracing",
  "uniffi",
+ "uniffi_bindgen",
  "wiremock",
 ]
 
