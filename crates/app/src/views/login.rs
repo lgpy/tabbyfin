@@ -10,14 +10,14 @@ use std::time::Duration;
 
 use egui_material_icons::icons::{ICON_ARROW_BACK, ICON_VISIBILITY, ICON_VISIBILITY_OFF};
 use jellyfin::models::PublicSystemInfo;
-use jellyfin::{Client, ClientInfo, DiscoveredServer, Error, MIN_SUPPORTED_VERSION};
+use jellyfin::{Client, ClientInfo, DiscoveredServer, MIN_SUPPORTED_VERSION};
 use tabbyfin_core::quick_connect::{self, QuickConnectProgress};
 use tabbyfin_core::server_probe::{self, ProbeProgress, candidates, server_host};
 
 use crate::config::SavedServer;
 use crate::i18n::tr;
 use crate::keyboard::Kind;
-use crate::session::{self, Session, describe_core_error, describe_error};
+use crate::session::{self, Session, describe_core_error};
 use crate::task::{self, Deadline, Receiver, Sender, Task};
 use crate::theme;
 use crate::widgets::avatar_row::AvatarRow;
@@ -495,14 +495,9 @@ impl Login {
         self.error = None;
         let _ = self.begin_request(ctx);
         self.task = Some(Task::spawn(ctx, async move {
-            match client.authenticate_by_name(&username, &password).await {
-                Ok(auth) => Outcome::LoggedIn(Box::new(Session {
-                    client: client.with_token(auth.access_token.as_str()),
-                    user: auth.user,
-                    server: info,
-                })),
-                Err(Error::Unauthorized) => Outcome::Failed(tr!("login-wrong-credentials")),
-                Err(err) => Outcome::Failed(describe_error(&err)),
+            match session::sign_in_with_password(client, username, password, info).await {
+                Ok(session) => Outcome::LoggedIn(Box::new(session)),
+                Err(error) => Outcome::Failed(describe_core_error(&error)),
             }
         }));
     }

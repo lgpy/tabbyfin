@@ -1,4 +1,4 @@
-//! Signed-in session identity and saved-session restore policy shared by shells.
+//! Signed-in session identity, authentication, and saved-session restore policy shared by shells.
 
 use std::time::Duration;
 
@@ -21,6 +21,31 @@ impl Session {
     pub fn account_key(&self) -> String {
         crate::config::account_key(self.server.id.as_deref().unwrap_or_default(), &self.user.id)
     }
+}
+
+/// Authenticates a username and password and returns the signed-in session.
+///
+/// Credentials are used only for the request and never included in logs or [`CoreError`].
+/// Unauthorized has the dedicated wrong-credentials message; every other failure keeps its
+/// stable shared mapping.
+pub async fn sign_in_with_password(
+    client: Client,
+    username: String,
+    password: String,
+    server: PublicSystemInfo,
+) -> Result<Session, CoreError> {
+    let auth = match client.authenticate_by_name(&username, &password).await {
+        Ok(auth) => auth,
+        Err(Error::Unauthorized) => {
+            return Err(CoreError::new("wrong-credentials", "login-wrong-credentials"));
+        }
+        Err(error) => return Err(CoreError::from_jellyfin(&error)),
+    };
+    Ok(Session {
+        client: client.with_token(auth.access_token.as_str()),
+        user: auth.user,
+        server,
+    })
 }
 
 /// Why restoring a saved session failed, with the token policy each case requires.
@@ -103,7 +128,8 @@ mod tests {
     use jellyfin::models::{PublicSystemInfo, UserDto};
     use jellyfin::{Client, ClientInfo, Error};
 
-    use super::{ReconnectBackoff, RestoreFailure, Session, classify_restore_failure};
+    use super::{ReconnectBackoff, RestoreFailure, Session, classify_restore_failure, sign_in_with_password};
+    use crate::CoreError;
 
     fn client(url: &str) -> Client {
         Client::new(
@@ -118,6 +144,97 @@ mod tests {
         .expect("the URL parses")
     }
 
+    fn server_info() -> PublicSystemInfo {
+        PublicSystemInfo {
+            id: Some("server".into()),
+            server_name: Some("test".into()),
+            version: Some("12.2.0".into()),
+            product_name: None,
+            local_address: None,
+            startup_wizard_completed: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn password_sign_in_exchanges_credentials_for_the_session() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/Users/AuthenticateByName"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_string(include_str!("../../jellyfin/tests/fixtures/12.2/authenticate.json")),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let session = sign_in_with_password(client(&server.uri()), "dev".into(), "dev".into(), server_info())
+            .await
+            .expect("the fixture authenticates the user");
+
+        assert_eq!(session.client.token(), Some("00000000000000000000000000000000"));
+        assert_eq!(session.user.name, "dev");
+        assert_eq!(session.server, server_info());
+        let requests = server.received_requests().await.expect("the request was recorded");
+        assert_eq!(requests.len(), 1);
+        let body: serde_json::Value = serde_json::from_slice(&requests[0].body).expect("the request is JSON");
+        assert_eq!(body["Username"], "dev");
+        assert_eq!(body["Pw"], "dev");
+    }
+
+    #[tokio::test]
+    async fn password_sign_in_errors_are_structured_and_do_not_leak_secrets() {
+        use wiremock::matchers::{body_partial_json, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/Users/AuthenticateByName"))
+            .and(body_partial_json(serde_json::json!({"Username": "wrong"})))
+            .respond_with(ResponseTemplate::new(401).set_body_string("unauthorized secret"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/Users/AuthenticateByName"))
+            .and(body_partial_json(serde_json::json!({"Username": "dev"})))
+            .respond_with(ResponseTemplate::new(500).set_body_string("secret response body"))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let wrong = sign_in_with_password(
+            client(&server.uri()),
+            "wrong".into(),
+            "wrong-password".into(),
+            server_info(),
+        )
+        .await
+        .err()
+        .expect("the server rejects the password");
+        assert_eq!(wrong, CoreError::new("wrong-credentials", "login-wrong-credentials"));
+        assert!(!format!("{wrong:?}").contains("wrong-password"));
+        assert!(!format!("{wrong:?}").contains("unauthorized secret"));
+
+        let failure = sign_in_with_password(
+            client(&server.uri()),
+            "dev".into(),
+            "correct-password".into(),
+            server_info(),
+        )
+        .await
+        .err()
+        .expect("the server failure is returned");
+        assert_eq!(failure.code, "status");
+        assert_eq!(failure.message_id, "shell-error-status");
+        assert_eq!(failure.args.get("status").map(String::as_str), Some("500"));
+        assert!(!format!("{failure:?}").contains("correct-password"));
+        assert!(!format!("{failure:?}").contains("secret response body"));
+    }
+
     #[test]
     fn session_account_key_preserves_the_credential_identity() {
         let mut session = Session {
@@ -130,14 +247,7 @@ mod tests {
                 configuration: None,
                 policy: None,
             },
-            server: PublicSystemInfo {
-                id: Some("server".into()),
-                server_name: Some("test".into()),
-                version: Some("12.2.0".into()),
-                product_name: None,
-                local_address: None,
-                startup_wizard_completed: None,
-            },
+            server: server_info(),
         };
         assert_eq!(session.account_key(), "server/user");
         session.server.id = None;

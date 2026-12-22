@@ -1,4 +1,6 @@
-pub use tabbyfin_core::session::{ReconnectBackoff, RestoreFailure, Session, classify_restore_failure};
+pub use tabbyfin_core::session::{
+    ReconnectBackoff, RestoreFailure, Session, classify_restore_failure, sign_in_with_password,
+};
 
 use jellyfin::ClientInfo;
 
@@ -35,6 +37,7 @@ pub fn describe_error(err: &jellyfin::Error) -> String {
 /// only renders its stable message IDs and arguments in the current interface language.
 pub fn describe_core_error(error: &tabbyfin_core::CoreError) -> String {
     match error.message_id.as_str() {
+        "login-wrong-credentials" => tr!("login-wrong-credentials"),
         "login-quick-connect-off" => tr!("login-quick-connect-off"),
         "login-quick-connect-expired" => tr!("login-quick-connect-expired"),
         "login-no-version" => tr!("login-no-version"),
