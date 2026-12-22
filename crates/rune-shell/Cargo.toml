@@ -1,0 +1,39 @@
+[package]
+name = "tabbyfin-rune-shell"
+description = "The production Rune desktop shell: sign-in beside the egui app, through the shared core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "tabbyfin_rune_shell"
+path = "src/lib.rs"
+
+[[bin]]
+name = "tabbyfin-rune-shell"
+path = "src/main.rs"
+
+[dependencies]
+jellyfin.workspace = true
+rune.workspace = true
+tabbyfin-core.workspace = true
+# The shared Fluent loader, catalogs and `tr!` macro. This crate's own `i18n.toml` points the
+# compile-time `fl!` check at the same catalogs, so every string renders as the egui app renders it.
+tabbyfin-i18n.workspace = true
+
+anyhow.workspace = true
+gethostname.workspace = true
+keyring.workspace = true
+# The system's languages, which the interface follows (`system` in lib.rs); the loader and
+# catalogs themselves are `tabbyfin-i18n`'s.
+sys-locale = "0.3"
+# `spawn_blocking` for the credential load on the launch path, as the egui app's restore does.
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tokio.workspace = true
+wiremock = "0.6.5"

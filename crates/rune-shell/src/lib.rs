@@ -1,0 +1,49 @@
+//! The production Rune desktop shell: the first vertical slice — server-address + password
+//! sign-in — as a separate binary running beside the egui app and sharing its on-disk state.
+//!
+//! What it does: probes a typed server address (`server_probe::candidates`/`probe`), signs in
+//! with a username and password (`session::sign_in_with_password`) through real Rune text
+//! elements, persists the sign-in (`persist_sign_in`) under the same credential service name,
+//! account keys and config files the egui app uses, shows a minimal signed-in confirmation, and
+//! on launch restores a saved session (`Config::load` → token load → `restore_session` with
+//! `classify_restore_failure`), so a sign-in either shell made is recognized by both.
+//!
+//! What it deliberately does not do (later slices): browsing, playback, settings, an account
+//! picker, Quick Connect, offline reconnect UI, startup-progress rendering. The egui app remains
+//! the only way to actually use Tabbyfin; rollback is deleting this crate.
+//!
+//! Shared-state contract with the egui app (see `credentials.rs` and `session.rs`): the
+//! credential service name `"tabbyfin"`, core-computed account keys, the `accounts.toml` /
+//! `config.toml` files under the same config directory, and the same client identity.
+//!
+//! Localization: every string renders through `tabbyfin-i18n`'s `tr!`, so this shell shows the
+//! same translations as the egui app. As that crate's docs require, a shell invoking `tr!` keeps
+//! its own `i18n.toml` — this crate's pins `fallback_language = "en"`, `domain = "tabbyfin"`
+//! (the catalogs' file name, not this package's name) and `[fluent] assets_dir = "../i18n/i18n"`
+//! pointing at the shared `crates/i18n/i18n` catalogs, so the compile-time `fl!` check reads the
+//! same files. Discovering the operating system's locales stays in this shell (`system` below).
+
+pub mod credentials;
+mod screens;
+mod session;
+
+use tabbyfin_core::config::{PlatformCaps, set_platform_caps};
+use tabbyfin_i18n::Language;
+
+pub use screens::{Screen, State, spec};
+
+/// The production entry: platform capabilities, the interface's language, then the window.
+pub fn run() {
+    set_platform_caps(PlatformCaps::DESKTOP);
+    tabbyfin_i18n::apply(system());
+    rune::run(spec());
+}
+
+/// The first of the system's preferred languages the app has, else English. Tests always get
+/// English, whatever the machine running them speaks. The OS locale list stays in this shell.
+fn system() -> Language {
+    if cfg!(test) {
+        return Language::English;
+    }
+    Language::system_from(sys_locale::get_locales())
+}
