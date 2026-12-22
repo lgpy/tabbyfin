@@ -5,7 +5,7 @@ use std::time::Duration;
 use jellyfin::{PlaybackReport, Ticks};
 use tokio::time::Instant;
 
-use super::{PlaybackEvent, volume_level};
+use super::{PlaybackEvent, SessionOutcome, volume_level};
 
 /// How long after a volume or mute change its progress report goes out. A wheel spin or held
 /// key changes the volume many times a second; one report covers them all.
@@ -17,6 +17,34 @@ pub enum Outgoing {
     Nothing,
     Start,
     Progress,
+}
+
+/// One session's classified outcome and exact wire report, taken once from [`Reporting`].
+///
+/// `send_stop` is separate from session completion: an unstarted session still has a final
+/// outcome to deliver, but no server stop report is due. Localized errors, downloads, transcode
+/// cleanup, and other side effects remain at the shell edge. The move-only carrier transfers the
+/// single decision to its recipient rather than allowing cloned duplicate deliveries.
+#[derive(Debug)]
+pub struct SessionFinalReport {
+    outcome: SessionOutcome,
+    report: PlaybackReport,
+    send_stop: bool,
+}
+
+impl SessionFinalReport {
+    pub fn outcome(&self) -> SessionOutcome {
+        self.outcome
+    }
+
+    pub fn report(&self) -> &PlaybackReport {
+        &self.report
+    }
+
+    /// Whether the started session's one server stop report is due.
+    pub fn send_stop(&self) -> bool {
+        self.send_stop
+    }
 }
 
 /// When a session reports to the server, from semantic player events. The shell sends what this
@@ -100,6 +128,28 @@ impl Reporting {
         send
     }
 
+    /// Takes the classified outcome and exact wire report as one carrier, exactly once.
+    ///
+    /// The first call returns `Some` even for an unstarted session, whose `send_stop` is false;
+    /// completion delivery must not be confused with server stop policy. Later calls return
+    /// `None`, as does a call after [`take_final_report`](Self::take_final_report), so mixing the
+    /// two interfaces cannot duplicate the decision.
+    pub fn take_session_final(
+        &mut self,
+        outcome: SessionOutcome,
+        report: PlaybackReport,
+    ) -> Option<SessionFinalReport> {
+        if self.finished {
+            return None;
+        }
+        let send_stop = self.take_final_report();
+        Some(SessionFinalReport {
+            outcome,
+            report,
+            send_stop,
+        })
+    }
+
     /// When the batched volume/mute report is due, if one is pending.
     pub fn volume_due(&self) -> Option<Instant> {
         self.volume_due
@@ -130,11 +180,11 @@ impl Reporting {
 mod tests {
     use std::time::Duration;
 
-    use jellyfin::PlaybackReport;
+    use jellyfin::{PlaybackReport, Ticks};
     use tokio::time::Instant;
 
     use super::{Outgoing, Reporting, VOLUME_REPORT_AFTER};
-    use crate::playback::{PlaybackEnd, PlaybackEvent, PlaybackEventQueue, VolumeEvent, VolumeOrigin};
+    use crate::playback::{PlaybackEnd, PlaybackEvent, PlaybackEventQueue, SessionOutcome, VolumeEvent, VolumeOrigin};
 
     #[test]
     fn volume_changes_are_batched_into_one_report() {
@@ -209,5 +259,60 @@ mod tests {
             "finishing is terminal even when no start report was due"
         );
         assert!(!reporting.started());
+    }
+
+    #[test]
+    fn session_final_carries_the_exact_report_and_one_stop_decision() {
+        let (mut reporting, mut report) = (Reporting::default(), PlaybackReport::default());
+        report.item_id = "item".into();
+        report.media_source_id = "source".into();
+        report.play_session_id = Some("session".into());
+        report.position = Ticks(420_000_000);
+        reporting.on_event(&PlaybackEvent::FileLoaded, &mut report, Instant::now());
+
+        let final_report = reporting
+            .take_session_final(SessionOutcome::Stopped, report)
+            .expect("the first completion is delivered even though this session started");
+        assert_eq!(final_report.outcome(), SessionOutcome::Stopped);
+        assert!(final_report.send_stop());
+        let report = final_report.report();
+        assert_eq!(report.item_id, "item");
+        assert_eq!(report.media_source_id, "source");
+        assert_eq!(report.play_session_id.as_deref(), Some("session"));
+        assert_eq!(report.position, Ticks(420_000_000));
+
+        assert!(
+            reporting
+                .take_session_final(SessionOutcome::Finished, PlaybackReport::default())
+                .is_none(),
+            "a second completion cannot replace or duplicate the first"
+        );
+        assert!(!reporting.take_final_report());
+    }
+
+    #[test]
+    fn unstarted_completion_and_legacy_taking_share_the_same_once_boundary() {
+        let (mut reporting, mut report) = (Reporting::default(), PlaybackReport::default());
+        report.position = Ticks(7);
+        let final_report = reporting
+            .take_session_final(SessionOutcome::Failed, report)
+            .expect("an unstarted session still has a completion to deliver");
+        assert_eq!(final_report.outcome(), SessionOutcome::Failed);
+        assert!(!final_report.send_stop(), "no start means no server stop");
+        assert_eq!(final_report.report().position, Ticks(7));
+        assert!(
+            reporting
+                .take_session_final(SessionOutcome::Stopped, PlaybackReport::default())
+                .is_none()
+        );
+        assert!(!reporting.take_final_report());
+
+        let (mut legacy, mut report) = (Reporting::default(), PlaybackReport::default());
+        legacy.on_event(&PlaybackEvent::FileLoaded, &mut report, Instant::now());
+        assert!(legacy.take_final_report());
+        assert!(
+            legacy.take_session_final(SessionOutcome::Stopped, report).is_none(),
+            "the older boolean interface cannot authorize a second carrier"
+        );
     }
 }

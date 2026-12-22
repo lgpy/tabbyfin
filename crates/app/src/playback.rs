@@ -3558,9 +3558,13 @@ async fn run_session(
     // The local watch state and the session result use the same classification, so a completed
     // download cannot drift from the end the UI and reconnect logic see.
     let completed = matches!(outcome, SessionOutcome::Finished);
-    if reporting.take_final_report() {
+    let final_report = reporting
+        .take_session_final(outcome, report)
+        .expect("the session loop takes its final report exactly once");
+    let report = final_report.report();
+    if final_report.send_stop() {
         let reported = online && {
-            let stopped = client.report_playback_stopped(&report).await;
+            let stopped = client.report_playback_stopped(report).await;
             let reported = stopped.is_ok();
             report_or_log(stopped, "stop");
             reported
@@ -3599,7 +3603,7 @@ async fn run_session(
         report_or_log(client.stop_transcoding(id).await, "transcode stop");
     }
     tracing::info!(item = %item.name, position = report.position.as_secs_f64(), "playback ended");
-    ended_from_outcome(outcome, report.position, error)
+    ended_from_outcome(final_report.outcome(), report.position, error)
 }
 
 /// A frame step starts core's quiet window. A pause, unpause or seek the user asks for ends it,
