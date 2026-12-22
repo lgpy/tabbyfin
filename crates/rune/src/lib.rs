@@ -8,7 +8,7 @@
 //! [`tabbyfin_core::markers`] chapter/segment navigation and skip policy,
 //! [`tabbyfin_core::local_queue`] solo queue history/repeat/end policy,
 //! [`tabbyfin_core::playback`] finished/lost/terminal dispositions and session registration/ownership,
-//! [`tabbyfin_core::quick_connect`] sign-in poll/device-authorization classification,
+//! [`tabbyfin_core::quick_connect`] real async sign-in plus poll/device-authorization classification,
 //! [`tabbyfin_core::session`] real password sign-in/restore/revocation tasks, restore
 //! classification, and offline reconnect backoff,
 //! [`tabbyfin_core::server_probe`] real address/startup probe tasks and version/certificate policy,
