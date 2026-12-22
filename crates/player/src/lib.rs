@@ -34,7 +34,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 pub use adapter::PlayerSession;
-pub use aspect::{apply_aspect, media3_mode, mpv_properties};
+pub use aspect::{AspectStep, apply_aspect, apply_aspect_step, aspect_plan, media3_mode, mpv_properties};
 pub use audio::{apply_audio, audio_properties, channels_mpv, passthrough_mpv};
 pub use events::{Cue, CueImage, Cues, EndReason, PlayerEvent};
 pub use stats::{STATS_PROPERTIES, Stats};

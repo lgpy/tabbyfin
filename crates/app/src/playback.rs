@@ -3388,10 +3388,17 @@ async fn run_session(
     // Before the file loads, like the rest, so the first frame is already deinterlaced.
     open_step!(player.set_property("deinterlace", picture.deinterlace)).map_err(|err| err.to_string())?;
     // A restart of the item keeps how its picture fills the window; a new item starts at Fit.
-    if picture.aspect != Aspect::Fit
-        && let Err(err) = open_step!(player::apply_aspect(player, picture.aspect))
-    {
-        tracing::debug!("couldn't set the aspect {}: {err}", player::media3_mode(picture.aspect));
+    if picture.aspect != Aspect::Fit {
+        let mut result: player::Result<()> = Ok(());
+        for step in player::aspect_plan(picture.aspect, player.is_media3()) {
+            result = open_step!(player::apply_aspect_step(player, step));
+            if result.is_err() {
+                break;
+            }
+        }
+        if let Err(err) = result {
+            tracing::debug!("couldn't set the aspect {}: {err}", player::media3_mode(picture.aspect));
+        }
     }
     for (name, value) in [
         ("speed", adjustments.speed),
