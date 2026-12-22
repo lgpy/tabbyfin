@@ -8,7 +8,7 @@
 //! [`tabbyfin_core::markers`] chapter/segment navigation and skip policy,
 //! [`tabbyfin_core::local_queue`] solo queue history/repeat/end policy,
 //! [`tabbyfin_core::playback`] finished/lost/terminal dispositions and session registration/ownership,
-//! [`tabbyfin_core::quick_connect`] real async sign-in plus poll/device-authorization classification,
+//! [`tabbyfin_core::quick_connect`] real async sign-in/device authorization plus poll classification,
 //! [`tabbyfin_core::session`] real password sign-in/restore/revocation tasks, restore
 //! classification, and offline reconnect backoff,
 //! [`tabbyfin_core::server_probe`] real address/startup probe tasks and version/certificate policy,
@@ -19,6 +19,7 @@
 //! activation, pointer handling, wakeups, area IDs, sources, and shell flags. No element is
 //! focusable, so Rune's focus navigation does not consume the app's keys.
 
+pub mod device_authorization;
 pub mod downloads;
 pub mod hero;
 pub mod hero_size;
