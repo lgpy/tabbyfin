@@ -3056,6 +3056,37 @@ async fn open_resource<T, E>(
     }
 }
 
+/// Generation/stop checks around one player-open mutation.
+struct OpenGate<'a> {
+    stop: &'a mut oneshot::Receiver<()>,
+    fence: &'a FencedSender<Running, UiCommand>,
+    client: &'a Client,
+    method: PlayMethod,
+    play_session_id: Option<&'a str>,
+}
+
+impl OpenGate<'_> {
+    /// Runs a mutation only while this open is current. The post-check discards a result or
+    /// suppresses an error when supersession or a stop arrived during the mutation itself.
+    async fn run<T, E>(
+        &mut self,
+        mutation: impl std::future::Future<Output = Result<T, E>>,
+    ) -> Result<OpenResource<T>, E> {
+        if self.stopped().await {
+            return Ok(OpenResource::Stopped);
+        }
+        let result = mutation.await;
+        if self.stopped().await {
+            return Ok(OpenResource::Stopped);
+        }
+        result.map(OpenResource::Ready)
+    }
+
+    async fn stopped(&mut self) -> bool {
+        cancel_open_before_player(self.stop, self.fence, self.client, self.method, self.play_session_id).await
+    }
+}
+
 /// Runs one playback from negotiation to the final stop report. Returns a user-facing error.
 #[allow(clippy::too_many_arguments)]
 async fn run_session(
@@ -3275,6 +3306,25 @@ async fn run_session(
     };
     let session = player::PlayerSession::new(player, crate::config::platform_caps().volume_owner);
     let player = session.player();
+    let mut open = OpenGate {
+        stop: &mut channels.stop,
+        fence: &channels.fence,
+        client: &client,
+        method,
+        play_session_id: play_session_id.as_deref(),
+    };
+    macro_rules! open_step {
+        ($mutation:expr) => {
+            match open.run($mutation).await {
+                Ok(OpenResource::Ready(value)) => Ok(value),
+                Ok(OpenResource::Stopped) => {
+                    tracing::info!(item = %item.name, "playback start stopped during player setup");
+                    return Ok(Ended::Stopped);
+                }
+                Err(error) => Err(error),
+            }
+        };
+    }
 
     // Track choices are options, so they're set before loading the file. A transcode has
     // just the chosen audio track and no embedded subtitles.
@@ -3283,7 +3333,7 @@ async fn run_session(
         .filter(|_| direct)
         .and_then(|index| mpv_track_id(&source, MediaStreamType::Audio, index))
     {
-        player.set_property("aid", aid).await.map_err(|err| err.to_string())?;
+        open_step!(player.set_property("aid", aid)).map_err(|err| err.to_string())?;
     }
     let file_selected = match subtitle {
         // The server's default, when it sends that one as a file.
@@ -3292,66 +3342,54 @@ async fn run_session(
             .filter(|index| stream.subtitle_files.contains(index)),
         SubtitleChoice::Auto => None,
         SubtitleChoice::Off => {
-            player.set_property("sid", "no").await.map_err(|err| err.to_string())?;
+            open_step!(player.set_property("sid", "no")).map_err(|err| err.to_string())?;
             None
         }
         SubtitleChoice::Stream(index) => match mpv_track_id(&source, MediaStreamType::Subtitle, index) {
             Some(sid) if direct => {
-                player.set_property("sid", sid).await.map_err(|err| err.to_string())?;
+                open_step!(player.set_property("sid", sid)).map_err(|err| err.to_string())?;
                 None
             }
             // A file: no embedded track until it's added and selected after loading.
             _ => {
-                player.set_property("sid", "no").await.map_err(|err| err.to_string())?;
+                open_step!(player.set_property("sid", "no")).map_err(|err| err.to_string())?;
                 Some(index)
             }
         },
     };
 
     if options.start_paused {
-        player
-            .set_property("pause", true)
-            .await
-            .map_err(|err| err.to_string())?;
+        open_step!(player.set_property("pause", true)).map_err(|err| err.to_string())?;
     }
     // The audio output before the volume: `volume-max` sets how far the volume goes. On
     // Android the system's media stream is the volume, so the player stays at full.
     let config = Config::load();
-    player::apply_audio(player, config.audio_settings()).await;
+    open_step!(async {
+        player::apply_audio(player, config.audio_settings()).await;
+        Ok::<(), String>(())
+    })?;
     let player_volume = initial_player_volume(crate::config::platform_caps().volume_owner, volume, config.volume_max());
-    player
-        .set_property("volume", player_volume)
-        .await
-        .map_err(|err| err.to_string())?;
-    player
-        .set_property("mute", muted)
-        .await
-        .map_err(|err| err.to_string())?;
+    open_step!(player.set_property("volume", player_volume)).map_err(|err| err.to_string())?;
+    open_step!(player.set_property("mute", muted)).map_err(|err| err.to_string())?;
     // Cosmetic, so a property this mpv doesn't have is skipped: before 0.38 there's no
     // `sub-border-style`, and a visible `sub-back-color` draws the box on its own.
     for (name, value) in player::subtitle_properties(
         config.subtitle_color.unwrap_or_default(),
         config.subtitle_style.unwrap_or_default(),
     ) {
-        if let Err(err) = player.set_property(name, value).await {
+        if let Err(err) = open_step!(player.set_property(name, value)) {
             tracing::debug!("mpv didn't take {name}={value}: {err}");
         }
     }
     // Cosmetic too: a setting that fails leaves subtitles where mpv puts them.
-    if let Err(err) = player
-        .set_property("sub-pos", i64::from(adjustments.subtitle_position))
-        .await
-    {
+    if let Err(err) = open_step!(player.set_property("sub-pos", i64::from(adjustments.subtitle_position))) {
         tracing::debug!("mpv didn't take sub-pos: {err}");
     }
     // Before the file loads, like the rest, so the first frame is already deinterlaced.
-    player
-        .set_property("deinterlace", picture.deinterlace)
-        .await
-        .map_err(|err| err.to_string())?;
+    open_step!(player.set_property("deinterlace", picture.deinterlace)).map_err(|err| err.to_string())?;
     // A restart of the item keeps how its picture fills the window; a new item starts at Fit.
     if picture.aspect != Aspect::Fit
-        && let Err(err) = player::apply_aspect(player, picture.aspect).await
+        && let Err(err) = open_step!(player::apply_aspect(player, picture.aspect))
     {
         tracing::debug!("couldn't set the aspect {}: {err}", player::media3_mode(picture.aspect));
     }
@@ -3361,13 +3399,15 @@ async fn run_session(
         ("audio-delay", adjustments.audio_delay),
         ("sub-scale", adjustments.subtitle_scale),
     ] {
-        player.set_property(name, value).await.map_err(|err| err.to_string())?;
+        open_step!(player.set_property(name, value)).map_err(|err| err.to_string())?;
     }
 
-    player
-        .load(url.as_str(), Some(title(&item)), options.start)
-        .await
+    open_step!(player.load(url.as_str(), Some(title(&item)), options.start))
         .map_err(|err| tr!("player-stream-open-failed", error = err.to_string()))?;
+    if open.stopped().await {
+        tracing::info!(item = %item.name, "playback start stopped before the started update");
+        return Ok(Ended::Stopped);
+    }
 
     let _ = channels.updates.send(SessionUpdate::Started {
         source: Box::new(source.clone()),
@@ -3882,9 +3922,9 @@ mod tests {
     use tokio::sync::mpsc;
 
     use super::{
-        Channels, Ended, OpenResource, Outgoing, PlayOptions, PlaybackError, PlaybackManager, Reporting, Retirement,
-        Running, SessionUpdate, Stats, StepQuiet, SubtitleChoice, UiCommand, Version, added_subtitle, adjacent,
-        cancel_open_before_player, command_report, ended_from_outcome, from_play_command, into_play_command,
+        Channels, Ended, OpenGate, OpenResource, Outgoing, PlayOptions, PlaybackError, PlaybackManager, Reporting,
+        Retirement, Running, SessionUpdate, Stats, StepQuiet, SubtitleChoice, UiCommand, Version, added_subtitle,
+        adjacent, cancel_open_before_player, command_report, ended_from_outcome, from_play_command, into_play_command,
         open_resource, playback_error, playback_start_position, reconnect_options, run_session, settle,
         step_quiet_command, step_volume, volume_level, wrap_playback_url,
     };
@@ -4161,6 +4201,183 @@ mod tests {
         )
         .await;
         assert!(matches!(ready, Ok(OpenResource::Ready(42))));
+    }
+
+    #[tokio::test]
+    async fn mutation_gate_preserves_current_results_and_errors() {
+        let client = Client::new(
+            "http://127.0.0.1:1",
+            crate::session::client_info("open-mutation-current"),
+        )
+        .unwrap();
+        let mut book = SessionBook::<Running>::new();
+        let generation = book.start();
+        let (commands_tx, _commands_rx) = mpsc::unbounded_channel();
+        let fence = book.fenced_sender(generation, commands_tx);
+        let (_stop_tx, mut stop_rx) = tokio::sync::oneshot::channel();
+        let mut open = OpenGate {
+            stop: &mut stop_rx,
+            fence: &fence,
+            client: &client,
+            method: PlayMethod::DirectPlay,
+            play_session_id: None,
+        };
+        let mut calls = 0;
+
+        let ready = open
+            .run(async {
+                calls += 1;
+                Ok::<_, String>(42)
+            })
+            .await;
+        assert!(matches!(ready, Ok(OpenResource::Ready(42))));
+        let error = open
+            .run(async {
+                calls += 1;
+                Err::<(), String>("current mutation error".into())
+            })
+            .await;
+        assert!(matches!(error, Err(error) if error == "current mutation error"));
+        assert_eq!(calls, 2, "both current mutations ran exactly once");
+    }
+
+    #[tokio::test]
+    async fn supersession_before_a_mutation_skips_it_and_cleans_up() {
+        use wiremock::matchers::{method, path, query_param};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("DELETE"))
+            .and(path("/Videos/ActiveEncodings"))
+            .and(query_param("deviceId", "open-mutation-stale"))
+            .and(query_param("playSessionId", "session"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let client = Client::new(&server.uri(), crate::session::client_info("open-mutation-stale")).unwrap();
+        let mut book = SessionBook::<Running>::new();
+        let first = book.start();
+        let (commands_tx, _commands_rx) = mpsc::unbounded_channel();
+        let fence = book.fenced_sender(first, commands_tx);
+        let _second = book.start();
+        let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel();
+        let mut called = false;
+
+        {
+            let mut open = OpenGate {
+                stop: &mut stop_rx,
+                fence: &fence,
+                client: &client,
+                method: PlayMethod::Transcode,
+                play_session_id: Some("session"),
+            };
+            let result = open
+                .run(async {
+                    called = true;
+                    Ok::<(), String>(())
+                })
+                .await;
+            assert!(matches!(result, Ok(OpenResource::Stopped)));
+        }
+        assert!(!called, "the stale open never started the mutation");
+        stop_tx
+            .send(())
+            .expect("the stale pre-check did not consume the pending stop");
+        stop_rx.await.expect("the pending stop remains usable");
+        server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn supersession_during_a_mutation_drops_its_result() {
+        use wiremock::matchers::{method, path, query_param};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("DELETE"))
+            .and(path("/Videos/ActiveEncodings"))
+            .and(query_param("deviceId", "open-mutation-during"))
+            .and(query_param("playSessionId", "session"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let client = Client::new(&server.uri(), crate::session::client_info("open-mutation-during")).unwrap();
+        let mut book = SessionBook::<Running>::new();
+        let first = book.start();
+        let (commands_tx, _commands_rx) = mpsc::unbounded_channel();
+        let fence = book.fenced_sender(first, commands_tx);
+        let (_stop_tx, mut stop_rx) = tokio::sync::oneshot::channel();
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+        let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+        let dropped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let resource_dropped = dropped.clone();
+        let task_client = client.clone();
+
+        let task = tokio::spawn(async move {
+            let mut open = OpenGate {
+                stop: &mut stop_rx,
+                fence: &fence,
+                client: &task_client,
+                method: PlayMethod::Transcode,
+                play_session_id: Some("session"),
+            };
+            open.run(async move {
+                started_tx.send(()).expect("the mutation reports its await point");
+                release_rx.await.expect("the mutation is released");
+                Ok::<DropResource, String>(DropResource(resource_dropped))
+            })
+            .await
+        });
+        started_rx.await.expect("the mutation reached its await point");
+        let _second = book.start();
+        release_tx.send(()).expect("the mutation can finish");
+
+        let result = task
+            .await
+            .expect("the mutation task did not panic")
+            .expect("the stale mutation error was not suppressed");
+        assert!(matches!(result, OpenResource::Stopped));
+        assert!(
+            dropped.load(std::sync::atomic::Ordering::SeqCst),
+            "the result produced before supersession was dropped, not used"
+        );
+        server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn supersession_during_a_mutation_suppresses_its_error() {
+        let client = Client::new("http://127.0.0.1:1", crate::session::client_info("open-mutation-error")).unwrap();
+        let mut book = SessionBook::<Running>::new();
+        let first = book.start();
+        let (commands_tx, _commands_rx) = mpsc::unbounded_channel();
+        let fence = book.fenced_sender(first, commands_tx);
+        let (_stop_tx, mut stop_rx) = tokio::sync::oneshot::channel();
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+        let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+        let task_client = client.clone();
+
+        let task = tokio::spawn(async move {
+            let mut open = OpenGate {
+                stop: &mut stop_rx,
+                fence: &fence,
+                client: &task_client,
+                method: PlayMethod::DirectPlay,
+                play_session_id: None,
+            };
+            open.run(async move {
+                started_tx.send(()).expect("the mutation reports its await point");
+                release_rx.await.expect("the mutation is released");
+                Err::<(), String>("stale mutation error".into())
+            })
+            .await
+        });
+        started_rx.await.expect("the mutation reached its await point");
+        let _second = book.start();
+        release_tx.send(()).expect("the mutation can finish");
+
+        let result = task.await.expect("the mutation task did not panic");
+        assert!(matches!(result, Ok(OpenResource::Stopped)));
     }
 
     #[tokio::test]
