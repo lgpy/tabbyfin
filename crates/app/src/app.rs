@@ -339,18 +339,9 @@ impl App {
     fn remember(&mut self, session: &Session) {
         let saved = session.saved_server();
         // Merge into the latest settings rather than writing back a stale copy: settings and
-        // playback saves made since launch would otherwise be overwritten.
-        match Config::update(|config| config.use_account(saved.clone())) {
-            Ok(config) => config.store_sign_ins(),
-            Err(err) => {
-                tracing::warn!("failed to save config: {err:#}");
-                // A settings write that fails mustn't lose the sign-in: the sign-ins' own file
-                // is what carries it to the next launch.
-                let mut config = Config::load();
-                config.use_account(saved.clone());
-                config.store_sign_ins();
-            }
-        }
+        // playback saves made since launch would otherwise be overwritten. Core still queues the
+        // sign-ins if that settings write fails.
+        Config::update_and_store_sign_ins(|config| config.use_account(saved.clone()));
         self.saved = Some(saved);
     }
 
@@ -410,18 +401,8 @@ impl App {
     fn forget_account(&mut self, account: &SavedServer) {
         let key = account.credential_account();
         // Merge into the latest settings so forgetting an account doesn't overwrite settings or
-        // playback choices saved since launch.
-        match Config::update(|config| config.forget_account(&key)) {
-            Ok(config) => config.store_sign_ins(),
-            Err(err) => {
-                tracing::warn!("failed to save config: {err:#}");
-                // A settings write that fails mustn't bring the account back: the sign-ins' own
-                // file is what carries the removal to the next launch.
-                let mut config = Config::load();
-                config.forget_account(&key);
-                config.store_sign_ins();
-            }
-        }
+        // playback choices saved since launch. Core still queues the removal if that write fails.
+        Config::update_and_store_sign_ins(|config| config.forget_account(&key));
         if self
             .saved
             .as_ref()

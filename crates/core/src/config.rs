@@ -757,6 +757,23 @@ impl Config {
         Ok(config)
     }
 
+    /// Applies an account change to the latest settings and queues the sign-ins' own file.
+    ///
+    /// If the settings write fails, the change is applied to a fresh load and sign-ins are still
+    /// queued: a settings failure must neither lose a sign-in nor bring back a forgotten account.
+    /// The closure can therefore run twice.
+    pub fn update_and_store_sign_ins(change: impl Fn(&mut Self)) {
+        match Self::update(|config| change(config)) {
+            Ok(config) => config.store_sign_ins(),
+            Err(err) => {
+                tracing::warn!("failed to save config: {err:#}");
+                let mut config = Self::load();
+                change(&mut config);
+                config.store_sign_ins();
+            }
+        }
+    }
+
     /// Loads the settings fresh, applies `change`, and stores the result off the UI thread.
     /// For saves from launch-time state (zoom, window placement), so settings and playback
     /// preferences saved since launch are kept instead of overwritten by a stale copy.
@@ -1503,6 +1520,43 @@ volume = 80.0
         assert_eq!(loaded.accounts, [account("s1", "u1")]);
         assert_eq!(loaded.server, None);
         assert_eq!(loaded.animations, Some(false));
+    }
+
+    #[test]
+    fn account_updates_keep_latest_settings_and_queue_sign_ins() {
+        let _config_dir = ConfigDir::new("config-account-update");
+        Config::update(|config| {
+            config.volume = Some(90.0);
+            config.animations = Some(false);
+        })
+        .expect("the newer settings save");
+
+        Config::update_and_store_sign_ins(|config| config.use_account(account("s1", "u1")));
+        Config::flush_stores();
+
+        let loaded = Config::load();
+        assert_eq!(loaded.volume, Some(90.0));
+        assert_eq!(loaded.animations, Some(false));
+        assert_eq!(loaded.accounts, [account("s1", "u1")]);
+        assert_eq!(loaded.server, Some(account("s1", "u1")));
+    }
+
+    #[test]
+    fn account_updates_keep_sign_ins_when_settings_cannot_be_written() {
+        let _config_dir = ConfigDir::new("config-account-write-failure");
+        std::fs::create_dir(super::path()).expect("a directory at config.toml forces write failures");
+
+        Config::update_and_store_sign_ins(|config| config.use_account(account("s1", "u1")));
+        Config::flush_stores();
+        let loaded = Config::load();
+        assert_eq!(loaded.accounts, [account("s1", "u1")]);
+        assert_eq!(loaded.server, Some(account("s1", "u1")));
+
+        Config::update_and_store_sign_ins(|config| config.forget_account("s1/u1"));
+        Config::flush_stores();
+        let loaded = Config::load();
+        assert!(loaded.accounts.is_empty(), "the forgotten account stays forgotten");
+        assert_eq!(loaded.server, None);
     }
 
     #[test]
