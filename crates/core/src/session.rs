@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use jellyfin::models::{PublicSystemInfo, UserDto};
 use jellyfin::{Client, Error};
+use serde::{Deserialize, Serialize};
 
 use crate::CoreError;
 
@@ -12,6 +13,15 @@ use crate::CoreError;
 pub struct Session {
     /// Authenticated client.
     pub client: Client,
+    pub user: UserDto,
+    pub server: PublicSystemInfo,
+}
+
+/// The token-free `session.json` snapshot that lets a shell open an account's downloads offline.
+/// Its field names and nested DTOs are the existing on-disk format; the client and token are
+/// deliberately not part of it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedSession {
     pub user: UserDto,
     pub server: PublicSystemInfo,
 }
@@ -31,6 +41,23 @@ impl Session {
             user_id: self.user.id.clone(),
             username: self.user.name.clone(),
             server_name: self.server.server_name.clone(),
+        }
+    }
+
+    /// The identity to save for an offline launch, without the authenticated client or token.
+    pub fn saved_session(&self) -> SavedSession {
+        SavedSession {
+            user: self.user.clone(),
+            server: self.server.clone(),
+        }
+    }
+
+    /// Reattaches a shell's client to a saved offline identity.
+    pub fn from_saved_session(client: Client, saved: SavedSession) -> Self {
+        Self {
+            client,
+            user: saved.user,
+            server: saved.server,
         }
     }
 }
@@ -151,7 +178,8 @@ mod tests {
     use jellyfin::{Client, ClientInfo, Error};
 
     use super::{
-        ReconnectBackoff, RestoreFailure, Session, classify_restore_failure, restore_session, sign_in_with_password,
+        ReconnectBackoff, RestoreFailure, SavedSession, Session, classify_restore_failure, restore_session,
+        sign_in_with_password,
     };
     use crate::CoreError;
 
@@ -406,6 +434,58 @@ mod tests {
         assert_eq!(saved.server_id, "");
         assert_eq!(saved.server_name, None);
         assert_eq!(saved.credential_account(), "/user");
+    }
+
+    #[test]
+    fn saved_session_preserves_the_offline_json_shape_and_legacy_defaults() {
+        let session = Session {
+            client: client("https://example.com/jellyfin").with_token("secret-token"),
+            user: UserDto {
+                id: "user".into(),
+                name: "dev".into(),
+                server_id: Some("user-dto-server".into()),
+                primary_image_tag: None,
+                configuration: None,
+                policy: None,
+            },
+            server: server_info(),
+        };
+
+        let encoded = serde_json::to_value(session.saved_session()).expect("the offline snapshot serializes");
+        assert_eq!(
+            encoded,
+            serde_json::json!({
+                "user": {
+                    "Id": "user",
+                    "Name": "dev",
+                    "ServerId": "user-dto-server",
+                    "PrimaryImageTag": null,
+                    "Configuration": null,
+                    "Policy": null
+                },
+                "server": {
+                    "Id": "server",
+                    "ServerName": "test",
+                    "Version": "12.2.0",
+                    "ProductName": null,
+                    "LocalAddress": null,
+                    "StartupWizardCompleted": null
+                }
+            })
+        );
+        assert!(!encoded.to_string().contains("secret-token"));
+
+        let mut legacy = encoded;
+        let user = legacy["user"].as_object_mut().expect("the user is an object");
+        user.remove("Configuration");
+        user.remove("Policy");
+        let saved: SavedSession = serde_json::from_value(legacy).expect("older snapshots still decode");
+        assert_eq!(saved.user.configuration, None);
+        assert_eq!(saved.user.policy, None);
+        let restored = Session::from_saved_session(session.client.clone(), saved);
+        assert_eq!(restored.user, session.user);
+        assert_eq!(restored.server, session.server);
+        assert_eq!(restored.client.token(), Some("secret-token"));
     }
 
     #[test]

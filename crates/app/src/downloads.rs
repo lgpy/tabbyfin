@@ -45,7 +45,6 @@ use futures_util::FutureExt;
 
 use jellyfin::models::{
     BaseItemDto, BaseItemKind, ItemField, MediaSegmentDto, MediaSourceInfo, MediaStream, MediaStreamType,
-    PublicSystemInfo, UserDto,
 };
 use jellyfin::{Client, ImageRequest, PlaybackInfoRequest, PlaybackReport, Ticks};
 use serde::Serialize;
@@ -64,7 +63,7 @@ use crate::config;
 use crate::i18n::{self, tr};
 use crate::playback;
 use crate::services::Services;
-use crate::session::describe_error;
+use crate::session::{SavedSession, describe_error};
 use crate::task;
 use crate::toasts::Toast;
 
@@ -1418,31 +1417,19 @@ pub fn find_local(account_key: &str, item_id: &str) -> Option<LocalMedia> {
     })
 }
 
-/// `session.json`: the user and the server the account was signed in to.
-#[derive(serde::Serialize, serde::Deserialize)]
-struct SavedSession {
-    user: UserDto,
-    server: PublicSystemInfo,
-}
-
 /// Keeps who this account was signed in as, so a launch the server can't answer still knows
 /// its name and can show its downloads. A small file write: call it off the UI thread
 /// ([`Services::new`] does, on a blocking thread).
-pub fn save_session(account_key: &str, user: &UserDto, server: &PublicSystemInfo) {
-    let session = SavedSession {
-        user: user.clone(),
-        server: server.clone(),
-    };
-    if let Err(err) = write_json(&account_dir(account_key).join(SESSION_FILE), &session) {
+pub fn save_session(account_key: &str, session: &SavedSession) {
+    if let Err(err) = write_json(&account_dir(account_key).join(SESSION_FILE), session) {
         tracing::warn!("couldn't save the session for offline use: {err}");
     }
 }
 
 /// The session saved for the account, for a launch the server can't answer. The offline screen
 /// signs in with it.
-pub fn saved_session(account_key: &str) -> Option<(UserDto, PublicSystemInfo)> {
-    let saved: SavedSession = read_json(&account_dir(account_key).join(SESSION_FILE))?;
-    Some((saved.user, saved.server))
+pub fn saved_session(account_key: &str) -> Option<SavedSession> {
+    read_json(&account_dir(account_key).join(SESSION_FILE))
 }
 
 /// Whether the account has a finished download on disk: what makes opening it without the
@@ -3846,14 +3833,25 @@ mod tests {
     fn the_session_snapshot_round_trips() {
         let _config = ConfigDir::new("downloads-session");
         let auth: jellyfin::models::AuthenticationResult = crate::ui_tests::fixture_json("authenticate");
-        let info: PublicSystemInfo = crate::ui_tests::fixture_json("public_info");
+        let info: jellyfin::models::PublicSystemInfo = crate::ui_tests::fixture_json("public_info");
         assert_eq!(saved_session(ACCOUNT), None, "nothing saved yet");
-        save_session(ACCOUNT, &auth.user, &info);
-        let (user, server) = saved_session(ACCOUNT).expect("the saved session");
-        assert_eq!(user, auth.user);
-        assert_eq!(server, info);
-        assert_eq!(user.name, "dev");
-        assert!(user.configuration.is_some());
+        save_session(
+            ACCOUNT,
+            &SavedSession {
+                user: auth.user.clone(),
+                server: info.clone(),
+            },
+        );
+        let saved = saved_session(ACCOUNT).expect("the saved session");
+        assert_eq!(
+            saved,
+            SavedSession {
+                user: auth.user.clone(),
+                server: info.clone(),
+            }
+        );
+        assert_eq!(saved.user.name, "dev");
+        assert!(saved.user.configuration.is_some());
         assert!(account_dir(ACCOUNT).join(SESSION_FILE).is_file());
     }
 

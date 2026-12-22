@@ -673,8 +673,8 @@ fn offline_session(client: Client, saved: &SavedServer) -> Option<Session> {
     if !downloads::has_downloads(&account) {
         return None;
     }
-    let (user, server) = downloads::saved_session(&account)?;
-    Some(Session { client, user, server })
+    let saved = downloads::saved_session(&account)?;
+    Some(Session::from_saved_session(client, saved))
 }
 
 /// The signed-in screen for `session`: online, or offline with only its downloads.

@@ -194,9 +194,9 @@ impl Services {
     pub fn new(session: Session, ctx: &egui::Context) -> Self {
         // A launch the server can't answer still knows the account, and which downloads to show
         // (`downloads::saved_session`). Both writes are small and happen off the UI thread.
-        let (account, user, server) = (session.account_key(), session.user.clone(), session.server.clone());
+        let (account, saved) = (session.account_key(), session.saved_session());
         crate::runtime::detach(async move {
-            let _ = tokio::task::spawn_blocking(move || downloads::save_session(&account, &user, &server)).await;
+            let _ = tokio::task::spawn_blocking(move || downloads::save_session(&account, &saved)).await;
         });
         let services = Self::build(session, ctx, true);
         let (client, account) = (services.session.client.clone(), services.session.account_key());
