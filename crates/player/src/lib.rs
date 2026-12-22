@@ -243,13 +243,31 @@ impl Player {
             let (player, url) = (player.clone(), url.to_owned());
             return blocking(move || player.load(&url, title.as_deref(), start)).await;
         }
-        for operation in load_plan(url, title.as_deref(), start) {
-            match operation {
-                LoadOperation::Property(name, value) => self.set_property(name, value).await?,
-                LoadOperation::Command(command) => self.command(command).await?,
-            }
+        for step in mpv_load_plan(url, title.as_deref(), start) {
+            self.load_step(step).await?;
         }
         Ok(())
+    }
+
+    /// Executes one semantic step from [`mpv_load_plan`], keeping engine details in this crate.
+    pub async fn load_step(&self, step: MpvLoadStep) -> Result<()> {
+        match step {
+            MpvLoadStep::Title(title) => self.set_media_title(&title).await,
+            MpvLoadStep::Start(start) => self.set_start(start).await,
+            MpvLoadStep::File(url) => self.load_file(&url).await,
+        }
+    }
+
+    async fn set_media_title(&self, title: &str) -> Result<()> {
+        self.set_property("force-media-title", title).await
+    }
+
+    async fn set_start(&self, start: Option<Duration>) -> Result<()> {
+        self.set_property("start", formatted_start(start)).await
+    }
+
+    async fn load_file(&self, url: &str) -> Result<()> {
+        self.command(json!(["loadfile", url, "replace"])).await
     }
 
     /// Adds an external subtitle track, selecting it if `select`. Call after
@@ -269,10 +287,13 @@ impl Player {
     }
 }
 
+/// One semantic mpv load operation. Raw property names and commands stay in the player crate so
+/// a shell can gate each step without adopting the engine's command vocabulary.
 #[derive(Debug, PartialEq)]
-enum LoadOperation {
-    Property(&'static str, Value),
-    Command(Value),
+pub enum MpvLoadStep {
+    Title(String),
+    Start(Option<Duration>),
+    File(String),
 }
 
 /// mpv's start property. Media3's old property arm parsed this same string, so sharing it keeps
@@ -284,13 +305,13 @@ fn formatted_start(start: Option<Duration>) -> String {
 }
 
 /// The mpv load sequence, kept pure so its ordering and units are tested without an engine.
-fn load_plan(url: &str, title: Option<&str>, start: Option<Duration>) -> Vec<LoadOperation> {
+pub fn mpv_load_plan(url: &str, title: Option<&str>, start: Option<Duration>) -> Vec<MpvLoadStep> {
     let mut plan = Vec::with_capacity(3);
     if let Some(title) = title {
-        plan.push(LoadOperation::Property("force-media-title", json!(title)));
+        plan.push(MpvLoadStep::Title(title.to_owned()));
     }
-    plan.push(LoadOperation::Property("start", json!(formatted_start(start))));
-    plan.push(LoadOperation::Command(json!(["loadfile", url, "replace"])));
+    plan.push(MpvLoadStep::Start(start));
+    plan.push(MpvLoadStep::File(url.to_owned()));
     plan
 }
 
@@ -336,28 +357,29 @@ mod tests {
     #[test]
     fn mpv_load_plan_preserves_order_title_and_start_units() {
         let url = "http://127.0.0.1:8096/movie?token-free=1";
+        let start = Some(Duration::from_micros(1_234_567));
         assert_eq!(
-            load_plan(url, Some("Pilot"), Some(Duration::from_micros(1_234_567))),
+            mpv_load_plan(url, Some("Pilot"), start),
             vec![
-                LoadOperation::Property("force-media-title", json!("Pilot")),
-                LoadOperation::Property("start", json!("1.235")),
-                LoadOperation::Command(json!(["loadfile", url, "replace"])),
+                MpvLoadStep::Title("Pilot".into()),
+                MpvLoadStep::Start(start),
+                MpvLoadStep::File(url.into()),
             ]
         );
+        assert_eq!(formatted_start(start), "1.235");
         assert_eq!(
-            load_plan("file:///movie", None, Some(Duration::from_millis(90_500))),
+            mpv_load_plan("file:///movie", None, Some(Duration::from_millis(90_500))),
             vec![
-                LoadOperation::Property("start", json!("90.500")),
-                LoadOperation::Command(json!(["loadfile", "file:///movie", "replace"])),
+                MpvLoadStep::Start(Some(Duration::from_millis(90_500))),
+                MpvLoadStep::File("file:///movie".into()),
             ]
         );
+        assert_eq!(formatted_start(Some(Duration::from_millis(90_500))), "90.500");
         assert_eq!(
-            load_plan("file:///movie", None, None),
-            vec![
-                LoadOperation::Property("start", json!("none")),
-                LoadOperation::Command(json!(["loadfile", "file:///movie", "replace"])),
-            ]
+            mpv_load_plan("file:///movie", None, None),
+            vec![MpvLoadStep::Start(None), MpvLoadStep::File("file:///movie".into())]
         );
+        assert_eq!(formatted_start(None), "none");
     }
 
     #[test]

@@ -3402,8 +3402,20 @@ async fn run_session(
         open_step!(player.set_property(name, value)).map_err(|err| err.to_string())?;
     }
 
-    open_step!(player.load(url.as_str(), Some(title(&item)), options.start))
-        .map_err(|err| tr!("player-stream-open-failed", error = err.to_string()))?;
+    let media_title = title(&item);
+    if player.is_media3() {
+        open_step!(player.load(url.as_str(), Some(media_title), options.start))
+            .map_err(|err| tr!("player-stream-open-failed", error = err.to_string()))?;
+    } else {
+        let mut result: player::Result<()> = Ok(());
+        for step in player::mpv_load_plan(url.as_str(), Some(media_title.as_str()), options.start) {
+            result = open_step!(player.load_step(step));
+            if result.is_err() {
+                break;
+            }
+        }
+        result.map_err(|err| tr!("player-stream-open-failed", error = err.to_string()))?;
+    }
     if open.stopped().await {
         tracing::info!(item = %item.name, "playback start stopped before the started update");
         return Ok(Ended::Stopped);
