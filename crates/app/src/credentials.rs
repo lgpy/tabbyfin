@@ -2,18 +2,17 @@
 //! Secret Service). Where none is available, for example WSL or a minimal Linux session without
 //! a Secret Service daemon, falls back to a file only the current user can read.
 //!
-//! The platform store lives here; `tabbyfin-core` owns the ordered worker. All operations run in
-//! order on one blocking worker thread, so a sign-in's token store can't land after a later
-//! delete. The public functions block until their operation completes; call them off the main
-//! thread (or use the *_ordered variants, which queue without waiting).
+//! The platform store lives here; `tabbyfin-core` owns the ordered worker and the file-fallback
+//! helpers. All operations run in order on one blocking worker thread, so a sign-in's token store
+//! can't land after a later delete. The public functions block until their operation completes;
+//! call them off the main thread (or use the *_ordered variants, which queue without waiting).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
-use anyhow::Context;
 use keyring::Entry;
 use tabbyfin_core::CoreError;
-use tabbyfin_core::credentials::{CredentialStore, Credentials};
+use tabbyfin_core::credentials::{CredentialStore, Credentials, fallback_path_in, read_fallback, write_private};
 
 const SERVICE: &str = "tabbyfin";
 
@@ -108,94 +107,13 @@ fn fallback_path(account: &str) -> PathBuf {
     fallback_path_in(&crate::config::dir(), account)
 }
 
-fn fallback_path_in(config_dir: &Path, account: &str) -> PathBuf {
-    let file = account.replace(['/', '\\', ':'], "_");
-    config_dir.join("tokens").join(file)
-}
-
-fn read_fallback(path: &Path) -> Option<String> {
-    std::fs::read_to_string(path)
-        .ok()
-        .map(|token| token.trim().to_owned())
-        .filter(|token| !token.is_empty())
-}
-
-fn write_private(path: &Path, contents: &str) -> anyhow::Result<()> {
-    let dir = path.parent().context("token path has no parent")?;
-    std::fs::create_dir_all(dir)?;
-    #[cfg(unix)]
-    {
-        use std::io::Write;
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(path)?;
-        file.write_all(contents.as_bytes())?;
-    }
-    #[cfg(not(unix))]
-    std::fs::write(path, contents)?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    use super::{SERVICE, fallback_path_in, read_fallback, write_private};
-
-    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
-
-    struct TempDir(PathBuf);
-
-    impl TempDir {
-        fn new() -> Self {
-            let sequence = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!("tabbyfin-credentials-{}-{sequence}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&path);
-            std::fs::create_dir_all(&path).unwrap();
-            Self(path)
-        }
-    }
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
+    use super::SERVICE;
 
     #[test]
-    fn credential_names_and_fallback_paths_keep_their_persisted_format() {
+    fn the_keyring_service_name_keeps_its_persisted_format() {
+        // The fallback helpers moved to core; the service name stays here and stays pinned.
         assert_eq!(SERVICE, "tabbyfin");
-        let config = Path::new("config");
-        assert_eq!(
-            fallback_path_in(config, "server/user:name\\part"),
-            config.join("tokens").join("server_user_name_part")
-        );
-    }
-
-    #[test]
-    fn private_fallback_files_round_trip_and_filter_blank_tokens() {
-        let temp = TempDir::new();
-        let path = temp.0.join("tokens").join("account");
-        write_private(&path, "  secret\n").unwrap();
-        assert_eq!(read_fallback(&path).as_deref(), Some("secret"));
-
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
-            assert_eq!(
-                std::fs::metadata(path.parent().unwrap()).unwrap().permissions().mode() & 0o777,
-                0o700
-            );
-        }
-
-        write_private(&path, " \n").unwrap();
-        assert!(read_fallback(&path).is_none());
     }
 }

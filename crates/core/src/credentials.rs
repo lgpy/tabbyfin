@@ -5,6 +5,10 @@
 //! methods wait for their operation; the `*_ordered` methods queue without waiting. No UI frame,
 //! async runtime, or event subscriber is needed for any of this work.
 
+mod fallback;
+
+pub use fallback::{fallback_path_in, read_fallback, write_private};
+
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
