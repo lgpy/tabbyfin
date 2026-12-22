@@ -22,7 +22,8 @@ use crate::keys::{self, Press};
 use crate::services::{AppEvent, Services};
 use crate::session::{
     AccountUse, ReconnectBackoff, RestoreFailure, Session, classify_restore_failure, client_info, describe_core_error,
-    describe_error, plan_account_forget, plan_account_use, restore_session, revoke_session,
+    describe_error, persist_account, persist_sign_in, plan_account_forget, plan_account_use, restore_session,
+    revoke_session,
 };
 use crate::task::{Deadline, Task};
 use crate::toasts::{Toast, ToastAction, Toasts};
@@ -337,12 +338,9 @@ impl App {
 
     /// Makes the session's account the current one in the config, first in the list.
     fn remember(&mut self, session: &Session) {
-        let saved = session.saved_server();
-        // Merge into the latest settings rather than writing back a stale copy: settings and
-        // playback saves made since launch would otherwise be overwritten. Core still queues the
-        // sign-ins if that settings write fails.
-        Config::update_and_store_sign_ins(|config| config.use_account(saved.clone()));
-        self.saved = Some(saved);
+        // Core merges into the latest settings rather than writing back a stale copy, and still
+        // queues the sign-ins if that settings write fails.
+        self.saved = Some(persist_account(session));
     }
 
     /// The session in the signed-in screen, if there is one.
@@ -494,11 +492,9 @@ impl App {
         if self.parked.is_some() {
             self.end_session();
         }
-        if let Some((account, token)) = session.token_credential() {
-            // Queued in order with later deletes, and flushed by `Config::flush_stores` on close.
-            credentials::store_ordered(account, token);
-        }
-        self.remember(&session);
+        // Core queues the token in order with later deletes and merges the account into the
+        // latest settings; `Config::flush_stores` flushes both on close.
+        self.saved = Some(persist_sign_in(&session, credentials::credentials()));
         self.show_signed_in(ctx, frame, session);
     }
 

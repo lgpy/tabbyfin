@@ -37,7 +37,7 @@ impl CredentialStore for KeyringFileStore {
 
 static CREDENTIALS: OnceLock<Credentials> = OnceLock::new();
 
-fn credentials() -> &'static Credentials {
+pub(crate) fn credentials() -> &'static Credentials {
     CREDENTIALS.get_or_init(|| Credentials::new(Arc::new(KeyringFileStore)))
 }
 
@@ -53,11 +53,6 @@ pub fn store(account: &str, token: &str) -> anyhow::Result<()> {
 #[allow(dead_code)]
 pub fn delete(account: &str) {
     credentials().delete(account);
-}
-
-/// Queues storing `token`, in order with every other credential operation. Doesn't wait.
-pub fn store_ordered(account: String, token: String) {
-    credentials().store_ordered(account, token);
 }
 
 /// Queues deleting an account's token, in order with every other credential operation. Doesn't

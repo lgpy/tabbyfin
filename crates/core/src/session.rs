@@ -69,6 +69,29 @@ impl Session {
     }
 }
 
+/// Makes the session's account current without writing its credentials again.
+///
+/// This is the reconnect/restore path. The update merges into the latest settings and queues the
+/// existing sign-ins file through [`crate::config::Config::update_and_store_sign_ins`]. The
+/// returned account record contains no access token.
+pub fn persist_account(session: &Session) -> crate::config::SavedServer {
+    let saved = session.saved_server();
+    crate::config::Config::update_and_store_sign_ins(|config| config.use_account(saved.clone()));
+    saved
+}
+
+/// Queues a new session's token and then makes its account current.
+///
+/// The platform-owned [`crate::credentials::Credentials`] queue keeps this store ordered before
+/// later deletes. Account persistence is the same fresh-load merge as [`persist_account`], and
+/// the returned record contains no access token.
+pub fn persist_sign_in(session: &Session, credentials: &crate::credentials::Credentials) -> crate::config::SavedServer {
+    if let Some((account, token)) = session.token_credential() {
+        credentials.store_ordered(account, token);
+    }
+    persist_account(session)
+}
+
 /// What selecting a saved account should do to the session parked behind the sign-in form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccountUse {

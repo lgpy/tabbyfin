@@ -1024,12 +1024,17 @@ mod tests {
         AndroidPlayer, Config, HomeSettings, LibraryView, PlatformCaps, SavedServer, SignIns, SkipAction, SkipActions,
         SubtitleColor, SubtitleStyle, ThemePreference, UnfinishedPlayback, WindowGeometry,
     };
-    use crate::Language;
+    use jellyfin::models::{PublicSystemInfo, UserDto};
+    use jellyfin::{Client, ClientInfo};
+
+    use crate::credentials::{CredentialStore, Credentials};
     use crate::markers::SegmentKind;
     use crate::playback::VolumeOwner;
+    use crate::session::{Session, persist_account, persist_sign_in};
     use crate::track_languages::{Preference, TrackDefaults, TrackLanguages};
+    use crate::{CoreError, Language};
     use std::path::PathBuf;
-    use std::sync::{Mutex, MutexGuard};
+    use std::sync::{Arc, Mutex, MutexGuard};
 
     /// Serializes tests that point the process-wide config-directory override at a temp dir.
     struct ConfigDir {
@@ -1172,6 +1177,66 @@ intro = \"off\"
             user_id: user.into(),
             username: user.into(),
             server_name: None,
+        }
+    }
+
+    #[derive(Default)]
+    struct RecordingStore {
+        stores: Mutex<Vec<(String, String)>>,
+    }
+
+    impl RecordingStore {
+        fn stores(&self) -> Vec<(String, String)> {
+            self.stores.lock().expect("the store log is not poisoned").clone()
+        }
+    }
+
+    impl CredentialStore for RecordingStore {
+        fn load(&self, _account: &str) -> Option<String> {
+            None
+        }
+
+        fn store(&self, account: &str, token: &str) -> Result<(), CoreError> {
+            self.stores
+                .lock()
+                .expect("the store log is not poisoned")
+                .push((account.to_owned(), token.to_owned()));
+            Ok(())
+        }
+
+        fn delete(&self, _account: &str) {}
+    }
+
+    fn session(url: &str, token: &str, server: &str, user: &str, username: &str) -> Session {
+        let client = Client::new(
+            url,
+            ClientInfo {
+                client: "Tabbyfin".into(),
+                device: "test".into(),
+                device_id: "config-session-test".into(),
+                version: env!("CARGO_PKG_VERSION").into(),
+            },
+        )
+        .expect("the session URL parses")
+        .with_token(token);
+        Session {
+            client,
+            user: UserDto {
+                id: user.into(),
+                name: username.into(),
+                server_id: Some(server.into()),
+                primary_image_tag: None,
+                configuration: None,
+                policy: None,
+            },
+            server: PublicSystemInfo {
+                id: Some(server.into()),
+                server_name: Some(format!("{server} server")),
+                version: Some("12.2.0".into()),
+                product_name: None,
+                local_address: None,
+                startup_wizard_completed: Some(true),
+            },
         }
     }
 
@@ -1539,6 +1604,52 @@ volume = 80.0
         assert_eq!(loaded.animations, Some(false));
         assert_eq!(loaded.accounts, [account("s1", "u1")]);
         assert_eq!(loaded.server, Some(account("s1", "u1")));
+    }
+
+    #[test]
+    fn session_persistence_coordinates_credentials_and_latest_accounts() {
+        let _config_dir = ConfigDir::new("config-session-persistence");
+        Config::update(|config| config.volume = Some(90.0)).expect("the newer settings save");
+        Config::update_and_store_sign_ins(|config| config.use_account(account("old", "old")));
+        Config::flush_stores();
+
+        let store = Arc::new(RecordingStore::default());
+        let credentials = Credentials::new(store.clone());
+        let first_session = session("https://s1.example.com/jellyfin", "secret-one", "s1", "u1", "alice");
+        let first = persist_sign_in(&first_session, &credentials);
+        assert_eq!(first, first_session.saved_server());
+        // A blocking load is a FIFO barrier: the preceding ordered token store has finished.
+        assert_eq!(credentials.load("barrier"), None);
+        assert_eq!(store.stores(), [("s1/u1".to_owned(), "secret-one".to_owned())]);
+
+        Config::flush_stores();
+        let loaded = Config::load();
+        assert_eq!(loaded.volume, Some(90.0), "sign-in keeps newer settings");
+        assert_eq!(loaded.server, Some(first.clone()));
+        assert_eq!(loaded.accounts, [first.clone(), account("old", "old")]);
+
+        // Reconnect/restore remembers the account without writing its existing token again.
+        let second_session = session("https://s2.example.com/jellyfin", "secret-two", "s2", "u2", "bob");
+        let second = persist_account(&second_session);
+        assert_eq!(second, second_session.saved_server());
+        assert_eq!(credentials.load("barrier"), None);
+        assert_eq!(store.stores().len(), 1, "reconnect stored a token again");
+
+        Config::flush_stores();
+        let loaded = Config::load();
+        assert_eq!(loaded.volume, Some(90.0));
+        assert_eq!(loaded.server, Some(second.clone()));
+        assert_eq!(
+            loaded.accounts,
+            [second, first, account("old", "old")],
+            "the latest account is first and older accounts remain"
+        );
+        for path in [super::path(), super::sign_ins_path()] {
+            let text = std::fs::read_to_string(&path).expect("the persisted file is readable");
+            for secret in ["secret-one", "secret-two"] {
+                assert!(!text.contains(secret), "{} leaked into {}", secret, path.display());
+            }
+        }
     }
 
     #[test]
