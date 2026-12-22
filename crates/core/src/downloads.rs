@@ -10,6 +10,8 @@
 //! damaged download. These rules define existing on-disk names and formats, so changing them
 //! requires persisted-data compatibility evidence.
 
+#[cfg(test)]
+mod compat;
 mod persist;
 mod store;
 #[cfg(test)]

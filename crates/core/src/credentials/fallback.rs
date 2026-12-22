@@ -101,4 +101,46 @@ mod tests {
         write_private(&path, " \n").unwrap();
         assert!(read_fallback(&path).is_none());
     }
+
+    /// The legacy token files, captured from the app's fallback path (crates/app/src/
+    /// credentials.rs): `raw_store` writes the token as the server gave it through
+    /// `write_private` — no newline — and `raw_load` reads it back through `read_fallback`,
+    /// which trims. The token bytes are the `AccessToken` of the jellyfin 12.2
+    /// `authenticate.json` fixture; the padded and blank files are the shapes this module's
+    /// own format test above writes (`"  secret\n"`, `" \n"`).
+    const LEGACY_TOKEN: &[u8] = include_bytes!("../../tests/fixtures/legacy-tokens/server_user");
+    const LEGACY_PADDED_TOKEN: &[u8] = include_bytes!("../../tests/fixtures/legacy-tokens/padded_account");
+    const LEGACY_PADDED_TOKEN_REWRITTEN: &[u8] =
+        include_bytes!("../../tests/fixtures/legacy-tokens/padded_account.rewritten");
+    const LEGACY_BLANK_TOKEN: &[u8] = include_bytes!("../../tests/fixtures/legacy-tokens/blank_account");
+
+    #[test]
+    fn legacy_token_files_round_trip_through_the_fallback() {
+        let temp = TempDir::new();
+        // The account key's file, as `fallback_path_in` maps it (`/` becomes `_`).
+        let path = fallback_path_in(&temp.0, "server/user");
+        assert_eq!(path, temp.0.join("tokens").join("server_user"));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, LEGACY_TOKEN).unwrap();
+
+        // The token as the server gave it reads back unchanged and re-writes byte-identically.
+        let token = read_fallback(&path).expect("the legacy token");
+        assert_eq!(token.as_bytes(), LEGACY_TOKEN, "no newline was ever added");
+        write_private(&path, &token).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), LEGACY_TOKEN, "byte-identical");
+
+        // A file with surrounding whitespace and a trailing newline still reads, trimmed;
+        // writing the token back drops the whitespace. The exact output bytes are pinned —
+        // the normalization is asserted, not hidden.
+        let padded = temp.0.join("tokens").join("padded_account");
+        std::fs::write(&padded, LEGACY_PADDED_TOKEN).unwrap();
+        assert_eq!(read_fallback(&padded).as_deref(), Some("secret"));
+        write_private(&padded, "secret").unwrap();
+        assert_eq!(std::fs::read(&padded).unwrap(), LEGACY_PADDED_TOKEN_REWRITTEN);
+
+        // A blank file means no token.
+        let blank = temp.0.join("tokens").join("blank_account");
+        std::fs::write(&blank, LEGACY_BLANK_TOKEN).unwrap();
+        assert!(read_fallback(&blank).is_none());
+    }
 }

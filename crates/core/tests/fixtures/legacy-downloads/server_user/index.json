@@ -1,0 +1,223 @@
+{
+  "entries": [
+    {
+      "item": {
+        "Id": "0123456789abcdef0123456789abcdef",
+        "Name": "Downloaded",
+        "ServerId": null,
+        "Type": "Movie",
+        "IsFolder": false,
+        "CollectionType": null,
+        "ParentId": null,
+        "Overview": null,
+        "Taglines": [],
+        "ProductionYear": null,
+        "PremiereDate": null,
+        "DateCreated": null,
+        "DateLastMediaAdded": null,
+        "OfficialRating": null,
+        "CommunityRating": null,
+        "RunTimeTicks": null,
+        "OriginalLanguage": null,
+        "Genres": [],
+        "SeriesId": null,
+        "SeriesName": null,
+        "SeasonId": null,
+        "SeasonName": null,
+        "IndexNumber": null,
+        "ParentIndexNumber": null,
+        "ChildCount": null,
+        "RecursiveItemCount": null,
+        "PlaylistItemId": null,
+        "CanDelete": null,
+        "CanDownload": true,
+        "UserData": null,
+        "ImageTags": {
+          "Primary": "poster"
+        },
+        "BackdropImageTags": [],
+        "ImageBlurHashes": {},
+        "PrimaryImageAspectRatio": null,
+        "SeriesPrimaryImageTag": null,
+        "ParentBackdropItemId": null,
+        "ParentBackdropImageTags": [],
+        "ParentThumbItemId": null,
+        "ParentThumbImageTag": null,
+        "ParentLogoItemId": null,
+        "ParentLogoImageTag": null,
+        "MediaSources": [
+          {
+            "Id": "source",
+            "Name": null,
+            "Container": "mkv",
+            "Size": 5,
+            "Bitrate": null,
+            "RunTimeTicks": null,
+            "SupportsDirectPlay": false,
+            "SupportsDirectStream": false,
+            "SupportsTranscoding": false,
+            "TranscodingUrl": null,
+            "MediaStreams": [
+              {
+                "Index": 0,
+                "Type": "Video",
+                "Codec": "h264",
+                "Language": null,
+                "Title": null,
+                "DisplayTitle": null,
+                "IsDefault": false,
+                "IsForced": false,
+                "IsOriginal": false,
+                "IsExternal": false,
+                "IsTextSubtitleStream": false,
+                "IsInterlaced": false,
+                "DeliveryMethod": null,
+                "DeliveryUrl": null,
+                "Path": null,
+                "Width": null,
+                "Height": null,
+                "AspectRatio": null,
+                "Channels": null,
+                "ChannelLayout": null,
+                "BitRate": null,
+                "RealFrameRate": null,
+                "AverageFrameRate": null,
+                "VideoRangeType": null
+              }
+            ],
+            "DefaultAudioStreamIndex": null,
+            "DefaultSubtitleStreamIndex": null
+          }
+        ],
+        "People": [],
+        "Chapters": [
+          {
+            "StartPositionTicks": 0,
+            "Name": "Intro",
+            "ImageTag": null
+          }
+        ],
+        "Studios": [],
+        "Tags": [],
+        "ProductionLocations": [],
+        "RemoteTrailers": [],
+        "LocalTrailerCount": null,
+        "SpecialFeatureCount": null,
+        "Trickplay": {}
+      },
+      "state": {
+        "state": "queued"
+      }
+    },
+    {
+      "item": {
+        "Id": "11111111111111111111111111111111",
+        "Name": "Downloaded",
+        "ServerId": null,
+        "Type": "Movie",
+        "IsFolder": false,
+        "CollectionType": null,
+        "ParentId": null,
+        "Overview": null,
+        "Taglines": [],
+        "ProductionYear": null,
+        "PremiereDate": null,
+        "DateCreated": null,
+        "DateLastMediaAdded": null,
+        "OfficialRating": null,
+        "CommunityRating": null,
+        "RunTimeTicks": null,
+        "OriginalLanguage": null,
+        "Genres": [],
+        "SeriesId": null,
+        "SeriesName": null,
+        "SeasonId": null,
+        "SeasonName": null,
+        "IndexNumber": null,
+        "ParentIndexNumber": null,
+        "ChildCount": null,
+        "RecursiveItemCount": null,
+        "PlaylistItemId": null,
+        "CanDelete": null,
+        "CanDownload": true,
+        "UserData": null,
+        "ImageTags": {
+          "Primary": "poster"
+        },
+        "BackdropImageTags": [],
+        "ImageBlurHashes": {},
+        "PrimaryImageAspectRatio": null,
+        "SeriesPrimaryImageTag": null,
+        "ParentBackdropItemId": null,
+        "ParentBackdropImageTags": [],
+        "ParentThumbItemId": null,
+        "ParentThumbImageTag": null,
+        "ParentLogoItemId": null,
+        "ParentLogoImageTag": null,
+        "MediaSources": [
+          {
+            "Id": "source",
+            "Name": null,
+            "Container": "mkv",
+            "Size": 5,
+            "Bitrate": null,
+            "RunTimeTicks": null,
+            "SupportsDirectPlay": false,
+            "SupportsDirectStream": false,
+            "SupportsTranscoding": false,
+            "TranscodingUrl": null,
+            "MediaStreams": [
+              {
+                "Index": 0,
+                "Type": "Video",
+                "Codec": "h264",
+                "Language": null,
+                "Title": null,
+                "DisplayTitle": null,
+                "IsDefault": false,
+                "IsForced": false,
+                "IsOriginal": false,
+                "IsExternal": false,
+                "IsTextSubtitleStream": false,
+                "IsInterlaced": false,
+                "DeliveryMethod": null,
+                "DeliveryUrl": null,
+                "Path": null,
+                "Width": null,
+                "Height": null,
+                "AspectRatio": null,
+                "Channels": null,
+                "ChannelLayout": null,
+                "BitRate": null,
+                "RealFrameRate": null,
+                "AverageFrameRate": null,
+                "VideoRangeType": null
+              }
+            ],
+            "DefaultAudioStreamIndex": null,
+            "DefaultSubtitleStreamIndex": null
+          }
+        ],
+        "People": [],
+        "Chapters": [
+          {
+            "StartPositionTicks": 0,
+            "Name": "Intro",
+            "ImageTag": null
+          }
+        ],
+        "Studios": [],
+        "Tags": [],
+        "ProductionLocations": [],
+        "RemoteTrailers": [],
+        "LocalTrailerCount": null,
+        "SpecialFeatureCount": null,
+        "Trickplay": {}
+      },
+      "state": {
+        "state": "paused"
+      },
+      "media_source_id": "source"
+    }
+  ]
+}
