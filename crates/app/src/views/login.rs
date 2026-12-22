@@ -12,6 +12,7 @@ use egui_material_icons::icons::{ICON_ARROW_BACK, ICON_VISIBILITY, ICON_VISIBILI
 use jellyfin::models::PublicSystemInfo;
 use jellyfin::{Client, ClientInfo, DiscoveredServer, Error, MIN_SUPPORTED_VERSION};
 use tabbyfin_core::quick_connect::{self, QuickConnectPoll};
+use tabbyfin_core::server_probe::{self, ProbeErrorAction, STARTUP_RETRY, candidates, server_host};
 
 use crate::config::SavedServer;
 use crate::i18n::tr;
@@ -24,8 +25,6 @@ use crate::widgets::label;
 use crate::widgets::mascot::{self, Watch};
 use crate::widgets::{self, button, field, surface};
 
-/// How long to keep retrying while the server reports that it is starting up.
-const STARTUP_WAIT: Duration = Duration::from_secs(120);
 const QUICK_CONNECT_POLL: Duration = Duration::from_secs(3);
 const RECONNECT_INTERVAL: Duration = Duration::from_secs(5);
 /// The form's width; the window centres it.
@@ -854,27 +853,6 @@ fn caret(field: &egui::text_edit::TextEditOutput) -> Option<egui::Pos2> {
     Some(field.galley.pos_from_cursor(cursor).center() + field.galley_pos.to_vec2())
 }
 
-/// The URLs to try for an address: one with a scheme; without one, HTTPS first and plain HTTP
-/// as the fallback.
-fn candidates(input: &str) -> Vec<String> {
-    if input.contains("://") {
-        vec![input.to_owned()]
-    } else {
-        vec![format!("https://{input}"), format!("http://{input}")]
-    }
-}
-
-/// The host the server line shows. A server reached over plain HTTP carries its scheme, so an
-/// unencrypted connection is visible before the password is typed; HTTPS shows the bare host.
-fn server_host(url: &url::Url) -> String {
-    let host = url.host_str().unwrap_or_default();
-    if url.scheme() == "http" {
-        format!("http://{host}")
-    } else {
-        host.to_owned()
-    }
-}
-
 /// Tries each candidate URL in turn and returns the first supported Jellyfin server.
 /// Waits (and reports status) while a server is still starting up. A refused certificate stops
 /// the search: something answers TLS there, and falling back to plain HTTP would let whoever
@@ -896,41 +874,32 @@ async fn probe(
         let started = Instant::now();
         loop {
             match client.public_info().await {
-                Ok(server) => {
-                    let Some(version) = server.server_version() else {
-                        return Err(tr!("login-no-version"));
-                    };
-                    if !version.is_supported() {
-                        return Err(tr!(
-                            "login-version-too-old",
-                            version = version.to_string(),
-                            needed = MIN_SUPPORTED_VERSION.to_string()
-                        ));
+                Ok(server) => match server_probe::probe_version(&server) {
+                    Ok(version) => {
+                        tracing::info!(url = %client.base_url(), %version, "connected to server");
+                        return Ok((client, server));
                     }
-                    tracing::info!(url = %client.base_url(), %version, "connected to server");
-                    return Ok((client, server));
-                }
-                Err(Error::ServerStarting) if started.elapsed() < STARTUP_WAIT => {
-                    let _ = progress.send(Progress::Status(tr!("login-server-starting")));
-                    tokio::time::sleep(Duration::from_secs(2)).await;
-                }
-                Err(err) if err.is_certificate() => {
-                    tracing::debug!(%url, "probe stopped on a refused certificate: {err}");
-                    return Err(tr!("login-error-certificate"));
-                }
-                Err(err) => {
-                    tracing::debug!(%url, "probe failed: {err}");
-                    last_error = Some(err);
-                    break;
-                }
+                    Err(error) => return Err(describe_core_error(&error)),
+                },
+                Err(err) => match server_probe::probe_error_action(&err, started.elapsed()) {
+                    ProbeErrorAction::RetryStarting => {
+                        let _ = progress.send(Progress::Status(tr!("login-server-starting")));
+                        tokio::time::sleep(STARTUP_RETRY).await;
+                    }
+                    ProbeErrorAction::RefuseCertificate(error) => {
+                        tracing::debug!(%url, "probe stopped on a refused certificate: {err}");
+                        return Err(describe_core_error(&error));
+                    }
+                    ProbeErrorAction::NextCandidate => {
+                        tracing::debug!(%url, "probe failed: {err}");
+                        last_error = Some(err);
+                        break;
+                    }
+                },
             }
         }
     }
-    Err(match last_error {
-        Some(Error::Decode { .. } | Error::NotFound) => tr!("login-not-jellyfin"),
-        Some(err) => describe_error(&err),
-        None => tr!("login-unreachable"),
-    })
+    Err(describe_core_error(&server_probe::probe_failure(last_error.as_ref())))
 }
 
 #[cfg(test)]
@@ -940,7 +909,7 @@ mod tests {
 
     use std::time::Duration;
 
-    use super::{Field, Login, LoginEvent, Outcome, Progress, candidates, probe, server_host};
+    use super::{Field, Login, LoginEvent, Outcome, Progress, probe};
     use crate::session::{Session, client_info};
 
     fn client() -> Client {
@@ -975,25 +944,6 @@ mod tests {
 
     fn new_login() -> Login {
         Login::new(&egui::Context::default(), "s1-test".into(), Vec::new(), false, None)
-    }
-
-    #[test]
-    fn candidates_follow_the_scheme_or_try_https_first() {
-        assert_eq!(
-            candidates("jellyfin.example.com"),
-            [
-                "https://jellyfin.example.com".to_owned(),
-                "http://jellyfin.example.com".to_owned()
-            ]
-        );
-        assert_eq!(
-            candidates("http://192.168.1.10:8096"),
-            ["http://192.168.1.10:8096".to_owned()]
-        );
-        assert_eq!(
-            candidates("https://host/jellyfin"),
-            ["https://host/jellyfin".to_owned()]
-        );
     }
 
     /// A TLS server on loopback with a self-signed certificate, which the client refuses. It
@@ -1107,16 +1057,6 @@ mod tests {
         login.asks_before_http = false;
         login.finish(Outcome::Connected(Box::new(Ok((client(), server())))));
         assert!(login.unencrypted.is_none() && login.server.is_some());
-    }
-
-    #[test]
-    fn the_server_line_shows_the_scheme_only_for_plain_http() {
-        let url = |text: &str| url::Url::parse(text).expect("the URL parses");
-        assert_eq!(server_host(&url("http://192.168.1.10:8096")), "http://192.168.1.10");
-        assert_eq!(
-            server_host(&url("https://jellyfin.example.com/jellyfin")),
-            "jellyfin.example.com"
-        );
     }
 
     #[test]

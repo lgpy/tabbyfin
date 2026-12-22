@@ -35,6 +35,23 @@ pub fn describe_error(err: &jellyfin::Error) -> String {
 /// only renders its stable message IDs and arguments in the current interface language.
 pub fn describe_core_error(error: &tabbyfin_core::CoreError) -> String {
     match error.message_id.as_str() {
+        "login-no-version" => tr!("login-no-version"),
+        "login-version-too-old" => {
+            let version = error
+                .args
+                .get("version")
+                .expect("unsupported versions carry their version")
+                .clone();
+            let needed = error
+                .args
+                .get("needed")
+                .expect("unsupported versions carry the minimum version")
+                .clone();
+            tr!("login-version-too-old", version = version, needed = needed)
+        }
+        "login-error-certificate" => tr!("login-error-certificate"),
+        "login-not-jellyfin" => tr!("login-not-jellyfin"),
+        "login-unreachable" => tr!("login-unreachable"),
         "shell-error-invalid-url" => tr!("shell-error-invalid-url"),
         "shell-error-timeout" => tr!("shell-error-timeout"),
         "shell-error-connect" => tr!("shell-error-connect"),
@@ -59,5 +76,45 @@ pub fn describe_core_error(error: &tabbyfin_core::CoreError) -> String {
             tracing::warn!("unhandled core error message ID: {other}");
             tr!("shell-error-broken")
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use jellyfin::models::PublicSystemInfo;
+    use tabbyfin_core::server_probe::{probe_failure, probe_version};
+
+    use super::describe_core_error;
+    use crate::i18n::tr;
+
+    fn info(version: Option<&str>) -> PublicSystemInfo {
+        PublicSystemInfo {
+            id: None,
+            server_name: None,
+            version: version.map(str::to_owned),
+            product_name: None,
+            local_address: None,
+            startup_wizard_completed: Some(true),
+        }
+    }
+
+    #[test]
+    fn probe_errors_keep_their_login_messages_and_arguments() {
+        let missing = probe_version(&info(None)).expect_err("a version is required");
+        assert_eq!(describe_core_error(&missing), tr!("login-no-version"));
+
+        let old = probe_version(&info(Some("10.10.7"))).expect_err("10.10 is unsupported");
+        let version = "10.10.7".to_string();
+        let needed = jellyfin::MIN_SUPPORTED_VERSION.to_string();
+        assert_eq!(
+            describe_core_error(&old),
+            tr!("login-version-too-old", version = version, needed = needed)
+        );
+
+        assert_eq!(describe_core_error(&probe_failure(None)), tr!("login-unreachable"));
+        assert_eq!(
+            describe_core_error(&probe_failure(Some(&jellyfin::Error::NotFound))),
+            tr!("login-not-jellyfin")
+        );
     }
 }
