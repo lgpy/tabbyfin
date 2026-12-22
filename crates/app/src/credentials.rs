@@ -61,12 +61,6 @@ pub fn delete_ordered(account: String) {
     credentials().delete_ordered(account);
 }
 
-/// Loads then deletes an account's token as one ordered operation, handing the loaded token to
-/// `then` on the credential worker (for a best-effort server-side revoke). Doesn't wait.
-pub fn take_and_delete_ordered(account: String, then: impl FnOnce(Option<String>) + Send + 'static) {
-    credentials().take_and_delete_ordered(account, then);
-}
-
 fn raw_load(account: &str) -> Option<String> {
     match entry(account).map(|e| e.get_password()) {
         Some(Ok(token)) => return Some(token),

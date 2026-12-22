@@ -22,8 +22,8 @@ use crate::keys::{self, Press};
 use crate::services::{AppEvent, Services};
 use crate::session::{
     AccountUse, ReconnectBackoff, RestoreFailure, Session, classify_restore_failure, client_info, describe_core_error,
-    describe_error, persist_account, persist_sign_in, plan_account_forget, plan_account_use, restore_session,
-    revoke_session,
+    describe_error, persist_account, persist_sign_in, plan_account_forget, plan_account_use, remove_account,
+    restore_session, revoke_session,
 };
 use crate::task::{Deadline, Task};
 use crate::toasts::{Toast, ToastAction, Toasts};
@@ -397,31 +397,33 @@ impl App {
     /// Deletes an account's token and drops it from the saved accounts. A token that's still
     /// stored is revoked on the server too (best effort).
     fn forget_account(&mut self, account: &SavedServer) {
-        let key = account.credential_account();
-        // Merge into the latest settings so forgetting an account doesn't overwrite settings or
-        // playback choices saved since launch. Core still queues the removal if that write fails.
-        Config::update_and_store_sign_ins(|config| config.forget_account(&key));
-        if self
-            .saved
-            .as_ref()
-            .is_some_and(|saved| saved.credential_account() == key)
-        {
-            // Nothing is signed in as it any more; a stale `saved` would prefill a dead account.
-            self.saved = None;
-        }
         let (url, device_id) = (account.url.clone(), self.device_id.clone());
-        // Load and delete in the ordered credential queue, so a sign-in still storing its token
-        // finishes first and can't leave a token behind after the account is gone.
-        credentials::take_and_delete_ordered(key, move |token| {
-            let Some(token) = token else { return };
-            runtime::detach(async move {
-                if let Ok(client) = Client::new(&url, client_info(&device_id))
-                    && let Err(err) = revoke_session(client.with_token(token)).await
+        // Core merges the removal into the latest settings, then clears this shell's stale state
+        // before the ordered credential load/delete and best-effort revoke callback.
+        remove_account(
+            account,
+            credentials::credentials(),
+            |key| {
+                if self
+                    .saved
+                    .as_ref()
+                    .is_some_and(|saved| saved.credential_account() == key)
                 {
-                    tracing::debug!("couldn't revoke a forgotten account's token: {err}");
+                    // Nothing is signed in as it any more; a stale `saved` would prefill a dead account.
+                    self.saved = None;
                 }
-            });
-        });
+            },
+            move |token| {
+                let Some(token) = token else { return };
+                runtime::detach(async move {
+                    if let Ok(client) = Client::new(&url, client_info(&device_id))
+                        && let Err(err) = revoke_session(client.with_token(token)).await
+                    {
+                        tracing::debug!("couldn't revoke a forgotten account's token: {err}");
+                    }
+                });
+            },
+        );
     }
 
     /// The server rejected the session's token: back to sign-in for the same account.

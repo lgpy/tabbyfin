@@ -1030,7 +1030,7 @@ mod tests {
     use crate::credentials::{CredentialStore, Credentials};
     use crate::markers::SegmentKind;
     use crate::playback::VolumeOwner;
-    use crate::session::{Session, persist_account, persist_sign_in};
+    use crate::session::{Session, persist_account, persist_sign_in, remove_account};
     use crate::track_languages::{Preference, TrackDefaults, TrackLanguages};
     use crate::{CoreError, Language};
     use std::path::PathBuf;
@@ -1205,6 +1205,51 @@ intro = \"off\"
         }
 
         fn delete(&self, _account: &str) {}
+    }
+
+    struct RemovalStore {
+        token: Mutex<Option<String>>,
+        events: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl RemovalStore {
+        fn new(token: &str, events: Arc<Mutex<Vec<String>>>) -> Self {
+            Self {
+                token: Mutex::new(Some(token.to_owned())),
+                events,
+            }
+        }
+
+        fn token(&self) -> Option<String> {
+            self.token.lock().expect("the token is not poisoned").clone()
+        }
+    }
+
+    impl CredentialStore for RemovalStore {
+        fn load(&self, account: &str) -> Option<String> {
+            self.events
+                .lock()
+                .expect("the event log is not poisoned")
+                .push(format!("load:{account}"));
+            self.token.lock().expect("the token is not poisoned").clone()
+        }
+
+        fn store(&self, account: &str, token: &str) -> Result<(), CoreError> {
+            self.events
+                .lock()
+                .expect("the event log is not poisoned")
+                .push(format!("store:{account}"));
+            *self.token.lock().expect("the token is not poisoned") = Some(token.to_owned());
+            Ok(())
+        }
+
+        fn delete(&self, account: &str) {
+            self.events
+                .lock()
+                .expect("the event log is not poisoned")
+                .push(format!("delete:{account}"));
+            *self.token.lock().expect("the token is not poisoned") = None;
+        }
     }
 
     fn session(url: &str, token: &str, server: &str, user: &str, username: &str) -> Session {
@@ -1649,6 +1694,82 @@ volume = 80.0
             for secret in ["secret-one", "secret-two"] {
                 assert!(!text.contains(secret), "{} leaked into {}", secret, path.display());
             }
+        }
+    }
+
+    #[test]
+    fn account_removal_preserves_settings_then_deletes_the_ordered_token() {
+        let _config_dir = ConfigDir::new("config-account-removal");
+        Config::update(|config| config.volume = Some(90.0)).expect("the newer settings save");
+        Config::update_and_store_sign_ins(|config| {
+            config.use_account(account("keep", "keep"));
+            config.use_account(account("s1", "u1"));
+        });
+        Config::flush_stores();
+
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let store = Arc::new(RemovalStore::new("secret-one", events.clone()));
+        let credentials = Credentials::new(store.clone());
+        let callback_events = events.clone();
+        remove_account(
+            &account("s1", "u1"),
+            &credentials,
+            |key| {
+                // The synchronous settings write is visible before the shell callback runs.
+                let settings: Config =
+                    toml::from_str(&std::fs::read_to_string(super::path()).expect("the settings file is readable"))
+                        .expect("the settings file still parses");
+                assert_eq!(settings.volume, Some(90.0));
+                assert_eq!(settings.accounts, [account("keep", "keep")]);
+                assert_eq!(settings.server, None);
+                assert!(
+                    settings
+                        .accounts
+                        .iter()
+                        .all(|account| account.credential_account() != key)
+                );
+                callback_events
+                    .lock()
+                    .expect("the event log is not poisoned")
+                    .push("shell".into());
+            },
+            {
+                let events = events.clone();
+                move |token| {
+                    events
+                        .lock()
+                        .expect("the event log is not poisoned")
+                        .push(format!("token:{}", token.as_deref().unwrap_or("missing")));
+                }
+            },
+        );
+
+        // The FIFO barrier waits for the load/delete and its token callback to finish.
+        assert_eq!(credentials.load("barrier"), None);
+        assert_eq!(store.token(), None);
+        let recorded = events.lock().expect("the event log is not poisoned").clone();
+        assert_eq!(
+            recorded,
+            [
+                "shell",
+                "load:s1/u1",
+                "delete:s1/u1",
+                "token:secret-one",
+                "load:barrier",
+            ]
+        );
+
+        Config::flush_stores();
+        let loaded = Config::load();
+        assert_eq!(loaded.volume, Some(90.0));
+        assert_eq!(loaded.accounts, [account("keep", "keep")]);
+        assert_eq!(
+            loaded.server, None,
+            "removing the current account does not silently promote another"
+        );
+        for path in [super::path(), super::sign_ins_path()] {
+            let text = std::fs::read_to_string(&path).expect("the persisted file is readable");
+            assert!(!text.contains("secret-one"), "the token leaked into {}", path.display());
         }
     }
 

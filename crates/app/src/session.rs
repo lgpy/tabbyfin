@@ -1,6 +1,7 @@
 pub use tabbyfin_core::session::{
     AccountUse, ReconnectBackoff, RestoreFailure, SavedSession, Session, classify_restore_failure, persist_account,
-    persist_sign_in, plan_account_forget, plan_account_use, restore_session, revoke_session, sign_in_with_password,
+    persist_sign_in, plan_account_forget, plan_account_use, remove_account, restore_session, revoke_session,
+    sign_in_with_password,
 };
 
 use jellyfin::ClientInfo;

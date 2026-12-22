@@ -92,6 +92,24 @@ pub fn persist_sign_in(session: &Session, credentials: &crate::credentials::Cred
     persist_account(session)
 }
 
+/// Removes an account from the latest settings, then deletes its token in the ordered queue.
+///
+/// `on_removed` runs synchronously after the settings write/sign-ins queueing and before credential work,
+/// so the shell can clear a stale current-account pointer. `with_token` then runs on the
+/// credential worker after the load/delete with the removed token, or None when none was stored;
+/// the shell owns any best-effort server revoke, client construction, runtime, and logging.
+pub fn remove_account(
+    account: &crate::config::SavedServer,
+    credentials: &crate::credentials::Credentials,
+    on_removed: impl FnOnce(&str),
+    with_token: impl FnOnce(Option<String>) + Send + 'static,
+) {
+    let key = account.credential_account();
+    crate::config::Config::update_and_store_sign_ins(|config| config.forget_account(&key));
+    on_removed(&key);
+    credentials.take_and_delete_ordered(key, with_token);
+}
+
 /// What selecting a saved account should do to the session parked behind the sign-in form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccountUse {
