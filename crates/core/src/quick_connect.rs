@@ -97,6 +97,27 @@ pub fn normalize_code(typed: &str) -> String {
     typed.split_whitespace().collect()
 }
 
+/// Authorizes another device with a typed code, including the enabled check needed after a 401.
+///
+/// Grouping whitespace is removed here so every shell sends the same code. The shell remains
+/// responsible for not submitting an empty code. Only an unauthorized authorize response triggers
+/// the enabled request; wrong codes and other failures return immediately. A 401 explained by
+/// Quick Connect being off returns [`QuickConnectAuthorization::Off`], while an enabled server
+/// preserves the dead-token failure. An enabled-check failure remains that request's own error.
+pub async fn authorize_device(client: Client, typed: String) -> QuickConnectAuthorization {
+    let code = normalize_code(&typed);
+    match authorize(client.quick_connect_authorize(&code).await) {
+        QuickConnectAuthorizationStep::Done => QuickConnectAuthorization::Done,
+        QuickConnectAuthorizationStep::CheckEnabled => {
+            match enabled_after_unauthorized(client.quick_connect_enabled().await) {
+                QuickConnectEnabled::Off => QuickConnectAuthorization::Off,
+                QuickConnectEnabled::Failed(error) => QuickConnectAuthorization::Failed(error),
+            }
+        }
+        QuickConnectAuthorizationStep::Failed(error) => QuickConnectAuthorization::Failed(error),
+    }
+}
+
 /// Progress emitted while signing in with Quick Connect.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QuickConnectProgress {
@@ -155,8 +176,9 @@ mod tests {
     use jellyfin::{Client, ClientInfo, Error};
 
     use super::{
-        QUICK_CONNECT_POLL, QuickConnectAuthorizationStep, QuickConnectEnabled, QuickConnectPoll, QuickConnectProgress,
-        authorize, enabled_after_unauthorized, normalize_code, poll, sign_in,
+        QUICK_CONNECT_POLL, QuickConnectAuthorization, QuickConnectAuthorizationStep, QuickConnectEnabled,
+        QuickConnectPoll, QuickConnectProgress, authorize, authorize_device, enabled_after_unauthorized,
+        normalize_code, poll, sign_in,
     };
     use crate::CoreError;
 
@@ -220,6 +242,24 @@ mod tests {
             .respond_with(ResponseTemplate::new(200).set_body_json(state_json(false)))
             .mount(server)
             .await;
+    }
+
+    async fn mount_authorize(server: &wiremock::MockServer, code: &str, response: wiremock::ResponseTemplate) {
+        use wiremock::Mock;
+        use wiremock::matchers::{method, path, query_param};
+
+        Mock::given(method("POST"))
+            .and(path("/QuickConnect/Authorize"))
+            .and(query_param("code", code))
+            .respond_with(response)
+            .expect(1)
+            .mount(server)
+            .await;
+    }
+
+    async fn request_paths(server: &wiremock::MockServer) -> Vec<String> {
+        let requests = server.received_requests().await.expect("requests are recorded");
+        requests.iter().map(|request| request.url.path().to_owned()).collect()
     }
 
     #[test]
@@ -288,6 +328,135 @@ mod tests {
     fn typed_codes_drop_all_whitespace() {
         assert_eq!(normalize_code(" 123 456\t\n"), "123456");
         assert_eq!(normalize_code(" \t\n"), "");
+    }
+
+    #[tokio::test]
+    async fn authorize_device_normalizes_code_and_skips_enabled_after_success() {
+        use wiremock::MockServer;
+        use wiremock::ResponseTemplate;
+
+        let server = MockServer::start().await;
+        mount_authorize(&server, "123456", ResponseTemplate::new(204)).await;
+
+        let result = authorize_device(client(&server.uri()).with_token("saved-token"), " 123 456\t".to_owned()).await;
+
+        assert_eq!(result, QuickConnectAuthorization::Done);
+        assert_eq!(request_paths(&server).await, ["/QuickConnect/Authorize"]);
+        let requests = server.received_requests().await.expect("requests are recorded");
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].url.query(), Some("code=123456"));
+        assert!(requests[0].body.is_empty(), "the code stays in the query");
+        let authorization = requests[0]
+            .headers
+            .get("authorization")
+            .and_then(|value| value.to_str().ok())
+            .expect("the existing session token authenticates the request");
+        assert!(authorization.contains(r#"Token="saved-token""#), "{authorization}");
+        server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn authorize_device_returns_wrong_code_without_enabled_check() {
+        use wiremock::MockServer;
+        use wiremock::ResponseTemplate;
+
+        let server = MockServer::start().await;
+        mount_authorize(
+            &server,
+            "000000",
+            ResponseTemplate::new(404).set_body_string("secret response body"),
+        )
+        .await;
+
+        let result = authorize_device(client(&server.uri()), "000 000".to_owned()).await;
+
+        assert_eq!(
+            result,
+            QuickConnectAuthorization::Failed(CoreError::from_jellyfin(&Error::NotFound))
+        );
+        assert_eq!(request_paths(&server).await, ["/QuickConnect/Authorize"]);
+        assert!(!format!("{result:?}").contains("secret response body"));
+        server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn authorize_device_checks_enabled_after_401_and_reports_off() {
+        use wiremock::MockServer;
+        use wiremock::ResponseTemplate;
+
+        let server = MockServer::start().await;
+        mount_authorize(&server, "123456", ResponseTemplate::new(401)).await;
+        mount_enabled(&server, false).await;
+
+        let result = authorize_device(client(&server.uri()).with_token("saved-token"), "123456".to_owned()).await;
+
+        assert_eq!(result, QuickConnectAuthorization::Off);
+        assert_eq!(
+            request_paths(&server).await,
+            ["/QuickConnect/Authorize", "/QuickConnect/Enabled"]
+        );
+        let requests = server.received_requests().await.expect("requests are recorded");
+        for request in &requests {
+            let authorization = request
+                .headers
+                .get("authorization")
+                .and_then(|value| value.to_str().ok())
+                .expect("both requests use the existing session");
+            assert!(authorization.contains(r#"Token="saved-token""#), "{authorization}");
+        }
+        server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn authorize_device_preserves_dead_token_when_enabled() {
+        use wiremock::MockServer;
+        use wiremock::ResponseTemplate;
+
+        let server = MockServer::start().await;
+        mount_authorize(&server, "123456", ResponseTemplate::new(401)).await;
+        mount_enabled(&server, true).await;
+
+        let result = authorize_device(client(&server.uri()), "123456".to_owned()).await;
+
+        assert_eq!(
+            result,
+            QuickConnectAuthorization::Failed(CoreError::from_jellyfin(&Error::Unauthorized))
+        );
+        assert_eq!(
+            request_paths(&server).await,
+            ["/QuickConnect/Authorize", "/QuickConnect/Enabled"]
+        );
+        server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn authorize_device_keeps_enabled_check_failure_structured() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        mount_authorize(&server, "123456", ResponseTemplate::new(401)).await;
+        Mock::given(method("GET"))
+            .and(path("/QuickConnect/Enabled"))
+            .respond_with(ResponseTemplate::new(500).set_body_string("secret response body"))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let result = authorize_device(client(&server.uri()), "123456".to_owned()).await;
+
+        let QuickConnectAuthorization::Failed(error) = &result else {
+            panic!("the enabled-check failure must not become Off or Done");
+        };
+        assert_eq!(error.code, "status");
+        assert_eq!(error.message_id, "shell-error-status");
+        assert_eq!(error.args.get("status").map(String::as_str), Some("500"));
+        assert!(!format!("{result:?}").contains("secret response body"));
+        assert_eq!(
+            request_paths(&server).await,
+            ["/QuickConnect/Authorize", "/QuickConnect/Enabled"]
+        );
+        server.verify().await;
     }
 
     #[tokio::test]

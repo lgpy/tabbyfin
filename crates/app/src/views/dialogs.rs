@@ -15,9 +15,7 @@ use egui::{Key, Modifiers, Response, Ui, Vec2, vec2};
 use egui_material_icons::icons::{ICON_ADD, ICON_PLAYLIST_PLAY};
 use jellyfin::ItemsQuery;
 use jellyfin::models::{BaseItemDto, BaseItemKind, ItemSortBy};
-use tabbyfin_core::quick_connect::{
-    self, QuickConnectAuthorization, QuickConnectAuthorizationStep, QuickConnectEnabled,
-};
+use tabbyfin_core::quick_connect::{self, QuickConnectAuthorization};
 
 use crate::i18n::tr;
 use crate::keyboard::Kind;
@@ -777,22 +775,9 @@ impl AuthoriseDevice {
         if authorise {
             self.error = None;
             let client = cx.services.session.client.clone();
-            // The code's spaces (it's often read out in groups) aren't part of it.
-            let code = quick_connect::normalize_code(&self.typed);
+            let typed = self.typed.clone();
             self.authorising = Some(Task::spawn(cx.ctx, async move {
-                match quick_connect::authorize(client.quick_connect_authorize(&code).await) {
-                    QuickConnectAuthorizationStep::Done => QuickConnectAuthorization::Done,
-                    // The server answers `401` when Quick Connect is off, and for a dead token
-                    // too: ask which. If asking fails, that failure is the answer (the network
-                    // may have dropped), not a reason to end the session.
-                    QuickConnectAuthorizationStep::CheckEnabled => {
-                        match quick_connect::enabled_after_unauthorized(client.quick_connect_enabled().await) {
-                            QuickConnectEnabled::Off => QuickConnectAuthorization::Off,
-                            QuickConnectEnabled::Failed(error) => QuickConnectAuthorization::Failed(error),
-                        }
-                    }
-                    QuickConnectAuthorizationStep::Failed(error) => QuickConnectAuthorization::Failed(error),
-                }
+                quick_connect::authorize_device(client, typed).await
             }));
         }
         !modal.should_close()
