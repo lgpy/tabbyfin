@@ -1,6 +1,12 @@
 //! The download store's on-disk shape, shared by every shell: the persisted types, the file
 //! names and folder paths, and the JSON read/write they go through.
 //!
+//! Directory convention: the plain functions (`account_dir`, `item_dir`) resolve the platform
+//! downloads directory through `config::downloads_dir()` (the `TABBYFIN_DOWNLOADS_DIR` /
+//! `TABBYFIN_CONFIG_DIR` overrides); their `_in` variants take that base directory explicitly as
+//! the first parameter and do the same joining onto it. Headless harnesses and future shells
+//! should use the `_in` variants; the plain ones delegate to them with the resolved directory.
+//!
 //! The higher-level persistence built on this shape — the queue snapshot, the offline session,
 //! the watch-state and pending-report files, and finding finished downloads — is the sibling
 //! `persist` module. Transfers, the `.part` resume loop, the workers that run them, and the
@@ -105,14 +111,28 @@ pub enum SavedState {
     },
 }
 
-/// The account's folder: the key is `<server id>/<user id>`, and anything else a file name
-/// can't take becomes `_`.
-pub fn account_dir(account_key: &str) -> PathBuf {
-    config::downloads_dir().join(safe_name(account_key))
+/// The account's folder under an explicit downloads base `base`: the key is
+/// `<server id>/<user id>`, and anything else a file name can't take becomes `_`.
+pub fn account_dir_in(base: &Path, account_key: &str) -> PathBuf {
+    base.join(safe_name(account_key))
 }
 
+/// The account's folder in the platform downloads directory ([`config::downloads_dir`]); see
+/// [`account_dir_in`] for the explicit-base variant this delegates to.
+pub fn account_dir(account_key: &str) -> PathBuf {
+    account_dir_in(&config::downloads_dir(), account_key)
+}
+
+/// The item's folder under an explicit downloads base `base`: the account's folder there, then
+/// the sanitized item id.
+pub fn item_dir_in(base: &Path, account_key: &str, item_id: &str) -> PathBuf {
+    account_dir_in(base, account_key).join(safe_name(item_id))
+}
+
+/// The item's folder in the platform downloads directory; see [`item_dir_in`] for the
+/// explicit-base variant this delegates to.
 pub fn item_dir(account_key: &str, item_id: &str) -> PathBuf {
-    account_dir(account_key).join(safe_name(item_id))
+    item_dir_in(&config::downloads_dir(), account_key, item_id)
 }
 
 /// A JSON file, `None` (with a warning) when it's missing or unreadable: a broken download

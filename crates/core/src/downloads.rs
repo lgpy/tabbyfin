@@ -9,21 +9,33 @@
 //! resume loop, the workers, the queue's in-memory state, and the discovery that re-queues a
 //! damaged download. These rules define existing on-disk names and formats, so changing them
 //! requires persisted-data compatibility evidence.
+//!
+//! Directory convention: the plain persistence functions resolve the platform downloads
+//! directory through `config::downloads_dir()` (the `TABBYFIN_DOWNLOADS_DIR` /
+//! `TABBYFIN_CONFIG_DIR` overrides). Each has an `_in` variant that takes that base directory
+//! explicitly as its first parameter (`flush_pending_in` takes it after the `Client`) and does
+//! the identical work on it; the plain function is a thin delegate passing the directory it
+//! resolves today. Headless harnesses and future shells should use the `_in` variants, which
+//! need no process-global state. `finished`, `media_length`, `scan_finished`, `write_index`,
+//! `read_json` and `write_json` already take paths explicitly.
 
 #[cfg(test)]
 mod compat;
+#[cfg(test)]
+mod explicit;
 mod persist;
 mod store;
 #[cfg(test)]
 pub(crate) mod test_support;
 
 pub use persist::{
-    Finished, IndexWrites, LocalMedia, add_pending, find_local, finished, flush_pending, has_downloads, media_length,
-    record_progress, save_session, saved_session, scan_finished, write_index,
+    Finished, IndexWrites, LocalMedia, add_pending, add_pending_in, find_local, find_local_in, finished, flush_pending,
+    flush_pending_in, has_downloads, has_downloads_in, media_length, record_progress, record_progress_in, save_session,
+    save_session_in, saved_session, saved_session_in, scan_finished, write_index,
 };
 pub use store::{
     INDEX_FILE, ITEM_FILE, Index, IndexEntry, LocalItem, LocalSubtitle, PENDING_FILE, SESSION_FILE, SavedState,
-    account_dir, item_dir, read_json, sync_dir, write_json,
+    account_dir, account_dir_in, item_dir, item_dir_in, read_json, sync_dir, write_json,
 };
 
 use std::path::PathBuf;

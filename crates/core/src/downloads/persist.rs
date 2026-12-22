@@ -3,6 +3,15 @@
 //! the pending stop reports, and finding what is on disk (a finished download, and whether an
 //! account has one).
 //!
+//! Directory convention: the plain functions (`find_local`, `has_downloads`, `save_session`,
+//! `saved_session`, `record_progress`, `add_pending`, `flush_pending`) resolve the platform
+//! downloads directory through `config::downloads_dir()` (the `TABBYFIN_DOWNLOADS_DIR` /
+//! `TABBYFIN_CONFIG_DIR` overrides); their `_in` variants take that base directory explicitly as
+//! the first parameter (after the `Client`, for `flush_pending_in`) and do the same work on it.
+//! Headless harnesses and future shells should use the `_in` variants; the plain ones delegate
+//! to them with the resolved directory. `finished`, `media_length`, `scan_finished` and
+//! `write_index` already take the directory or file path explicitly and need no variant.
+//!
 //! The shell keeps the transfers, the `.part` resume loop, the workers, the queue's in-memory
 //! state, and the discovery that re-queues a damaged download. What lands on disk is defined
 //! here, so changing it requires persisted-data compatibility evidence.
@@ -17,9 +26,13 @@ use jellyfin::{Client, PlaybackReport, Ticks};
 use url::Url;
 
 use super::{
-    ITEM_FILE, Index, LocalItem, PENDING_FILE, PendingReport, SESSION_FILE, account_dir, item_dir, latest_reports,
-    offline_watch_state, read_json, subtitle_files as offline_subtitle_files, write_json,
+    ITEM_FILE, Index, LocalItem, PENDING_FILE, PendingReport, SESSION_FILE, account_dir_in, item_dir_in,
+    latest_reports, offline_watch_state, read_json, subtitle_files as offline_subtitle_files, write_json,
 };
+// The tests below resolve their folders through the env-based helpers, as before.
+#[cfg(test)]
+use super::{account_dir, item_dir};
+use crate::config;
 use crate::session::SavedSession;
 
 /// A finished download, as playback finds it.
@@ -43,10 +56,10 @@ impl LocalMedia {
     }
 }
 
-/// The finished download of `item_id`, for playback. Reads the disk, so call it off the UI
-/// thread (`tokio::task::spawn_blocking`).
-pub fn find_local(account_key: &str, item_id: &str) -> Option<LocalMedia> {
-    let dir = item_dir(account_key, item_id);
+/// The finished download of `item_id` under an explicit downloads base `base`, for playback.
+/// Reads the disk, so call it off the UI thread (`tokio::task::spawn_blocking`).
+pub fn find_local_in(base: &Path, account_key: &str, item_id: &str) -> Option<LocalMedia> {
+    let dir = item_dir_in(base, account_key, item_id);
     let local: LocalItem = read_json(&dir.join(ITEM_FILE))?;
     let path = dir.join(&local.file);
     // A finished file is the source of truth: a `.part` isn't a download yet, nor is a file that
@@ -65,6 +78,12 @@ pub fn find_local(account_key: &str, item_id: &str) -> Option<LocalMedia> {
         series: local.series,
         segments: local.segments,
     })
+}
+
+/// The finished download of `item_id` in the platform downloads directory, for playback; see
+/// [`find_local_in`] for the explicit-base variant this delegates to.
+pub fn find_local(account_key: &str, item_id: &str) -> Option<LocalMedia> {
+    find_local_in(&config::downloads_dir(), account_key, item_id)
 }
 
 /// A finished download as its folder holds it: the item as `item.json` has it, the media
@@ -115,35 +134,61 @@ pub fn scan_finished(account: &Path) -> Vec<(BaseItemDto, Finished)> {
     found
 }
 
-/// Whether the account has a finished download on disk: what makes opening it without the
-/// server worth it. The launch's offline check asks this.
-pub fn has_downloads(account_key: &str) -> bool {
-    !scan_finished(&account_dir(account_key)).is_empty()
+/// Whether the account has a finished download on disk under an explicit downloads base `base`:
+/// what makes opening it without the server worth it. The launch's offline check asks this.
+pub fn has_downloads_in(base: &Path, account_key: &str) -> bool {
+    !scan_finished(&account_dir_in(base, account_key)).is_empty()
 }
 
-/// Keeps who this account was signed in as, so a launch the server can't answer still knows
-/// its name and can show its downloads. A small file write: call it off the UI thread
-/// (the shell's sign-in does, on a blocking thread).
-pub fn save_session(account_key: &str, session: &SavedSession) {
-    if let Err(err) = write_json(&account_dir(account_key).join(SESSION_FILE), session) {
+/// Whether the account has a finished download in the platform downloads directory; see
+/// [`has_downloads_in`] for the explicit-base variant this delegates to.
+pub fn has_downloads(account_key: &str) -> bool {
+    has_downloads_in(&config::downloads_dir(), account_key)
+}
+
+/// Keeps who this account was signed in as under an explicit downloads base `base`, so a launch
+/// the server can't answer still knows its name and can show its downloads. A small file write:
+/// call it off the UI thread (the shell's sign-in does, on a blocking thread).
+pub fn save_session_in(base: &Path, account_key: &str, session: &SavedSession) {
+    if let Err(err) = write_json(&account_dir_in(base, account_key).join(SESSION_FILE), session) {
         tracing::warn!("couldn't save the session for offline use: {err}");
     }
 }
 
-/// The session saved for the account, for a launch the server can't answer. The offline screen
-/// signs in with it.
-pub fn saved_session(account_key: &str) -> Option<SavedSession> {
-    read_json(&account_dir(account_key).join(SESSION_FILE))
+/// Keeps who this account was signed in as in the platform downloads directory; see
+/// [`save_session_in`] for the explicit-base variant this delegates to.
+pub fn save_session(account_key: &str, session: &SavedSession) {
+    save_session_in(&config::downloads_dir(), account_key, session);
 }
 
-/// Writes the watch state a downloaded file's playback leaves, so the next offline start
-/// resumes where this one stopped: its position, and played (with no position) once it went
-/// past the last tenth or ended. A small read and write: call it off the UI thread.
+/// The session saved for the account under an explicit downloads base `base`, for a launch the
+/// server can't answer. The offline screen signs in with it.
+pub fn saved_session_in(base: &Path, account_key: &str) -> Option<SavedSession> {
+    read_json(&account_dir_in(base, account_key).join(SESSION_FILE))
+}
+
+/// The session saved for the account in the platform downloads directory; see
+/// [`saved_session_in`] for the explicit-base variant this delegates to.
+pub fn saved_session(account_key: &str) -> Option<SavedSession> {
+    saved_session_in(&config::downloads_dir(), account_key)
+}
+
+/// Writes the watch state a downloaded file's playback leaves under an explicit downloads base
+/// `base`, so the next offline start resumes where this one stopped: its position, and played
+/// (with no position) once it went past the last tenth or ended. A small read and write: call it
+/// off the UI thread.
 ///
 /// `now` is when the playback ended, which a played item is stamped with: the shell's clock,
 /// passed in so the persisted date is the shell's to choose.
-pub fn record_progress(account_key: &str, item_id: &str, position: Ticks, finished: bool, now: SystemTime) {
-    let path = item_dir(account_key, item_id).join(ITEM_FILE);
+pub fn record_progress_in(
+    base: &Path,
+    account_key: &str,
+    item_id: &str,
+    position: Ticks,
+    finished: bool,
+    now: SystemTime,
+) {
+    let path = item_dir_in(base, account_key, item_id).join(ITEM_FILE);
     let Some(mut local) = read_json::<LocalItem>(&path) else {
         return;
     };
@@ -160,6 +205,12 @@ pub fn record_progress(account_key: &str, item_id: &str, position: Ticks, finish
     }
 }
 
+/// Writes the watch state a downloaded file's playback leaves in the platform downloads
+/// directory; see [`record_progress_in`] for the explicit-base variant this delegates to.
+pub fn record_progress(account_key: &str, item_id: &str, position: Ticks, finished: bool, now: SystemTime) {
+    record_progress_in(&config::downloads_dir(), account_key, item_id, position, finished, now);
+}
+
 /// Held across each read-modify-write of `pending.json` ([`add_pending`], and what
 /// [`flush_pending`] writes back), and never across the network: each would otherwise write
 /// back what it read and lose the other's change. A plain mutex, since nothing waits on anything
@@ -170,10 +221,10 @@ fn lock_pending() -> MutexGuard<'static, ()> {
     PENDING.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Appends a stop report the server didn't get, for [`flush_pending`] to send later. A small
-/// read and write: call it off the UI thread.
-pub fn add_pending(account_key: &str, report: PendingReport) {
-    let path = account_dir(account_key).join(PENDING_FILE);
+/// Appends a stop report the server didn't get under an explicit downloads base `base`, for
+/// [`flush_pending`] to send later. A small read and write: call it off the UI thread.
+pub fn add_pending_in(base: &Path, account_key: &str, report: PendingReport) {
+    let path = account_dir_in(base, account_key).join(PENDING_FILE);
     let _writing = lock_pending();
     let mut pending: Vec<PendingReport> = read_json(&path).unwrap_or_default();
     // Only the item's latest stop says where it stands; sent after an earlier one, it would
@@ -185,13 +236,20 @@ pub fn add_pending(account_key: &str, report: PendingReport) {
     }
 }
 
+/// Appends a stop report the server didn't get in the platform downloads directory; see
+/// [`add_pending_in`] for the explicit-base variant this delegates to.
+pub fn add_pending(account_key: &str, report: PendingReport) {
+    add_pending_in(&config::downloads_dir(), account_key, report);
+}
+
 /// Sends the stop reports kept while the server couldn't be reached, in the order they
-/// happened. An item the server has seen played since (its `LastPlayedDate` is newer than the
+/// happened, reading and writing the account's `pending.json` under an explicit downloads base
+/// `base`. An item the server has seen played since (its `LastPlayedDate` is newer than the
 /// report's `played_at`) is left alone: that watch wins. Entries the server took or that are
 /// settled are dropped, and one that fails to go stays for the next sign-in, with the ones
 /// behind it (a report mustn't overtake an earlier one).
-pub async fn flush_pending(client: &Client, account_key: &str) {
-    let path = account_dir(account_key).join(PENDING_FILE);
+pub async fn flush_pending_in(client: &Client, base: &Path, account_key: &str) {
+    let path = account_dir_in(base, account_key).join(PENDING_FILE);
     let reading = path.clone();
     let pending: Vec<PendingReport> = match tokio::task::spawn_blocking(move || read_json(&reading)).await {
         Ok(Some(pending)) => pending,
@@ -284,6 +342,13 @@ pub async fn flush_pending(client: &Client, account_key: &str) {
         Ok(Err(err)) => tracing::warn!("couldn't save the playback reports still to send: {err}"),
         Err(err) => tracing::warn!("couldn't save the playback reports still to send: {err}"),
     }
+}
+
+/// Sends the stop reports kept while the server couldn't be reached, reading and writing the
+/// account's `pending.json` in the platform downloads directory; see [`flush_pending_in`] for
+/// the explicit-base variant this delegates to.
+pub async fn flush_pending(client: &Client, account_key: &str) {
+    flush_pending_in(client, &config::downloads_dir(), account_key).await;
 }
 
 /// What the writes of one account's `index.json` share: the lock that makes them take turns, and
