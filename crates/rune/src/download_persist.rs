@@ -8,21 +8,18 @@
 //! projected into real Rune elements. The keys are fixture inputs, not proposed production
 //! bindings.
 //!
-//! Path-resolution boundary: the account-keyed entry points — `save_session`/`saved_session`,
-//! `record_progress`, `add_pending`, `find_local`, `has_downloads` — resolve their base folder
-//! through `account_dir`/`item_dir`, which read the process-global `TABBYFIN_DOWNLOADS_DIR`/
-//! `TABBYFIN_CONFIG_DIR`. This harness never sets those, so each of those entry points is
-//! exercised as its explicit-path composition: the same real `read_json`/`write_json`/
-//! `offline_watch_state`/`media_length`/`scan_finished` calls at the same relative layout under
-//! the shell's temp root, which stands in for `config::downloads_dir()`. Each composition point
-//! is marked in the code below. `account_dir`/`item_dir` themselves are checked read-only for
-//! the path layout, as the `download_store` harness does. The path-taking entry points —
-//! `write_index`, `scan_finished`, `finished`, `media_length` — are called directly.
+//! Path resolution: the account-keyed entry points are driven through their explicit-base
+//! variants — `save_session_in`, `saved_session_in`, `record_progress_in`, `add_pending_in`,
+//! `find_local_in`, `has_downloads_in` — each passed the shell's temp root as the downloads
+//! base, which stands in for `config::downloads_dir()`. The folder layout under it comes from
+//! the real `account_dir_in`/`item_dir_in`, asserted as full paths, and the path-taking entry
+//! points — `write_index`, `scan_finished`, `finished`, `media_length` — are called directly.
+//! The plain account-keyed functions, which resolve the base through the process-global
+//! `TABBYFIN_DOWNLOADS_DIR`/`TABBYFIN_CONFIG_DIR`, are never called: this harness sets no
+//! process-global directory.
 //!
 //! UNRUN boundaries, explicit:
-//! - `flush_pending` needs a `Client` and the network: it is not called at all;
-//! - the account-keyed entry points listed above are not invoked directly (their base folder is
-//!   process-global); their marked compositions are, and the layout checks are read-only;
+//! - `flush_pending_in` needs a `Client` and the network: it is not called at all;
 //! - no real download or transfer and no `.part` resume loop: the `.part`/`.validator` files are
 //!   checked-in fixture bytes that every run asserts stayed byte-untouched;
 //! - no real Jellyfin server: every DTO is a local fixture, mostly the checked-in 12.2 and
@@ -44,16 +41,17 @@ use std::time::SystemTime;
 use jellyfin::Ticks;
 use rune::{AppSpec, Cx, El, Key, KeyEvent, Tx, col, text};
 use tabbyfin_core::downloads::{
-    INDEX_FILE, ITEM_FILE, Index, IndexWrites, LocalItem, LocalMedia, PENDING_FILE, PendingReport, SESSION_FILE,
-    media_length, offline_watch_state, read_json, safe_name, scan_finished, write_index, write_json,
+    INDEX_FILE, ITEM_FILE, Index, IndexWrites, LocalItem, PENDING_FILE, PendingReport, SESSION_FILE, account_dir_in,
+    add_pending_in, find_local_in, has_downloads_in, item_dir_in, read_json, record_progress_in, save_session_in,
+    saved_session_in, scan_finished, write_index,
 };
 use tabbyfin_core::session::SavedSession;
 
 /// Shell-supplied fixture inputs and the persistence results projected from them.
 #[derive(Default)]
 pub struct State {
-    /// The temp root the shell picked; it stands in for `config::downloads_dir()`, and every
-    /// write stays under it.
+    /// The temp root the shell picked; it stands in for `config::downloads_dir()` as the base
+    /// the `_in` variants are passed, and every write stays under it.
     pub root: PathBuf,
     /// The fixture account key (`<server id>/<user id>`).
     pub account: String,
@@ -79,14 +77,14 @@ pub struct State {
 }
 
 impl State {
-    /// The account folder `account_dir` would use, under the shell's temp root instead of the
-    /// process-global downloads directory.
+    /// The account folder under the shell's temp root, resolved by the real `account_dir_in`.
     fn account_folder(&self) -> PathBuf {
-        self.root.join(safe_name(&self.account))
+        account_dir_in(&self.root, &self.account)
     }
 
+    /// The item folder under the shell's temp root, resolved by the real `item_dir_in`.
     fn item_folder(&self) -> PathBuf {
-        self.account_folder().join(safe_name(&self.item_id))
+        item_dir_in(&self.root, &self.account, &self.item_id)
     }
 
     /// The path relative to the shell's root, with `/` separators on every platform.
@@ -104,29 +102,28 @@ impl State {
         self.projected.clear();
     }
 
-    /// S: the `save_session` composition — the real `write_json` at the account folder's
-    /// `session.json`. The entry point itself resolves `account_dir` through the process-global
-    /// downloads directory, which this harness never sets; only that base differs here.
+    /// S: the real `save_session_in` with the shell's temp root as the downloads base — the
+    /// account-keyed `save_session` entry point's explicit-base variant. The written path is
+    /// projected once the session file is on disk.
     fn save_session_fixture(&mut self) -> bool {
         self.begin();
+        let Some(session) = self.session.as_ref() else {
+            return false;
+        };
+        save_session_in(&self.root, &self.account, session);
         let path = self.account_folder().join(SESSION_FILE);
-        let written = self
-            .session
-            .as_ref()
-            .is_some_and(|session| write_json(&path, session).is_ok());
-        if !written {
+        if !path.is_file() {
             return false;
         }
         self.written.push(self.relative(&path));
         true
     }
 
-    /// L: the `saved_session` composition — the real `read_json` back. Only the user/server
-    /// identity is projected, never a token (the type has no token field at all).
+    /// L: the real `saved_session_in` back. Only the user/server identity is projected, never a
+    /// token (the type has no token field at all).
     fn load_session_fixture(&mut self) -> bool {
         self.begin();
-        let path = self.account_folder().join(SESSION_FILE);
-        match read_json::<SavedSession>(&path) {
+        match saved_session_in(&self.root, &self.account) {
             Some(saved) => {
                 self.projected.push(format!("session-user-{}", saved.user.name));
                 self.projected.push(format!("session-user-id-{}", saved.user.id));
@@ -144,37 +141,41 @@ impl State {
         true
     }
 
-    /// P: the `record_progress` composition, mirroring the entry point's body at the explicit
-    /// item folder (which `item_dir` would resolve through the process-global downloads
-    /// directory): read `item.json`, apply the real `offline_watch_state` policy, stamp the
-    /// played-at date from the fixture clock, and write back through the real `write_json`.
+    /// P: the real `record_progress_in` with the shell's temp root as the base: it reads
+    /// `item.json`, applies the real `offline_watch_state` policy, stamps the played-at date
+    /// from the fixture clock, and writes back through the real `write_json`. The watch state it
+    /// left on disk is read back and projected.
     fn record_progress_fixture(&mut self) -> bool {
         self.begin();
         let Some(now) = self.now else {
             return false;
         };
         let path = self.item_folder().join(ITEM_FILE);
-        let Some(mut local) = read_json::<LocalItem>(&path) else {
+        let readable = read_json::<LocalItem>(&path).is_some();
+        record_progress_in(
+            &self.root,
+            &self.account,
+            &self.item_id,
+            self.position,
+            self.finished,
+            now,
+        );
+        if !readable {
             self.projected.push("progress-missing".to_owned());
             return true;
-        };
-        let total = local.item.run_time_ticks.or(local.source.run_time_ticks);
-        let progress = offline_watch_state(self.position, total, self.finished);
-        let data = local.item.user_data.get_or_insert_with(Default::default);
-        data.played = progress.played;
-        data.playback_position_ticks = progress.position;
-        if progress.played {
-            data.last_played_date = Some(jellyfin::time::format_utc(now));
         }
-        if write_json(&path, &local).is_err() {
+        let Some(local) = read_json::<LocalItem>(&path) else {
             return false;
-        }
+        };
+        let Some(data) = local.item.user_data else {
+            return false;
+        };
         self.written.push(self.relative(&path));
-        self.projected.push(format!("progress-played-{}", progress.played));
+        self.projected.push(format!("progress-played-{}", data.played));
         self.projected
-            .push(format!("progress-position-{}", progress.position.0));
+            .push(format!("progress-position-{}", data.playback_position_ticks.0));
         self.projected.push(
-            if progress.played {
+            if data.played {
                 "progress-stamped-yes"
             } else {
                 "progress-stamped-no"
@@ -184,24 +185,23 @@ impl State {
         true
     }
 
-    /// A: the `add_pending` composition, mirroring the entry point's read-modify-write at the
-    /// explicit account folder: read `pending.json`, drop the item's earlier reports, push the
-    /// new one, write back. The entry point's static mutex is uncontended in this
-    /// single-threaded harness.
+    /// A: the real `add_pending_in` with the shell's temp root as the base — the entry point's
+    /// read-modify-write of `pending.json` (drop the item's earlier reports, push the new one,
+    /// write back) under its own static mutex, uncontended in this single-threaded harness. The
+    /// file it leaves is read back and projected.
     fn add_pending_fixture(&mut self) -> bool {
         self.begin();
         let Some(report) = self.reports.get(self.next_report).cloned() else {
             return false;
         };
         self.next_report += 1;
+        add_pending_in(&self.root, &self.account, report);
         let path = self.account_folder().join(PENDING_FILE);
-        let mut pending: Vec<PendingReport> = read_json(&path).unwrap_or_default();
-        pending.retain(|earlier| earlier.item_id != report.item_id);
-        pending.push(report);
-        if write_json(&path, &pending).is_err() {
+        if !path.is_file() {
             return false;
         }
         self.written.push(self.relative(&path));
+        let pending: Vec<PendingReport> = read_json(&path).unwrap_or_default();
         self.projected.push(format!("pending-count-{}", pending.len()));
         for (position, report) in pending.iter().enumerate() {
             self.projected.push(format!("pending-{position}-{}", report.item_id));
@@ -211,38 +211,21 @@ impl State {
         true
     }
 
-    /// F: the `find_local` composition, mirroring the entry point's body at the explicit item
-    /// folder: read `item.json`, require the finished file through the real `media_length`, and
-    /// assemble the same `LocalMedia` (a `.part` is not a download). Only the `item_dir` base
-    /// resolution differs.
+    /// F: the real `find_local_in` with the shell's temp root as the base: it reads `item.json`,
+    /// requires the finished file through the real `media_length` (a `.part` is not a download),
+    /// and assembles the `LocalMedia`. What it found is projected; the size is the found media
+    /// file's length on disk, the length `media_length` accepted.
     fn find_local_fixture(&mut self) -> bool {
         self.begin();
-        let dir = self.item_folder();
-        let found = read_json::<LocalItem>(&dir.join(ITEM_FILE)).and_then(|local| {
-            let size = media_length(&dir, &local)?;
-            let media = LocalMedia {
-                path: dir.join(&local.file),
-                item: local.item.clone(),
-                series: local.series.clone(),
-                source: local.source.clone(),
-                subtitles: local
-                    .subtitles
-                    .iter()
-                    .map(|subtitle| (subtitle.index, dir.join(&subtitle.file)))
-                    .filter(|(_, path)| path.is_file())
-                    .collect(),
-                segments: local.segments.clone(),
-            };
-            Some((media, size))
-        });
-        match found {
-            Some((media, size)) => {
+        match find_local_in(&self.root, &self.account, &self.item_id) {
+            Some(media) => {
                 let file = media
                     .path
                     .file_name()
                     .unwrap_or_default()
                     .to_string_lossy()
                     .into_owned();
+                let size = std::fs::metadata(&media.path).map(|meta| meta.len()).unwrap_or(0);
                 self.projected.push(format!("local-found-{}", media.item.name));
                 self.projected.push(format!("local-file-{file}"));
                 self.projected.push(format!("local-size-{size}"));
@@ -287,11 +270,10 @@ impl State {
         true
     }
 
-    /// H: the `has_downloads` composition — the real `scan_finished` over the account folder,
-    /// negated, as the entry point's body does.
+    /// H: the real `has_downloads_in` with the shell's temp root as the base.
     fn has_downloads_fixture(&mut self) -> bool {
         self.begin();
-        let has = !scan_finished(&self.account_folder()).is_empty();
+        let has = has_downloads_in(&self.root, &self.account);
         self.projected
             .push(if has { "has-downloads-yes" } else { "has-downloads-no" }.to_owned());
         true
@@ -378,8 +360,8 @@ mod tests {
     use serde_json::json;
     use tabbyfin_core::downloads::{
         INDEX_FILE, ITEM_FILE, Index, IndexEntry, LocalItem, OfflineProgress, PENDING_FILE, PendingReport,
-        SESSION_FILE, SavedState, account_dir, finished, item_dir, latest_reports, media_length, offline_watch_state,
-        read_json, safe_name, scan_finished, write_json,
+        SESSION_FILE, SavedState, account_dir_in, finished, item_dir_in, latest_reports, media_length,
+        offline_watch_state, read_json, safe_name, scan_finished, write_json,
     };
     use tabbyfin_core::session::SavedSession;
 
@@ -540,25 +522,25 @@ mod tests {
 
     /// Writes the checked-in legacy account tree under the shell's temp root, as an older
     /// version's shell left it on disk — the same bytes core's compat evidence materializes
-    /// through `account_dir`, here under an explicit root.
+    /// through `account_dir_in`/`item_dir_in`, under the shell's explicit root.
     fn materialize_legacy_tree(root: &Path) {
-        let account = root.join(safe_name(ACCOUNT));
+        let account = account_dir_in(root, ACCOUNT);
         std::fs::create_dir_all(&account).expect("the account folder");
         std::fs::write(account.join(INDEX_FILE), LEGACY_INDEX).expect("index.json");
         std::fs::write(account.join(SESSION_FILE), LEGACY_SESSION).expect("session.json");
         std::fs::write(account.join(PENDING_FILE), LEGACY_PENDING).expect("pending.json");
 
-        let old = account.join(safe_name(ITEM));
+        let old = item_dir_in(root, ACCOUNT, ITEM);
         std::fs::create_dir_all(&old).expect("the old download's folder");
         std::fs::write(old.join(ITEM_FILE), LEGACY_OLD_ITEM).expect("the old item.json");
         std::fs::write(old.join("media.mkv"), LEGACY_OLD_MEDIA).expect("the old media file");
 
-        let current = account.join(safe_name(EPISODE));
+        let current = item_dir_in(root, ACCOUNT, EPISODE);
         std::fs::create_dir_all(&current).expect("the current download's folder");
         std::fs::write(current.join(ITEM_FILE), LEGACY_CURRENT_ITEM).expect("the current item.json");
         std::fs::write(current.join("media.mkv"), LEGACY_CURRENT_MEDIA).expect("the current media file");
 
-        let interrupted = account.join(safe_name(INTERRUPTED));
+        let interrupted = item_dir_in(root, ACCOUNT, INTERRUPTED);
         std::fs::create_dir_all(&interrupted).expect("the interrupted download's folder");
         std::fs::write(interrupted.join(ITEM_FILE), LEGACY_INTERRUPTED_ITEM).expect("the interrupted item.json");
         std::fs::write(interrupted.join("media.mkv.part"), LEGACY_PART).expect("the .part file");
@@ -606,8 +588,8 @@ mod tests {
         assert_eq!(keys(&rt, "written-"), [format!("written-{relative}")]);
 
         // The exact on-disk bytes: the same construction core's compat evidence pins against
-        // the checked-in `session.json`, written here through the save_session composition at
-        // the explicit root.
+        // the checked-in `session.json`, written here through the real `save_session_in` at the
+        // shell's temp root.
         let path = temp.join(&relative);
         let bytes = std::fs::read(&path).expect("the written session.json");
         assert_eq!(bytes, LEGACY_SESSION, "the exact checked-in session bytes");
@@ -638,21 +620,21 @@ mod tests {
         assert_eq!(saved.server.server_name.as_deref(), Some("tabbyfin dev"));
         assert_eq!(saved.server.id.as_deref(), Some("a93d3c61bce64f4d8e8456ddf14de713"));
 
-        // Read-only path layout: the real `account_dir` resolves the same tail under the
-        // process-global downloads directory, which this harness never sets.
-        assert!(account_dir(ACCOUNT).ends_with(safe_name(ACCOUNT)));
-        assert!(
-            account_dir(ACCOUNT)
-                .join(SESSION_FILE)
-                .ends_with(PathBuf::from(safe_name(ACCOUNT)).join(SESSION_FILE))
+        // Path layout: the real `account_dir_in` resolves the account folder as the full path
+        // under the shell's temp root, and the session file lands in it.
+        assert_eq!(account_dir_in(&temp.0, ACCOUNT), temp.join(&safe_name(ACCOUNT)));
+        assert_eq!(
+            account_dir_in(&temp.0, ACCOUNT).join(SESSION_FILE),
+            temp.join(&relative)
         );
     }
 
     #[test]
     fn p_writes_the_exact_watch_state_for_a_mid_stop_and_a_finished_item() {
         let temp = TempDir::new("progress");
-        // A finished download of an item with a known runtime, as the shell's transfer left it.
-        let folder = temp.join(&format!("{}/{}", safe_name(ACCOUNT), safe_name(PROGRESS_ITEM)));
+        // A finished download of an item with a known runtime, as the shell's transfer left it,
+        // at the folder the real `item_dir_in` resolves under the shell's temp root.
+        let folder = item_dir_in(&temp.0, ACCOUNT, PROGRESS_ITEM);
         std::fs::create_dir_all(&folder).expect("the item folder");
         let local: LocalItem = serde_json::from_value(json!({
             "item": {
@@ -711,8 +693,9 @@ mod tests {
         assert_eq!(data.playback_position_ticks, Ticks(400_000_000));
         assert!(data.last_played_date.is_none());
 
-        // The policy the composition applied, called directly: the last tenth counts as played
-        // and clears the resume point; finishing counts as played even with no runtime.
+        // The policy the real `record_progress_in` applies, called directly: the last tenth
+        // counts as played and clears the resume point; finishing counts as played even with no
+        // runtime.
         assert_eq!(
             offline_watch_state(Ticks(400_000_000), Some(Ticks(1_000_000_000)), false),
             OfflineProgress {
@@ -835,16 +818,16 @@ mod tests {
         let saved: Vec<PendingReport> = read_json(&path).expect("pending.json decodes");
         assert_eq!(saved, vec![later.clone(), other.clone()]);
 
-        // `flush_pending` is not called: it needs a `Client` and the network (module doc).
+        // `flush_pending_in` is not called: it needs a `Client` and the network (module doc).
     }
 
     #[test]
     fn f_c_h_find_the_finished_download_and_ignore_the_part_files() {
         let temp = TempDir::new("tree");
         materialize_legacy_tree(&temp.0);
-        let account = temp.join(&safe_name(ACCOUNT));
-        let episode_dir = account.join(safe_name(EPISODE));
-        let interrupted_dir = account.join(safe_name(INTERRUPTED));
+        let account = account_dir_in(&temp.0, ACCOUNT);
+        let episode_dir = item_dir_in(&temp.0, ACCOUNT, EPISODE);
+        let interrupted_dir = item_dir_in(&temp.0, ACCOUNT, INTERRUPTED);
 
         // The resume files' bytes before anything runs, to prove every read leaves them
         // untouched.
@@ -923,7 +906,8 @@ mod tests {
             ]
         );
 
-        // H: the account has downloads; an account with no folder does not.
+        // H: the real `has_downloads_in` — the account has downloads; an account with no folder
+        // does not.
         press(&mut rt, "h");
         assert_eq!(keys(&rt, "projected-"), ["projected-has-downloads-yes".to_owned()]);
         rt.update(|state, _| state.account = "server/ghost".to_owned());
@@ -949,11 +933,9 @@ mod tests {
         let names: Vec<&str> = scanned.iter().map(|(item, _)| item.name.as_str()).collect();
         assert_eq!(names, ["Downloaded", "Episode"]);
 
-        // Read-only path layout: the real `item_dir` resolves the same tail under the
-        // process-global downloads directory, which this harness never sets.
-        let mut tail = PathBuf::from(safe_name(ACCOUNT));
-        tail.push(safe_name(EPISODE));
-        assert!(item_dir(ACCOUNT, EPISODE).ends_with(tail));
+        // Path layout: the real `item_dir_in` resolves the episode's folder as the full path
+        // under the shell's temp root.
+        assert_eq!(item_dir_in(&temp.0, ACCOUNT, EPISODE), episode_dir);
 
         // Every read left the shell's resume files byte-untouched, and no media file appeared.
         assert_eq!(
