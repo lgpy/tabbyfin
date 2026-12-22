@@ -3257,7 +3257,22 @@ async fn run_session(
     };
 
     let picture = Picture::starting(options.picture.as_ref(), &source, &stream, subtitle);
-    let (player, mut events, video) = start_player(import).await?;
+    let (player, mut events, video) = match open_resource(
+        start_player(import),
+        &mut channels.stop,
+        &channels.fence,
+        &client,
+        method,
+        play_session_id.as_deref(),
+    )
+    .await?
+    {
+        OpenResource::Ready(started) => started,
+        OpenResource::Stopped => {
+            tracing::info!(item = %item.name, "playback start stopped before player setup");
+            return Ok(Ended::Stopped);
+        }
+    };
     let session = player::PlayerSession::new(player, crate::config::platform_caps().volume_owner);
     let player = session.player();
 
