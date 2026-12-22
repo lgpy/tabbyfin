@@ -15,6 +15,8 @@ name = "tabbyfin"
 [dependencies]
 jellyfin.workspace = true
 tabbyfin-core.workspace = true
+# The shared Fluent loader, catalogs and `tr!` macro (`src/i18n.rs` re-exports them).
+tabbyfin-i18n.workspace = true
 player.workspace = true
 # Casting to a Chromecast (`cast.rs`, docs/chromecast.md).
 cast.workspace = true
@@ -32,13 +34,8 @@ anyhow.workspace = true
 fs4.workspace = true
 gethostname.workspace = true
 keyring.workspace = true
-# The interface's translations (`i18n.rs`): Fluent files under `i18n/`, embedded at build time;
-# `fl!` checks message ids and arguments against the English file when it compiles.
-i18n-embed = { version = "0.16", features = ["fluent-system"] }
-i18n-embed-fl = "0.10"
-# `debug-embed`: a debug build reads the folder from disk otherwise, which a phone doesn't have.
-rust-embed = { version = "8", features = ["debug-embed"] }
-# The system's languages, which the interface follows unless Settings picks one.
+# The system's languages, which the interface follows unless Settings picks one
+# (`src/i18n.rs`'s `system`); the loader and catalogs themselves are `tabbyfin-i18n`'s.
 sys-locale = "0.3"
 # The update check (`update.rs`).
 reqwest.workspace = true
@@ -123,9 +120,6 @@ toml.workspace = true
 # does.
 egui_kittest = "0.37"
 wiremock = "0.6.5"
-# Fluent's own parser, which `i18n-embed` already builds, to read the translation files in
-# `i18n.rs`'s tests (the version Cargo.lock has).
-fluent-syntax = "0.12"
 # The scripted Chromecast the casting tests cast to, on loopback.
 cast = { workspace = true, features = ["fake-device"] }
 # A local TLS server with a self-signed certificate, for the sign-in screen's probe

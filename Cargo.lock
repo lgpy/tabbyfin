@@ -5569,12 +5569,9 @@ dependencies = [
  "egui-wgpu",
  "egui_kittest",
  "egui_material_icons",
- "fluent-syntax",
  "fs4",
  "futures-util",
  "gethostname",
- "i18n-embed",
- "i18n-embed-fl",
  "image",
  "jellyfin",
  "keyring",
@@ -5585,12 +5582,12 @@ dependencies = [
  "raw-window-handle",
  "rcgen",
  "reqwest",
- "rust-embed",
  "serde",
  "serde_json",
  "souvlaki",
  "sys-locale",
  "tabbyfin-core",
+ "tabbyfin-i18n",
  "tokio",
  "tokio-rustls",
  "toml 1.1.8+spec-1.1.0",
@@ -5622,6 +5619,18 @@ dependencies = [
  "url",
  "uuid",
  "wiremock",
+]
+
+[[package]]
+name = "tabbyfin-i18n"
+version = "0.4.0"
+dependencies = [
+ "fluent-syntax",
+ "i18n-embed",
+ "i18n-embed-fl",
+ "rust-embed",
+ "tabbyfin-core",
+ "tracing",
 ]
 
 [[package]]
