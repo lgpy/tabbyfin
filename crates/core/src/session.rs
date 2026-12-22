@@ -32,6 +32,13 @@ impl Session {
         crate::config::account_key(self.server.id.as_deref().unwrap_or_default(), &self.user.id)
     }
 
+    /// The account key and access token for the platform credential store, or None when the
+    /// client has no token. The pair is sensitive: shells must not log it or put it in URLs.
+    pub fn token_credential(&self) -> Option<(String, String)> {
+        let token = self.client.token()?;
+        Some((self.account_key(), token.to_owned()))
+    }
+
     /// The token-free account record persisted for this session, in the existing `accounts.toml`
     /// format. The normalized base URL retains a reverse-proxy subpath and trailing slash.
     pub fn saved_server(&self) -> crate::config::SavedServer {
@@ -455,6 +462,34 @@ mod tests {
         assert_eq!(error.args.get("status").map(String::as_str), Some("500"));
         assert!(!format!("{error:?}").contains("secret response body"));
         assert!(!format!("{error:?}").contains("saved-token"));
+    }
+
+    #[test]
+    fn session_pairs_its_token_with_its_account_key() {
+        let mut session = Session {
+            client: client("http://localhost:8096").with_token("secret-token"),
+            user: UserDto {
+                id: "user".into(),
+                name: "dev".into(),
+                server_id: Some("user-dto-server".into()),
+                primary_image_tag: None,
+                configuration: None,
+                policy: None,
+            },
+            server: server_info(),
+        };
+        assert_eq!(
+            session.token_credential(),
+            Some(("server/user".into(), "secret-token".into()))
+        );
+
+        session.server.id = None;
+        assert_eq!(
+            session.token_credential(),
+            Some(("/user".into(), "secret-token".into()))
+        );
+        session.client = client("http://localhost:8096");
+        assert_eq!(session.token_credential(), None);
     }
 
     #[test]

@@ -500,9 +500,9 @@ impl App {
         if self.parked.is_some() {
             self.end_session();
         }
-        if let Some(token) = session.client.token().map(str::to_owned) {
+        if let Some((account, token)) = session.token_credential() {
             // Queued in order with later deletes, and flushed by `Config::flush_stores` on close.
-            credentials::store_ordered(session.account_key(), token);
+            credentials::store_ordered(account, token);
         }
         self.remember(&session);
         self.show_signed_in(ctx, frame, session);
