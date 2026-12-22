@@ -1,5 +1,5 @@
 pub use tabbyfin_core::session::{
-    ReconnectBackoff, RestoreFailure, SavedSession, Session, classify_restore_failure, restore_session,
+    ReconnectBackoff, RestoreFailure, SavedSession, Session, classify_restore_failure, restore_session, revoke_session,
     sign_in_with_password,
 };
 

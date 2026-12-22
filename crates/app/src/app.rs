@@ -22,7 +22,7 @@ use crate::keys::{self, Press};
 use crate::services::{AppEvent, Services};
 use crate::session::{
     ReconnectBackoff, RestoreFailure, Session, classify_restore_failure, client_info, describe_core_error,
-    describe_error, restore_session,
+    describe_error, restore_session, revoke_session,
 };
 use crate::task::{Deadline, Task};
 use crate::toasts::{Toast, ToastAction, Toasts};
@@ -386,7 +386,7 @@ impl App {
         // Revoke the token server-side; nothing to do if that fails, we forget it either way.
         let client = session.client.clone();
         runtime::detach(async move {
-            if let Err(err) = client.logout().await {
+            if let Err(err) = revoke_session(client).await {
                 tracing::warn!("logout request failed: {err}");
             }
         });
@@ -437,7 +437,7 @@ impl App {
             let Some(token) = token else { return };
             runtime::detach(async move {
                 if let Ok(client) = Client::new(&url, client_info(&device_id))
-                    && let Err(err) = client.with_token(token).logout().await
+                    && let Err(err) = revoke_session(client.with_token(token)).await
                 {
                     tracing::debug!("couldn't revoke a forgotten account's token: {err}");
                 }

@@ -97,6 +97,14 @@ pub async fn restore_session(client: Client) -> Result<Session, Error> {
     Ok(Session { client, user, server })
 }
 
+/// Revokes the client's token on the server with a structured, secret-free failure.
+///
+/// Local credential deletion and the decision to continue signing out after a failure remain with
+/// the shell; this function performs only the server request.
+pub async fn revoke_session(client: Client) -> Result<(), CoreError> {
+    client.logout().await.map_err(|error| CoreError::from_jellyfin(&error))
+}
+
 /// Why restoring a saved session failed, with the token policy each case requires.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RestoreFailure {
@@ -179,7 +187,7 @@ mod tests {
 
     use super::{
         ReconnectBackoff, RestoreFailure, SavedSession, Session, classify_restore_failure, restore_session,
-        sign_in_with_password,
+        revoke_session, sign_in_with_password,
     };
     use crate::CoreError;
 
@@ -396,6 +404,57 @@ mod tests {
             .expect("the request was recorded");
         assert_eq!(requests.len(), 1, "a failed identity request must not fetch the user");
         assert_eq!(requests[0].url.path(), "/System/Info/Public");
+    }
+
+    #[tokio::test]
+    async fn revoke_posts_logout_with_the_session_token() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/Sessions/Logout"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        revoke_session(client(&server.uri()).with_token("saved-token"))
+            .await
+            .expect("the server revokes the token");
+        let requests = server.received_requests().await.expect("the request was recorded");
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].url.path(), "/Sessions/Logout");
+        assert!(requests[0].body.is_empty());
+        let authorization = requests[0]
+            .headers
+            .get("authorization")
+            .and_then(|value| value.to_str().ok())
+            .expect("the session token authenticates logout");
+        assert!(authorization.contains(r#"Token="saved-token""#), "{authorization}");
+    }
+
+    #[tokio::test]
+    async fn revoke_errors_keep_only_the_structured_status() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/Sessions/Logout"))
+            .respond_with(ResponseTemplate::new(500).set_body_string("secret response body"))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let error = revoke_session(client(&server.uri()).with_token("saved-token"))
+            .await
+            .expect_err("the server failure is returned");
+        assert_eq!(error.code, "status");
+        assert_eq!(error.message_id, "shell-error-status");
+        assert_eq!(error.args.get("status").map(String::as_str), Some("500"));
+        assert!(!format!("{error:?}").contains("secret response body"));
+        assert!(!format!("{error:?}").contains("saved-token"));
     }
 
     #[test]
