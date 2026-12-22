@@ -1,24 +1,28 @@
-//! Headless Quick Connect polling harness.
+//! Headless Quick Connect sign-in and device-authorization harness.
 //!
-//! This is a state/input/element fixture, not a production sign-in screen or controller. The
-//! shell supplies one response per Enter; core owns wait/authenticate/expired/failure
-//! classification. Requests, timers, cancellation, authentication, and navigation stay with the
-//! shell and are not carried out here. Enter is a fixture input, not a proposed production binding.
+//! This is a state/input/element fixture, not a production sign-in screen, device dialog, or
+//! controller. The shell supplies responses and typed input; core owns poll and authorization
+//! classification plus code normalization. Requests, timers, cancellation, authentication,
+//! enabled checks, and navigation stay with the shell and are not carried out here. Enter/A/E/N
+//! are fixture inputs, not proposed production bindings.
 
 use jellyfin::Error;
 use jellyfin::models::QuickConnectResult;
 use rune::{AppSpec, Cx, El, Key, KeyEvent, Tx, col, text};
-use tabbyfin_core::quick_connect::{self, QuickConnectPoll};
+use tabbyfin_core::quick_connect::{self, QuickConnectAuthorizationStep, QuickConnectEnabled, QuickConnectPoll};
 
-/// Shell-owned responses around the shared Quick Connect polling policy.
+/// Shell-owned responses and input around the shared Quick Connect policies.
 #[derive(Default)]
 pub struct State {
     pub response: Option<Result<QuickConnectResult, Error>>,
+    pub authorization: Option<Result<(), Error>>,
+    pub enabled: Option<Result<bool, Error>>,
+    pub typed: String,
     action: Option<String>,
 }
 
 impl State {
-    /// Projects one core classification without polling or authenticating.
+    /// Projects one core poll classification without polling or authenticating.
     fn poll(&mut self) {
         let response = self
             .response
@@ -31,6 +35,33 @@ impl State {
             QuickConnectPoll::Failed(error) => format!("failed-{}", error.code),
         });
     }
+
+    /// Projects the first authorization result without requesting or checking enabled state.
+    fn authorize(&mut self) {
+        let response = self
+            .authorization
+            .take()
+            .expect("the fixture supplies one authorization response");
+        self.action = Some(match quick_connect::authorize(response) {
+            QuickConnectAuthorizationStep::Done => "authorized".to_owned(),
+            QuickConnectAuthorizationStep::CheckEnabled => "check-enabled".to_owned(),
+            QuickConnectAuthorizationStep::Failed(error) => format!("failed-{}", error.code),
+        });
+    }
+
+    /// Projects the enabled check without performing the request.
+    fn enabled(&mut self) {
+        let response = self.enabled.take().expect("the fixture supplies one enabled response");
+        self.action = Some(match quick_connect::enabled_after_unauthorized(response) {
+            QuickConnectEnabled::Off => "off".to_owned(),
+            QuickConnectEnabled::Failed(error) => format!("failed-{}", error.code),
+        });
+    }
+
+    /// Projects normalized typed input without sending it.
+    fn normalize(&mut self) {
+        self.action = Some(format!("code-{}", quick_connect::normalize_code(&self.typed)));
+    }
 }
 
 fn view(state: &State, _: &mut Cx<State>) -> El {
@@ -41,13 +72,26 @@ fn view(state: &State, _: &mut Cx<State>) -> El {
     page
 }
 
-/// Enter is only a fixture input mapping around the shared poll policy.
+/// Enter/A/E/N are only fixture input mappings around the shared Quick Connect policies.
 fn on_key(state: &mut State, event: &KeyEvent, _: &mut Tx) -> bool {
-    if event.key == Key::Enter {
-        state.poll();
-        true
-    } else {
-        false
+    match &event.key {
+        Key::Enter => {
+            state.poll();
+            true
+        }
+        Key::Text(text) if text == "a" => {
+            state.authorize();
+            true
+        }
+        Key::Text(text) if text == "e" => {
+            state.enabled();
+            true
+        }
+        Key::Text(text) if text == "n" => {
+            state.normalize();
+            true
+        }
+        _ => false,
     }
 }
 
@@ -88,14 +132,28 @@ mod tests {
         rt
     }
 
-    fn poll(rt: &mut rune::Runtime<State>, response: Result<QuickConnectResult, Error>) {
-        rt.update(|state, _| state.response = Some(response));
+    fn press(rt: &mut rune::Runtime<State>, key: Key) {
         rt.key(KeyEvent {
-            key: Key::Enter,
+            key,
             mods: Mods::default(),
         });
         rt.step_headless(1.0 / 60.0);
         rt.step_headless(0.0);
+    }
+
+    fn poll(rt: &mut rune::Runtime<State>, response: Result<QuickConnectResult, Error>) {
+        rt.update(|state, _| state.response = Some(response));
+        press(rt, Key::Enter);
+    }
+
+    fn authorize(rt: &mut rune::Runtime<State>, response: Result<(), Error>) {
+        rt.update(|state, _| state.authorization = Some(response));
+        press(rt, Key::Text("a".to_owned()));
+    }
+
+    fn enabled(rt: &mut rune::Runtime<State>, response: Result<bool, Error>) {
+        rt.update(|state, _| state.enabled = Some(response));
+        press(rt, Key::Text("e".to_owned()));
     }
 
     fn actions(rt: &rune::Runtime<State>) -> Vec<String> {
@@ -131,5 +189,45 @@ mod tests {
             }),
         );
         assert_eq!(actions(&rt), ["action-failed-status"]);
+    }
+
+    #[test]
+    fn authorize_input_projects_done_then_enabled_check_and_off() {
+        let mut rt = runtime();
+        authorize(&mut rt, Ok(()));
+        assert_eq!(actions(&rt), ["action-authorized"]);
+        authorize(&mut rt, Err(Error::Unauthorized));
+        assert_eq!(actions(&rt), ["action-check-enabled"]);
+        enabled(&mut rt, Ok(false));
+        assert_eq!(actions(&rt), ["action-off"]);
+    }
+
+    #[test]
+    fn authorization_preserves_dead_token_check_failure_and_wrong_code() {
+        let mut rt = runtime();
+        authorize(&mut rt, Err(Error::Unauthorized));
+        enabled(&mut rt, Ok(true));
+        assert_eq!(actions(&rt), ["action-failed-unauthorized"]);
+
+        authorize(&mut rt, Err(Error::Unauthorized));
+        enabled(
+            &mut rt,
+            Err(Error::Status {
+                status: 500,
+                message: "secret response body".into(),
+            }),
+        );
+        assert_eq!(actions(&rt), ["action-failed-status"]);
+
+        authorize(&mut rt, Err(Error::NotFound));
+        assert_eq!(actions(&rt), ["action-failed-not-found"]);
+    }
+
+    #[test]
+    fn code_input_projects_normalized_code_without_sending_it() {
+        let mut rt = runtime();
+        rt.update(|state, _| state.typed = " 123 456\t".to_owned());
+        press(&mut rt, Key::Text("n".to_owned()));
+        assert_eq!(actions(&rt), ["action-code-123456"]);
     }
 }

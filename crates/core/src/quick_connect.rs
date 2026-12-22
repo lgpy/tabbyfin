@@ -1,4 +1,4 @@
-//! Quick Connect sign-in polling policy shared by desktop and Android shells.
+//! Quick Connect sign-in and device-authorization policy shared by desktop and Android shells.
 
 use jellyfin::Error;
 use jellyfin::models::QuickConnectResult;
@@ -33,12 +33,75 @@ pub fn poll(state: Result<QuickConnectResult, Error>) -> QuickConnectPoll {
     }
 }
 
+/// The first result of authorizing another device's Quick Connect code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QuickConnectAuthorizationStep {
+    /// The device is signed in.
+    Done,
+    /// A 401 can mean Quick Connect is off or a dead token; ask the server which.
+    CheckEnabled,
+    /// The request failed without needing the enabled check.
+    Failed(CoreError),
+}
+
+/// The final result of authorizing another device's Quick Connect code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QuickConnectAuthorization {
+    /// The device is signed in.
+    Done,
+    /// A 401 was explained by Quick Connect being turned off.
+    Off,
+    /// The request failed, the token was rejected, or the enabled check itself failed.
+    Failed(CoreError),
+}
+
+/// The result of the enabled check after an authorize response returned 401.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QuickConnectEnabled {
+    /// Quick Connect is turned off, explaining the 401.
+    Off,
+    /// Quick Connect is still on, so the token was rejected; or the check itself failed.
+    Failed(CoreError),
+}
+
+/// Classifies the authorize response without performing I/O.
+///
+/// Only [`Error::Unauthorized`] needs [`enabled_after_unauthorized`]. Every other error retains
+/// its structured identity, including NotFound for a wrong or expired code.
+pub fn authorize(result: Result<(), Error>) -> QuickConnectAuthorizationStep {
+    match result {
+        Ok(()) => QuickConnectAuthorizationStep::Done,
+        Err(Error::Unauthorized) => QuickConnectAuthorizationStep::CheckEnabled,
+        Err(error) => QuickConnectAuthorizationStep::Failed(CoreError::from_jellyfin(&error)),
+    }
+}
+
+/// Resolves the enabled check requested by [`QuickConnectAuthorizationStep::CheckEnabled`].
+///
+/// `Ok(true)` preserves the original Unauthorized as a dead-token failure. An error from the
+/// check remains that check's own failure rather than being misreported as a rejected token.
+pub fn enabled_after_unauthorized(result: Result<bool, Error>) -> QuickConnectEnabled {
+    match result {
+        Ok(false) => QuickConnectEnabled::Off,
+        Ok(true) => QuickConnectEnabled::Failed(CoreError::from_jellyfin(&Error::Unauthorized)),
+        Err(error) => QuickConnectEnabled::Failed(CoreError::from_jellyfin(&error)),
+    }
+}
+
+/// Removes the whitespace used to group a code when it is read or typed.
+pub fn normalize_code(typed: &str) -> String {
+    typed.split_whitespace().collect()
+}
+
 #[cfg(test)]
 mod tests {
     use jellyfin::Error;
     use jellyfin::models::QuickConnectResult;
 
-    use super::{QuickConnectPoll, poll};
+    use super::{
+        QuickConnectAuthorizationStep, QuickConnectEnabled, QuickConnectPoll, authorize, enabled_after_unauthorized,
+        normalize_code, poll,
+    };
     use crate::CoreError;
 
     fn state(authenticated: bool) -> QuickConnectResult {
@@ -77,5 +140,43 @@ mod tests {
         assert_eq!(error.message_id, "shell-error-status");
         assert_eq!(error.args.get("status").map(String::as_str), Some("503"));
         assert!(!format!("{error:?}").contains("secret response body"));
+    }
+
+    #[test]
+    fn authorization_checks_enabled_only_for_unauthorized() {
+        assert_eq!(authorize(Ok(())), QuickConnectAuthorizationStep::Done);
+        assert_eq!(
+            authorize(Err(Error::Unauthorized)),
+            QuickConnectAuthorizationStep::CheckEnabled
+        );
+        assert_eq!(
+            authorize(Err(Error::NotFound)),
+            QuickConnectAuthorizationStep::Failed(CoreError::from_jellyfin(&Error::NotFound))
+        );
+    }
+
+    #[test]
+    fn enabled_check_distinguishes_off_dead_token_and_check_failure() {
+        assert_eq!(enabled_after_unauthorized(Ok(false)), QuickConnectEnabled::Off);
+        assert_eq!(
+            enabled_after_unauthorized(Ok(true)),
+            QuickConnectEnabled::Failed(CoreError::from_jellyfin(&Error::Unauthorized))
+        );
+
+        let QuickConnectEnabled::Failed(error) = enabled_after_unauthorized(Err(Error::Status {
+            status: 500,
+            message: "secret response body".into(),
+        })) else {
+            panic!("a failed enabled check must remain a failure");
+        };
+        assert_eq!(error.code, "status");
+        assert_eq!(error.args.get("status").map(String::as_str), Some("500"));
+        assert!(!format!("{error:?}").contains("secret response body"));
+    }
+
+    #[test]
+    fn typed_codes_drop_all_whitespace() {
+        assert_eq!(normalize_code(" 123 456\t\n"), "123456");
+        assert_eq!(normalize_code(" \t\n"), "");
     }
 }

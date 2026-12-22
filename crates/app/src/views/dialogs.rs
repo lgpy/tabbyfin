@@ -15,6 +15,9 @@ use egui::{Key, Modifiers, Response, Ui, Vec2, vec2};
 use egui_material_icons::icons::{ICON_ADD, ICON_PLAYLIST_PLAY};
 use jellyfin::ItemsQuery;
 use jellyfin::models::{BaseItemDto, BaseItemKind, ItemSortBy};
+use tabbyfin_core::quick_connect::{
+    self, QuickConnectAuthorization, QuickConnectAuthorizationStep, QuickConnectEnabled,
+};
 
 use crate::i18n::tr;
 use crate::keyboard::Kind;
@@ -696,17 +699,7 @@ pub struct AuthoriseDevice {
     error: Option<String>,
     focus: bool,
     /// The authorise request while it runs.
-    authorising: Option<Task<Authorised>>,
-}
-
-/// How the authorise request ended.
-enum Authorised {
-    Done,
-    /// A `401` and the server says Quick Connect is off.
-    Off,
-    /// The request failed, or the `401` was a dead token, or asking whether Quick Connect is off
-    /// failed (with its own error).
-    Failed(jellyfin::Error),
+    authorising: Option<Task<QuickConnectAuthorization>>,
 }
 
 impl AuthoriseDevice {
@@ -724,18 +717,22 @@ impl AuthoriseDevice {
         if let Some(result) = self.authorising.as_mut().and_then(Task::poll) {
             self.authorising = None;
             match result {
-                Authorised::Done => {
+                QuickConnectAuthorization::Done => {
                     cx.services.toast(Toast::success(tr!("dialog-authorise-done")));
                     return false;
                 }
-                Authorised::Off => self.error = Some(tr!("dialog-authorise-off")),
-                Authorised::Failed(jellyfin::Error::NotFound) => self.error = Some(tr!("dialog-authorise-wrong")),
-                Authorised::Failed(jellyfin::Error::Status { .. }) => {
-                    self.error = Some(tr!("dialog-authorise-failed"));
+                QuickConnectAuthorization::Off => self.error = Some(tr!("dialog-authorise-off")),
+                QuickConnectAuthorization::Failed(error) => {
+                    if error.code == "not-found" {
+                        self.error = Some(tr!("dialog-authorise-wrong"));
+                    } else if error.code == "status" {
+                        self.error = Some(tr!("dialog-authorise-failed"));
+                    } else {
+                        // A `401` that Quick Connect being on doesn't explain is a dead token,
+                        // and ends the session here as anywhere.
+                        self.error = Some(cx.services.handle_core_error(&error));
+                    }
                 }
-                // A `401` that Quick Connect being on doesn't explain is a dead token, and ends
-                // the session here as anywhere.
-                Authorised::Failed(err) => self.error = Some(cx.services.handle_error(&err)),
             }
             self.focus = true;
         }
@@ -781,19 +778,20 @@ impl AuthoriseDevice {
             self.error = None;
             let client = cx.services.session.client.clone();
             // The code's spaces (it's often read out in groups) aren't part of it.
-            let code: String = self.typed.split_whitespace().collect();
+            let code = quick_connect::normalize_code(&self.typed);
             self.authorising = Some(Task::spawn(cx.ctx, async move {
-                match client.quick_connect_authorize(&code).await {
-                    Ok(()) => Authorised::Done,
+                match quick_connect::authorize(client.quick_connect_authorize(&code).await) {
+                    QuickConnectAuthorizationStep::Done => QuickConnectAuthorization::Done,
                     // The server answers `401` when Quick Connect is off, and for a dead token
                     // too: ask which. If asking fails, that failure is the answer (the network
                     // may have dropped), not a reason to end the session.
-                    Err(jellyfin::Error::Unauthorized) => match client.quick_connect_enabled().await {
-                        Ok(false) => Authorised::Off,
-                        Ok(true) => Authorised::Failed(jellyfin::Error::Unauthorized),
-                        Err(err) => Authorised::Failed(err),
-                    },
-                    Err(err) => Authorised::Failed(err),
+                    QuickConnectAuthorizationStep::CheckEnabled => {
+                        match quick_connect::enabled_after_unauthorized(client.quick_connect_enabled().await) {
+                            QuickConnectEnabled::Off => QuickConnectAuthorization::Off,
+                            QuickConnectEnabled::Failed(error) => QuickConnectAuthorization::Failed(error),
+                        }
+                    }
+                    QuickConnectAuthorizationStep::Failed(error) => QuickConnectAuthorization::Failed(error),
                 }
             }));
         }

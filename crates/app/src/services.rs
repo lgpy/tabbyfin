@@ -8,6 +8,7 @@
 //! control's in `remote.rs`).
 
 use jellyfin::models::UserConfigurationChanges;
+use tabbyfin_core::CoreError;
 
 use crate::cast::Cast;
 use crate::downloads::{self, Downloads};
@@ -17,7 +18,7 @@ use crate::item_menu::{Mark, PlaylistEdits};
 use crate::live::Live;
 use crate::playback::{self, PlaybackManager};
 use crate::remote::Remote;
-use crate::session::{Session, describe_error};
+use crate::session::{Session, describe_core_error};
 use crate::syncplay::SyncPlay;
 use crate::task;
 use crate::toasts::Toast;
@@ -367,9 +368,14 @@ impl Services {
     /// User-facing message for a failed request. A rejected token also ends the session, back
     /// to the sign-in screen.
     pub fn handle_error(&mut self, err: &jellyfin::Error) -> String {
-        if matches!(err, jellyfin::Error::Unauthorized) {
+        self.handle_core_error(&CoreError::from_jellyfin(err))
+    }
+
+    /// User-facing message for a structured failure, with the same rejected-token session policy.
+    pub fn handle_core_error(&mut self, error: &CoreError) -> String {
+        if error.code == "unauthorized" {
             self.events.push(AppEvent::SessionExpired);
         }
-        describe_error(err)
+        describe_core_error(error)
     }
 }
