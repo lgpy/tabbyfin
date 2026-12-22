@@ -940,6 +940,7 @@ impl PlaybackManager {
         let resumed_from = options.start.filter(|_| options.resumed);
         let (updates_tx, updates) = task::channel(&self.ctx);
         let (commands_tx, commands_rx) = mpsc::unbounded_channel();
+        let fence = self.book.fenced_sender(generation, commands_tx.clone());
 
         {
             let (client, item, account) = (self.client.clone(), item.clone(), self.account.clone());
@@ -951,6 +952,7 @@ impl PlaybackManager {
                     stop: stop_rx,
                     updates: updates_tx.clone(),
                     commands: commands_rx,
+                    fence,
                 };
                 let session = run_session(
                     client,
@@ -2439,6 +2441,7 @@ struct Channels {
     stop: oneshot::Receiver<()>,
     updates: task::Sender<SessionUpdate>,
     commands: mpsc::UnboundedReceiver<UiCommand>,
+    fence: FencedSender<Running, UiCommand>,
 }
 
 /// The item as mpv's window title and the shell's now-playing line show it.
@@ -3005,16 +3008,19 @@ fn wrap_playback_url(proxy: Option<&StreamProxy>, url: &Url) -> Url {
     proxy.map_or_else(|| url.clone(), |proxy| proxy.wrap(url))
 }
 
-/// Samples a replacement/sign-out stop without waiting, before proxy or player creation. A
-/// requested stop cleans up any negotiated transcode and returns true; no playback report exists
-/// yet. A pending stop leaves the receiver untouched for the event loop's quit-and-drain path.
+/// Samples generation ownership and a replacement/sign-out stop without waiting, before proxy or
+/// player creation. Supersession or a requested stop cleans up any negotiated transcode and
+/// returns true; no playback report exists yet. A pending stop on a current generation leaves the
+/// receiver untouched for the event loop's quit-and-drain path.
 async fn cancel_open_before_player(
     stop: &mut oneshot::Receiver<()>,
+    fence: &FencedSender<Running, UiCommand>,
     client: &Client,
     method: PlayMethod,
     play_session_id: Option<&str>,
 ) -> bool {
-    if stop.now_or_never().is_none() {
+    let stopped = stop.now_or_never().is_some();
+    if fence.is_live_current() && !stopped {
         return false;
     }
     if let (PlayMethod::Transcode, Some(id)) = (method, play_session_id) {
@@ -3123,7 +3129,15 @@ async fn run_session(
             (source, url, method, subtitle_files, play_session_id, language_tracks)
         }
     };
-    if cancel_open_before_player(&mut channels.stop, &client, method, play_session_id.as_deref()).await {
+    if cancel_open_before_player(
+        &mut channels.stop,
+        &channels.fence,
+        &client,
+        method,
+        play_session_id.as_deref(),
+    )
+    .await
+    {
         tracing::info!(item = %item.name, "playback start stopped before the player opened");
         return Ok(Ended::Stopped);
     }
@@ -3804,8 +3818,10 @@ mod tests {
     use jellyfin::{Client, PlayMethod, PlaybackInfoRequest, PlaybackReport, Ticks};
     use player::PlayerEvent;
     use tabbyfin_core::playback::{
-        PlayCommand, PlaybackEvent as SemanticEvent, PlaybackEventQueue, SessionOutcome, VolumeEvent, VolumeOrigin,
+        PlayCommand, PlaybackEvent as SemanticEvent, PlaybackEventQueue, SessionBook, SessionOutcome, VolumeEvent,
+        VolumeOrigin,
     };
+    use tokio::sync::mpsc;
 
     use super::{
         Channels, Ended, Outgoing, PlayOptions, PlaybackError, PlaybackManager, Reporting, Retirement, Running,
@@ -3918,22 +3934,63 @@ mod tests {
             .mount(&server)
             .await;
         let client = Client::new(&server.uri(), crate::session::client_info("open-cancel")).unwrap();
+        let mut book = SessionBook::<Running>::new();
+        let generation = book.start();
+        let (commands_tx, _commands_rx) = mpsc::unbounded_channel();
+        let fence = book.fenced_sender(generation, commands_tx);
 
         // A pending stop is not consumed: the event loop can still await it after this check.
         let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel();
-        assert!(!cancel_open_before_player(&mut stop_rx, &client, PlayMethod::Transcode, Some("session")).await);
+        assert!(
+            !cancel_open_before_player(&mut stop_rx, &fence, &client, PlayMethod::Transcode, Some("session")).await
+        );
         stop_tx.send(()).expect("the receiver is still pending");
         stop_rx.await.expect("the pending stop remains usable");
 
         // Replacing a session drops its stop sender; a negotiated transcode is still cleaned up.
         let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel();
         drop(stop_tx);
-        assert!(cancel_open_before_player(&mut stop_rx, &client, PlayMethod::Transcode, Some("session")).await);
+        assert!(cancel_open_before_player(&mut stop_rx, &fence, &client, PlayMethod::Transcode, Some("session")).await);
 
         // An explicit stop of a direct play has no active encoding to delete.
         let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel();
         stop_tx.send(()).expect("the receiver is live");
-        assert!(cancel_open_before_player(&mut stop_rx, &client, PlayMethod::DirectPlay, Some("session")).await);
+        assert!(
+            cancel_open_before_player(&mut stop_rx, &fence, &client, PlayMethod::DirectPlay, Some("session")).await
+        );
+        server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn supersession_closes_the_open_gate_without_a_stop_signal() {
+        use wiremock::matchers::{method, path, query_param};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("DELETE"))
+            .and(path("/Videos/ActiveEncodings"))
+            .and(query_param("deviceId", "open-superseded"))
+            .and(query_param("playSessionId", "session"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let client = Client::new(&server.uri(), crate::session::client_info("open-superseded")).unwrap();
+        let mut book = SessionBook::<Running>::new();
+        let first = book.start();
+        let (commands_tx, _commands_rx) = mpsc::unbounded_channel();
+        let fence = book.fenced_sender(first, commands_tx);
+        let _second = book.start();
+        let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel();
+
+        assert!(
+            cancel_open_before_player(&mut stop_rx, &fence, &client, PlayMethod::Transcode, Some("session")).await,
+            "the newer generation closes the old open even while its stop is pending"
+        );
+        stop_tx
+            .send(())
+            .expect("the superseded open did not consume the pending stop");
+        stop_rx.await.expect("the pending stop remains usable");
         server.verify().await;
     }
 
@@ -3966,7 +4023,10 @@ mod tests {
         let ctx = egui::Context::default();
         let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
         let (updates_tx, mut updates) = crate::task::channel(&ctx);
-        let (_commands_tx, commands_rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut book = SessionBook::<Running>::new();
+        let generation = book.start();
+        let (commands_tx, commands_rx) = tokio::sync::mpsc::unbounded_channel();
+        let fence = book.fenced_sender(generation, commands_tx);
 
         let mut session = tokio::spawn(run_session(
             client,
@@ -3981,6 +4041,7 @@ mod tests {
                 stop: stop_rx,
                 updates: updates_tx,
                 commands: commands_rx,
+                fence,
             },
         ));
         let mut observed = false;

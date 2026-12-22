@@ -223,6 +223,25 @@ impl<R, C> Clone for FencedSender<R, C> {
 }
 
 impl<R, C> FencedSender<R, C> {
+    /// Whether this generation is still live and owns the current slot.
+    ///
+    /// This is an ownership observation for open/start work, not a command delivery: receiver
+    /// closure is irrelevant. The registry lock stays held through the slot check, using the same
+    /// lock order as sends and commits so retirement or supersession cannot interleave.
+    pub fn is_live_current(&self) -> bool {
+        let Some(values) = self.values.upgrade() else {
+            return false;
+        };
+        let registry = values.lock().unwrap_or_else(PoisonError::into_inner);
+        if !registry.contains_key(&self.generation) {
+            return false;
+        }
+        let Some(slot) = self.slot.upgrade() else {
+            return false;
+        };
+        slot.is_current(SessionBook::<R>::owner(self.generation))
+    }
+
     /// Sends a mutating `command`, or returns it when the book is gone, the generation is retired
     /// or superseded, or the receiver is closed. Clones share the same fencing and queue.
     pub fn send(&self, command: C) -> Result<(), C> {
@@ -483,6 +502,34 @@ mod tests {
         assert_eq!(first_sender.send_live("late"), Err("late"));
         assert_eq!(book.retire_all().len(), 1);
         assert!(book.release(second));
+    }
+
+    #[test]
+    fn a_fenced_sender_reports_only_live_current_ownership() {
+        let mut book = SessionBook::<()>::new();
+        let first = book.start();
+        let (first_sender, _first_received) = mpsc::unbounded_channel::<()>();
+        let first_sender = book.fenced_sender(first, first_sender);
+        assert!(first_sender.is_live_current());
+
+        let second = book.start();
+        let (second_sender, _second_received) = mpsc::unbounded_channel::<()>();
+        let second_sender = book.fenced_sender(second, second_sender);
+        assert!(!first_sender.is_live_current(), "supersession closes the old open gate");
+        assert!(
+            second_sender.is_live_current(),
+            "a pending start can open before its value is registered"
+        );
+        assert!(book.register(second, ()));
+        assert_eq!(book.retire(second), Retirement::Registered(()));
+        assert!(
+            !second_sender.is_live_current(),
+            "retirement closes the gate even before slot release"
+        );
+        assert!(book.release(second));
+        drop(book);
+        assert!(!first_sender.is_live_current());
+        assert!(!second_sender.is_live_current());
     }
 
     #[test]
