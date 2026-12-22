@@ -42,9 +42,9 @@ use crate::tracks;
 use tabbyfin_core::playback::{
     FencedSender, FencedSubscription, FinishedDisposition, LanguageTracks, LostDisposition, NegotiatedStream, OpenGate,
     OpenResource, Outgoing, PlayCommand, PlayOffer, PlaySpec, PlaybackEventQueue, PlaybackSession, ReconnectTracks,
-    Reporting, Retirement, SessionBook, SessionEndFacts, SessionOutcome, StepQuiet, TerminalKind, VolumeOwner,
-    cancel_open_before_player, classify_session_end, drop_end_timer as core_drop_end_timer, finished_disposition,
-    hold_after_end as core_hold_after_end, lost_disposition, negotiate_tracks, open_resource,
+    Reporting, Retirement, SessionBook, SessionEndFacts, SessionFinalReport, SessionOutcome, StepQuiet, TerminalKind,
+    VolumeOwner, cancel_open_before_player, classify_session_end, drop_end_timer as core_drop_end_timer,
+    finished_disposition, hold_after_end as core_hold_after_end, lost_disposition, negotiate_tracks, open_resource,
     reconnect_options as core_reconnect_options, settle_session_outcome as core_settle_session_outcome, subtitle_index,
 };
 use tabbyfin_core::tracks::{subtitle_number as mpv_subtitle_id, track_number as mpv_track_id};
@@ -144,6 +144,14 @@ pub struct AddedSubtitle {
     pub files: Vec<i32>,
 }
 
+/// What a finished session hands to the shell: core's final-report decision as one core-owned
+/// value, plus the shell-typed error text behind a lost or failed outcome. Localized and engine
+/// strings stay at the shell edge, so the text rides alongside the core carrier rather than in it.
+struct SessionFinished {
+    final_report: SessionFinalReport,
+    error: Option<String>,
+}
+
 /// Session to UI messages.
 enum SessionUpdate {
     Started {
@@ -159,9 +167,10 @@ enum SessionUpdate {
     /// The player's answer to [`UiCommand::PollInfo`].
     Stats(Box<Stats>),
     Player(PlayerEvent),
-    /// `run_session` returned: the last message of a session. A panic in it is a failed
-    /// session, with the reason in the log, never one raised on the UI thread.
-    Finished(std::thread::Result<Result<Ended, PlaybackError>>),
+    /// `run_session` returned: the last message of a session. The completion carries core's
+    /// final-report decision as one core-owned value (see [`SessionFinished`]). A panic in it is
+    /// a failed session, with the reason in the log, never one raised on the UI thread.
+    Finished(std::thread::Result<Result<SessionFinished, PlaybackError>>),
 }
 
 /// Another version (media source) of the playing item.
@@ -2148,6 +2157,9 @@ impl Services {
                     tracing::error!("the playback session panicked: {reason}");
                     Err(PlaybackError::Message(tr!("player-session-failed")))
                 });
+                // The final-report decision crossed as one core-owned value; the shell derives
+                // its app-typed result from the core fields here, at the receiving edge.
+                let result = result.and_then(ended_from_finished);
                 self.session_ended(generation, result);
             }
         }
@@ -2418,6 +2430,26 @@ fn ended_from_outcome(
         }),
         SessionOutcome::Failed => Err(error.expect("core only classifies an existing error as failed").into()),
     }
+}
+
+/// A session that ended before its event loop ran: no start report went out, so core's
+/// unstarted completion carries the outcome with no server stop due.
+fn unstarted_finished(outcome: SessionOutcome) -> SessionFinished {
+    let final_report = Reporting::default()
+        .take_session_final(outcome, PlaybackReport::default())
+        .expect("a fresh reporting takes its final report exactly once");
+    SessionFinished {
+        final_report,
+        error: None,
+    }
+}
+
+/// The shell's app-typed result, derived from the core-owned finished payload at the receiving
+/// edge: the final-report decision crossed the channel whole, so the [`Ended`] mapping happens
+/// here rather than in the session task.
+fn ended_from_finished(finished: SessionFinished) -> Result<Ended, PlaybackError> {
+    let SessionFinished { final_report, error } = finished;
+    ended_from_outcome(final_report.outcome(), final_report.report().position, error)
 }
 
 /// How a session's end counts: one the user stopped is a stop, whatever the stream was doing
@@ -2806,7 +2838,7 @@ async fn run_session(
     import: VideoImport,
     (repeat_mode, playback_order): (RepeatMode, PlaybackOrder),
     mut channels: Channels,
-) -> Result<Ended, PlaybackError> {
+) -> Result<SessionFinished, PlaybackError> {
     // Offline, nothing goes to the server: each call would only wait to fail.
     let send = |result| {
         if online {
@@ -2904,7 +2936,7 @@ async fn run_session(
     .await
     {
         tracing::info!(item = %item.name, "playback start stopped before the player opened");
-        return Ok(Ended::Stopped);
+        return Ok(unstarted_finished(SessionOutcome::Stopped));
     }
     // The player fetches stream URLs itself, so they go through a loopback proxy that adds the
     // Authorization header for the server's origin only: a header set on the player would ride
@@ -2933,7 +2965,7 @@ async fn run_session(
         OpenResource::Ready(proxy) => proxy,
         OpenResource::Stopped => {
             tracing::info!(item = %item.name, "playback start stopped before player creation");
-            return Ok(Ended::Stopped);
+            return Ok(unstarted_finished(SessionOutcome::Stopped));
         }
     };
     let PlaySpec {
@@ -2978,7 +3010,7 @@ async fn run_session(
         OpenResource::Ready(started) => started,
         OpenResource::Stopped => {
             tracing::info!(item = %item.name, "playback start stopped before player setup");
-            return Ok(Ended::Stopped);
+            return Ok(unstarted_finished(SessionOutcome::Stopped));
         }
     };
     let session = player::PlayerSession::new(player, crate::config::platform_caps().volume_owner);
@@ -2996,7 +3028,7 @@ async fn run_session(
                 Ok(OpenResource::Ready(value)) => Ok(value),
                 Ok(OpenResource::Stopped) => {
                     tracing::info!(item = %item.name, "playback start stopped during player setup");
-                    return Ok(Ended::Stopped);
+                    return Ok(unstarted_finished(SessionOutcome::Stopped));
                 }
                 Err(error) => Err(error),
             }
@@ -3105,7 +3137,7 @@ async fn run_session(
     }
     if open.stopped().await {
         tracing::info!(item = %item.name, "playback start stopped before the started update");
-        return Ok(Ended::Stopped);
+        return Ok(unstarted_finished(SessionOutcome::Stopped));
     }
 
     let _ = channels.updates.send(SessionUpdate::Started {
@@ -3358,7 +3390,9 @@ async fn run_session(
         report_or_log(client.stop_transcoding(id).await, "transcode stop");
     }
     tracing::info!(item = %item.name, position = report.position.as_secs_f64(), "playback ended");
-    ended_from_outcome(final_report.outcome(), report.position, error)
+    // The final-report decision crosses to the shell as one core-owned value; the app-typed
+    // `Ended` mapping happens at the receiving edge, in `ended_from_finished`.
+    Ok(SessionFinished { final_report, error })
 }
 
 /// A frame step starts core's quiet window. A pause, unpause or seek the user asks for ends it,
@@ -3626,10 +3660,10 @@ mod tests {
 
     use super::{
         Channels, Ended, OpenGate, OpenResource, Outgoing, PlayOptions, PlaybackError, PlaybackManager, Reporting,
-        Retirement, Running, SessionUpdate, Stats, StepQuiet, SubtitleChoice, UiCommand, Version, added_subtitle,
-        adjacent, cancel_open_before_player, command_report, ended_from_outcome, from_play_command, into_play_command,
-        open_resource, playback_error, playback_start_position, reconnect_options, run_session, settle,
-        step_quiet_command, step_volume, volume_level,
+        Retirement, Running, SessionFinished, SessionUpdate, Stats, StepQuiet, SubtitleChoice, UiCommand, Version,
+        added_subtitle, adjacent, cancel_open_before_player, command_report, ended_from_finished, ended_from_outcome,
+        from_play_command, into_play_command, open_resource, playback_error, playback_start_position,
+        reconnect_options, run_session, settle, step_quiet_command, step_volume, unstarted_finished, volume_level,
     };
 
     fn semantic_volume(percent: f64) -> SemanticEvent {
@@ -4151,7 +4185,12 @@ mod tests {
             }
         };
         assert!(observed, "negotiation did not start");
-        assert!(matches!(result, Ok(Ended::Stopped)));
+        let finished = result.expect("the cancelled open ended in an error");
+        assert_eq!(finished.final_report.outcome(), SessionOutcome::Stopped);
+        assert!(
+            !finished.final_report.send_stop(),
+            "no start report went out, so no server stop is due"
+        );
         assert!(
             updates.drain().next().is_none(),
             "a cancelled open sends no Started update"
@@ -5205,7 +5244,11 @@ mod tests {
             "retirement does not close the subscription"
         );
         assert!(
-            updates.send(SessionUpdate::Finished(Ok(Ok(Ended::Stopped)))).is_ok(),
+            updates
+                .send(SessionUpdate::Finished(Ok(Ok(unstarted_finished(
+                    SessionOutcome::Stopped
+                )))))
+                .is_ok(),
             "the final message remains deliverable"
         );
         done.recv_timeout(Duration::from_secs(3))
@@ -5213,6 +5256,61 @@ mod tests {
         // Preference stores write off-thread; drain the pending write before reading the file.
         let config = crate::config::Config::update(|_| {}).expect("the pending preference store flushes");
         assert_eq!(config.volume, Some(42.));
+    }
+
+    #[test]
+    fn the_finished_update_carries_the_core_final_report_whole() {
+        // The final-report decision crosses the shell boundary as one core-owned value: the
+        // classified outcome, the exact wire report and the stop decision survive the channel,
+        // with the shell's error text riding alongside, and the receiving edge derives the same
+        // app-typed result the session task used to build.
+        let (mut reporting, mut report) = (Reporting::default(), PlaybackReport::default());
+        report.item_id = "item".into();
+        report.media_source_id = "source".into();
+        report.play_session_id = Some("session".into());
+        let now = tokio::time::Instant::now();
+        reporting.on_event(&SemanticEvent::FileLoaded, &mut report, now);
+        reporting.on_event(&SemanticEvent::Position(Duration::from_secs(42)), &mut report, now);
+        let outcome = SessionOutcome::Lost {
+            position: Duration::from_secs(42),
+            crashed: false,
+        };
+        let final_report = reporting
+            .take_session_final(outcome, report)
+            .expect("the first completion is delivered");
+        let finished = SessionFinished {
+            final_report,
+            error: Some("the stream ended early".into()),
+        };
+
+        let ctx = egui::Context::default();
+        let (tx, mut rx) = crate::task::channel(&ctx);
+        assert!(
+            tx.send(SessionUpdate::Finished(Ok(Ok(finished)))).is_ok(),
+            "the receiver is alive"
+        );
+        let Some(SessionUpdate::Finished(Ok(Ok(finished)))) = rx.drain().next() else {
+            panic!("the finished update did not survive the channel");
+        };
+        assert_eq!(finished.final_report.outcome(), outcome);
+        assert!(finished.final_report.send_stop(), "a started session owes one stop");
+        let report = finished.final_report.report();
+        assert_eq!(report.item_id, "item");
+        assert_eq!(report.media_source_id, "source");
+        assert_eq!(report.play_session_id.as_deref(), Some("session"));
+        assert_eq!(Duration::from(report.position), Duration::from_secs(42));
+        assert_eq!(finished.error.as_deref(), Some("the stream ended early"));
+        // The receiving edge derives the shell's result from those core fields.
+        let Ok(Ended::Lost {
+            position,
+            message,
+            crashed: false,
+        }) = ended_from_finished(finished)
+        else {
+            panic!("a lost stream maps to Ended::Lost");
+        };
+        assert_eq!(position, Ticks(420_000_000), "the wire position survives exactly");
+        assert_eq!(message, "the stream ended early");
     }
 
     #[test]
