@@ -11,7 +11,7 @@
 //! [`tabbyfin_core::quick_connect`] real async sign-in/device authorization plus poll classification,
 //! [`tabbyfin_core::session`] real password sign-in/restore/revocation tasks, restore
 //! classification, offline reconnect backoff, multi-account selection/forget policy, and session
-//! account persistence,
+//! account persistence/removal,
 //! [`tabbyfin_core::server_probe`] real address/startup probe tasks and version/certificate policy,
 //! [`tabbyfin_core::library`] value filters and [`tabbyfin_core::library_menu`] menu/year/jump-bar policy,
 //! [`tabbyfin_core::layout`] adaptive/scroll policies and [`tabbyfin_core::images`] queue/memory

@@ -1,23 +1,29 @@
 //! Headless session-account persistence harness.
 //!
 //! This is not a production sign-in screen or controller. Enter calls the shared core
-//! `persist_sign_in` or reconnect-style `persist_account` with shell-supplied session/credential
-//! adapters, then projects the token-free saved account through real Rune elements. Navigation,
-//! parked-session teardown, and the platform credential implementation stay with the shell.
-//! Enter is a fixture input, not a proposed production binding.
+//! `persist_sign_in` or reconnect-style `persist_account`; F calls `remove_account`. Shell
+//! callbacks clear/project token-free account state through real Rune elements, while navigation,
+//! parked-session teardown, server revocation, and the platform credential implementation stay
+//! with the shell. Enter/F are fixture inputs, not proposed production bindings.
+
+use std::sync::mpsc;
 
 use rune::{AppSpec, Cx, El, Key, KeyEvent, Tx, col, text};
 use tabbyfin_core::config::SavedServer;
 use tabbyfin_core::credentials::Credentials;
-use tabbyfin_core::session::{Session, persist_account, persist_sign_in};
+use tabbyfin_core::session::{Session, persist_account, persist_sign_in, remove_account};
 
-/// Shell-supplied session and credential adapter, plus the latest token-free projection.
+/// Shell-supplied session/account and credential adapters, plus token-free projections.
 #[derive(Default)]
 pub struct State {
     pub session: Option<Session>,
+    pub account: Option<SavedServer>,
     pub credentials: Option<Credentials>,
     pub reconnect: bool,
+    /// Fixture channel for the removed token; its contents are never rendered or logged.
+    pub token_sender: Option<mpsc::Sender<Option<String>>>,
     saved: Option<SavedServer>,
+    removed: Option<String>,
     action: Option<&'static str>,
 }
 
@@ -36,6 +42,38 @@ impl State {
         };
         self.action = Some(if self.reconnect { "remembered" } else { "signed-in" });
         self.saved = Some(saved);
+        self.removed = None;
+        true
+    }
+
+    fn remove(&mut self) -> bool {
+        let Some(account) = self.account.clone() else {
+            return false;
+        };
+        let Some(credentials) = self.credentials.clone() else {
+            return false;
+        };
+        let Some(sender) = self.token_sender.clone() else {
+            return false;
+        };
+        remove_account(
+            &account,
+            &credentials,
+            |key| {
+                if self
+                    .saved
+                    .as_ref()
+                    .is_some_and(|saved| saved.credential_account() == key)
+                {
+                    self.saved = None;
+                }
+                self.removed = Some(key.to_owned());
+                self.action = Some("removed");
+            },
+            move |token| {
+                let _ = sender.send(token);
+            },
+        );
         true
     }
 }
@@ -51,13 +89,17 @@ fn view(state: &State, _: &mut Cx<State>) -> El {
             .child(text(saved.username.as_str()).key(format!("account-{account}")))
             .child(text(saved.url.as_str()).key(format!("server-{}", saved.server_id)));
     }
+    if let Some(removed) = &state.removed {
+        page = page.child(text("removed").key(format!("removed-{removed}")));
+    }
     page
 }
 
-/// Enter only maps fixture input to the shared persistence interfaces.
+/// Enter/F only map fixture input to the shared persistence interfaces.
 fn on_key(state: &mut State, event: &KeyEvent, _: &mut Tx) -> bool {
     match &event.key {
         Key::Enter => state.persist(),
+        Key::Text(text) if text == "f" => state.remove(),
         _ => false,
     }
 }
@@ -78,7 +120,8 @@ pub fn spec() -> AppSpec<State> {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
-    use std::sync::{Arc, Mutex, MutexGuard};
+    use std::sync::{Arc, Mutex, MutexGuard, mpsc};
+    use std::time::Duration;
 
     use jellyfin::models::{PublicSystemInfo, UserDto};
     use jellyfin::{Client, ClientInfo};
@@ -114,6 +157,47 @@ mod tests {
         }
 
         fn delete(&self, _account: &str) {}
+    }
+
+    struct RemovalStore {
+        token: Mutex<Option<String>>,
+        deletes: Mutex<Vec<String>>,
+    }
+
+    impl RemovalStore {
+        fn new(token: &str) -> Self {
+            Self {
+                token: Mutex::new(Some(token.to_owned())),
+                deletes: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn token(&self) -> Option<String> {
+            self.token.lock().expect("the token is not poisoned").clone()
+        }
+
+        fn deletes(&self) -> Vec<String> {
+            self.deletes.lock().expect("the delete log is not poisoned").clone()
+        }
+    }
+
+    impl CredentialStore for RemovalStore {
+        fn load(&self, _account: &str) -> Option<String> {
+            self.token.lock().expect("the token is not poisoned").clone()
+        }
+
+        fn store(&self, _account: &str, token: &str) -> Result<(), CoreError> {
+            *self.token.lock().expect("the token is not poisoned") = Some(token.to_owned());
+            Ok(())
+        }
+
+        fn delete(&self, account: &str) {
+            self.deletes
+                .lock()
+                .expect("the delete log is not poisoned")
+                .push(account.to_owned());
+            *self.token.lock().expect("the token is not poisoned") = None;
+        }
     }
 
     /// Serializes the process-wide config override and drains writers before removing it.
@@ -182,14 +266,18 @@ mod tests {
         }
     }
 
-    fn old_account() -> SavedServer {
+    fn account(server: &str, user: &str) -> SavedServer {
         SavedServer {
-            url: "http://old/".into(),
-            server_id: "old".into(),
-            user_id: "old".into(),
-            username: "old".into(),
+            url: format!("http://{server}/"),
+            server_id: server.into(),
+            user_id: user.into(),
+            username: user.into(),
             server_name: None,
         }
+    }
+
+    fn old_account() -> SavedServer {
+        account("old", "old")
     }
 
     fn runtime(session: Session, credentials: Credentials, reconnect: bool) -> rune::Runtime<State> {
@@ -205,13 +293,17 @@ mod tests {
         rt
     }
 
-    fn press_enter(rt: &mut rune::Runtime<State>) {
+    fn press(rt: &mut rune::Runtime<State>, key: Key) {
         rt.key(KeyEvent {
-            key: Key::Enter,
+            key,
             mods: Mods::default(),
         });
         rt.step_headless(1.0 / 60.0);
         rt.step_headless(0.0);
+    }
+
+    fn press_enter(rt: &mut rune::Runtime<State>) {
+        press(rt, Key::Enter);
     }
 
     fn keys(rt: &rune::Runtime<State>, prefix: &str) -> Vec<String> {
@@ -285,5 +377,58 @@ mod tests {
         Config::flush_stores();
         assert_eq!(Config::load().server, Some(expected));
         assert_files_exclude_secrets(&["secret-two"]);
+    }
+
+    #[test]
+    fn f_removes_the_account_and_delivers_the_token_without_projecting_it() {
+        let _config_dir = ConfigDir::new("removal");
+        Config::update(|config| config.volume = Some(90.0)).expect("the newer settings save");
+        Config::update_and_store_sign_ins(|config| {
+            config.use_account(account("keep", "keep"));
+            config.use_account(account("s1", "u1"));
+        });
+        Config::flush_stores();
+
+        let store = Arc::new(RemovalStore::new("secret-three"));
+        let credentials = Credentials::new(store.clone());
+        let (sender, receiver) = mpsc::channel();
+        let target = account("s1", "u1");
+        let mut rt = spec()
+            .with_state(State {
+                account: Some(target.clone()),
+                credentials: Some(credentials),
+                token_sender: Some(sender),
+                saved: Some(target),
+                ..State::default()
+            })
+            .headless_runtime((320.0, 240.0), Env::new(true, 1.0));
+        rt.step_headless(0.0);
+        assert_eq!(keys(&rt, "account-"), ["account-s1/u1"]);
+
+        press(&mut rt, Key::Text("f".into()));
+
+        assert_eq!(keys(&rt, "persistence-"), ["persistence-removed"]);
+        assert_eq!(keys(&rt, "removed-"), ["removed-s1/u1"]);
+        assert!(
+            keys(&rt, "account-").is_empty() && keys(&rt, "server-").is_empty(),
+            "the synchronous shell callback clears the stale account elements"
+        );
+        assert!(
+            !keys(&rt, "").iter().any(|key| key.contains("secret-three")),
+            "the removed token stays out of elements"
+        );
+        let token = receiver
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the credential worker delivers the removed token");
+        assert_eq!(token.as_deref(), Some("secret-three"));
+        assert_eq!(store.deletes(), ["s1/u1"]);
+        assert_eq!(store.token(), None);
+
+        Config::flush_stores();
+        let loaded = Config::load();
+        assert_eq!(loaded.volume, Some(90.0));
+        assert_eq!(loaded.accounts, [account("keep", "keep")]);
+        assert_eq!(loaded.server, None);
+        assert_files_exclude_secrets(&["secret-three"]);
     }
 }
