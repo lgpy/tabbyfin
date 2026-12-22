@@ -125,10 +125,12 @@ impl AndroidBridge {
 
 #[uniffi::export]
 impl AndroidBridge {
-    /// Creates the bridge. ANDROID SLICE: on Android this wires the
-    /// Keystore-backed credential store after the one-time ndk-context init
-    /// from Kotlin — both are `todo!()` stubs in this host-only skeleton (see
-    /// `store.rs`). Host tests inject a store via `with_store` instead.
+    /// Creates the bridge. On Android this wires the Keystore-backed
+    /// credential store (`store.rs`): Kotlin must have called
+    /// `NdkContext.initOnce(applicationContext)` first — without it the
+    /// store degrades to a loudly-failing placeholder (coded errors + error
+    /// logs), never a silent no-op. Host tests inject a store via
+    /// `with_store` instead.
     ///
     /// `device_name`/`device_id` identify this install to the server (sent
     /// with every request in the MediaBrowser authorization header); the

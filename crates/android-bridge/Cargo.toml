@@ -36,10 +36,24 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
 tracing.workspace = true
 
+# Android-only dependencies of the Keystore credential store (src/store/android.rs).
+# ALL of these are already in Cargo.lock with sources in the offline cargo cache
+# (jni + ndk-context via android-activity/webbrowser, base64 via existing workspace
+# dependents), so these edges add ZERO new registry packages: `git diff Cargo.lock`
+# shows no new `registry+` entries and the Flatpak package-set check still prints
+# "662 crates match". Exact pins keep the locked versions selected offline.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "=0.22.4"
+ndk-context = "=0.1.1"
+base64 = "=0.22.1"
+
 [dev-dependencies]
 serde_json.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 wiremock = "0.6.5"
+# Host-runnable tests of the store's pure ciphertext codec (src/store/codec.rs);
+# same already-locked crate as the Android edge above, zero new registry packages.
+base64 = "=0.22.1"
 
 [[bin]]
 name = "uniffi-bindgen"

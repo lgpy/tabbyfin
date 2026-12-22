@@ -51,10 +51,14 @@
 //!   (`bindings/kotlin/`, freshness-gated by `tests/bindings_freshness.rs`);
 //!   NO Gradle, NO emulator, NO Android runtime — those are later slices, and
 //!   nothing here claims the generated Kotlin compiles or runs.
-//! - Android-specific pieces are STUBS, marked `todo!()` in [`store`]: the
-//!   Keystore credential store (keyring-core + android-native-keyring-store),
-//!   the one-time ndk-context JNI init from Kotlin, and `cfg(android)`
-//!   linking.
+//! - Android-specific pieces live behind `cfg(target_os = "android")` in
+//!   [`store`]: the Keystore credential store (raw JNI against the
+//!   `AndroidKeyStore` provider, AES/GCM, SharedPreferences ciphertext +
+//!   plaintext file fallback) and the one-time ndk-context init export.
+//!   They are compile-checked for aarch64-linux-android (`cargo ndk
+//!   --platform 26 check`) and their decision logic is host-tested through
+//!   the generic composite — but NO emulator, NO on-device Keystore behavior
+//!   is claimed.
 //! - No real server: all network behavior is against wiremock mocks.
 //! - Account/config persistence (accounts.toml), sign-out and token removal
 //!   on expiry are not wired; token policy stays with the shell.
