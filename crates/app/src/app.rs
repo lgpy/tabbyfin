@@ -13,8 +13,6 @@
 //! on a timer ([`Reconnect`]), and once the server answers the screen is swapped for an online
 //! one, after any playback ends.
 
-use std::time::Duration;
-
 use jellyfin::Client;
 
 use crate::config::{Config, SavedServer};
@@ -22,7 +20,10 @@ use crate::downloads;
 use crate::i18n::tr;
 use crate::keys::{self, Press};
 use crate::services::{AppEvent, Services};
-use crate::session::{Session, client_info, describe_error};
+use crate::session::{
+    ReconnectBackoff, RestoreFailure, Session, classify_restore_failure, client_info, describe_core_error,
+    describe_error,
+};
 use crate::task::{Deadline, Task};
 use crate::toasts::{Toast, ToastAction, Toasts};
 use crate::views::PageCx;
@@ -46,17 +47,12 @@ struct RestoreFailed {
     client: Option<Client>,
 }
 
-/// The first wait before an offline session asks the server again, doubled after each miss up
-/// to [`RECONNECT_MAX`].
-const RECONNECT_FIRST: Duration = Duration::from_secs(10);
-const RECONNECT_MAX: Duration = Duration::from_secs(60);
-
 /// An offline session's way back: the saved account's restore, tried again on a timer.
 struct Reconnect {
     saved: SavedServer,
     due: Deadline,
     task: Option<Task<Restored>>,
-    wait: Duration,
+    backoff: ReconnectBackoff,
     /// The server answered while something played: the online session waits for it to end, as
     /// swapping the screen would stop it.
     back: Option<Session>,
@@ -71,13 +67,14 @@ enum Reconnected {
 
 impl Reconnect {
     fn new(saved: SavedServer) -> Self {
+        let backoff = ReconnectBackoff::new();
         let mut due = Deadline::default();
-        due.set(RECONNECT_FIRST);
+        due.set(backoff.wait());
         Self {
             saved,
             due,
             task: None,
-            wait: RECONNECT_FIRST,
+            backoff,
             back: None,
         }
     }
@@ -90,12 +87,15 @@ impl Reconnect {
             self.task = None;
             match result {
                 Ok(session) => self.back = Some(session),
-                Err(failed) if matches!(failed.error, Some(jellyfin::Error::Unauthorized)) => {
-                    return Some(Reconnected::Expired);
-                }
-                Err(_) => {
-                    self.wait = (self.wait * 2).min(RECONNECT_MAX);
-                    self.due.set(self.wait);
+                Err(failed) => {
+                    if matches!(
+                        classify_restore_failure(failed.error.as_ref()),
+                        RestoreFailure::Expired(_)
+                    ) {
+                        return Some(Reconnected::Expired);
+                    }
+                    let wait = self.backoff.failed();
+                    self.due.set(wait);
                 }
             }
         }
@@ -250,11 +250,11 @@ impl App {
                 if let Some(err) = &err {
                     tracing::warn!("couldn't restore session: {err}");
                 }
-                let unauthorized = matches!(&err, Some(jellyfin::Error::Unauthorized));
-                if unauthorized {
+                let failure = classify_restore_failure(err.as_ref());
+                if matches!(&failure, RestoreFailure::Expired(_)) {
                     self.forget_token();
                 }
-                let unreachable = matches!(&err, Some(jellyfin::Error::Http(_) | jellyfin::Error::ServerStarting));
+                let unreachable = matches!(&failure, RestoreFailure::Unreachable(_));
                 if allow_reconnect
                     && unreachable
                     && let (Some(client), Some(saved)) = (client, self.saved.clone())
@@ -271,7 +271,7 @@ impl App {
                 let prefill = self.saved.as_ref().map(|saved| Prefill {
                     url: saved.url.clone(),
                     username: saved.username.clone(),
-                    error: err.as_ref().map(describe_error),
+                    error: failure.core_error().map(describe_core_error),
                     resume_saved_session: allow_reconnect && unreachable,
                 });
                 self.show_login(ctx, prefill);

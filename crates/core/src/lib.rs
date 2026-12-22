@@ -26,6 +26,7 @@ pub mod quick_connect;
 pub mod remote;
 pub mod request_slot;
 pub mod runtime;
+pub mod session;
 mod shuffle;
 pub mod syncplay;
 pub mod track_languages;

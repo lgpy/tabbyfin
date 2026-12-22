@@ -1,23 +1,8 @@
-use jellyfin::models::{PublicSystemInfo, UserDto};
-use jellyfin::{Client, ClientInfo};
+pub use tabbyfin_core::session::{ReconnectBackoff, RestoreFailure, Session, classify_restore_failure};
+
+use jellyfin::ClientInfo;
 
 use crate::i18n::tr;
-
-/// A signed-in user on a server.
-#[derive(Clone)]
-pub struct Session {
-    /// Authenticated client.
-    pub client: Client,
-    pub user: UserDto,
-    pub server: PublicSystemInfo,
-}
-
-impl Session {
-    /// This user on this server, as [`crate::config::SavedServer::credential_account`].
-    pub fn account_key(&self) -> String {
-        crate::config::account_key(self.server.id.as_deref().unwrap_or_default(), &self.user.id)
-    }
-}
 
 pub fn client_info(device_id: &str) -> ClientInfo {
     #[cfg(not(target_os = "android"))]
