@@ -22,7 +22,7 @@ use crate::keys::{self, Press};
 use crate::services::{AppEvent, Services};
 use crate::session::{
     ReconnectBackoff, RestoreFailure, Session, classify_restore_failure, client_info, describe_core_error,
-    describe_error,
+    describe_error, restore_session,
 };
 use crate::task::{Deadline, Task};
 use crate::toasts::{Toast, ToastAction, Toasts};
@@ -668,9 +668,7 @@ fn restore(ctx: &egui::Context, saved: SavedServer, device_id: String) -> Task<R
             error: Some(err),
             client: Some(client.clone()),
         };
-        let server = client.public_info().await.map_err(failed)?;
-        let user = client.current_user().await.map_err(failed)?;
-        Ok(Session { client, user, server })
+        restore_session(client.clone()).await.map_err(failed)
     })
 }
 

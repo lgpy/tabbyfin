@@ -48,6 +48,16 @@ pub async fn sign_in_with_password(
     })
 }
 
+/// Restores the server identity and user for a client that already holds a saved token.
+///
+/// Credential loading and client construction stay with the shell. Errors are returned unchanged
+/// so [`classify_restore_failure`] applies the same token policy to either request.
+pub async fn restore_session(client: Client) -> Result<Session, Error> {
+    let server = client.public_info().await?;
+    let user = client.current_user().await?;
+    Ok(Session { client, user, server })
+}
+
 /// Why restoring a saved session failed, with the token policy each case requires.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RestoreFailure {
@@ -128,7 +138,9 @@ mod tests {
     use jellyfin::models::{PublicSystemInfo, UserDto};
     use jellyfin::{Client, ClientInfo, Error};
 
-    use super::{ReconnectBackoff, RestoreFailure, Session, classify_restore_failure, sign_in_with_password};
+    use super::{
+        ReconnectBackoff, RestoreFailure, Session, classify_restore_failure, restore_session, sign_in_with_password,
+    };
     use crate::CoreError;
 
     fn client(url: &str) -> Client {
@@ -233,6 +245,117 @@ mod tests {
         assert_eq!(failure.args.get("status").map(String::as_str), Some("500"));
         assert!(!format!("{failure:?}").contains("correct-password"));
         assert!(!format!("{failure:?}").contains("secret response body"));
+    }
+
+    #[tokio::test]
+    async fn restore_fetches_public_identity_then_the_user_with_the_saved_token() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/System/Info/Public"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_string(include_str!("../../jellyfin/tests/fixtures/12.2/public_info.json")),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let auth: serde_json::Value =
+            serde_json::from_str(include_str!("../../jellyfin/tests/fixtures/12.2/authenticate.json"))
+                .expect("the authentication fixture is JSON");
+        Mock::given(method("GET"))
+            .and(path("/Users/Me"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(auth["User"].clone()))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let session = restore_session(client(&server.uri()).with_token("saved-token"))
+            .await
+            .expect("both saved-session requests succeed");
+        assert_eq!(session.client.token(), Some("saved-token"));
+        assert_eq!(session.user.name, "dev");
+        assert_eq!(session.server.id.as_deref(), Some("a93d3c61bce64f4d8e8456ddf14de713"));
+        assert_eq!(session.server.server_name.as_deref(), Some("tabbyfin dev"));
+
+        let requests = server.received_requests().await.expect("the requests were recorded");
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[0].url.path(), "/System/Info/Public");
+        assert_eq!(requests[1].url.path(), "/Users/Me");
+        for request in &requests {
+            let authorization = request
+                .headers
+                .get("authorization")
+                .and_then(|value| value.to_str().ok())
+                .expect("the saved token authenticates the request");
+            assert!(authorization.contains(r#"Token="saved-token""#), "{authorization}");
+        }
+    }
+
+    #[tokio::test]
+    async fn restore_preserves_expiry_and_short_circuits_public_info_failures() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let expired_server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/System/Info/Public"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_string(include_str!("../../jellyfin/tests/fixtures/12.2/public_info.json")),
+            )
+            .expect(1)
+            .mount(&expired_server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/Users/Me"))
+            .respond_with(ResponseTemplate::new(401))
+            .expect(1)
+            .mount(&expired_server)
+            .await;
+        let error = restore_session(client(&expired_server.uri()).with_token("expired-token"))
+            .await
+            .err()
+            .expect("the saved token is rejected");
+        assert!(matches!(&error, Error::Unauthorized));
+        assert!(matches!(
+            classify_restore_failure(Some(&error)),
+            RestoreFailure::Expired(_)
+        ));
+        let requests = expired_server
+            .received_requests()
+            .await
+            .expect("the requests were recorded");
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[0].url.path(), "/System/Info/Public");
+        assert_eq!(requests[1].url.path(), "/Users/Me");
+
+        let public_server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/System/Info/Public"))
+            .respond_with(ResponseTemplate::new(500).set_body_string("secret response body"))
+            .expect(1)
+            .mount(&public_server)
+            .await;
+        let error = restore_session(client(&public_server.uri()).with_token("saved-token"))
+            .await
+            .err()
+            .expect("the public-info request fails");
+        assert!(matches!(&error, Error::Status { status: 500, .. }));
+        let failure = classify_restore_failure(Some(&error));
+        let RestoreFailure::Failed(core) = &failure else {
+            panic!("a public-info server failure is not an expired token");
+        };
+        assert_eq!(core.args.get("status").map(String::as_str), Some("500"));
+        assert!(!format!("{core:?}").contains("secret response body"));
+        let requests = public_server
+            .received_requests()
+            .await
+            .expect("the request was recorded");
+        assert_eq!(requests.len(), 1, "a failed identity request must not fetch the user");
+        assert_eq!(requests[0].url.path(), "/System/Info/Public");
     }
 
     #[test]
