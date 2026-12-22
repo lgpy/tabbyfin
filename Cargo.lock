@@ -5632,6 +5632,8 @@ dependencies = [
  "rune",
  "serde_json",
  "tabbyfin-core",
+ "tokio",
+ "wiremock",
 ]
 
 [[package]]
