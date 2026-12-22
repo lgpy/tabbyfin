@@ -3364,10 +3364,13 @@ async fn run_session(
     // The audio output before the volume: `volume-max` sets how far the volume goes. On
     // Android the system's media stream is the volume, so the player stays at full.
     let config = Config::load();
-    open_step!(async {
-        player::apply_audio(player, config.audio_settings()).await;
-        Ok::<(), String>(())
-    })?;
+    let audio_plan = open_step!(async { Ok::<_, String>(player::audio_plan(player, config.audio_settings()).await) })?;
+    for step in &audio_plan.steps {
+        open_step!(async {
+            player::apply_audio_step(player, step).await;
+            Ok::<(), String>(())
+        })?;
+    }
     let player_volume = initial_player_volume(crate::config::platform_caps().volume_owner, volume, config.volume_max());
     open_step!(player.set_property("volume", player_volume)).map_err(|err| err.to_string())?;
     open_step!(player.set_property("mute", muted)).map_err(|err| err.to_string())?;

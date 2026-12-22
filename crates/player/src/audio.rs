@@ -56,32 +56,66 @@ pub fn passthrough_mpv(passthrough: Passthrough) -> String {
     .join(",")
 }
 
+/// One semantic audio mutation; raw mpv property names and values stay in this crate.
+#[derive(Debug, Clone, PartialEq)]
+pub enum AudioStep {
+    /// An adapter-specific output device identifier.
+    Device(String),
+    /// The requested channel layout.
+    Channels(Channels),
+    /// The formats to pass through to the receiver.
+    Passthrough(Passthrough),
+    /// Whether exclusive output is requested.
+    Exclusive(bool),
+    /// The volume ceiling in percent.
+    VolumeMax(f64),
+}
+
+impl AudioStep {
+    fn property(&self) -> (&'static str, String) {
+        match self {
+            Self::Device(device) => ("audio-device", device.clone()),
+            Self::Channels(channels) => ("audio-channels", channels_mpv(*channels).to_owned()),
+            Self::Passthrough(passthrough) => ("audio-spdif", passthrough_mpv(*passthrough)),
+            Self::Exclusive(exclusive) => ("audio-exclusive", if *exclusive { "yes" } else { "no" }.to_owned()),
+            Self::VolumeMax(max) => ("volume-max", max.to_string()),
+        }
+    }
+}
+
+fn audio_steps(settings: &AudioSettings) -> Vec<AudioStep> {
+    let mut steps = Vec::with_capacity(5);
+    if let Some(device) = &settings.device {
+        steps.push(AudioStep::Device(device.clone()));
+    }
+    steps.extend([
+        AudioStep::Channels(settings.channels),
+        AudioStep::Passthrough(settings.passthrough),
+        AudioStep::Exclusive(settings.exclusive),
+        AudioStep::VolumeMax(MAX_VOLUME),
+    ]);
+    steps
+}
+
 /// The mpv properties to set, in order, before a file loads. `audio-device` is left out for
 /// automatic, which is mpv's own default.
 pub fn audio_properties(settings: &AudioSettings) -> Vec<(&'static str, String)> {
-    let mut properties = Vec::new();
-    if let Some(device) = &settings.device {
-        properties.push(("audio-device", device.clone()));
-    }
-    properties.extend([
-        ("audio-channels", channels_mpv(settings.channels).to_owned()),
-        ("audio-spdif", passthrough_mpv(settings.passthrough)),
-        (
-            "audio-exclusive",
-            if settings.exclusive { "yes" } else { "no" }.to_owned(),
-        ),
-        ("volume-max", MAX_VOLUME.to_string()),
-    ]);
-    properties
+    audio_steps(settings).iter().map(AudioStep::property).collect()
 }
 
-/// Sets the audio output's mpv options from the settings, which only the desktop's mpv has
-/// (Android's mpv is `ao=aaudio` and its own default player is Media3). A device that's no
-/// longer there is left out, so playback goes to the automatic one; a rejected option is logged
-/// and skipped rather than failing the playback. Returns what was applied.
-pub async fn apply_audio(player: &Player, mut settings: AudioSettings) -> AudioSettings {
+/// Resolved audio settings and their ordered semantic mutations.
+pub struct AudioPlan {
+    pub steps: Vec<AudioStep>,
+    settings: AudioSettings,
+}
+
+/// Resolves device availability without mutating the player. Android keeps its existing no-op.
+pub async fn audio_plan(player: &Player, mut settings: AudioSettings) -> AudioPlan {
     if cfg!(target_os = "android") {
-        return settings;
+        return AudioPlan {
+            steps: Vec::new(),
+            settings,
+        };
     }
     if let Some(device) = settings.device.clone() {
         let present = match player.audio_devices().await {
@@ -96,12 +130,28 @@ pub async fn apply_audio(player: &Player, mut settings: AudioSettings) -> AudioS
             settings.device = None;
         }
     }
-    for (name, value) in audio_properties(&settings) {
-        if let Err(err) = player.set_property(name, value.as_str()).await {
-            tracing::warn!("mpv didn't take {name}={value}: {err}");
-        }
+    let steps = audio_steps(&settings);
+    AudioPlan { steps, settings }
+}
+
+/// Executes one semantic step, logging and skipping a rejected option as before.
+pub async fn apply_audio_step(player: &Player, step: &AudioStep) {
+    let (name, value) = step.property();
+    if let Err(err) = player.set_property(name, value.as_str()).await {
+        tracing::warn!("mpv didn't take {name}={value}: {err}");
     }
-    settings
+}
+
+/// Sets the audio output's mpv options from the settings, which only the desktop's mpv has
+/// (Android's mpv is `ao=aaudio` and its own default player is Media3). A device that's no
+/// longer there is left out, so playback goes to the automatic one; a rejected option is logged
+/// and skipped rather than failing the playback. Returns what was applied.
+pub async fn apply_audio(player: &Player, settings: AudioSettings) -> AudioSettings {
+    let plan = audio_plan(player, settings).await;
+    for step in &plan.steps {
+        apply_audio_step(player, step).await;
+    }
+    plan.settings
 }
 
 #[cfg(test)]
@@ -122,6 +172,35 @@ mod tests {
                 ("volume-max", "150".to_owned()),
             ]
         );
+    }
+
+    #[test]
+    fn semantic_steps_preserve_property_order_and_values() {
+        let passthrough = Passthrough {
+            ac3: true,
+            dts_hd: true,
+            truehd: true,
+            ..Passthrough::default()
+        };
+        let settings = AudioSettings {
+            device: Some("wasapi/{abc}".into()),
+            channels: Channels::Surround7_1,
+            passthrough,
+            exclusive: true,
+        };
+        let steps = audio_steps(&settings);
+        assert_eq!(
+            steps,
+            vec![
+                AudioStep::Device("wasapi/{abc}".into()),
+                AudioStep::Channels(Channels::Surround7_1),
+                AudioStep::Passthrough(passthrough),
+                AudioStep::Exclusive(true),
+                AudioStep::VolumeMax(MAX_VOLUME),
+            ]
+        );
+        let properties: Vec<_> = steps.iter().map(AudioStep::property).collect();
+        assert_eq!(properties, audio_properties(&settings));
     }
 
     #[test]
