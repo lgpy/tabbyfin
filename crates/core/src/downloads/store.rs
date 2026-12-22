@@ -1,9 +1,11 @@
 //! The download store's on-disk shape, shared by every shell: the persisted types, the file
 //! names and folder paths, and the JSON read/write they go through.
 //!
-//! Transfers, the `.part` resume loop, and the workers that run them stay at the shell edge.
-//! What lands on disk is defined here, so changing it requires persisted-data compatibility
-//! evidence.
+//! The higher-level persistence built on this shape — the queue snapshot, the offline session,
+//! the watch-state and pending-report files, and finding finished downloads — is the sibling
+//! `persist` module. Transfers, the `.part` resume loop, the workers that run them, and the
+//! queue's in-memory state stay at the shell edge. What lands on disk is defined here, so
+//! changing it requires persisted-data compatibility evidence.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -176,46 +178,13 @@ pub fn sync_dir(dir: &Path) {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-    use std::sync::{Mutex, MutexGuard};
-
     use jellyfin::Ticks;
 
     use super::{PENDING_FILE, account_dir, read_json, write_json};
+    use crate::downloads::test_support::DownloadsDir;
     use crate::downloads::{PendingReport, safe_name};
 
     const ACCOUNT: &str = "server/user";
-
-    /// Serializes tests that point the process-wide downloads-directory override at a temp dir.
-    /// `TABBYFIN_DOWNLOADS_DIR` wins over `TABBYFIN_CONFIG_DIR` in `config::downloads_dir`, so
-    /// these stay clear of the config tests' own override of the same process.
-    struct DownloadsDir {
-        _serial: MutexGuard<'static, ()>,
-        dir: PathBuf,
-    }
-
-    static DOWNLOADS_DIR: Mutex<()> = Mutex::new(());
-
-    impl DownloadsDir {
-        fn new(name: &str) -> Self {
-            let serial = DOWNLOADS_DIR.lock().unwrap_or_else(|err| err.into_inner());
-            let dir = std::env::temp_dir().join(format!("tabbyfin-core-{}-{name}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir).expect("a temporary downloads directory");
-            // SAFETY: every test that reads the downloads directory holds this guard for as long
-            // as the variable is set, and no background thread reads it in between.
-            unsafe { std::env::set_var("TABBYFIN_DOWNLOADS_DIR", &dir) };
-            Self { _serial: serial, dir }
-        }
-    }
-
-    impl Drop for DownloadsDir {
-        fn drop(&mut self) {
-            // SAFETY: see `new`; the guard is still held here.
-            unsafe { std::env::remove_var("TABBYFIN_DOWNLOADS_DIR") };
-            let _ = std::fs::remove_dir_all(&self.dir);
-        }
-    }
 
     #[test]
     fn account_keys_become_one_folder_name() {

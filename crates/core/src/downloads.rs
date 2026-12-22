@@ -3,13 +3,22 @@
 //!
 //! Alongside the naming rules, core owns the store's persisted types (`LocalItem`, `Index`,
 //! `SavedState` and what they need), the file names and account/item folder paths, and the
-//! atomic JSON read/write (`store`). The shell keeps the transfers, the `.part` resume loop, the
-//! workers, file discovery, and the higher-level persistence built on these (`write_index`,
-//! `save_session`, `record_progress`, `find_local`). These rules define existing on-disk names
-//! and formats, so changing them requires persisted-data compatibility evidence.
+//! atomic JSON read/write (`store`), plus the higher-level persistence built on them (`persist`):
+//! the queue snapshot write, the offline session file, the watch-state and pending-report
+//! files, and finding a finished download on disk. The shell keeps the transfers, the `.part`
+//! resume loop, the workers, the queue's in-memory state, and the discovery that re-queues a
+//! damaged download. These rules define existing on-disk names and formats, so changing them
+//! requires persisted-data compatibility evidence.
 
+mod persist;
 mod store;
+#[cfg(test)]
+pub(crate) mod test_support;
 
+pub use persist::{
+    Finished, IndexWrites, LocalMedia, add_pending, find_local, finished, flush_pending, has_downloads, media_length,
+    record_progress, save_session, saved_session, scan_finished, write_index,
+};
 pub use store::{
     INDEX_FILE, ITEM_FILE, Index, IndexEntry, LocalItem, LocalSubtitle, PENDING_FILE, SESSION_FILE, SavedState,
     account_dir, item_dir, read_json, sync_dir, write_json,
