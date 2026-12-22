@@ -45,7 +45,8 @@ use tabbyfin_core::playback::{
     Reporting, Retirement, SessionBook, SessionEndFacts, SessionFinalReport, SessionOutcome, StepQuiet, TerminalKind,
     VolumeOwner, cancel_open_before_player, classify_session_end, drop_end_timer as core_drop_end_timer,
     finished_disposition, hold_after_end as core_hold_after_end, lost_disposition, negotiate_tracks, open_resource,
-    reconnect_options as core_reconnect_options, settle_session_outcome as core_settle_session_outcome, subtitle_index,
+    reconnect_options as core_reconnect_options, settle_session_outcome as core_settle_session_outcome, start_claim,
+    subtitle_index,
 };
 use tabbyfin_core::tracks::{subtitle_number as mpv_subtitle_id, track_number as mpv_track_id};
 
@@ -927,76 +928,80 @@ impl PlaybackManager {
         }
         self.started = Some(item.clone());
         // Claim the new generation before dropping the previous sender, which stops that session;
-        // it still reports its final position.
+        // it still reports its final position. `start_claim` pins that order in core: claim, then
+        // cancel, then spawn and register.
         let (stop_tx, stop_rx) = oneshot::channel();
-        let generation = self.book.start();
-        self.stop = Some(stop_tx);
-        self.active = true;
-        let (volume, muted, import, online) = (self.volume, self.muted, self.video_import, self.online);
-        let modes = self.queue.modes();
-        if self.adjusted_item.as_ref() != Some(&item.id) {
-            self.adjustments = self.adjustments.for_next_item();
-            self.adjusted_item = Some(item.id.clone());
-        }
-        let mut adjustments = self.adjustments;
-        if options.group_item.is_some() {
-            adjustments.speed = 1.;
-        }
-        let config = Config::load();
-        let autoplay = config.autoplay_next_episode.unwrap_or(true);
-        let skip_actions = config.skip_actions;
-        let mpv =
-            !cfg!(target_os = "android") || config.android_player.unwrap_or_default().engine() == player::Engine::Mpv;
-        let resumed_from = options.start.filter(|_| options.resumed);
-        let (updates_tx, updates) = task::channel(&self.ctx);
-        let updates = self.book.fenced_subscription(generation, updates);
-        let (commands_tx, commands_rx) = mpsc::unbounded_channel();
-        let fence = self.book.fenced_sender(generation, commands_tx.clone());
+        start_claim(
+            &mut self.book,
+            |_| self.stop = Some(stop_tx),
+            |generation, book| {
+                self.active = true;
+                let (volume, muted, import, online) = (self.volume, self.muted, self.video_import, self.online);
+                let modes = self.queue.modes();
+                if self.adjusted_item.as_ref() != Some(&item.id) {
+                    self.adjustments = self.adjustments.for_next_item();
+                    self.adjusted_item = Some(item.id.clone());
+                }
+                let mut adjustments = self.adjustments;
+                if options.group_item.is_some() {
+                    adjustments.speed = 1.;
+                }
+                let config = Config::load();
+                let autoplay = config.autoplay_next_episode.unwrap_or(true);
+                let skip_actions = config.skip_actions;
+                let mpv = !cfg!(target_os = "android")
+                    || config.android_player.unwrap_or_default().engine() == player::Engine::Mpv;
+                let resumed_from = options.start.filter(|_| options.resumed);
+                let (updates_tx, updates) = task::channel(&self.ctx);
+                let updates = book.fenced_subscription(generation, updates);
+                let (commands_tx, commands_rx) = mpsc::unbounded_channel();
+                let fence = book.fenced_sender(generation, commands_tx.clone());
 
-        {
-            let (client, item, account) = (self.client.clone(), item.clone(), self.account.clone());
-            let options = options.clone();
-            // Not a `Task`: a session outlives the services that started it (signing out stops
-            // it), so it can still report its stop.
-            runtime::detach(async move {
-                let channels = Channels {
-                    stop: stop_rx,
-                    updates: updates_tx.clone(),
-                    commands: commands_rx,
-                    fence,
-                };
-                let session = run_session(
-                    client,
-                    item,
+                {
+                    let (client, item, account) = (self.client.clone(), item.clone(), self.account.clone());
+                    let options = options.clone();
+                    // Not a `Task`: a session outlives the services that started it (signing out stops
+                    // it), so it can still report its stop.
+                    runtime::detach(async move {
+                        let channels = Channels {
+                            stop: stop_rx,
+                            updates: updates_tx.clone(),
+                            commands: commands_rx,
+                            fence,
+                        };
+                        let session = run_session(
+                            client,
+                            item,
+                            options,
+                            (volume, muted),
+                            adjustments,
+                            (account, online),
+                            import,
+                            modes,
+                            channels,
+                        );
+                        let result = AssertUnwindSafe(session).catch_unwind().await;
+                        let _ = updates_tx.send(SessionUpdate::Finished(result));
+                    });
+                }
+
+                Running {
+                    generation,
+                    item: item.clone(),
+                    attempt,
                     options,
-                    (volume, muted),
+                    updates,
+                    commands: commands_tx,
+                    volume,
+                    muted,
                     adjustments,
-                    (account, online),
-                    import,
-                    modes,
-                    channels,
-                );
-                let result = AssertUnwindSafe(session).catch_unwind().await;
-                let _ = updates_tx.send(SessionUpdate::Finished(result));
-            });
-        }
-
-        let running = Running {
-            generation,
-            item: item.clone(),
-            attempt,
-            options,
-            updates,
-            commands: commands_tx,
-            volume,
-            muted,
-            adjustments,
-            autoplay,
-            skip_actions,
-            resumed_from,
-            mpv,
-        };
-        assert!(self.book.register(generation, running));
+                    autoplay,
+                    skip_actions,
+                    resumed_from,
+                    mpv,
+                }
+            },
+        );
     }
 
     /// Everything the sessions sent since the last call, each with its session's generation.

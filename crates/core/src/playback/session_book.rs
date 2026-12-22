@@ -212,6 +212,36 @@ impl<T> SessionBook<T> {
     }
 }
 
+/// Starts a session in the shell's documented order: claim, then cancel, then spawn and
+/// register.
+///
+/// 1. [`SessionBook::start`] claims the next generation and the current slot, inserting a
+///    pending entry.
+/// 2. `cancel_previous` runs only after that claim, so the session it cancels already observes
+///    the new ownership: its mutations are fenced out, while its follow-only sends and update
+///    delivery still reach the shell. Claim first, then cancel — cancellation must never open a
+///    window where the old owner can commit after the new claim (see [`RequestSlot::claim`]).
+/// 3. `spawn` builds the session value from the claimed generation and the book (for its
+///    fences); the value is registered before this returns.
+///
+/// Neither closure may re-enter the book's own mutations (`register`, `retire`, `release`): the
+/// book is mid-start. A fresh claim always registers, so a failed registration panics, as the
+/// shell's own assert did. Returns the claimed generation.
+pub fn start_claim<T>(
+    book: &mut SessionBook<T>,
+    cancel_previous: impl FnOnce(&SessionBook<T>),
+    spawn: impl FnOnce(u64, &SessionBook<T>) -> T,
+) -> u64 {
+    let generation = book.start();
+    cancel_previous(book);
+    let value = spawn(generation, book);
+    assert!(
+        book.register(generation, value),
+        "a fresh claim always registers its session value"
+    );
+    generation
+}
+
 /// Shares the registry-through-slot liveness check between senders and subscriptions.
 pub(super) fn live_current<R>(
     values: &Weak<Mutex<BTreeMap<u64, Option<R>>>>,
@@ -314,7 +344,7 @@ mod tests {
 
     use tokio::sync::mpsc;
 
-    use super::{Retirement, SessionBook};
+    use super::{Retirement, SessionBook, start_claim};
 
     #[test]
     fn a_superseded_session_cannot_commit_or_release_its_successor() {
@@ -577,5 +607,57 @@ mod tests {
         };
         assert_eq!(sender.send("late"), Err("late"));
         assert!(matches!(received.try_recv(), Err(mpsc::error::TryRecvError::Empty)));
+    }
+
+    #[test]
+    fn start_claim_claims_before_cancelling_then_spawns_and_registers() {
+        use std::cell::RefCell;
+
+        let mut book = SessionBook::<&'static str>::new();
+        let previous = book.start();
+        assert!(book.register(previous, "previous"));
+
+        let order: RefCell<Vec<&'static str>> = RefCell::new(Vec::new());
+        let cancel_view: RefCell<Option<(u64, bool)>> = RefCell::new(None);
+        let spawn_view: RefCell<Option<(bool, bool)>> = RefCell::new(None);
+        let generation = start_claim(
+            &mut book,
+            |book| {
+                order.borrow_mut().push("cancel");
+                *cancel_view.borrow_mut() = Some((book.generation(), book.is_current(previous)));
+            },
+            |generation, book| {
+                order.borrow_mut().push("spawn");
+                *spawn_view.borrow_mut() =
+                    Some((book.is_current(generation), book.with_mut(generation, |_| ()).is_none()));
+                "current"
+            },
+        );
+
+        assert_eq!(generation, 2);
+        assert_eq!(*order.borrow(), ["cancel", "spawn"]);
+        // Claim before cancel: the cancellation already observes the new generation holding the
+        // slot and the previous session superseded.
+        assert_eq!(*cancel_view.borrow(), Some((2, false)));
+        // Spawn after the claim and before the registration: current, still pending.
+        assert_eq!(*spawn_view.borrow(), Some((true, true)));
+        // Register after spawn: the spawned value is the registered one.
+        assert_eq!(book.with_mut(generation, |value| *value), Some("current"));
+        assert!(book.is_current(generation));
+
+        // A start superseded while still pending behaves exactly as before: it never registers,
+        // retires as Pending, and the next claim's cancellation already observes it superseded.
+        let pending = book.start();
+        let pending_view: RefCell<Option<bool>> = RefCell::new(None);
+        let next = start_claim(
+            &mut book,
+            |book| *pending_view.borrow_mut() = Some(book.is_current(pending)),
+            |_, _| "next",
+        );
+        assert_eq!(next, 4);
+        assert_eq!(*pending_view.borrow(), Some(false));
+        assert_eq!(book.retire(pending), Retirement::Pending);
+        assert_eq!(book.retire(pending), Retirement::Absent);
+        assert_eq!(book.with_mut(next, |value| *value), Some("next"));
     }
 }
