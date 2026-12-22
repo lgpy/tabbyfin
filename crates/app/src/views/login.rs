@@ -11,7 +11,7 @@ use std::time::Duration;
 use egui_material_icons::icons::{ICON_ARROW_BACK, ICON_VISIBILITY, ICON_VISIBILITY_OFF};
 use jellyfin::models::PublicSystemInfo;
 use jellyfin::{Client, ClientInfo, DiscoveredServer, Error, MIN_SUPPORTED_VERSION};
-use tabbyfin_core::quick_connect::{self, QuickConnectPoll};
+use tabbyfin_core::quick_connect::{self, QuickConnectProgress};
 use tabbyfin_core::server_probe::{self, ProbeProgress, candidates, server_host};
 
 use crate::config::SavedServer;
@@ -25,7 +25,6 @@ use crate::widgets::label;
 use crate::widgets::mascot::{self, Watch};
 use crate::widgets::{self, button, field, surface};
 
-const QUICK_CONNECT_POLL: Duration = Duration::from_secs(3);
 const RECONNECT_INTERVAL: Duration = Duration::from_secs(5);
 /// The form's width; the window centres it.
 const FORM_WIDTH: f32 = 400.0;
@@ -520,36 +519,9 @@ impl Login {
         self.status = None;
         let progress = self.begin_request(ctx);
         self.task = Some(Task::spawn(ctx, async move {
-            match client.quick_connect_enabled().await {
-                Ok(true) => {}
-                Ok(false) => return Outcome::Failed(tr!("login-quick-connect-off")),
-                Err(err) => return Outcome::Failed(describe_error(&err)),
-            }
-            let qc = match client.quick_connect_initiate().await {
-                Ok(qc) => qc,
-                Err(err) => return Outcome::Failed(describe_error(&err)),
-            };
-            let _ = progress.send(Progress::QuickConnectCode(qc.code.clone()));
-            loop {
-                tokio::time::sleep(QUICK_CONNECT_POLL).await;
-                match quick_connect::poll(client.quick_connect_state(&qc.secret).await) {
-                    QuickConnectPoll::Authenticate => break,
-                    QuickConnectPoll::Wait => {}
-                    QuickConnectPoll::Expired => {
-                        return Outcome::Failed(tr!("login-quick-connect-expired"));
-                    }
-                    QuickConnectPoll::Failed(error) => {
-                        return Outcome::Failed(describe_core_error(&error));
-                    }
-                }
-            }
-            match client.authenticate_with_quick_connect(&qc.secret).await {
-                Ok(auth) => Outcome::LoggedIn(Box::new(Session {
-                    client: client.with_token(auth.access_token.as_str()),
-                    user: auth.user,
-                    server: info,
-                })),
-                Err(err) => Outcome::Failed(describe_error(&err)),
+            match sign_in_with_quick_connect(client, info, progress).await {
+                Ok(session) => Outcome::LoggedIn(Box::new(session)),
+                Err(error) => Outcome::Failed(error),
             }
         }));
     }
@@ -862,6 +834,21 @@ async fn probe(
 ) -> Result<(Client, PublicSystemInfo), String> {
     server_probe::probe(candidates, info, move |event| {
         let _ = progress.send(Progress::Probe(event));
+    })
+    .await
+    .map_err(|error| describe_core_error(&error))
+}
+
+/// Runs core's Quick Connect sign-in, translating its code-only progress and structured errors.
+async fn sign_in_with_quick_connect(
+    client: Client,
+    server: PublicSystemInfo,
+    progress: Sender<Progress>,
+) -> Result<Session, String> {
+    quick_connect::sign_in(client, server, move |event| match event {
+        QuickConnectProgress::Code(code) => {
+            let _ = progress.send(Progress::QuickConnectCode(code));
+        }
     })
     .await
     .map_err(|error| describe_core_error(&error))

@@ -35,6 +35,8 @@ pub fn describe_error(err: &jellyfin::Error) -> String {
 /// only renders its stable message IDs and arguments in the current interface language.
 pub fn describe_core_error(error: &tabbyfin_core::CoreError) -> String {
     match error.message_id.as_str() {
+        "login-quick-connect-off" => tr!("login-quick-connect-off"),
+        "login-quick-connect-expired" => tr!("login-quick-connect-expired"),
         "login-no-version" => tr!("login-no-version"),
         "login-version-too-old" => {
             let version = error
@@ -82,6 +84,7 @@ pub fn describe_core_error(error: &tabbyfin_core::CoreError) -> String {
 #[cfg(test)]
 mod tests {
     use jellyfin::models::PublicSystemInfo;
+    use tabbyfin_core::CoreError;
     use tabbyfin_core::server_probe::{probe_failure, probe_version};
 
     use super::describe_core_error;
@@ -115,6 +118,18 @@ mod tests {
         assert_eq!(
             describe_core_error(&probe_failure(Some(&jellyfin::Error::NotFound))),
             tr!("login-not-jellyfin")
+        );
+    }
+
+    #[test]
+    fn quick_connect_errors_keep_their_login_messages() {
+        assert_eq!(
+            describe_core_error(&CoreError::new("quick-connect-off", "login-quick-connect-off")),
+            tr!("login-quick-connect-off")
+        );
+        assert_eq!(
+            describe_core_error(&CoreError::new("quick-connect-expired", "login-quick-connect-expired",)),
+            tr!("login-quick-connect-expired")
         );
     }
 }
