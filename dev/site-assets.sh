@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerate the website's images (site/assets/) from their sources: the README's screenshots
+# Regenerate the website's images (site/assets/) from their sources: the screenshots
 # as WebP at two widths, and the icons from the app's. Run it after replacing a screenshot in
 # docs/screenshots/ or changing the icon.
 #
