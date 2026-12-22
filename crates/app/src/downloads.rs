@@ -59,7 +59,7 @@ pub use tabbyfin_core::downloads::{LocalMedia, PendingReport, add_pending, find_
 use crate::i18n::{self, tr};
 use crate::playback;
 use crate::services::Services;
-use crate::session::{SavedSession, describe_error};
+use crate::session::describe_error;
 use crate::task;
 use crate::toasts::Toast;
 
@@ -1256,22 +1256,6 @@ impl Services {
             }
         }
     }
-}
-
-/// Keeps who this account was signed in as, so a launch the server can't answer still knows
-/// its name and can show its downloads. A small file write: call it off the UI thread
-/// ([`Services::new`] does, on a blocking thread).
-///
-/// The write itself is core's `tabbyfin_core::downloads::save_session`; this wrapper keeps the
-/// app's session type in the signature, as its callers pass it.
-pub fn save_session(account_key: &str, session: &SavedSession) {
-    tabbyfin_core::downloads::save_session(account_key, session);
-}
-
-/// The session saved for the account, for a launch the server can't answer. The offline screen
-/// signs in with it. The read is core's `tabbyfin_core::downloads::saved_session`.
-pub fn saved_session(account_key: &str) -> Option<SavedSession> {
-    tabbyfin_core::downloads::saved_session(account_key)
 }
 
 /// Writes the watch state a downloaded file's playback leaves, so the next offline start

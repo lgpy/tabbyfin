@@ -14,6 +14,7 @@
 //! one, after any playback ends.
 
 use jellyfin::Client;
+use tabbyfin_core::downloads::saved_session;
 
 use crate::config::{Config, SavedServer};
 use crate::downloads;
@@ -652,7 +653,7 @@ fn offline_session(client: Client, saved: &SavedServer) -> Option<Session> {
     if !downloads::has_downloads(&account) {
         return None;
     }
-    let saved = downloads::saved_session(&account)?;
+    let saved = saved_session(&account)?;
     Some(Session::from_saved_session(client, saved))
 }
 
