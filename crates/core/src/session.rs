@@ -21,6 +21,18 @@ impl Session {
     pub fn account_key(&self) -> String {
         crate::config::account_key(self.server.id.as_deref().unwrap_or_default(), &self.user.id)
     }
+
+    /// The token-free account record persisted for this session, in the existing `accounts.toml`
+    /// format. The normalized base URL retains a reverse-proxy subpath and trailing slash.
+    pub fn saved_server(&self) -> crate::config::SavedServer {
+        crate::config::SavedServer {
+            url: self.client.base_url().to_string(),
+            server_id: self.server.id.clone().unwrap_or_default(),
+            user_id: self.user.id.clone(),
+            username: self.user.name.clone(),
+            server_name: self.server.server_name.clone(),
+        }
+    }
 }
 
 /// Authenticates a username and password and returns the signed-in session.
@@ -356,6 +368,44 @@ mod tests {
             .expect("the request was recorded");
         assert_eq!(requests.len(), 1, "a failed identity request must not fetch the user");
         assert_eq!(requests[0].url.path(), "/System/Info/Public");
+    }
+
+    #[test]
+    fn session_projects_the_existing_saved_account_format_without_the_token() {
+        let mut session = Session {
+            client: client("https://example.com/jellyfin").with_token("secret-token"),
+            user: UserDto {
+                id: "user".into(),
+                name: "dev".into(),
+                server_id: Some("user-dto-server".into()),
+                primary_image_tag: None,
+                configuration: None,
+                policy: None,
+            },
+            server: server_info(),
+        };
+
+        let saved = session.saved_server();
+        assert_eq!(
+            saved,
+            crate::config::SavedServer {
+                url: "https://example.com/jellyfin/".into(),
+                server_id: "server".into(),
+                user_id: "user".into(),
+                username: "dev".into(),
+                server_name: Some("test".into()),
+            }
+        );
+        assert_eq!(saved.credential_account(), session.account_key());
+        let serialized = toml::to_string(&saved).expect("the saved account serializes");
+        assert!(!serialized.contains("secret-token"));
+
+        session.server.id = None;
+        session.server.server_name = None;
+        let saved = session.saved_server();
+        assert_eq!(saved.server_id, "");
+        assert_eq!(saved.server_name, None);
+        assert_eq!(saved.credential_account(), "/user");
     }
 
     #[test]

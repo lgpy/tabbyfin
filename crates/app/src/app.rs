@@ -337,13 +337,7 @@ impl App {
 
     /// Makes the session's account the current one in the config, first in the list.
     fn remember(&mut self, session: &Session) {
-        let saved = SavedServer {
-            url: session.client.base_url().to_string(),
-            server_id: session.server.id.clone().unwrap_or_default(),
-            user_id: session.user.id.clone(),
-            username: session.user.name.clone(),
-            server_name: session.server.server_name.clone(),
-        };
+        let saved = session.saved_server();
         // Merge into the latest settings rather than writing back a stale copy: settings and
         // playback saves made since launch would otherwise be overwritten.
         match Config::update(|config| config.use_account(saved.clone())) {
