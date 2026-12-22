@@ -1,8 +1,19 @@
-//! Download file-naming and offline playback policy shared by playback shells.
+//! Download file-naming, offline playback policy, and the on-disk store shared by playback
+//! shells.
 //!
-//! Directory selection, transfers, timestamps, file discovery, and index/item persistence stay at
-//! the shell edge. These rules define existing on-disk names, subtitle selection, and resume
-//! behavior, so changing them requires persisted-data compatibility evidence.
+//! Alongside the naming rules, core owns the store's persisted types (`LocalItem`, `Index`,
+//! `SavedState` and what they need), the file names and account/item folder paths, and the
+//! atomic JSON read/write (`store`). The shell keeps the transfers, the `.part` resume loop, the
+//! workers, file discovery, and the higher-level persistence built on these (`write_index`,
+//! `save_session`, `record_progress`, `find_local`). These rules define existing on-disk names
+//! and formats, so changing them requires persisted-data compatibility evidence.
+
+mod store;
+
+pub use store::{
+    INDEX_FILE, ITEM_FILE, Index, IndexEntry, LocalItem, LocalSubtitle, PENDING_FILE, SESSION_FILE, SavedState,
+    account_dir, item_dir, read_json, sync_dir, write_json,
+};
 
 use std::path::PathBuf;
 
