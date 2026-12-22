@@ -8,12 +8,14 @@ use std::time::Duration;
 
 use jellyfin::{
     PlayMethod, PlaybackInfoResponse,
-    models::{MediaSourceInfo, MediaStream},
+    models::{MediaSourceInfo, MediaStream, MediaStreamType},
 };
 use url::Url;
 
 use super::{LanguageOverrides, Picture, PlayOptions, StreamInfo, SubtitleChoice};
 use crate::CoreError;
+use crate::track_languages::{MediaLanguage, Preference, TrackLanguages};
+use crate::tracks::track_number;
 
 /// Selects the requested version from a server offer, or returns a structured refusal.
 pub fn playback_source(
@@ -81,6 +83,85 @@ fn stream_url(
     let reasons = query_param(&url, "TranscodeReasons").unwrap_or_default();
     tracing::info!(%reasons, "the server is transcoding");
     Ok((url, PlayMethod::Transcode))
+}
+
+/// Automatic audio/subtitle picks made from the device's language defaults.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct LanguageTracks {
+    /// Jellyfin audio stream index.
+    pub audio: Option<i32>,
+    /// Jellyfin subtitle stream index; `-1` is the server's Off choice.
+    pub subtitle: Option<i32>,
+}
+
+impl LanguageTracks {
+    /// Selects automatic tracks, leaving explicit user choices to `PlayOptions` itself.
+    pub fn select(
+        settings: &TrackLanguages,
+        media: Option<&MediaLanguage>,
+        source: &MediaSourceInfo,
+        options: &PlayOptions,
+        available: impl Fn(&MediaStream) -> bool,
+    ) -> Self {
+        let Some(media) = media else { return Self::default() };
+        let defaults = settings.defaults(media.kind);
+        let select = |automatic, kind, preference: Option<&Preference>| {
+            if automatic {
+                media.select(source, kind, preference?, &available)
+            } else {
+                None
+            }
+        };
+        Self {
+            audio: select(
+                options.audio_stream_index.is_none(),
+                MediaStreamType::Audio,
+                defaults.audio.as_ref(),
+            ),
+            subtitle: select(
+                options.subtitle == SubtitleChoice::Auto,
+                MediaStreamType::Subtitle,
+                defaults.subtitles.as_ref(),
+            ),
+        }
+    }
+
+    /// The second negotiation must actually deliver each requested track. The first offer
+    /// still works for one a server declines or can only deliver as a different format, so the
+    /// two are checked apart.
+    pub fn delivered(&self, source: &MediaSourceInfo, url: &Url, method: PlayMethod) -> Self {
+        let audio = self.audio.filter(|&index| match method {
+            PlayMethod::DirectPlay => track_number(source, MediaStreamType::Audio, index).is_some(),
+            PlayMethod::Transcode => {
+                query_param(url, "AudioStreamIndex")
+                    .and_then(|index| index.parse().ok())
+                    .or(source.default_audio_stream_index)
+                    == Some(index)
+            }
+        });
+        let subtitle = self.subtitle.filter(|&index| {
+            if index == -1 {
+                return method == PlayMethod::DirectPlay
+                    || !source
+                        .media_streams
+                        .iter()
+                        .any(|stream| stream.delivery_method.as_deref() == Some("Encode"));
+            }
+            source.media_streams.iter().any(|stream| {
+                stream.kind == MediaStreamType::Subtitle
+                    && stream.index == index
+                    && match method {
+                        PlayMethod::DirectPlay => true,
+                        PlayMethod::Transcode => match stream.delivery_method.as_deref() {
+                            Some("External") => stream.delivery_url.is_some(),
+                            Some("Encode") => true,
+                            _ => false,
+                        },
+                    }
+            })
+        });
+        Self { audio, subtitle }
+    }
 }
 
 /// An already-selected offer and the automatic language picks made during negotiation.
@@ -215,13 +296,14 @@ pub fn query_param(url: &Url, name: &str) -> Option<String> {
 mod tests {
     use jellyfin::{
         Client, ClientInfo, PlayMethod, PlaybackInfoResponse,
-        models::{MediaSourceInfo, MediaStream},
+        models::{BaseItemDto, MediaSourceInfo, MediaStream, MediaStreamType},
     };
     use serde_json::json;
     use url::Url;
 
-    use super::{NegotiatedStream, PlayOffer, PlaySpec, playback_source, query_param};
+    use super::{LanguageTracks, NegotiatedStream, PlayOffer, PlaySpec, playback_source, query_param};
     use crate::playback::{Aspect, LanguageOverrides, Picture, PlayOptions, SubtitleChoice};
+    use crate::track_languages::{MediaLanguage, Preference, TrackLanguages};
 
     fn stream(index: i32, kind: &str, delivery: Option<&str>) -> MediaStream {
         serde_json::from_value(json!({
@@ -337,6 +419,96 @@ mod tests {
             assert_eq!(error.message_id, "player-not-streamable");
             assert!(error.args.is_empty(), "URL and source details stay out of the error");
         }
+    }
+
+    #[test]
+    fn language_selection_honors_preferences_availability_and_explicit_choices() {
+        let movie: BaseItemDto = serde_json::from_value(json!({"Id": "movie", "Type": "Movie"})).unwrap();
+        let media = MediaLanguage::from_items(&movie, None).unwrap();
+        let mut settings = TrackLanguages::default();
+        settings.movie.audio = Some(Preference::Language("en".into()));
+        settings.movie.subtitles = Some(Preference::Language("fr".into()));
+        let mut english = stream(1, "Audio", None);
+        english.language = Some("eng".into());
+        let mut japanese = stream(2, "Audio", None);
+        japanese.language = Some("jpn".into());
+        let mut french = stream(3, "Subtitle", Some("External"));
+        french.language = Some("fre".into());
+        let source = source(vec![english, japanese, french], Some(1), Some(-1));
+
+        let selected = LanguageTracks::select(&settings, Some(&media), &source, &PlayOptions::default(), |_| true);
+        assert_eq!(
+            selected,
+            LanguageTracks {
+                audio: Some(1),
+                subtitle: Some(3),
+            }
+        );
+        let unavailable = LanguageTracks::select(&settings, Some(&media), &source, &PlayOptions::default(), |stream| {
+            stream.kind != MediaStreamType::Subtitle
+        });
+        assert_eq!(unavailable.audio, Some(1));
+        assert_eq!(unavailable.subtitle, None);
+
+        let explicit = PlayOptions {
+            audio_stream_index: Some(2),
+            subtitle: SubtitleChoice::Stream(3),
+            ..PlayOptions::default()
+        };
+        assert_eq!(
+            LanguageTracks::select(&settings, Some(&media), &source, &explicit, |_| true),
+            LanguageTracks::default(),
+            "explicit choices are not duplicated as automatic language picks"
+        );
+    }
+
+    #[test]
+    fn delivered_tracks_follow_the_method_and_actual_transcode_delivery() {
+        let external = stream(3, "Subtitle", Some("External"));
+        let source = source(
+            vec![
+                stream(2, "Audio", None),
+                external,
+                stream(4, "Subtitle", Some("Encode")),
+            ],
+            Some(2),
+            Some(-1),
+        );
+        let tracks = LanguageTracks {
+            audio: Some(2),
+            subtitle: Some(3),
+        };
+        let direct = Url::parse("https://example.com/videos/item").unwrap();
+        assert_eq!(tracks.delivered(&source, &direct, PlayMethod::DirectPlay), tracks);
+
+        let transcode = Url::parse("https://example.com/videos/master.m3u8").unwrap();
+        assert_eq!(
+            tracks.delivered(&source, &transcode, PlayMethod::Transcode),
+            LanguageTracks {
+                audio: Some(2),
+                subtitle: None,
+            },
+            "the source default delivers audio, but an External subtitle without a URL does not"
+        );
+        let wrong_audio = Url::parse("https://example.com/videos/master.m3u8?AudioStreamIndex=1").unwrap();
+        assert_eq!(
+            tracks.delivered(&source, &wrong_audio, PlayMethod::Transcode),
+            LanguageTracks::default()
+        );
+
+        let off = LanguageTracks {
+            audio: None,
+            subtitle: Some(-1),
+        };
+        assert_eq!(
+            off.delivered(&source, &direct, PlayMethod::DirectPlay).subtitle,
+            Some(-1)
+        );
+        assert_eq!(
+            off.delivered(&source, &transcode, PlayMethod::Transcode).subtitle,
+            None,
+            "a transcode with an encoded subtitle cannot deliver Off as a separate track"
+        );
     }
 
     #[test]

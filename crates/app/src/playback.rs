@@ -38,14 +38,14 @@ use crate::session::{describe_core_error, describe_error};
 use crate::syncplay::GroupRequest;
 use crate::task::{self, Deadline};
 use crate::toasts::Toast;
-use crate::track_languages::{MediaLanguage, TrackLanguages};
+use crate::track_languages::MediaLanguage;
 use crate::tracks;
 use tabbyfin_core::playback::{
-    FencedSender, FencedSubscription, FinishedDisposition, LostDisposition, NegotiatedStream, OpenGate, OpenResource,
-    Outgoing, PlayCommand, PlayOffer, PlaySpec, PlaybackEventQueue, PlaybackSession, ReconnectTracks, Reporting,
-    Retirement, SessionBook, SessionEndFacts, SessionOutcome, StepQuiet, TerminalKind, VolumeOwner,
+    FencedSender, FencedSubscription, FinishedDisposition, LanguageTracks, LostDisposition, NegotiatedStream, OpenGate,
+    OpenResource, Outgoing, PlayCommand, PlayOffer, PlaySpec, PlaybackEventQueue, PlaybackSession, ReconnectTracks,
+    Reporting, Retirement, SessionBook, SessionEndFacts, SessionOutcome, StepQuiet, TerminalKind, VolumeOwner,
     cancel_open_before_player, classify_session_end, drop_end_timer as core_drop_end_timer, finished_disposition,
-    hold_after_end as core_hold_after_end, lost_disposition, open_resource, playback_source, query_param,
+    hold_after_end as core_hold_after_end, lost_disposition, open_resource, playback_source,
     reconnect_options as core_reconnect_options, settle_session_outcome as core_settle_session_outcome, subtitle_index,
 };
 use tabbyfin_core::tracks::{subtitle_number as mpv_subtitle_id, track_number as mpv_track_id};
@@ -2761,81 +2761,6 @@ async fn measure_bitrate(client: &Client) -> jellyfin::Result<u64> {
         return Ok(small);
     }
     client.bitrate_test(3_000_000).await
-}
-
-#[derive(Default)]
-struct LanguageTracks {
-    audio: Option<i32>,
-    subtitle: Option<i32>,
-}
-
-impl LanguageTracks {
-    fn select(
-        settings: &TrackLanguages,
-        media: Option<&MediaLanguage>,
-        source: &MediaSourceInfo,
-        options: &PlayOptions,
-        available: impl Fn(&MediaStream) -> bool,
-    ) -> Self {
-        let Some(media) = media else { return Self::default() };
-        let defaults = settings.defaults(media.kind);
-        let select = |automatic, kind, preference: Option<&crate::track_languages::Preference>| {
-            if automatic {
-                media.select(source, kind, preference?, &available)
-            } else {
-                None
-            }
-        };
-        Self {
-            audio: select(
-                options.audio_stream_index.is_none(),
-                MediaStreamType::Audio,
-                defaults.audio.as_ref(),
-            ),
-            subtitle: select(
-                options.subtitle == SubtitleChoice::Auto,
-                MediaStreamType::Subtitle,
-                defaults.subtitles.as_ref(),
-            ),
-        }
-    }
-
-    /// The second negotiation must actually deliver each requested track. The first offer
-    /// still works for one a server declines or can only deliver as a different format, so the
-    /// two are checked apart.
-    fn delivered(&self, source: &MediaSourceInfo, url: &Url, method: PlayMethod) -> Self {
-        let audio = self.audio.filter(|&index| match method {
-            PlayMethod::DirectPlay => mpv_track_id(source, MediaStreamType::Audio, index).is_some(),
-            PlayMethod::Transcode => {
-                query_param(url, "AudioStreamIndex")
-                    .and_then(|index| index.parse().ok())
-                    .or(source.default_audio_stream_index)
-                    == Some(index)
-            }
-        });
-        let subtitle = self.subtitle.filter(|&index| {
-            if index == -1 {
-                return method == PlayMethod::DirectPlay
-                    || !source
-                        .media_streams
-                        .iter()
-                        .any(|stream| stream.delivery_method.as_deref() == Some("Encode"));
-            }
-            source.media_streams.iter().any(|stream| {
-                stream.kind == MediaStreamType::Subtitle
-                    && stream.index == index
-                    && match method {
-                        PlayMethod::DirectPlay => true,
-                        PlayMethod::Transcode => match stream.delivery_method.as_deref() {
-                            Some("External") => stream.delivery_url.is_some(),
-                            Some("Encode") => true,
-                            _ => false,
-                        },
-                    }
-            })
-        });
-        Self { audio, subtitle }
-    }
 }
 
 /// How long a start waits for the metadata behind a configured language default. A server
