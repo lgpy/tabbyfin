@@ -10,7 +10,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use tokio::sync::mpsc;
 
-use crate::{CoreError, RequestSlot, SlotOwner};
+use super::subscription::FencedSubscription;
+use crate::{CoreError, RequestSlot, SlotOwner, runtime::Receiver};
 
 /// What retiring a generation found in the book.
 #[derive(Debug, PartialEq)]
@@ -90,6 +91,17 @@ impl<T> SessionBook<T> {
             slot: Arc::downgrade(&self.slot),
             generation,
             sender,
+        }
+    }
+
+    /// Creates a generation-tagged update receiver with the same weak ownership references.
+    /// Delivery remains lossless through supersession and retirement; see [`FencedSubscription`].
+    pub fn fenced_subscription<E>(&self, generation: u64, receiver: Receiver<E>) -> FencedSubscription<T, E> {
+        FencedSubscription {
+            values: Arc::downgrade(&self.values),
+            slot: Arc::downgrade(&self.slot),
+            generation,
+            receiver,
         }
     }
 
@@ -200,6 +212,25 @@ impl<T> SessionBook<T> {
     }
 }
 
+/// Shares the registry-through-slot liveness check between senders and subscriptions.
+pub(super) fn live_current<R>(
+    values: &Weak<Mutex<BTreeMap<u64, Option<R>>>>,
+    slot: &Weak<RequestSlot>,
+    generation: u64,
+) -> bool {
+    let Some(values) = values.upgrade() else {
+        return false;
+    };
+    let registry = values.lock().unwrap_or_else(PoisonError::into_inner);
+    if !registry.contains_key(&generation) {
+        return false;
+    }
+    let Some(slot) = slot.upgrade() else {
+        return false;
+    };
+    slot.is_current(SessionBook::<R>::owner(generation))
+}
+
 /// A command sender fenced by its originating [`SessionBook`]. Mutations require a live generation
 /// that owns the current slot; [`FencedSender::send_live`] also allows follow-only observations to
 /// a superseded but live session. The registry lock stays held through each check and send, so
@@ -229,17 +260,7 @@ impl<R, C> FencedSender<R, C> {
     /// closure is irrelevant. The registry lock stays held through the slot check, using the same
     /// lock order as sends and commits so retirement or supersession cannot interleave.
     pub fn is_live_current(&self) -> bool {
-        let Some(values) = self.values.upgrade() else {
-            return false;
-        };
-        let registry = values.lock().unwrap_or_else(PoisonError::into_inner);
-        if !registry.contains_key(&self.generation) {
-            return false;
-        }
-        let Some(slot) = self.slot.upgrade() else {
-            return false;
-        };
-        slot.is_current(SessionBook::<R>::owner(self.generation))
+        live_current(&self.values, &self.slot, self.generation)
     }
 
     /// Sends a mutating `command`, or returns it when the book is gone, the generation is retired

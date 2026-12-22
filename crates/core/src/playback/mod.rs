@@ -16,6 +16,7 @@ mod session_book;
 mod sleep;
 mod step_quiet;
 mod stream;
+mod subscription;
 mod subtitles;
 mod terminal;
 
@@ -41,6 +42,7 @@ pub use session_book::{FencedSender, Retirement, SessionBook};
 pub use sleep::{SleepTimer, drop_end_timer, hold_after_end};
 pub use step_quiet::StepQuiet;
 pub use stream::{DeliveryMethod, LanguageOverrides, StreamInfo, deinterlaces_by_default};
+pub use subscription::FencedSubscription;
 pub use subtitles::{SubtitleChoice, subtitle_index};
 pub use terminal::{TerminalDisposition, TerminalKind, terminal_disposition};
 
