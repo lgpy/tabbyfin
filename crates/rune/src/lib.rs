@@ -26,6 +26,7 @@
 pub mod accounts;
 pub mod credential_fallback;
 pub mod device_authorization;
+pub mod download_persist;
 pub mod download_store;
 pub mod downloads;
 pub mod hero;
