@@ -13,7 +13,8 @@
 //! restore action runs that same launch logic for the chosen account, and every restore outcome
 //! follows the egui app's token policy: an expired token is deleted while the account record
 //! stays, an unreachable server keeps its token and offers a retry, a missing token goes to
-//! sign-in, and a restored session shows the signed-in confirmation.
+//! sign-in, and a restored session marks its account current (`persist_account`, as the egui
+//! app's `remember` does before its confirmation) and shows the signed-in confirmation.
 //!
 //! Deliberately NOT here (each is a later slice): browsing, playback, settings, signing out or
 //! forgetting an account, Quick Connect, offline reconnect UI, and startup-progress rendering.
@@ -31,7 +32,8 @@ use tabbyfin_core::credentials::Credentials;
 use tabbyfin_core::runtime::Task;
 use tabbyfin_core::server_probe;
 use tabbyfin_core::session::{
-    RestoreFailure, Session, classify_restore_failure, persist_sign_in, restore_session, sign_in_with_password,
+    RestoreFailure, Session, classify_restore_failure, persist_account, persist_sign_in, restore_session,
+    sign_in_with_password,
 };
 use tabbyfin_i18n::tr;
 
@@ -245,6 +247,12 @@ fn poll(state: &mut State, _: f64, _: &mut Tx) -> bool {
         }
         Outcome::SignIn(Err(error)) => state.error = Some(error),
         Outcome::Restore(Ok(session)) => {
+            // The egui app marks the restored account current before the confirmation:
+            // `finish_restore` runs `remember` — core's `persist_account`, which merges the
+            // account into the latest settings (`config.server` becomes the restored account,
+            // first in the list) and queues the sign-ins file — and only then `show_signed_in`.
+            // The token is not rewritten; the restore only read it.
+            persist_account(&session);
             state.session = Some(*session);
             state.screen = Screen::SignedIn;
             state.restoring = None;
@@ -385,7 +393,7 @@ pub fn spec() -> AppSpec<State> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex, MutexGuard};
     use std::time::{Duration, Instant};
@@ -858,6 +866,24 @@ mod tests {
         saved
     }
 
+    /// The on-disk config state: the settings and sign-ins files' text, when each exists.
+    fn config_files(dir: &Path) -> (Option<String>, Option<String>) {
+        (
+            std::fs::read_to_string(dir.join("config.toml")).ok(),
+            std::fs::read_to_string(dir.join("accounts.toml")).ok(),
+        )
+    }
+
+    /// Writes a snapshotted config state into a fresh directory, so a comparison run starts
+    /// from the identical bytes (device id and all) as the run being checked.
+    fn write_config_files(dir: &Path, files: &(Option<String>, Option<String>)) {
+        for (name, text) in [("config.toml", &files.0), ("accounts.toml", &files.1)] {
+            if let Some(text) = text {
+                std::fs::write(dir.join(name), text).expect("the snapshotted config file");
+            }
+        }
+    }
+
     #[tokio::test]
     async fn launch_restores_a_saved_session_from_the_shared_on_disk_state() {
         let dir = ConfigDir::new("launch-restore");
@@ -1248,5 +1274,153 @@ mod tests {
             element_text(&rt, "label-address").as_deref(),
             Some(tr!("login-server-address").as_str())
         );
+    }
+
+    #[tokio::test]
+    async fn a_successful_launch_restore_marks_the_account_current_exactly_as_the_egui_app_does() {
+        let dir = ConfigDir::new("launch-restore-current");
+        let server = MockServer::start().await;
+        mount_probe(&server).await;
+        let auth: serde_json::Value = serde_json::from_str(AUTH).expect("the fixture is JSON");
+        Mock::given(method("GET"))
+            .and(path("/Users/Me"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(auth["User"].clone()))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let saved = saved_sign_in(&dir, server.uri(), Some("saved-token"));
+        let token_path = fallback_path_in(&dir.dir, &saved.credential_account());
+
+        // The launch load, and the on-disk state it leaves, snapshotted so the egui comparison
+        // below starts from the identical bytes (the seeded device id and all).
+        let config = Config::load();
+        assert_eq!(
+            config.server.as_ref().map(SavedServer::credential_account),
+            Some(saved.credential_account())
+        );
+        let before = config_files(&dir.dir);
+
+        let mut rt = runtime(launch_state(&dir, config));
+        step_until(&mut rt, |rt| rt.state.screen == Screen::SignedIn);
+        Config::flush_stores();
+
+        // The restored account is current, as core's own load reads it back.
+        let session = rt.state.session.as_ref().expect("the restored session");
+        let restored = session.saved_server();
+        assert_eq!(restored.credential_account(), saved.credential_account());
+        let loaded = Config::load();
+        assert_eq!(
+            loaded.server.as_ref().map(SavedServer::credential_account),
+            Some(restored.credential_account()),
+            "the restored account is current"
+        );
+        assert_eq!(
+            loaded.accounts.first().map(SavedServer::credential_account),
+            Some(restored.credential_account()),
+            "and first in the list"
+        );
+
+        // The account record in accounts.toml is preserved, token-free, and the token is
+        // unchanged: the restore only read it.
+        let accounts_toml = std::fs::read_to_string(dir.dir.join("accounts.toml")).expect("the sign-ins file");
+        assert!(accounts_toml.contains(SERVER_ID), "{accounts_toml}");
+        assert!(accounts_toml.contains(USER_ID), "{accounts_toml}");
+        assert!(!accounts_toml.contains("saved-token"), "no token in the sign-ins file");
+        assert_eq!(
+            std::fs::read(&token_path).expect("the token file").as_slice(),
+            b"saved-token",
+            "the token is unchanged"
+        );
+
+        let actual = config_files(&dir.dir);
+        drop(dir);
+
+        // The same pre-restore bytes, persisted through the exact core call the egui app makes
+        // on restore success (`remember` → `persist_account`): core's own serialization, not a
+        // hand-written string. The shell's on-disk result must be byte-identical.
+        let expected_dir = ConfigDir::new("launch-restore-current-expected");
+        write_config_files(&expected_dir.dir, &before);
+        persist_account(session);
+        Config::flush_stores();
+        assert_eq!(
+            actual,
+            config_files(&expected_dir.dir),
+            "config.toml and accounts.toml byte-identical to the egui app's persist_account"
+        );
+        server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn a_successful_picked_restore_marks_the_account_current_exactly_as_the_egui_app_does() {
+        let dir = ConfigDir::new("picker-restore-current");
+        let server = MockServer::start().await;
+        mount_probe(&server).await;
+        let auth: serde_json::Value = serde_json::from_str(AUTH).expect("the fixture is JSON");
+        Mock::given(method("GET"))
+            .and(path("/Users/Me"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(auth["User"].clone()))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let saved = picker_account(server.uri());
+        saved_accounts_fixture(&dir, std::slice::from_ref(&saved), &[Some("saved-token")]);
+        let token_path = fallback_path_in(&dir.dir, &saved.credential_account());
+
+        // The launch load leaves no current account — the picker's case — and the on-disk state
+        // it leaves is snapshotted for the egui comparison below.
+        let config = Config::load();
+        assert_eq!(config.server, None, "the picker fixture has no current account");
+        let before = config_files(&dir.dir);
+
+        let mut rt = runtime(launch_state(&dir, config));
+        assert_eq!(rt.state.screen, Screen::Accounts);
+        click(&mut rt, "account-0");
+        step_until(&mut rt, |rt| rt.state.screen == Screen::SignedIn);
+        Config::flush_stores();
+
+        // The restore made the picked account current, where launch found none.
+        let session = rt.state.session.as_ref().expect("the restored session");
+        let restored = session.saved_server();
+        assert_eq!(restored.credential_account(), saved.credential_account());
+        let loaded = Config::load();
+        assert_eq!(
+            loaded.server.as_ref().map(SavedServer::credential_account),
+            Some(restored.credential_account()),
+            "the restored account is current"
+        );
+        assert_eq!(
+            loaded.accounts.first().map(SavedServer::credential_account),
+            Some(restored.credential_account()),
+            "and first in the list"
+        );
+
+        // The account record in accounts.toml is preserved, token-free, and the token is
+        // unchanged: the restore only read it.
+        let accounts_toml = std::fs::read_to_string(dir.dir.join("accounts.toml")).expect("the sign-ins file");
+        assert!(accounts_toml.contains(SERVER_ID), "{accounts_toml}");
+        assert!(accounts_toml.contains(USER_ID), "{accounts_toml}");
+        assert!(!accounts_toml.contains("saved-token"), "no token in the sign-ins file");
+        assert_eq!(
+            std::fs::read(&token_path).expect("the token file").as_slice(),
+            b"saved-token",
+            "the token is unchanged"
+        );
+
+        let actual = config_files(&dir.dir);
+        drop(dir);
+
+        // The same pre-restore bytes, persisted through the exact core call the egui app makes
+        // on restore success (`remember` → `persist_account`): core's own serialization, not a
+        // hand-written string. The shell's on-disk result must be byte-identical.
+        let expected_dir = ConfigDir::new("picker-restore-current-expected");
+        write_config_files(&expected_dir.dir, &before);
+        persist_account(session);
+        Config::flush_stores();
+        assert_eq!(
+            actual,
+            config_files(&expected_dir.dir),
+            "config.toml and accounts.toml byte-identical to the egui app's persist_account"
+        );
+        server.verify().await;
     }
 }
