@@ -1,17 +1,20 @@
 //! Headless server-address and sign-in probe harness.
 //!
-//! This is a state/input/element fixture, not a production sign-in screen or network controller.
-//! The shell supplies addresses, public-info responses, errors, and elapsed time; core owns URL
-//! candidates, version validation, error actions, and final failures. Requests, logs, progress,
-//! sleeps, certificate handling, and fallback stay with the shell and are not carried out here.
-//! Enter/C/E/F are fixture inputs, not proposed production bindings.
+//! This is not a production sign-in screen or network controller. Enter/C/E/F inject fixture
+//! responses into the shared pure policies; P starts the real core probe, including its requests
+//! and startup-retry sleep, on the existing core runtime. Rune's setup waker and poll hook deliver
+//! progress and the final result. Credential storage, localization, navigation, and production text
+//! editing stay with the shell. Enter/C/E/F/P are fixture inputs, not proposed production bindings.
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use jellyfin::Error;
 use jellyfin::models::PublicSystemInfo;
-use rune::{AppSpec, Cx, El, Key, KeyEvent, Tx, col, text};
-use tabbyfin_core::server_probe::{self, ProbeErrorAction};
+use jellyfin::{Client, ClientInfo, Error};
+use rune::{AppSpec, Cx, El, Key, KeyEvent, Tx, Waker, col, text};
+use tabbyfin_core::CoreError;
+use tabbyfin_core::runtime::Task;
+use tabbyfin_core::server_probe::{self, ProbeErrorAction, ProbeProgress};
 
 /// Shell-owned inputs around the shared server-probe policies.
 #[derive(Default)]
@@ -21,8 +24,14 @@ pub struct State {
     /// One fixture error: the outer None means no input; the inner None is no recorded error.
     pub error: Option<Option<Error>>,
     pub elapsed: Duration,
+    wake: Option<Waker>,
+    task: Option<Task<Result<(Client, PublicSystemInfo), CoreError>>>,
+    client: Option<Client>,
+    generation: u64,
+    progress: Arc<Mutex<Vec<(u64, ProbeProgress)>>>,
     urls: Vec<String>,
     action: Option<String>,
+    action_history: Vec<String>,
 }
 
 impl State {
@@ -57,6 +66,78 @@ impl State {
         let error = self.error.take().expect("the fixture supplies one final error");
         self.action = Some(format!("failed-{}", server_probe::probe_failure(error.as_ref()).code));
     }
+
+    /// Starts the real shared probe with candidates derived from the shell's address input.
+    fn start_probe(&mut self) {
+        self.task = None;
+        self.generation = self.generation.wrapping_add(1);
+        let generation = self.generation;
+        self.client = None;
+        self.server = None;
+        self.action = Some("probing".to_owned());
+        self.urls = server_probe::candidates(&self.input);
+        let candidates = self.urls.clone();
+        let progress = Arc::clone(&self.progress);
+        let wake = self.wake.clone().expect("Rune setup supplies a waker");
+        let reported = wake.clone();
+        self.task = Some(Task::spawn(move || wake(), async move {
+            server_probe::probe(
+                candidates,
+                ClientInfo {
+                    client: "Tabbyfin".into(),
+                    device: "test".into(),
+                    device_id: "rune-probe-test".into(),
+                    version: env!("CARGO_PKG_VERSION").into(),
+                },
+                move |event| {
+                    progress
+                        .lock()
+                        .expect("the progress log is not poisoned")
+                        .push((generation, event));
+                    reported();
+                },
+            )
+            .await
+        }));
+    }
+}
+
+fn setup(state: &mut State, wake: Waker) {
+    state.wake = Some(wake);
+}
+
+/// Delivers progress and the final core probe result through Rune's ordinary poll hook.
+fn poll(state: &mut State, _: f64, _: &mut Tx) -> bool {
+    let events = {
+        let mut progress = state.progress.lock().expect("the progress log is not poisoned");
+        std::mem::take(&mut *progress)
+    };
+    let current_generation = state.generation;
+    let mut changed = false;
+    for (generation, event) in events {
+        if generation != current_generation {
+            continue;
+        }
+        let action = format!("progress-{event:?}");
+        state.action = Some(action.clone());
+        state.action_history.push(action);
+        changed = true;
+    }
+    if let Some(result) = state.task.as_mut().and_then(Task::poll) {
+        state.task = None;
+        let action = match result {
+            Ok((client, server)) => {
+                state.client = Some(client);
+                state.server = Some(server);
+                "connected".to_owned()
+            }
+            Err(error) => format!("failed-{}", error.code),
+        };
+        state.action = Some(action.clone());
+        state.action_history.push(action);
+        changed = true;
+    }
+    changed
 }
 
 fn view(state: &State, _: &mut Cx<State>) -> El {
@@ -67,10 +148,17 @@ fn view(state: &State, _: &mut Cx<State>) -> El {
     if let Some(action) = &state.action {
         page = page.child(text(action.as_str()).key(format!("action-{action}")));
     }
+    if let (Some(client), Some(server)) = (&state.client, &state.server) {
+        let url = client.base_url().to_string();
+        let server_id = server.id.clone().unwrap_or_default();
+        page = page
+            .child(text(url.as_str()).key(format!("url-{url}")))
+            .child(text(server_id.as_str()).key(format!("server-{server_id}")));
+    }
     page
 }
 
-/// Enter/C/E/F are only fixture input mappings around the shared probe policies.
+/// Enter/C/E/F/P are only fixture input mappings around the shared probe policies.
 fn on_key(state: &mut State, event: &KeyEvent, _: &mut Tx) -> bool {
     match &event.key {
         Key::Enter => {
@@ -89,6 +177,10 @@ fn on_key(state: &mut State, event: &KeyEvent, _: &mut Tx) -> bool {
             state.final_failure();
             true
         }
+        Key::Text(text) if text == "p" => {
+            state.start_probe();
+            true
+        }
         _ => false,
     }
 }
@@ -96,6 +188,8 @@ fn on_key(state: &mut State, event: &KeyEvent, _: &mut Tx) -> bool {
 /// The Rune app specification used by the headless integration tests.
 pub fn spec() -> AppSpec<State> {
     AppSpec::<State> {
+        setup: Some(setup),
+        poll: Some(poll),
         on_key: Some(on_key),
         ..AppSpec::new(
             "Tabbyfin Rune server probe harness",
@@ -108,14 +202,21 @@ pub fn spec() -> AppSpec<State> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
 
     use jellyfin::Error;
     use jellyfin::models::PublicSystemInfo;
     use rune::{Env, Mods};
     use tabbyfin_core::server_probe::STARTUP_WAIT;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
+
+    const PUBLIC_INFO: &str = include_str!("../../jellyfin/tests/fixtures/12.2/public_info.json");
+    const SERVER_ID: &str = "a93d3c61bce64f4d8e8456ddf14de713";
 
     fn info(version: Option<&str>) -> PublicSystemInfo {
         PublicSystemInfo {
@@ -134,6 +235,19 @@ mod tests {
             .headless_runtime((320.0, 240.0), Env::new(true, 1.0));
         rt.step_headless(0.0);
         rt
+    }
+
+    fn async_runtime() -> (rune::Runtime<State>, Arc<AtomicUsize>) {
+        let mut rt = runtime();
+        assert!(rt.state.wake.is_some(), "Rune setup supplies the task waker");
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&wakes);
+        let waker: Waker = Arc::new(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+        });
+        rt.state.wake = Some(waker.clone());
+        rt.set_live_waker(waker);
+        (rt, wakes)
     }
 
     fn press(rt: &mut rune::Runtime<State>, key: Key) {
@@ -177,6 +291,26 @@ mod tests {
             .collect()
     }
 
+    fn configure(rt: &mut rune::Runtime<State>, input: String) {
+        rt.update(|state, _| state.input = input);
+    }
+
+    fn step_until(rt: &mut rune::Runtime<State>, done: impl Fn(&rune::Runtime<State>) -> bool) {
+        let started = Instant::now();
+        loop {
+            rt.step_headless(0.01);
+            if done(rt) {
+                return;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "timed out with elements {:?}",
+                keys(rt, "")
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     #[test]
     fn candidate_input_projects_https_then_http_fallback() {
         let mut rt = runtime();
@@ -214,5 +348,154 @@ mod tests {
         assert_eq!(keys(&rt, "action-"), ["action-failed-unreachable"]);
         final_failure(&mut rt, Some(Error::NotFound));
         assert_eq!(keys(&rt, "action-"), ["action-failed-not-jellyfin"]);
+    }
+
+    #[tokio::test]
+    async fn p_reports_startup_progress_then_projects_the_connection() {
+        let server = MockServer::start().await;
+        let requests = Arc::new(AtomicUsize::new(0));
+        let responses = Arc::clone(&requests);
+        Mock::given(method("GET"))
+            .and(path("/System/Info/Public"))
+            .respond_with(move |_: &wiremock::Request| {
+                if responses.fetch_add(1, Ordering::SeqCst) == 0 {
+                    ResponseTemplate::new(200).set_body_json(serde_json::json!({}))
+                } else {
+                    ResponseTemplate::new(200).set_body_string(PUBLIC_INFO)
+                }
+            })
+            .expect(2)
+            .mount(&server)
+            .await;
+        let (mut rt, wakes) = async_runtime();
+        configure(&mut rt, server.uri());
+
+        press(&mut rt, Key::Text("p".to_owned()));
+        step_until(&mut rt, |rt| {
+            keys(rt, "action-")
+                .iter()
+                .any(|key| key == "action-progress-ServerStarting")
+        });
+        assert!(rt.state.client.is_none(), "progress arrives before the connection");
+        assert!(wakes.load(Ordering::SeqCst) > 0, "startup progress wakes Rune");
+
+        step_until(&mut rt, |rt| {
+            keys(rt, "action-").iter().any(|key| key == "action-connected")
+        });
+        let expected_url = format!("{}/", server.uri());
+        assert_eq!(keys(&rt, "action-"), ["action-connected"]);
+        assert_eq!(keys(&rt, "url-"), [format!("url-{expected_url}")]);
+        assert_eq!(keys(&rt, "server-"), [format!("server-{SERVER_ID}")]);
+        assert_eq!(
+            rt.state.client.as_ref().map(|client| client.base_url().as_str()),
+            Some(expected_url.as_str())
+        );
+        assert_eq!(
+            rt.state.server.as_ref().and_then(|server| server.id.as_deref()),
+            Some(SERVER_ID)
+        );
+        assert_eq!(requests.load(Ordering::SeqCst), 2);
+        server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn p_discards_queued_progress_from_a_replaced_probe() {
+        let first = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/System/Info/Public"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({}))
+                    .set_delay(Duration::from_millis(100)),
+            )
+            .expect(1)
+            .mount(&first)
+            .await;
+        let second = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/System/Info/Public"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(PUBLIC_INFO))
+            .expect(1)
+            .mount(&second)
+            .await;
+        let (mut rt, _) = async_runtime();
+        configure(&mut rt, first.uri());
+
+        // Start the first task without a frame: its progress must be queued, not polled yet.
+        rt.update(|state, _| state.start_probe());
+        let started = Instant::now();
+        while rt
+            .state
+            .progress
+            .lock()
+            .expect("the progress log is not poisoned")
+            .is_empty()
+        {
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "the first probe reports progress"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+
+        configure(&mut rt, second.uri());
+        rt.update(|state, _| state.start_probe());
+        step_until(&mut rt, |rt| {
+            keys(rt, "action-").iter().any(|key| key == "action-connected")
+        });
+
+        let expected_url = format!("{}/", second.uri());
+        assert_eq!(
+            rt.state.client.as_ref().map(|client| client.base_url().as_str()),
+            Some(expected_url.as_str())
+        );
+        assert!(rt.state.action_history.iter().any(|action| action == "connected"));
+        assert!(
+            !rt.state
+                .action_history
+                .iter()
+                .any(|action| action.starts_with("progress-")),
+            "a replaced probe's queued progress is not committed: {:?}",
+            rt.state.action_history
+        );
+        first.verify().await;
+        second.verify().await;
+    }
+
+    #[tokio::test]
+    async fn p_projects_structured_failure_without_a_connection() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/System/Info/Public"))
+            .respond_with(ResponseTemplate::new(404))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let (mut rt, wakes) = async_runtime();
+        configure(&mut rt, server.uri());
+
+        press(&mut rt, Key::Text("p".to_owned()));
+        step_until(&mut rt, |rt| {
+            keys(rt, "action-")
+                .iter()
+                .any(|key| key == "action-failed-not-jellyfin")
+        });
+
+        assert_eq!(keys(&rt, "action-"), ["action-failed-not-jellyfin"]);
+        assert!(rt.state.client.is_none());
+        assert!(rt.state.server.is_none());
+        assert!(keys(&rt, "url-").is_empty());
+        assert!(keys(&rt, "server-").is_empty());
+        assert!(!keys(&rt, "action-").iter().any(|key| key.contains("progress")));
+        assert!(wakes.load(Ordering::SeqCst) > 0, "the failed task wakes Rune");
+        assert_eq!(
+            server
+                .received_requests()
+                .await
+                .expect("the request was recorded")
+                .len(),
+            1
+        );
+        server.verify().await;
     }
 }
