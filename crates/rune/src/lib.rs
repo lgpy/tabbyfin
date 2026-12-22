@@ -2,7 +2,8 @@
 //!
 //! These are not production screens or visual designs. They prove that a real Rune runtime can
 //! drive the UI-independent [`tabbyfin_core::browse`] cursor, [`tabbyfin_core::live`] refresh,
-//! [`tabbyfin_core::downloads`] offline watch/pending-report policy,
+//! [`tabbyfin_core::downloads`] offline watch/pending-report policy and on-disk store
+//! paths/JSON shape, [`tabbyfin_core::credentials`] fallback token-file path/write/read,
 //! [`tabbyfin_core::hero`] Home selection/crossfade/turn timing/sizing,
 //! [`tabbyfin_core::item_menu`] item user-data/action policy,
 //! [`tabbyfin_core::markers`] chapter/segment navigation and skip policy,
@@ -23,7 +24,9 @@
 //! focusable, so Rune's focus navigation does not consume the app's keys.
 
 pub mod accounts;
+pub mod credential_fallback;
 pub mod device_authorization;
+pub mod download_store;
 pub mod downloads;
 pub mod hero;
 pub mod hero_size;
