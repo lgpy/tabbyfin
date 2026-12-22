@@ -8,7 +8,8 @@
 //! [`tabbyfin_core::markers`] chapter/segment navigation and skip policy,
 //! [`tabbyfin_core::local_queue`] solo queue history/repeat/end policy,
 //! [`tabbyfin_core::playback`] finished/lost/terminal dispositions, session registration/ownership,
-//! and generation-tagged subscription delivery/liveness,
+//! generation-tagged subscription delivery/liveness, engine-independent offer negotiation
+//! (source selection, stream URLs, language track picks and their delivery, resolved play specs),
 //! [`tabbyfin_core::quick_connect`] real async sign-in/device authorization plus poll classification,
 //! [`tabbyfin_core::session`] real password sign-in/restore/revocation tasks, restore
 //! classification, offline reconnect backoff, multi-account selection/forget policy, and session
@@ -41,6 +42,7 @@ pub mod page_scroll;
 pub mod pip;
 pub mod playback_end;
 pub mod playback_session;
+pub mod playback_spec;
 pub mod playback_subscription;
 pub mod quick_connect;
 pub mod remote;
