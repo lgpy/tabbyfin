@@ -18,8 +18,7 @@ use jellyfin::models::{
     TrickplayInfo,
 };
 use jellyfin::{
-    Client, PlayMethod, PlaybackInfoRequest, PlaybackInfoResponse, PlaybackOrder, PlaybackProxy, PlaybackReport,
-    RepeatMode, Ticks,
+    Client, PlayMethod, PlaybackInfoRequest, PlaybackOrder, PlaybackProxy, PlaybackReport, RepeatMode, Ticks,
 };
 use player::libmpv::{VideoImport, VideoOutput};
 use player::{Cues, EndReason, Player, PlayerEvent};
@@ -45,7 +44,7 @@ use tabbyfin_core::playback::{
     OpenResource, Outgoing, PlayCommand, PlayOffer, PlaySpec, PlaybackEventQueue, PlaybackSession, ReconnectTracks,
     Reporting, Retirement, SessionBook, SessionEndFacts, SessionOutcome, StepQuiet, TerminalKind, VolumeOwner,
     cancel_open_before_player, classify_session_end, drop_end_timer as core_drop_end_timer, finished_disposition,
-    hold_after_end as core_hold_after_end, lost_disposition, open_resource, playback_source,
+    hold_after_end as core_hold_after_end, lost_disposition, negotiate_tracks, open_resource,
     reconnect_options as core_reconnect_options, settle_session_outcome as core_settle_session_outcome, subtitle_index,
 };
 use tabbyfin_core::tracks::{subtitle_number as mpv_subtitle_id, track_number as mpv_track_id};
@@ -2787,75 +2786,6 @@ async fn language_metadata(
             MediaLanguage::from_items(item, saved_series)
         }
     }
-}
-
-async fn negotiate_tracks(
-    client: &Client,
-    item_id: &str,
-    req: PlaybackInfoRequest,
-    info: PlaybackInfoResponse,
-    choose_tracks: impl FnOnce(&MediaSourceInfo) -> LanguageTracks,
-) -> Result<(NegotiatedStream, LanguageTracks), PlaybackError> {
-    let (source, session) = playback_source(info, req.media_source_id.as_deref())?;
-    let selected = choose_tracks(&source);
-    // An override that already matches the server's choice needs no second request, but it is
-    // still the device's pick: keep it marked so the session reports leave it out.
-    let audio = selected
-        .audio
-        .filter(|index| Some(*index) != source.default_audio_stream_index);
-    let subtitle = selected
-        .subtitle
-        .filter(|index| Some(*index) != source.default_subtitle_stream_index);
-    // The picks that matched the server's own defaults: nothing the retry does can unmake them,
-    // so they survive a retry that fails or delivers neither.
-    let matched = LanguageTracks {
-        audio: selected
-            .audio
-            .filter(|index| Some(*index) == source.default_audio_stream_index),
-        subtitle: selected
-            .subtitle
-            .filter(|index| Some(*index) == source.default_subtitle_stream_index),
-    };
-    if audio.is_none() && subtitle.is_none() {
-        // Nothing needs a second request, but a pick that matches the server's default is still
-        // the device's: hand it back marked.
-        let stream = NegotiatedStream::from_source(client, item_id, source, session)?;
-        return Ok((stream, selected));
-    }
-    // Jellyfin only applies requested stream indexes when the source is pinned. Negotiate
-    // again so a transcode carries these tracks and external audio works.
-    let preferred = PlaybackInfoRequest {
-        media_source_id: Some(source.id.clone()),
-        audio_stream_index: req.audio_stream_index.or(audio),
-        subtitle_stream_index: req.subtitle_stream_index.or(subtitle),
-        ..req
-    };
-    let negotiated = match client.playback_info(item_id, &preferred).await {
-        Ok(info) => playback_source(info, preferred.media_source_id.as_deref())
-            .and_then(|(source, session)| NegotiatedStream::from_source(client, item_id, source, session))
-            .map_err(PlaybackError::from),
-        Err(err) => Err(playback_error(&err)),
-    };
-    match negotiated {
-        Ok(stream) => {
-            let delivered = selected.delivered(&stream.source, &stream.url, stream.method);
-            if delivered.audio == selected.audio && delivered.subtitle == selected.subtitle {
-                return Ok((stream, selected));
-            }
-            if delivered.audio.is_some() || delivered.subtitle.is_some() {
-                // One track arrived and the other didn't: keep the one that did.
-                return Ok((stream, delivered));
-            }
-            tracing::debug!("preferred tracks were not delivered");
-        }
-        // A refused token ends the session rather than falling back to the first offer.
-        Err(PlaybackError::Unauthorized) => return Err(PlaybackError::Unauthorized),
-        Err(err) => tracing::debug!("couldn't negotiate preferred tracks: {err}"),
-    }
-    // The retry-dependent picks are gone, but one that matched the first offer's default is
-    // still the device's choice, so it stays marked for the reports.
-    let fallback = NegotiatedStream::from_source(client, item_id, source, session)?;
-    Ok((fallback, matched))
 }
 
 /// The one start position shared by negotiation and the initial report seed. Keeping the
