@@ -1,9 +1,17 @@
 //! Freshness gate for the checked-in Kotlin bindings.
 //!
-//! Regenerates the Kotlin bindings from the just-built cdylib (via the
-//! `uniffi_bindgen` library API — same code path the `uniffi-bindgen` CLI bin
-//! uses) into a temp directory, then byte-compares every generated file
-//! against the checked-in copies under `bindings/kotlin/`.
+//! Regenerates the Kotlin bindings from the cdylib (via the `uniffi_bindgen`
+//! library API — same code path the `uniffi-bindgen` CLI bin uses) into a
+//! temp directory, then byte-compares every generated file against the
+//! checked-in copies under `bindings/kotlin/`.
+//!
+//! `cargo test` builds only the rlib (for linking test binaries), never the
+//! cdylib — so when the cdylib is absent (clean checkout, CI), this test
+//! builds it first via a nested `cargo build --offline -p tabbyfin-android-bridge`
+//! invoked through `env!("CARGO")`. The nested build reuses the outer build's
+//! target directory and dependency artifacts, so it only compiles the cdylib
+//! target itself. Cargo releases the target-dir lock before running test
+//! binaries, so the nested invocation does not deadlock.
 //!
 //! This is the checksum-gate failure mode the UniFFI spike warned about
 //! (spikes/uniffi/REPORT.md, Check 6 pipeline incident): UniFFI embeds API
@@ -59,24 +67,71 @@ fn collect_into(root: &Path, dir: &Path, files: &mut BTreeMap<PathBuf, PathBuf>)
     }
 }
 
+/// Returns the path to the cdylib, building it first via a nested
+/// `cargo build` when absent (clean checkout / CI: `cargo test` never
+/// produces the cdylib, only the rlib).
+fn ensure_cdylib(profile_dir: &Path) -> PathBuf {
+    let cdylib = profile_dir.join("tabbyfin_android_bridge.dll");
+    if cdylib.exists() {
+        return cdylib;
+    }
+
+    // Detect the profile from the target directory name so the nested build
+    // matches (dev → `debug/`, release → `release/`).
+    let profile_name = profile_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .expect("profile dir has a name");
+    let profile_arg = match profile_name {
+        "debug" => vec![],
+        "release" => vec!["--release"],
+        other => panic!("unexpected profile directory: {other}"),
+    };
+
+    // Nested cargo build. Inherits the outer build's target directory and
+    // CARGO_* environment; --offline guarantees no network access. Cargo
+    // releases the target-dir lock before running test binaries, so this
+    // does not deadlock with the outer `cargo test`.
+    let cargo = env!("CARGO");
+    let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .expect("crate is at <workspace>/crates/<name>");
+    eprintln!(
+        "cdylib missing at {}; building it via nested cargo build…",
+        cdylib.display()
+    );
+    let status = std::process::Command::new(cargo)
+        .arg("build")
+        .arg("--offline")
+        .arg("-p")
+        .arg("tabbyfin-android-bridge")
+        .args(&profile_arg)
+        .current_dir(workspace_root)
+        .status()
+        .expect("failed to spawn nested cargo build");
+    assert!(status.success(), "nested cargo build failed: {status}");
+    assert!(
+        cdylib.exists(),
+        "cdylib still not found at {} after nested build",
+        cdylib.display()
+    );
+    cdylib
+}
+
 #[test]
 fn checked_in_kotlin_bindings_are_current() {
     let crate_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let crate_root_utf8 = Utf8Path::from_path(&crate_root).expect("crate root is valid UTF-8");
 
-    // The cdylib cargo just built for this test run. Test binaries live in
-    // `<target>/<profile>/deps/`, so the cdylib is one directory up.
+    // Test binaries live in `<target>/<profile>/deps/`, so the cdylib is one
+    // directory up. Built on demand when absent (see `ensure_cdylib`).
     let test_exe = std::env::current_exe().expect("test executable path");
     let profile_dir = test_exe
         .parent()
         .and_then(Path::parent)
         .expect("test exe is in <target>/<profile>/deps/");
-    let cdylib = profile_dir.join("tabbyfin_android_bridge.dll");
-    assert!(
-        cdylib.exists(),
-        "cdylib not found at {}. Run `cargo build -p tabbyfin-android-bridge` first.",
-        cdylib.display()
-    );
+    let cdylib = ensure_cdylib(profile_dir);
     let cdylib_utf8 = Utf8Path::from_path(&cdylib).expect("cdylib path is valid UTF-8");
 
     // Generate into a fresh temp directory.
