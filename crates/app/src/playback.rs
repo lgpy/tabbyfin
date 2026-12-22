@@ -42,17 +42,17 @@ use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
 use tabbyfin_core::playback::{
     FencedSender, FencedSubscription, FinishedDisposition, LostDisposition, OpenGate, OpenResource, Outgoing,
-    PlayCommand, PlaybackEventQueue, PlaybackSession, ReconnectTracks, Reporting, Retirement, SessionBook,
-    SessionEndFacts, SessionOutcome, StepQuiet, TerminalKind, VolumeOwner, cancel_open_before_player,
+    PlayCommand, PlayOffer, PlaySpec, PlaybackEventQueue, PlaybackSession, ReconnectTracks, Reporting, Retirement,
+    SessionBook, SessionEndFacts, SessionOutcome, StepQuiet, TerminalKind, VolumeOwner, cancel_open_before_player,
     classify_session_end, drop_end_timer as core_drop_end_timer, finished_disposition,
-    hold_after_end as core_hold_after_end, lost_disposition, open_resource,
+    hold_after_end as core_hold_after_end, lost_disposition, open_resource, query_param,
     reconnect_options as core_reconnect_options, settle_session_outcome as core_settle_session_outcome, subtitle_index,
 };
 use tabbyfin_core::tracks::{subtitle_number as mpv_subtitle_id, track_number as mpv_track_id};
 
 pub use tabbyfin_core::playback::{
-    AbLoop, Adjustments, Aspect, DEFAULT_SEEK_STEP, LanguageOverrides, Picture, PlayOptions, SEEK_STEPS, SleepTimer,
-    StreamInfo, SubtitleChoice, initial_player_volume, seek_step_or_default, step_volume, volume_level,
+    AbLoop, Adjustments, Aspect, DEFAULT_SEEK_STEP, Picture, PlayOptions, SEEK_STEPS, SleepTimer, StreamInfo,
+    SubtitleChoice, initial_player_volume, seek_step_or_default, step_volume, volume_level,
 };
 
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
@@ -2565,21 +2565,6 @@ fn stream_url(
     Ok((url, PlayMethod::Transcode))
 }
 
-/// The first of a transcoding URL's comma-separated codecs (`VideoCodec=h264`).
-fn first_codec(url: &Url, name: &str) -> Option<String> {
-    query_param(url, name)?
-        .split(',')
-        .next()
-        .filter(|codec| !codec.is_empty())
-        .map(str::to_owned)
-}
-
-fn query_param(url: &Url, name: &str) -> Option<String> {
-    url.query_pairs()
-        .find(|(key, _)| key == name)
-        .map(|(_, value)| value.into_owned())
-}
-
 /// Subtitles mpv loads as separate files: external ones when direct playing; when
 /// transcoding, those the server sends as files (embedded text subtitles included).
 fn subtitle_files(
@@ -3050,7 +3035,7 @@ async fn run_session(
     let local_markers = local
         .as_ref()
         .map(|local| (local.item.chapters.clone(), local.segments.clone()));
-    let (mut source, url, method, subtitle_files, play_session_id, language_tracks) = match &local {
+    let (source, url, method, subtitle_files, play_session_id, language_tracks) = match &local {
         Some(local) => {
             tracing::info!(item = %item.name, path = %local.path.display(), "playing a downloaded file");
             let url = Url::from_file_path(&local.path)
@@ -3151,65 +3136,35 @@ async fn run_session(
             return Ok(Ended::Stopped);
         }
     };
+    let PlaySpec {
+        mut source,
+        url,
+        method,
+        play_session_id,
+        audio,
+        subtitle,
+        subtitle_files,
+        mut stream,
+        picture,
+        ..
+    } = PlaySpec::resolve(
+        PlayOffer {
+            source,
+            url,
+            method,
+            play_session_id,
+            subtitle_files,
+            from_disk,
+            language_audio: language_tracks.audio,
+            language_subtitle: language_tracks.subtitle,
+        },
+        &options,
+    );
     let url = proxy.wrap(&url);
     let subtitle_files: Vec<(MediaStream, Url)> = subtitle_files
         .into_iter()
         .map(|(stream, url)| (stream, proxy.wrap(&url)))
         .collect();
-    // The device's language defaults fill in automatic choices first. The server then supplies
-    // its defaults, including its subtitle mode. A transcode names its audio track in the URL.
-    let audio = options
-        .audio_stream_index
-        .or(language_tracks.audio)
-        .or_else(|| match method {
-            PlayMethod::Transcode => query_param(&url, "AudioStreamIndex").and_then(|i| i.parse().ok()),
-            PlayMethod::DirectPlay => source.default_audio_stream_index,
-        });
-    let subtitle = match (
-        options.subtitle,
-        language_tracks.subtitle.or(source.default_subtitle_stream_index),
-    ) {
-        (SubtitleChoice::Auto, Some(-1)) => SubtitleChoice::Off,
-        (SubtitleChoice::Auto, Some(index)) => SubtitleChoice::Stream(index),
-        (choice, _) => choice,
-    };
-    let mut stream = StreamInfo {
-        method,
-        from_disk,
-        language_overrides: LanguageOverrides {
-            audio: options.language_overrides.audio || language_tracks.audio.is_some(),
-            subtitle: options.language_overrides.subtitle || language_tracks.subtitle.is_some(),
-        },
-        subtitle_files: subtitle_files.iter().map(|(stream, _)| stream.index).collect(),
-        burned_subtitle: (method == PlayMethod::Transcode)
-            .then(|| {
-                source
-                    .media_streams
-                    .iter()
-                    .find(|s| s.delivery_method.as_deref() == Some("Encode"))
-            })
-            .flatten()
-            .map(|s| s.index),
-        transcode_reasons: (method == PlayMethod::Transcode)
-            .then(|| query_param(&url, "TranscodeReasons"))
-            .flatten()
-            .map(|reasons| {
-                reasons
-                    .split(',')
-                    .filter(|r| !r.is_empty())
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default(),
-        transcode_video_codec: (method == PlayMethod::Transcode)
-            .then(|| first_codec(&url, "VideoCodec"))
-            .flatten(),
-        transcode_audio_codec: (method == PlayMethod::Transcode)
-            .then(|| first_codec(&url, "AudioCodec"))
-            .flatten(),
-    };
-
-    let picture = Picture::starting(options.picture.as_ref(), &source, &stream, subtitle);
     let (player, mut events, video) = match open_resource(
         start_player(import),
         &mut channels.stop,
