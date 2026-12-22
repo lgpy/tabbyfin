@@ -6,13 +6,13 @@
 //! [`task::channel`]. The app turns the form's [`LoginEvent`]s into screens; nothing here touches
 //! the config or the credential store.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use egui_material_icons::icons::{ICON_ARROW_BACK, ICON_VISIBILITY, ICON_VISIBILITY_OFF};
 use jellyfin::models::PublicSystemInfo;
 use jellyfin::{Client, ClientInfo, DiscoveredServer, Error, MIN_SUPPORTED_VERSION};
 use tabbyfin_core::quick_connect::{self, QuickConnectPoll};
-use tabbyfin_core::server_probe::{self, ProbeErrorAction, STARTUP_RETRY, candidates, server_host};
+use tabbyfin_core::server_probe::{self, ProbeProgress, candidates, server_host};
 
 use crate::config::SavedServer;
 use crate::i18n::tr;
@@ -74,9 +74,8 @@ enum Outcome {
 
 /// What the running operation reports before it ends.
 enum Progress {
-    /// While a starting server keeps answering "still starting"; cleared by the caller when
-    /// the operation ends.
-    Status(String),
+    /// Core's probe progress, rendered here in the current interface language.
+    Probe(ProbeProgress),
     /// The code to show in another Jellyfin app.
     QuickConnectCode(String),
 }
@@ -281,7 +280,9 @@ impl Login {
         if let Some(receiver) = &mut self.progress {
             for progress in receiver.drain() {
                 match progress {
-                    Progress::Status(status) => self.status = Some(status),
+                    Progress::Probe(ProbeProgress::ServerStarting) => {
+                        self.status = Some(tr!("login-server-starting"));
+                    }
                     Progress::QuickConnectCode(code) => self.quick_connect_code = Some(code),
                 }
             }
@@ -853,53 +854,17 @@ fn caret(field: &egui::text_edit::TextEditOutput) -> Option<egui::Pos2> {
     Some(field.galley.pos_from_cursor(cursor).center() + field.galley_pos.to_vec2())
 }
 
-/// Tries each candidate URL in turn and returns the first supported Jellyfin server.
-/// Waits (and reports status) while a server is still starting up. A refused certificate stops
-/// the search: something answers TLS there, and falling back to plain HTTP would let whoever
-/// presented the bad certificate read the password.
+/// Runs core's asynchronous probe, translating progress and structured errors at the egui edge.
 async fn probe(
     candidates: Vec<String>,
     info: ClientInfo,
     progress: Sender<Progress>,
 ) -> Result<(Client, PublicSystemInfo), String> {
-    let mut last_error = None;
-    for url in candidates {
-        let client = match Client::new(&url, info.clone()) {
-            Ok(client) => client,
-            Err(err) => {
-                last_error = Some(err);
-                continue;
-            }
-        };
-        let started = Instant::now();
-        loop {
-            match client.public_info().await {
-                Ok(server) => match server_probe::probe_version(&server) {
-                    Ok(version) => {
-                        tracing::info!(url = %client.base_url(), %version, "connected to server");
-                        return Ok((client, server));
-                    }
-                    Err(error) => return Err(describe_core_error(&error)),
-                },
-                Err(err) => match server_probe::probe_error_action(&err, started.elapsed()) {
-                    ProbeErrorAction::RetryStarting => {
-                        let _ = progress.send(Progress::Status(tr!("login-server-starting")));
-                        tokio::time::sleep(STARTUP_RETRY).await;
-                    }
-                    ProbeErrorAction::RefuseCertificate(error) => {
-                        tracing::debug!(%url, "probe stopped on a refused certificate: {err}");
-                        return Err(describe_core_error(&error));
-                    }
-                    ProbeErrorAction::NextCandidate => {
-                        tracing::debug!(%url, "probe failed: {err}");
-                        last_error = Some(err);
-                        break;
-                    }
-                },
-            }
-        }
-    }
-    Err(describe_core_error(&server_probe::probe_failure(last_error.as_ref())))
+    server_probe::probe(candidates, info, move |event| {
+        let _ = progress.send(Progress::Probe(event));
+    })
+    .await
+    .map_err(|error| describe_core_error(&error))
 }
 
 #[cfg(test)]
@@ -909,7 +874,7 @@ mod tests {
 
     use std::time::Duration;
 
-    use super::{Field, Login, LoginEvent, Outcome, Progress, probe};
+    use super::{Field, Login, LoginEvent, Outcome, ProbeProgress, Progress, probe};
     use crate::session::{Session, client_info};
 
     fn client() -> Client {
@@ -1117,6 +1082,17 @@ mod tests {
         login.finish(Outcome::Failed("The Quick Connect code expired. Try again.".into()));
         assert!(login.quick_connect_code.is_none());
         assert_eq!(login.focus, None);
+    }
+
+    #[test]
+    fn probe_progress_is_rendered_in_the_form() {
+        let ctx = egui::Context::default();
+        let mut login = new_login();
+        let sender = login.begin_request(&ctx);
+        assert!(sender.send(Progress::Probe(ProbeProgress::ServerStarting)).is_ok());
+        login.tick(&ctx);
+        let expected = crate::i18n::tr!("login-server-starting");
+        assert_eq!(login.status.as_deref(), Some(expected.as_str()));
     }
 
     #[test]

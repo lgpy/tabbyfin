@@ -1,9 +1,9 @@
 //! Server-address and sign-in probe policy shared by desktop and Android shells.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use jellyfin::models::PublicSystemInfo;
-use jellyfin::{Error, MIN_SUPPORTED_VERSION, ServerVersion};
+use jellyfin::{Client, ClientInfo, Error, MIN_SUPPORTED_VERSION, ServerVersion};
 use url::Url;
 
 use crate::CoreError;
@@ -87,16 +87,73 @@ pub fn probe_failure(error: Option<&Error>) -> CoreError {
     }
 }
 
+/// Progress emitted while the asynchronous probe is running.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProbeProgress {
+    /// The current candidate answered ServerStarting; the next request follows STARTUP_RETRY.
+    ServerStarting,
+}
+
+/// Tries each candidate URL in turn and returns the first supported Jellyfin server.
+///
+/// The callback runs synchronously before each startup retry sleep. Request errors and version
+/// failures stay structured for the shell to render. Dropping the shell's task cancels this future
+/// at its next await; the callback itself does not control cancellation.
+pub async fn probe(
+    candidates: Vec<String>,
+    info: ClientInfo,
+    progress: impl Fn(ProbeProgress) + Send,
+) -> Result<(Client, PublicSystemInfo), CoreError> {
+    let mut last_error = None;
+    for url in candidates {
+        let client = match Client::new(&url, info.clone()) {
+            Ok(client) => client,
+            Err(err) => {
+                last_error = Some(err);
+                continue;
+            }
+        };
+        let started = Instant::now();
+        loop {
+            match client.public_info().await {
+                Ok(server) => match probe_version(&server) {
+                    Ok(version) => {
+                        tracing::info!(url = %client.base_url(), %version, "connected to server");
+                        return Ok((client, server));
+                    }
+                    Err(error) => return Err(error),
+                },
+                Err(err) => match probe_error_action(&err, started.elapsed()) {
+                    ProbeErrorAction::RetryStarting => {
+                        progress(ProbeProgress::ServerStarting);
+                        tokio::time::sleep(STARTUP_RETRY).await;
+                    }
+                    ProbeErrorAction::RefuseCertificate(error) => {
+                        tracing::debug!(%url, "probe stopped on a refused certificate: {err}");
+                        return Err(error);
+                    }
+                    ProbeErrorAction::NextCandidate => {
+                        tracing::debug!(%url, "probe failed: {err}");
+                        last_error = Some(err);
+                        break;
+                    }
+                },
+            }
+        }
+    }
+    Err(probe_failure(last_error.as_ref()))
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
     use jellyfin::models::PublicSystemInfo;
-    use jellyfin::{Error, MIN_SUPPORTED_VERSION, ServerVersion};
+    use jellyfin::{ClientInfo, Error, MIN_SUPPORTED_VERSION, ServerVersion};
 
     use super::{
-        ProbeErrorAction, STARTUP_RETRY, STARTUP_WAIT, candidates, probe_error_action, probe_failure, probe_version,
-        server_host,
+        ProbeErrorAction, ProbeProgress, STARTUP_RETRY, STARTUP_WAIT, candidates, probe, probe_error_action,
+        probe_failure, probe_version, server_host,
     };
     use crate::CoreError;
 
@@ -108,6 +165,15 @@ mod tests {
             product_name: None,
             local_address: None,
             startup_wizard_completed: Some(true),
+        }
+    }
+
+    fn client_info() -> ClientInfo {
+        ClientInfo {
+            client: "Tabbyfin".into(),
+            device: "test".into(),
+            device_id: "probe-test".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
         }
     }
 
@@ -212,5 +278,68 @@ mod tests {
         assert_eq!(status.code, "status");
         assert_eq!(status.args.get("status").map(String::as_str), Some("503"));
         assert!(!format!("{status:?}").contains("secret response body"));
+    }
+
+    #[tokio::test]
+    async fn probe_reports_starting_then_returns_the_supported_server() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        let requests = Arc::new(AtomicUsize::new(0));
+        let responses = Arc::clone(&requests);
+        Mock::given(method("GET"))
+            .and(path("/System/Info/Public"))
+            .respond_with(move |_: &wiremock::Request| {
+                if responses.fetch_add(1, Ordering::SeqCst) == 0 {
+                    ResponseTemplate::new(200).set_body_json(serde_json::json!({}))
+                } else {
+                    ResponseTemplate::new(200)
+                        .set_body_string(include_str!("../../jellyfin/tests/fixtures/12.2/public_info.json"))
+                }
+            })
+            .mount(&server)
+            .await;
+
+        let progress = Arc::new(AtomicUsize::new(0));
+        let reported = Arc::clone(&progress);
+        let (client, public) = probe(vec![server.uri()], client_info(), move |event| {
+            assert_eq!(event, ProbeProgress::ServerStarting);
+            reported.fetch_add(1, Ordering::SeqCst);
+        })
+        .await
+        .expect("the second response connects");
+
+        assert_eq!(client.base_url().scheme(), "http");
+        assert_eq!(public.id.as_deref(), Some("a93d3c61bce64f4d8e8456ddf14de713"));
+        assert_eq!(progress.load(Ordering::SeqCst), 1);
+        assert_eq!(requests.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn probe_returns_the_structured_not_jellyfin_failure() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/System/Info/Public"))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&server)
+            .await;
+
+        let error = probe(vec![server.uri()], client_info(), |_| {
+            panic!("a 404 does not report startup progress")
+        })
+        .await
+        .err()
+        .expect("the only candidate returns 404");
+        assert_eq!(error, CoreError::new("not-jellyfin", "login-not-jellyfin"));
+        assert_eq!(
+            server.received_requests().await.expect("requests are recorded").len(),
+            1
+        );
     }
 }
