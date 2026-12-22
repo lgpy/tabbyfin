@@ -21,8 +21,8 @@ use crate::i18n::tr;
 use crate::keys::{self, Press};
 use crate::services::{AppEvent, Services};
 use crate::session::{
-    ReconnectBackoff, RestoreFailure, Session, classify_restore_failure, client_info, describe_core_error,
-    describe_error, restore_session, revoke_session,
+    AccountUse, ReconnectBackoff, RestoreFailure, Session, classify_restore_failure, client_info, describe_core_error,
+    describe_error, plan_account_forget, plan_account_use, restore_session, revoke_session,
 };
 use crate::task::{Deadline, Task};
 use crate::toasts::{Toast, ToastAction, Toasts};
@@ -489,12 +489,6 @@ impl App {
         self.restore(ctx, account, false);
     }
 
-    fn parked_matches(&self, account: &SavedServer) -> bool {
-        self.parked
-            .as_ref()
-            .is_some_and(|parked| parked.services.session.account_key() == account.credential_account())
-    }
-
     fn on_logged_in(&mut self, ctx: &egui::Context, frame: &eframe::Frame, session: Session) {
         tracing::info!(user = %session.user.name, "signed in");
         if self.parked.is_some() {
@@ -516,21 +510,27 @@ impl App {
                     self.restore(ctx, saved, false);
                 }
             }
-            // The account signed in before "Add account" just goes back to that session.
-            LoginEvent::UseAccount(account) if self.parked_matches(&account) => self.unpark(ctx),
-            LoginEvent::UseAccount(account) => self.switch_account(ctx, account),
+            LoginEvent::UseAccount(account) => {
+                let parked = self.parked.as_ref().map(|parked| parked.services.session.account_key());
+                // The account signed in before "Add account" just goes back to that session.
+                match plan_account_use(parked.as_deref(), &account) {
+                    AccountUse::ResumeParked => self.unpark(ctx),
+                    AccountUse::Switch => self.switch_account(ctx, account),
+                }
+            }
             LoginEvent::ForgetAccount(account) => {
-                let was_current = self
-                    .saved
-                    .as_ref()
-                    .is_some_and(|saved| saved.credential_account() == account.credential_account());
+                let current = self.saved.as_ref().map(|saved| saved.credential_account());
+                let parked = self.parked.as_ref().map(|parked| parked.services.session.account_key());
+                let planned = plan_account_forget(current.as_deref(), parked.as_deref(), &account);
                 self.forget_account(&account);
-                if was_current && let Some(Screen::SignIn(login)) = self.screen.as_mut() {
+                if planned.was_current
+                    && let Some(Screen::SignIn(login)) = self.screen.as_mut()
+                {
                     login.stop_resuming();
                 }
                 // Removing the account waiting behind the form leaves nothing to go back to:
                 // end its session and drop it, and stop offering *Back to your account*.
-                if self.parked_matches(&account) {
+                if planned.was_parked {
                     if let Some(parked) = self.parked.as_mut() {
                         parked.services.end();
                     }

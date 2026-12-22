@@ -69,6 +69,52 @@ impl Session {
     }
 }
 
+/// What selecting a saved account should do to the session parked behind the sign-in form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountUse {
+    /// The selected account is the parked one; return to that existing session.
+    ResumeParked,
+    /// End the current/parked sessions and restore the selected account.
+    Switch,
+}
+
+/// Plans a saved-account selection without changing sessions, credentials, or navigation.
+///
+/// Identity is the same stable credential account key used by persistence, so editable display
+/// names and URLs do not make a parked account look like a different one.
+pub fn plan_account_use(parked_account: Option<&str>, selected: &crate::config::SavedServer) -> AccountUse {
+    let selected = selected.credential_account();
+    if parked_account == Some(selected.as_str()) {
+        AccountUse::ResumeParked
+    } else {
+        AccountUse::Switch
+    }
+}
+
+/// Which existing sessions a forgotten account occupies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccountForget {
+    pub was_current: bool,
+    pub was_parked: bool,
+}
+
+/// Plans the shell effects of forgetting an account without deleting credentials or ending work.
+///
+/// Current and parked are independent: adding an account can leave the same identity in both
+/// places, and forgetting it must handle both rather than stopping after the first match.
+pub fn plan_account_forget(
+    current_account: Option<&str>,
+    parked_account: Option<&str>,
+    selected: &crate::config::SavedServer,
+) -> AccountForget {
+    let selected = selected.credential_account();
+    let selected = selected.as_str();
+    AccountForget {
+        was_current: current_account == Some(selected),
+        was_parked: parked_account == Some(selected),
+    }
+}
+
 /// Authenticates a username and password and returns the signed-in session.
 ///
 /// Credentials are used only for the request and never included in logs or [`CoreError`].
@@ -193,10 +239,11 @@ mod tests {
     use jellyfin::{Client, ClientInfo, Error};
 
     use super::{
-        ReconnectBackoff, RestoreFailure, SavedSession, Session, classify_restore_failure, restore_session,
-        revoke_session, sign_in_with_password,
+        AccountForget, AccountUse, ReconnectBackoff, RestoreFailure, SavedSession, Session, classify_restore_failure,
+        plan_account_forget, plan_account_use, restore_session, revoke_session, sign_in_with_password,
     };
     use crate::CoreError;
+    use crate::config::SavedServer;
 
     fn client(url: &str) -> Client {
         Client::new(
@@ -219,6 +266,16 @@ mod tests {
             product_name: None,
             local_address: None,
             startup_wizard_completed: None,
+        }
+    }
+
+    fn saved_account(server: &str, user: &str) -> SavedServer {
+        SavedServer {
+            url: format!("https://{server}.example.com/jellyfin/"),
+            server_id: server.into(),
+            user_id: user.into(),
+            username: user.into(),
+            server_name: Some(format!("{server} server")),
         }
     }
 
@@ -599,6 +656,59 @@ mod tests {
         assert_eq!(session.account_key(), "server/user");
         session.server.id = None;
         assert_eq!(session.account_key(), "/user");
+    }
+
+    #[test]
+    fn account_selection_resumes_only_the_parked_credential_identity() {
+        let selected = saved_account("server", "user");
+        let renamed = SavedServer {
+            url: "http://localhost:8096/".into(),
+            username: "renamed".into(),
+            server_name: None,
+            ..selected.clone()
+        };
+
+        assert_eq!(plan_account_use(None, &selected), AccountUse::Switch);
+        assert_eq!(plan_account_use(Some("server/other"), &selected), AccountUse::Switch);
+        assert_eq!(
+            plan_account_use(Some("server/user"), &renamed),
+            AccountUse::ResumeParked,
+            "display names and URLs do not change the account identity"
+        );
+    }
+
+    #[test]
+    fn forgetting_an_account_reports_current_and_parked_independently() {
+        let selected = saved_account("server", "user");
+        assert_eq!(
+            plan_account_forget(None, None, &selected),
+            AccountForget {
+                was_current: false,
+                was_parked: false,
+            }
+        );
+        assert_eq!(
+            plan_account_forget(Some("server/user"), Some("server/other"), &selected),
+            AccountForget {
+                was_current: true,
+                was_parked: false,
+            }
+        );
+        assert_eq!(
+            plan_account_forget(Some("server/other"), Some("server/user"), &selected),
+            AccountForget {
+                was_current: false,
+                was_parked: true,
+            }
+        );
+        assert_eq!(
+            plan_account_forget(Some("server/user"), Some("server/user"), &selected),
+            AccountForget {
+                was_current: true,
+                was_parked: true,
+            },
+            "one forgotten identity can occupy both session slots"
+        );
     }
 
     #[test]
