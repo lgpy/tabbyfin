@@ -41,9 +41,9 @@ use crate::toasts::Toast;
 use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
 use tabbyfin_core::playback::{
-    FencedSender, FinishedDisposition, LostDisposition, Outgoing, PlayCommand, PlaybackEventQueue, PlaybackSession,
-    ReconnectTracks, Reporting, Retirement, SessionBook, SessionEndFacts, SessionOutcome, StepQuiet, TerminalKind,
-    VolumeOwner, classify_session_end, drop_end_timer as core_drop_end_timer, finished_disposition,
+    FencedSender, FencedSubscription, FinishedDisposition, LostDisposition, Outgoing, PlayCommand, PlaybackEventQueue,
+    PlaybackSession, ReconnectTracks, Reporting, Retirement, SessionBook, SessionEndFacts, SessionOutcome, StepQuiet,
+    TerminalKind, VolumeOwner, classify_session_end, drop_end_timer as core_drop_end_timer, finished_disposition,
     hold_after_end as core_hold_after_end, lost_disposition, reconnect_options as core_reconnect_options,
     settle_session_outcome as core_settle_session_outcome, subtitle_index,
 };
@@ -501,7 +501,7 @@ struct Running {
     attempt: usize,
     /// What it was started with, to reconnect with.
     options: PlayOptions,
-    updates: task::Receiver<SessionUpdate>,
+    updates: FencedSubscription<Running, SessionUpdate>,
     commands: mpsc::UnboundedSender<UiCommand>,
     /// What its [`NowPlaying`] starts with.
     volume: f64,
@@ -847,6 +847,7 @@ impl PlaybackManager {
         }
         let generation = self.generation();
         self.active = true;
+        let updates = self.book.fenced_subscription(generation, updates);
         let running = Running {
             generation,
             item,
@@ -939,6 +940,7 @@ impl PlaybackManager {
             !cfg!(target_os = "android") || config.android_player.unwrap_or_default().engine() == player::Engine::Mpv;
         let resumed_from = options.start.filter(|_| options.resumed);
         let (updates_tx, updates) = task::channel(&self.ctx);
+        let updates = self.book.fenced_subscription(generation, updates);
         let (commands_tx, commands_rx) = mpsc::unbounded_channel();
         let fence = self.book.fenced_sender(generation, commands_tx.clone());
 
@@ -993,7 +995,9 @@ impl PlaybackManager {
         let mut updates = Vec::new();
         for generation in self.book.generations() {
             let _ = self.book.with_mut(generation, |session| {
-                updates.extend(session.updates.drain().map(|update| (generation, update)));
+                let subscribed = session.updates.generation();
+                debug_assert_eq!(generation, subscribed);
+                updates.extend(session.updates.drain().map(|update| (subscribed, update)));
             });
         }
         updates
@@ -1035,6 +1039,8 @@ impl PlaybackManager {
             return done;
         }
         let (mut volume, adjustments) = (self.volume, self.adjustments);
+        // Subscription delivery intentionally survives retire_all; only Finished or sender drop
+        // ends this drain, so the final volume and report cannot be truncated by retirement.
         runtime::detach(async move {
             for mut session in sessions {
                 while let Some(update) = session.updates.recv().await {
@@ -1359,6 +1365,7 @@ impl Services {
         let generation = self.playback.generation();
         let (commands, _) = mpsc::unbounded_channel();
         let (_, updates) = task::channel(&self.playback.ctx);
+        let updates = self.playback.book.fenced_subscription(generation, updates);
         let running = Running {
             generation,
             item: state.item.clone(),
@@ -5003,24 +5010,36 @@ mod tests {
         PlaybackManager::new(&egui::Context::default(), client, "account".into())
     }
 
-    fn running(ctx: &egui::Context, generation: u64, id: &str) -> Running {
+    fn running(manager: &PlaybackManager, generation: u64, id: &str) -> Running {
+        running_with_updates(manager, generation, id).0
+    }
+
+    fn running_with_updates(
+        manager: &PlaybackManager,
+        generation: u64,
+        id: &str,
+    ) -> (Running, crate::task::Sender<SessionUpdate>) {
         let (commands, _) = tokio::sync::mpsc::unbounded_channel();
-        let (_, updates) = crate::task::channel(ctx);
-        Running {
-            generation,
-            item: item(id),
-            attempt: 0,
-            options: PlayOptions::default(),
-            updates,
-            commands,
-            volume: 100.,
-            muted: false,
-            adjustments: Default::default(),
-            autoplay: false,
-            skip_actions: Default::default(),
-            resumed_from: None,
-            mpv: true,
-        }
+        let (updates_tx, updates) = crate::task::channel(&manager.ctx);
+        let updates = manager.book.fenced_subscription(generation, updates);
+        (
+            Running {
+                generation,
+                item: item(id),
+                attempt: 0,
+                options: PlayOptions::default(),
+                updates,
+                commands,
+                volume: 100.,
+                muted: false,
+                adjustments: Default::default(),
+                autoplay: false,
+                skip_actions: Default::default(),
+                resumed_from: None,
+                mpv: true,
+            },
+            updates_tx,
+        )
     }
 
     fn queued(manager: &PlaybackManager) -> Vec<String> {
@@ -5262,7 +5281,12 @@ mod tests {
         let user_data = services.user_data;
         services.events.clear();
 
-        assert!(!services.playback.book.register(first, running(&ctx, first, "stale")));
+        assert!(
+            !services
+                .playback
+                .book
+                .register(first, running(&services.playback, first, "stale"))
+        );
         services.session_ended(first, Ok(Ended::Stopped));
         assert_eq!(services.user_data, user_data);
         assert!(
@@ -5293,9 +5317,19 @@ mod tests {
         };
         services.playback.start_for_test(item("a"), source());
         let first = services.playback.generation();
-        assert!(services.playback.book.register(first, running(&ctx, first, "a")));
+        assert!(
+            services
+                .playback
+                .book
+                .register(first, running(&services.playback, first, "a"))
+        );
         let second = services.playback.book.start();
-        assert!(services.playback.book.register(second, running(&ctx, second, "b")));
+        assert!(
+            services
+                .playback
+                .book
+                .register(second, running(&services.playback, second, "b"))
+        );
         services.events.clear();
 
         services.on_session_update(first, started("stale"));
@@ -5413,7 +5447,12 @@ mod tests {
         let mut services = crate::services::Services::offline(crate::ui_tests::session(&server), &ctx);
         services.playback.start_for_test(item("a"), source());
         let first = services.playback.generation();
-        assert!(services.playback.book.register(first, running(&ctx, first, "a")));
+        assert!(
+            services
+                .playback
+                .book
+                .register(first, running(&services.playback, first, "a"))
+        );
         services.playback.start_for_test(item("b"), source());
         let second = services.playback.generation();
         services.session_ended(first, Ok(Ended::Stopped));
@@ -5442,7 +5481,7 @@ mod tests {
             services
                 .playback
                 .book
-                .register(generation, running(&ctx, generation, "a"))
+                .register(generation, running(&services.playback, generation, "a"))
         );
         services.session_ended(generation, Ok(Ended::Stopped));
         assert_eq!(services.user_data, initial_user_data + 1);
@@ -5465,6 +5504,30 @@ mod tests {
         assert_eq!(services.events.len(), events);
         assert!(!services.playback.book.is_current(generation));
         assert!(matches!(services.playback.book.retire(generation), Retirement::Absent));
+    }
+
+    #[test]
+    fn quit_drain_applies_updates_sent_after_retirement() {
+        let _config = crate::ui_tests::ConfigDir::new("playback-subscription-quit-drain");
+        let mut manager = manager();
+        let generation = manager.book.start();
+        let (running, updates) = running_with_updates(&manager, generation, "a");
+        assert!(manager.book.register(generation, running));
+
+        let done = manager.finish();
+        assert!(
+            updates.send(SessionUpdate::Player(PlayerEvent::Volume(42.))).is_ok(),
+            "retirement does not close the subscription"
+        );
+        assert!(
+            updates.send(SessionUpdate::Finished(Ok(Ok(Ended::Stopped)))).is_ok(),
+            "the final message remains deliverable"
+        );
+        done.recv_timeout(Duration::from_secs(3))
+            .expect("the post-retirement drain reaches Finished");
+        // Preference stores write off-thread; drain the pending write before reading the file.
+        let config = crate::config::Config::update(|_| {}).expect("the pending preference store flushes");
+        assert_eq!(config.volume, Some(42.));
     }
 
     #[test]
