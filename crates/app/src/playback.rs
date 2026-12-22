@@ -3029,6 +3029,33 @@ async fn cancel_open_before_player(
     true
 }
 
+/// The result of creating an open resource and then checking its generation.
+enum OpenResource<T> {
+    Ready(T),
+    Stopped,
+}
+
+/// Gates a created resource before its first use. Creation has already happened when the gate
+/// runs: supersession drops a successful resource and suppresses a stale creation error, while a
+/// current generation keeps the resource or returns the original error unchanged.
+async fn open_resource<T, E>(
+    create: impl std::future::Future<Output = Result<T, E>>,
+    stop: &mut oneshot::Receiver<()>,
+    fence: &FencedSender<Running, UiCommand>,
+    client: &Client,
+    method: PlayMethod,
+    play_session_id: Option<&str>,
+) -> Result<OpenResource<T>, E> {
+    let resource = create.await;
+    if cancel_open_before_player(stop, fence, client, method, play_session_id).await {
+        return Ok(OpenResource::Stopped);
+    }
+    match resource {
+        Ok(resource) => Ok(OpenResource::Ready(resource)),
+        Err(error) => Err(error),
+    }
+}
+
 /// Runs one playback from negotiation to the final stop report. Returns a user-facing error.
 #[allow(clippy::too_many_arguments)]
 async fn run_session(
@@ -3145,15 +3172,31 @@ async fn run_session(
     // Authorization header for the server's origin only: a header set on the player would ride
     // along on every request it makes, including any a playlist or redirect points at another
     // host. A downloaded file needs no auth and keeps its file:// URLs.
-    let proxy = if from_disk {
-        None
-    } else {
-        Some(
-            client
-                .stream_proxy()
-                .await
-                .map_err(|err| tr!("player-stream-open-failed", error = err.to_string()))?,
-        )
+    let proxy = match open_resource(
+        async {
+            if from_disk {
+                Ok(None)
+            } else {
+                client
+                    .stream_proxy()
+                    .await
+                    .map(Some)
+                    .map_err(|err| tr!("player-stream-open-failed", error = err.to_string()))
+            }
+        },
+        &mut channels.stop,
+        &channels.fence,
+        &client,
+        method,
+        play_session_id.as_deref(),
+    )
+    .await?
+    {
+        OpenResource::Ready(proxy) => proxy,
+        OpenResource::Stopped => {
+            tracing::info!(item = %item.name, "playback start stopped before player creation");
+            return Ok(Ended::Stopped);
+        }
     };
     let url = wrap_playback_url(proxy.as_ref(), &url);
     let subtitle_files: Vec<(MediaStream, Url)> = subtitle_files
@@ -3824,11 +3867,11 @@ mod tests {
     use tokio::sync::mpsc;
 
     use super::{
-        Channels, Ended, Outgoing, PlayOptions, PlaybackError, PlaybackManager, Reporting, Retirement, Running,
-        SessionUpdate, Stats, StepQuiet, SubtitleChoice, UiCommand, Version, added_subtitle, adjacent,
+        Channels, Ended, OpenResource, Outgoing, PlayOptions, PlaybackError, PlaybackManager, Reporting, Retirement,
+        Running, SessionUpdate, Stats, StepQuiet, SubtitleChoice, UiCommand, Version, added_subtitle, adjacent,
         cancel_open_before_player, command_report, ended_from_outcome, from_play_command, into_play_command,
-        playback_error, playback_start_position, reconnect_options, run_session, settle, step_quiet_command,
-        step_volume, volume_level, wrap_playback_url,
+        open_resource, playback_error, playback_start_position, reconnect_options, run_session, settle,
+        step_quiet_command, step_volume, volume_level, wrap_playback_url,
     };
 
     fn semantic_volume(percent: f64) -> SemanticEvent {
@@ -3836,6 +3879,14 @@ mod tests {
             percent,
             origin: VolumeOrigin::Engine,
         })
+    }
+
+    struct DropResource(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+    impl Drop for DropResource {
+        fn drop(&mut self) {
+            self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
     }
 
     #[test]
@@ -3992,6 +4043,109 @@ mod tests {
             .expect("the superseded open did not consume the pending stop");
         stop_rx.await.expect("the pending stop remains usable");
         server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn supersession_during_resource_creation_drops_it_and_stops() {
+        use wiremock::matchers::{method, path, query_param};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("DELETE"))
+            .and(path("/Videos/ActiveEncodings"))
+            .and(query_param("deviceId", "open-resource"))
+            .and(query_param("playSessionId", "session"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let client = Client::new(&server.uri(), crate::session::client_info("open-resource")).unwrap();
+        let mut book = SessionBook::<Running>::new();
+        let first = book.start();
+        let (commands_tx, _commands_rx) = mpsc::unbounded_channel();
+        let fence = book.fenced_sender(first, commands_tx);
+        let (_stop_tx, mut stop_rx) = tokio::sync::oneshot::channel();
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+        let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+        let dropped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let resource_dropped = dropped.clone();
+        let task_client = client.clone();
+
+        let task = tokio::spawn(async move {
+            open_resource(
+                async move {
+                    started_tx.send(()).expect("the factory reports its await point");
+                    release_rx.await.expect("the factory is released");
+                    Ok::<DropResource, String>(DropResource(resource_dropped))
+                },
+                &mut stop_rx,
+                &fence,
+                &task_client,
+                PlayMethod::Transcode,
+                Some("session"),
+            )
+            .await
+        });
+        started_rx.await.expect("the factory reached its await point");
+        let _second = book.start();
+        release_tx.send(()).expect("the factory can finish");
+
+        let result = task
+            .await
+            .expect("the open task did not panic")
+            .expect("the open failed");
+        assert!(matches!(result, OpenResource::Stopped));
+        assert!(
+            dropped.load(std::sync::atomic::Ordering::SeqCst),
+            "the resource created before supersession was dropped, not used"
+        );
+        server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn resource_gate_preserves_current_results_and_suppresses_stale_errors() {
+        let client = Client::new("http://127.0.0.1:1", crate::session::client_info("open-resource-error")).unwrap();
+        let mut book = SessionBook::<Running>::new();
+        let first = book.start();
+        let (commands_tx, _commands_rx) = mpsc::unbounded_channel();
+        let stale_fence = book.fenced_sender(first, commands_tx);
+        let second = book.start();
+        let (current_tx, _current_rx) = mpsc::unbounded_channel();
+        let current_fence = book.fenced_sender(second, current_tx);
+        let (_stop_tx, mut stop_rx) = tokio::sync::oneshot::channel();
+
+        let stale = open_resource(
+            async { Err::<(), String>("stale creation error".into()) },
+            &mut stop_rx,
+            &stale_fence,
+            &client,
+            PlayMethod::DirectPlay,
+            None,
+        )
+        .await;
+        assert!(matches!(stale, Ok(OpenResource::Stopped)));
+
+        let current = open_resource(
+            async { Err::<(), String>("current creation error".into()) },
+            &mut stop_rx,
+            &current_fence,
+            &client,
+            PlayMethod::DirectPlay,
+            None,
+        )
+        .await;
+        assert!(matches!(current, Err(error) if error == "current creation error"));
+
+        let ready = open_resource(
+            async { Ok::<_, String>(42) },
+            &mut stop_rx,
+            &current_fence,
+            &client,
+            PlayMethod::DirectPlay,
+            None,
+        )
+        .await;
+        assert!(matches!(ready, Ok(OpenResource::Ready(42))));
     }
 
     #[tokio::test]
