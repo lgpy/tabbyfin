@@ -43,7 +43,7 @@ pub use reporting::{Outgoing, Reporting, SessionFinalReport, VOLUME_REPORT_AFTER
 pub use seek::{DEFAULT_SEEK_STEP, SEEK_STEPS, seek_step_or_default};
 pub use session_book::{FencedSender, Retirement, SessionBook};
 pub use sleep::{SleepTimer, drop_end_timer, hold_after_end};
-pub use spec::{PlayOffer, PlaySpec, query_param};
+pub use spec::{NegotiatedStream, PlayOffer, PlaySpec, playback_source, query_param};
 pub use step_quiet::StepQuiet;
 pub use stream::{DeliveryMethod, LanguageOverrides, StreamInfo, deinterlaces_by_default};
 pub use subscription::FencedSubscription;

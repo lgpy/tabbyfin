@@ -7,12 +7,81 @@
 use std::time::Duration;
 
 use jellyfin::{
-    PlayMethod,
+    PlayMethod, PlaybackInfoResponse,
     models::{MediaSourceInfo, MediaStream},
 };
 use url::Url;
 
 use super::{LanguageOverrides, Picture, PlayOptions, StreamInfo, SubtitleChoice};
+use crate::CoreError;
+
+/// Selects the requested version from a server offer, or returns a structured refusal.
+pub fn playback_source(
+    info: PlaybackInfoResponse,
+    source_id: Option<&str>,
+) -> Result<(MediaSourceInfo, Option<String>), CoreError> {
+    if let Some(code) = info.error_code {
+        return Err(CoreError::new("server-refused", "player-server-refused").with_arg("code", code));
+    }
+    let source = info
+        .media_sources
+        .into_iter()
+        .find(|source| source_id.is_none_or(|id| source.id == id))
+        .ok_or_else(|| CoreError::new("no-media", "player-no-media"))?;
+    Ok((source, info.play_session_id))
+}
+
+/// A selected source and its unwrapped stream URL, before track resolution and proxying.
+#[derive(Debug, Clone)]
+pub struct NegotiatedStream {
+    pub source: MediaSourceInfo,
+    pub url: Url,
+    pub method: PlayMethod,
+    pub play_session_id: Option<String>,
+}
+
+impl NegotiatedStream {
+    pub fn from_source(
+        client: &jellyfin::Client,
+        item_id: &str,
+        source: MediaSourceInfo,
+        play_session_id: Option<String>,
+    ) -> Result<Self, CoreError> {
+        let (url, method) = stream_url(client, item_id, &source, play_session_id.as_deref())?;
+        Ok(Self {
+            source,
+            url,
+            method,
+            play_session_id,
+        })
+    }
+}
+
+/// The original file when the server allows direct play, else its HLS transcode.
+fn stream_url(
+    client: &jellyfin::Client,
+    item_id: &str,
+    source: &MediaSourceInfo,
+    play_session_id: Option<&str>,
+) -> Result<(Url, PlayMethod), CoreError> {
+    if source.supports_direct_play || source.supports_direct_stream {
+        return Ok((
+            client.stream_url(item_id, &source.id, play_session_id),
+            PlayMethod::DirectPlay,
+        ));
+    }
+    let relative = source
+        .transcoding_url
+        .as_deref()
+        .ok_or_else(|| CoreError::new("not-streamable", "player-not-streamable"))?;
+    let url = client.transcode_url(relative).map_err(|err| {
+        tracing::warn!("the server's transcode can't be played: {err}");
+        CoreError::new("not-streamable", "player-not-streamable")
+    })?;
+    let reasons = query_param(&url, "TranscodeReasons").unwrap_or_default();
+    tracing::info!(%reasons, "the server is transcoding");
+    Ok((url, PlayMethod::Transcode))
+}
 
 /// An already-selected offer and the automatic language picks made during negotiation.
 #[derive(Debug)]
@@ -145,13 +214,13 @@ pub fn query_param(url: &Url, name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use jellyfin::{
-        PlayMethod,
+        Client, ClientInfo, PlayMethod, PlaybackInfoResponse,
         models::{MediaSourceInfo, MediaStream},
     };
     use serde_json::json;
     use url::Url;
 
-    use super::{PlayOffer, PlaySpec, query_param};
+    use super::{NegotiatedStream, PlayOffer, PlaySpec, playback_source, query_param};
     use crate::playback::{Aspect, LanguageOverrides, Picture, PlayOptions, SubtitleChoice};
 
     fn stream(index: i32, kind: &str, delivery: Option<&str>) -> MediaStream {
@@ -186,6 +255,87 @@ mod tests {
             from_disk: false,
             language_audio: None,
             language_subtitle: None,
+        }
+    }
+
+    fn client() -> Client {
+        Client::new(
+            "https://example.com/jellyfin",
+            ClientInfo {
+                client: "Tabbyfin".into(),
+                device: "test".into(),
+                device_id: "play-spec".into(),
+                version: env!("CARGO_PKG_VERSION").into(),
+            },
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn source_selection_preserves_the_session_and_structures_refusals() {
+        let info: PlaybackInfoResponse = serde_json::from_value(json!({
+            "PlaySessionId": "session",
+            "MediaSources": [{"Id": "other"}, {"Id": "wanted"}],
+        }))
+        .unwrap();
+        let (selected, session) = playback_source(info, Some("wanted")).unwrap();
+        assert_eq!(selected.id, "wanted");
+        assert_eq!(session.as_deref(), Some("session"));
+
+        let refused: PlaybackInfoResponse = serde_json::from_value(json!({
+            "ErrorCode": "NotAllowed",
+            "MediaSources": [],
+        }))
+        .unwrap();
+        let error = playback_source(refused, None).unwrap_err();
+        assert_eq!(error.code, "server-refused");
+        assert_eq!(error.message_id, "player-server-refused");
+        assert_eq!(error.args.get("code").map(String::as_str), Some("NotAllowed"));
+        assert_eq!(error.args.len(), 1);
+
+        let empty: PlaybackInfoResponse = serde_json::from_value(json!({"MediaSources": []})).unwrap();
+        let error = playback_source(empty, None).unwrap_err();
+        assert_eq!(error.code, "no-media");
+        assert_eq!(error.message_id, "player-no-media");
+        assert!(error.args.is_empty());
+    }
+
+    #[test]
+    fn stream_offers_build_direct_and_transcode_urls_without_tokens() {
+        let client = client();
+        let mut direct = source(Vec::new(), None, None);
+        direct.supports_direct_play = true;
+        let direct = NegotiatedStream::from_source(&client, "item", direct, Some("session".into())).unwrap();
+        assert_eq!(direct.method, PlayMethod::DirectPlay);
+        assert!(direct.url.path().ends_with("/Videos/item/stream"));
+        assert_eq!(query_param(&direct.url, "static").as_deref(), Some("true"));
+        assert_eq!(query_param(&direct.url, "mediaSourceId").as_deref(), Some("source"));
+        assert_eq!(query_param(&direct.url, "playSessionId").as_deref(), Some("session"));
+        assert_eq!(direct.play_session_id.as_deref(), Some("session"));
+
+        let mut transcode = source(Vec::new(), None, None);
+        transcode.transcoding_url = Some(
+            "/Videos/item/master.m3u8?ApiKey=secret&VideoCodec=h264&TranscodeReasons=VideoCodecNotSupported".into(),
+        );
+        let transcode = NegotiatedStream::from_source(&client, "item", transcode, None).unwrap();
+        assert_eq!(transcode.method, PlayMethod::Transcode);
+        assert!(transcode.url.path().ends_with("/Videos/item/master.m3u8"));
+        assert_eq!(query_param(&transcode.url, "ApiKey"), None);
+        assert_eq!(query_param(&transcode.url, "VideoCodec").as_deref(), Some("h264"));
+        assert!(
+            !transcode.url.as_str().contains("secret"),
+            "the API key stays out of the URL"
+        );
+
+        let mut missing = source(Vec::new(), None, None);
+        missing.transcoding_url = None;
+        let mut foreign = source(Vec::new(), None, None);
+        foreign.transcoding_url = Some("https://evil.example/master.m3u8?ApiKey=secret".into());
+        for source in [missing, foreign] {
+            let error = NegotiatedStream::from_source(&client, "item", source, None).unwrap_err();
+            assert_eq!(error.code, "not-streamable");
+            assert_eq!(error.message_id, "player-not-streamable");
+            assert!(error.args.is_empty(), "URL and source details stay out of the error");
         }
     }
 

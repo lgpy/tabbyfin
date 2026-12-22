@@ -34,18 +34,18 @@ use crate::local_queue::LocalQueue;
 use crate::markers::{self, Chapter, Segment};
 use crate::runtime;
 use crate::services::{AppEvent, Services};
-use crate::session::describe_error;
+use crate::session::{describe_core_error, describe_error};
 use crate::syncplay::GroupRequest;
 use crate::task::{self, Deadline};
 use crate::toasts::Toast;
 use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
 use tabbyfin_core::playback::{
-    FencedSender, FencedSubscription, FinishedDisposition, LostDisposition, OpenGate, OpenResource, Outgoing,
-    PlayCommand, PlayOffer, PlaySpec, PlaybackEventQueue, PlaybackSession, ReconnectTracks, Reporting, Retirement,
-    SessionBook, SessionEndFacts, SessionOutcome, StepQuiet, TerminalKind, VolumeOwner, cancel_open_before_player,
-    classify_session_end, drop_end_timer as core_drop_end_timer, finished_disposition,
-    hold_after_end as core_hold_after_end, lost_disposition, open_resource, query_param,
+    FencedSender, FencedSubscription, FinishedDisposition, LostDisposition, NegotiatedStream, OpenGate, OpenResource,
+    Outgoing, PlayCommand, PlayOffer, PlaySpec, PlaybackEventQueue, PlaybackSession, ReconnectTracks, Reporting,
+    Retirement, SessionBook, SessionEndFacts, SessionOutcome, StepQuiet, TerminalKind, VolumeOwner,
+    cancel_open_before_player, classify_session_end, drop_end_timer as core_drop_end_timer, finished_disposition,
+    hold_after_end as core_hold_after_end, lost_disposition, open_resource, playback_source, query_param,
     reconnect_options as core_reconnect_options, settle_session_outcome as core_settle_session_outcome, subtitle_index,
 };
 use tabbyfin_core::tracks::{subtitle_number as mpv_subtitle_id, track_number as mpv_track_id};
@@ -2367,6 +2367,16 @@ impl From<String> for PlaybackError {
     }
 }
 
+impl From<tabbyfin_core::CoreError> for PlaybackError {
+    fn from(error: tabbyfin_core::CoreError) -> Self {
+        if error.code == "unauthorized" {
+            Self::Unauthorized
+        } else {
+            Self::Message(describe_core_error(&error))
+        }
+    }
+}
+
 /// Keeps a refused token typed so the session can end through [`Services::handle_error`].
 fn playback_error(err: &jellyfin::Error) -> PlaybackError {
     if matches!(err, jellyfin::Error::Unauthorized) {
@@ -2537,32 +2547,6 @@ async fn local_media(
         Some(id) if id != local.source.id => None,
         _ => Some(local),
     }
-}
-
-/// The original file when the server allows direct play, else its HLS transcode.
-fn stream_url(
-    client: &Client,
-    item_id: &str,
-    source: &MediaSourceInfo,
-    play_session_id: Option<&str>,
-) -> Result<(Url, PlayMethod), String> {
-    if source.supports_direct_play || source.supports_direct_stream {
-        return Ok((
-            client.stream_url(item_id, &source.id, play_session_id),
-            PlayMethod::DirectPlay,
-        ));
-    }
-    let relative = source
-        .transcoding_url
-        .as_deref()
-        .ok_or_else(|| tr!("player-not-streamable"))?;
-    let url = client.transcode_url(relative).map_err(|err| {
-        tracing::warn!("the server's transcode can't be played: {err}");
-        tr!("player-not-streamable")
-    })?;
-    let reasons = query_param(&url, "TranscodeReasons").unwrap_or_default();
-    tracing::info!(%reasons, "the server is transcoding");
-    Ok((url, PlayMethod::Transcode))
 }
 
 /// Subtitles mpv loads as separate files: external ones when direct playing; when
@@ -2877,45 +2861,6 @@ async fn language_metadata(
             tracing::debug!("track language metadata took too long; using what the item has");
             MediaLanguage::from_items(item, saved_series)
         }
-    }
-}
-
-fn playback_source(
-    info: PlaybackInfoResponse,
-    source_id: Option<&str>,
-) -> Result<(MediaSourceInfo, Option<String>), String> {
-    if let Some(code) = info.error_code {
-        return Err(tr!("player-server-refused", code = code));
-    }
-    let source = info
-        .media_sources
-        .into_iter()
-        .find(|source| source_id.is_none_or(|id| source.id == id))
-        .ok_or_else(|| tr!("player-no-media"))?;
-    Ok((source, info.play_session_id))
-}
-
-struct NegotiatedStream {
-    source: MediaSourceInfo,
-    url: Url,
-    method: PlayMethod,
-    play_session_id: Option<String>,
-}
-
-impl NegotiatedStream {
-    fn from_source(
-        client: &Client,
-        item_id: &str,
-        source: MediaSourceInfo,
-        play_session_id: Option<String>,
-    ) -> Result<Self, String> {
-        let (url, method) = stream_url(client, item_id, &source, play_session_id.as_deref())?;
-        Ok(Self {
-            source,
-            url,
-            method,
-            play_session_id,
-        })
     }
 }
 
@@ -5102,6 +5047,10 @@ mod tests {
     fn a_refused_token_during_playback_is_not_erased_to_a_message() {
         assert!(matches!(
             playback_error(&jellyfin::Error::Unauthorized),
+            PlaybackError::Unauthorized
+        ));
+        assert!(matches!(
+            PlaybackError::from(tabbyfin_core::CoreError::new("unauthorized", "shell-error-expired")),
             PlaybackError::Unauthorized
         ));
         assert!(matches!(

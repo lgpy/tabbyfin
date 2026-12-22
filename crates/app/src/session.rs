@@ -79,6 +79,16 @@ pub fn describe_core_error(error: &tabbyfin_core::CoreError) -> String {
                 .clone();
             tr!("shell-error-status", status = status)
         }
+        "player-not-streamable" => tr!("player-not-streamable"),
+        "player-server-refused" => {
+            let code = error
+                .args
+                .get("code")
+                .expect("playback refusals carry the server's code")
+                .clone();
+            tr!("player-server-refused", code = code)
+        }
+        "player-no-media" => tr!("player-no-media"),
         other => {
             tracing::warn!("unhandled core error message ID: {other}");
             tr!("shell-error-broken")
@@ -135,6 +145,24 @@ mod tests {
         assert_eq!(
             describe_core_error(&CoreError::new("quick-connect-expired", "login-quick-connect-expired",)),
             tr!("login-quick-connect-expired")
+        );
+    }
+
+    #[test]
+    fn playback_offer_errors_keep_their_existing_messages() {
+        assert_eq!(
+            describe_core_error(&CoreError::new("not-streamable", "player-not-streamable")),
+            tr!("player-not-streamable")
+        );
+        assert_eq!(
+            describe_core_error(
+                &CoreError::new("server-refused", "player-server-refused").with_arg("code", "NotAllowed")
+            ),
+            tr!("player-server-refused", code = "NotAllowed")
+        );
+        assert_eq!(
+            describe_core_error(&CoreError::new("no-media", "player-no-media")),
+            tr!("player-no-media")
         );
     }
 }
