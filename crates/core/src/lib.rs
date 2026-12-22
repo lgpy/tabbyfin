@@ -22,6 +22,7 @@ pub mod local_queue;
 pub mod markers;
 pub mod pip;
 pub mod playback;
+pub mod quick_connect;
 pub mod remote;
 pub mod request_slot;
 pub mod runtime;

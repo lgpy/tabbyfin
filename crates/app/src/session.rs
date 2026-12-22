@@ -41,10 +41,14 @@ pub fn client_info(device_id: &str) -> ClientInfo {
     }
 }
 
-/// User-facing message for an API error. Core owns the variant mapping; this shell only renders
-/// its stable message IDs and arguments in the current interface language.
+/// User-facing message for an API error.
 pub fn describe_error(err: &jellyfin::Error) -> String {
-    let error = tabbyfin_core::CoreError::from_jellyfin(err);
+    describe_core_error(&tabbyfin_core::CoreError::from_jellyfin(err))
+}
+
+/// User-facing message for a structured core error. Core owns the variant mapping; this shell
+/// only renders its stable message IDs and arguments in the current interface language.
+pub fn describe_core_error(error: &tabbyfin_core::CoreError) -> String {
     match error.message_id.as_str() {
         "shell-error-invalid-url" => tr!("shell-error-invalid-url"),
         "shell-error-timeout" => tr!("shell-error-timeout"),

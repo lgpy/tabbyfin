@@ -11,11 +11,12 @@ use std::time::{Duration, Instant};
 use egui_material_icons::icons::{ICON_ARROW_BACK, ICON_VISIBILITY, ICON_VISIBILITY_OFF};
 use jellyfin::models::PublicSystemInfo;
 use jellyfin::{Client, ClientInfo, DiscoveredServer, Error, MIN_SUPPORTED_VERSION};
+use tabbyfin_core::quick_connect::{self, QuickConnectPoll};
 
 use crate::config::SavedServer;
 use crate::i18n::tr;
 use crate::keyboard::Kind;
-use crate::session::{self, Session, describe_error};
+use crate::session::{self, Session, describe_core_error, describe_error};
 use crate::task::{self, Deadline, Receiver, Sender, Task};
 use crate::theme;
 use crate::widgets::avatar_row::AvatarRow;
@@ -531,13 +532,15 @@ impl Login {
             let _ = progress.send(Progress::QuickConnectCode(qc.code.clone()));
             loop {
                 tokio::time::sleep(QUICK_CONNECT_POLL).await;
-                match client.quick_connect_state(&qc.secret).await {
-                    Ok(state) if state.authenticated => break,
-                    Ok(_) => {}
-                    Err(Error::NotFound) => {
+                match quick_connect::poll(client.quick_connect_state(&qc.secret).await) {
+                    QuickConnectPoll::Authenticate => break,
+                    QuickConnectPoll::Wait => {}
+                    QuickConnectPoll::Expired => {
                         return Outcome::Failed(tr!("login-quick-connect-expired"));
                     }
-                    Err(err) => return Outcome::Failed(describe_error(&err)),
+                    QuickConnectPoll::Failed(error) => {
+                        return Outcome::Failed(describe_core_error(&error));
+                    }
                 }
             }
             match client.authenticate_with_quick_connect(&qc.secret).await {
