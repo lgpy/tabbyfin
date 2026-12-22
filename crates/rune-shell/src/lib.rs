@@ -1,16 +1,19 @@
-//! The production Rune desktop shell: the first vertical slice — server-address + password
-//! sign-in — as a separate binary running beside the egui app and sharing its on-disk state.
+//! The production Rune desktop shell: server-address + password sign-in and the saved-account
+//! picker, as a separate binary running beside the egui app and sharing its on-disk state.
 //!
 //! What it does: probes a typed server address (`server_probe::candidates`/`probe`), signs in
 //! with a username and password (`session::sign_in_with_password`) through real Rune text
 //! elements, persists the sign-in (`persist_sign_in`) under the same credential service name,
 //! account keys and config files the egui app uses, shows a minimal signed-in confirmation, and
 //! on launch restores a saved session (`Config::load` → token load → `restore_session` with
-//! `classify_restore_failure`), so a sign-in either shell made is recognized by both.
+//! `classify_restore_failure`), so a sign-in either shell made is recognized by both. When
+//! launch finds saved accounts but no current account to restore, a picker lists them — each
+//! *user on server*, pressed to restore that account through the same launch logic — with a
+//! *Use another server* way back to the address field.
 //!
-//! What it deliberately does not do (later slices): browsing, playback, settings, an account
-//! picker, Quick Connect, offline reconnect UI, startup-progress rendering. The egui app remains
-//! the only way to actually use Tabbyfin; rollback is deleting this crate.
+//! What it deliberately does not do (later slices): browsing, playback, settings, signing out or
+//! forgetting an account, Quick Connect, offline reconnect UI, startup-progress rendering. The
+//! egui app remains the only way to actually use Tabbyfin; rollback is deleting this crate.
 //!
 //! Shared-state contract with the egui app (see `credentials.rs` and `session.rs`): the
 //! credential service name `"tabbyfin"`, core-computed account keys, the `accounts.toml` /

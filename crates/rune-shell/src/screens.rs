@@ -1,17 +1,23 @@
 //! The sign-in screens, driven through real Rune elements: a server-address field with Connect,
 //! then the probed server's username + password form (a real `text_input` and a real
 //! `secret_input` now that the pin enables `text-edit`), then a minimal signed-in confirmation.
-//! Every label and error renders through the shared `tr!`, so this shell shows the same
-//! translations as the egui app.
+//! When launch finds saved accounts but no current account to restore, an account picker lists
+//! them — each row *user on server*, as the egui app labels it — pressed to restore that account,
+//! with a *Use another server* way back to the address field. Every label and error renders
+//! through the shared `tr!`, so this shell shows the same translations as the egui app.
 //!
 //! The flows call the UI-independent core directly: `server_probe::candidates`/`probe` for the
 //! address, `session::sign_in_with_password` for the form, `persist_sign_in` on success, and the
 //! launch path `Config::load` → saved account → token load → `restore_session` with
-//! `classify_restore_failure`, so a sign-in the egui app made is recognized here.
+//! `classify_restore_failure`, so a sign-in the egui app made is recognized here. The picker's
+//! restore action runs that same launch logic for the chosen account, and every restore outcome
+//! follows the egui app's token policy: an expired token is deleted while the account record
+//! stays, an unreachable server keeps its token and offers a retry, a missing token goes to
+//! sign-in, and a restored session shows the signed-in confirmation.
 //!
-//! Deliberately NOT here (each is a later slice): browsing, playback, settings, an account
-//! picker, Quick Connect, offline reconnect UI, and startup-progress rendering. Rollback is
-//! deleting this crate; the egui app is untouched.
+//! Deliberately NOT here (each is a later slice): browsing, playback, settings, signing out or
+//! forgetting an account, Quick Connect, offline reconnect UI, and startup-progress rendering.
+//! Rollback is deleting this crate; the egui app is untouched.
 
 use std::sync::Arc;
 
@@ -41,6 +47,8 @@ pub enum Screen {
     SignIn,
     /// The signed-in confirmation; browsing does not exist yet.
     SignedIn,
+    /// The saved accounts to continue as, when launch found no current account to restore.
+    Accounts,
 }
 
 /// One completed core operation delivered to the shell's poll.
@@ -71,17 +79,27 @@ pub struct State {
     task: Option<Task<Outcome>>,
     /// The signed-in session the confirmation shows.
     session: Option<Session>,
-    /// The saved account a launch restore is trying, for the expired-token policy and prefill.
+    /// The saved account a restore is trying, for the expired-token policy and prefill.
     restoring: Option<SavedServer>,
+    /// The saved account whose restore found the server unreachable: its token was kept, and
+    /// the address screen offers a retry, as the egui app's reconnect does.
+    retry: Option<SavedServer>,
 }
 
 impl State {
-    /// The launch state: the loaded config and the platform credential store.
+    /// The launch state: the loaded config and the platform credential store. The screen launch
+    /// opens on follows the egui app's `App::new`: a current account is restored (setup runs
+    /// that restore); with none, the saved accounts are offered to pick between.
     pub fn new(config: Config, credentials: Credentials) -> Self {
+        let screen = if config.server.is_none() && !config.accounts.is_empty() {
+            Screen::Accounts
+        } else {
+            Screen::Address
+        };
         Self {
             config,
             credentials,
-            screen: Screen::Address,
+            screen,
             address: TextEdit::default(),
             username: TextEdit::default(),
             password: SecretInput::empty().single_line(),
@@ -92,6 +110,7 @@ impl State {
             task: None,
             session: None,
             restoring: None,
+            retry: None,
         }
     }
 
@@ -100,6 +119,8 @@ impl State {
     fn connect(&mut self) {
         self.task = None;
         self.error = None;
+        // The user's attempt replaces a pending reconnect, as the egui app's does.
+        self.retry = None;
         self.server = None;
         self.client = None;
         let input = self.address.text.trim().to_owned();
@@ -120,6 +141,7 @@ impl State {
     fn sign_in(&mut self) {
         self.task = None;
         self.error = None;
+        self.retry = None;
         let username = self.username.text.trim().to_owned();
         if username.is_empty() {
             self.error = Some(CoreError::new("username-required", "login-username-required"));
@@ -139,14 +161,13 @@ impl State {
         }));
     }
 
-    /// The launch path: a saved account from the last sign-in — whichever shell made it — is
-    /// restored with its stored token, so an existing egui sign-in is recognized. Credential
-    /// loading blocks its caller, so it runs on a blocking thread, as the egui app's restore
-    /// does.
-    fn begin_restore(&mut self) {
-        let Some(saved) = self.config.server.clone() else {
-            return;
-        };
+    /// Restore a saved account with its stored token. The launch path and the account picker's
+    /// restore action share this logic, so a sign-in either shell made is recognized. Credential
+    /// loading blocks its caller, so it runs on a blocking thread, as the egui app's restore does.
+    fn restore_account(&mut self, saved: SavedServer) {
+        self.task = None;
+        self.error = None;
+        self.retry = None;
         self.restoring = Some(saved.clone());
         let account = saved.credential_account();
         let credentials = self.credentials.clone();
@@ -167,6 +188,22 @@ impl State {
             Outcome::Restore(restore_session(client).await.map(Box::new).map_err(Some))
         }));
     }
+
+    /// The picker's way back to the address field, as the egui app's *Use another server*.
+    fn use_another_server(&mut self) {
+        self.task = None;
+        self.error = None;
+        self.retry = None;
+        self.screen = Screen::Address;
+    }
+
+    /// Retry a saved account whose server was unreachable: its token was kept, so the same
+    /// restore runs again, as the egui app's reconnect does once the server answers.
+    fn retry_restore(&mut self) {
+        if let Some(saved) = self.retry.clone() {
+            self.restore_account(saved);
+        }
+    }
 }
 
 /// The production launch state: the loaded config and the OS credential store. Runs when the
@@ -177,7 +214,12 @@ fn production() -> State {
 
 fn setup(state: &mut State, wake: Waker) {
     state.wake = Some(wake);
-    state.begin_restore();
+    // The launch path: a current account from the last sign-in — whichever shell made it — is
+    // restored with its stored token, so an existing egui sign-in is recognized. With no current
+    // account, `State::new` opened the picker over the saved accounts instead.
+    if let Some(saved) = state.config.server.clone() {
+        state.restore_account(saved);
+    }
 }
 
 /// Delivers a completed core result through Rune's ordinary poll hook.
@@ -206,6 +248,7 @@ fn poll(state: &mut State, _: f64, _: &mut Tx) -> bool {
             state.session = Some(*session);
             state.screen = Screen::SignedIn;
             state.restoring = None;
+            state.retry = None;
         }
         Outcome::Restore(Err(error)) => {
             let failure = classify_restore_failure(error.as_ref());
@@ -218,6 +261,13 @@ fn poll(state: &mut State, _: f64, _: &mut Tx) -> bool {
             }
             state.error = failure.core_error().cloned();
             state.screen = Screen::Address;
+            // An unreachable server keeps its token and offers a retry, as the egui app's
+            // launch resumes the saved session once the server answers; every other failure
+            // goes to sign-in without one.
+            state.retry = match &failure {
+                RestoreFailure::Unreachable(_) => state.restoring.clone(),
+                _ => None,
+            };
             // Pre-fill the saved server and username, as the egui app's launch does.
             if let Some(saved) = state.restoring.take() {
                 state.address = TextEdit::new(saved.url);
@@ -250,6 +300,11 @@ fn view(state: &State, _: &mut Cx<State>) -> El {
                         .on_edit(|state: &mut State| &mut state.address),
                 )
                 .child(button(tr!("login-connect"), "connect", State::connect));
+            // An unreachable saved server kept its token: offer the retry, as the egui app's
+            // reconnect does once the server answers.
+            if state.retry.is_some() {
+                page = page.child(button(tr!("widget-retry"), "retry", State::retry_restore));
+            }
         }
         Screen::SignIn => {
             let mut form = col().gap(12.0).w_full();
@@ -288,6 +343,30 @@ fn view(state: &State, _: &mut Cx<State>) -> El {
                 page = page.child(text(tr!("shell-account-on", name = name, server = server)).key("account"));
             }
         }
+        Screen::Accounts => {
+            page = page
+                .child(text(tr!("login-welcome-back")).key("accounts-title"))
+                .child(text(tr!("login-welcome-back-subtitle")).key("accounts-subtitle"));
+            // Each saved account as the egui app lists it — *user on server*, the address when
+            // the server has no name — pressed to restore that account with its stored token.
+            for (index, account) in state.config.accounts.iter().enumerate() {
+                let name = account.username.clone();
+                let server = account.server_name.clone().unwrap_or_else(|| account.url.clone());
+                let label = tr!("shell-account-on", name = name, server = server);
+                let saved = account.clone();
+                page = page.child(
+                    el().key(format!("account-{index}"))
+                        .padding(8.0)
+                        .on_press(move |state: &mut State| state.restore_account(saved.clone()))
+                        .child(text(label).key(format!("account-label-{index}"))),
+                );
+            }
+            page = page.child(button(
+                tr!("login-use-another-server"),
+                "use-another-server",
+                State::use_another_server,
+            ));
+        }
     }
     if let Some(error) = &state.error {
         page = page.child(text(describe_core_error(error)).key("error"));
@@ -307,6 +386,7 @@ pub fn spec() -> AppSpec<State> {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex, MutexGuard};
     use std::time::{Duration, Instant};
 
@@ -497,10 +577,56 @@ mod tests {
     }
 
     /// The launch state over the loaded config and the file-fallback store, as production
-    /// builds it: `setup` runs the real launch path (`begin_restore`) on the first frame.
+    /// builds it: `setup` runs the real launch path (the current account's restore) on the
+    /// first frame.
     fn launch_state(dir: &ConfigDir, config: Config) -> State {
         let adapter = KeyringFileStore::with_platform(Arc::new(NoStore), dir.dir.clone());
         State::new(config, Credentials::new(Arc::new(adapter)))
+    }
+
+    /// The on-disk state saved accounts leave when none of them is current: a fixture
+    /// `accounts.toml` in the shared format — the file `Config::load` reads — and each
+    /// account's token in the fallback file, as the app's fallback writes.
+    fn saved_accounts_fixture(dir: &ConfigDir, accounts: &[SavedServer], tokens: &[Option<&str>]) {
+        assert_eq!(accounts.len(), tokens.len(), "one token slot per account");
+        let mut text = "device_id = \"test-device\"\n".to_string();
+        for account in accounts {
+            text.push_str(&format!(
+                "\n[[accounts]]\nurl = {:?}\nserver_id = {:?}\nuser_id = {:?}\nusername = {:?}\n",
+                account.url, account.server_id, account.user_id, account.username
+            ));
+            if let Some(server_name) = &account.server_name {
+                text.push_str(&format!("server_name = {:?}\n", server_name));
+            }
+        }
+        std::fs::write(dir.dir.join("accounts.toml"), text).expect("the accounts fixture");
+        for (account, token) in accounts.iter().zip(tokens.iter().copied()) {
+            if let Some(token) = token {
+                write_private(&fallback_path_in(&dir.dir, &account.credential_account()), token)
+                    .expect("the token file");
+            }
+        }
+    }
+
+    /// A saved account backed by the wiremock server's fixtures, for the picker's restore tests.
+    fn picker_account(url: String) -> SavedServer {
+        SavedServer {
+            url,
+            server_id: SERVER_ID.into(),
+            user_id: USER_ID.into(),
+            username: "dev".into(),
+            server_name: Some("tabbyfin dev".into()),
+        }
+    }
+
+    /// No access token ever appears in the element tree, in keys or in text.
+    fn assert_no_token(rt: &rune::Runtime<State>, tokens: &[&str]) {
+        for element in rt.elements() {
+            let shown = format!("{:?} {:?}", element.key, element.text);
+            for token in tokens {
+                assert!(!shown.contains(token), "a token stays out of the elements: {shown}");
+            }
+        }
     }
 
     #[tokio::test]
@@ -861,6 +987,266 @@ mod tests {
         assert!(
             token_path.exists(),
             "an unreachable server keeps its token for the reconnect"
+        );
+    }
+
+    #[tokio::test]
+    async fn launch_lists_the_saved_accounts_when_none_is_current() {
+        let dir = ConfigDir::new("picker-list");
+        let first = SavedServer {
+            url: "http://127.0.0.1:1".into(),
+            server_id: "server-one".into(),
+            user_id: "user-one".into(),
+            username: "dev".into(),
+            server_name: Some("tabbyfin dev".into()),
+        };
+        let second = SavedServer {
+            url: "http://127.0.0.1:2".into(),
+            server_id: "server-two".into(),
+            user_id: "user-two".into(),
+            username: "viewer".into(),
+            server_name: None,
+        };
+        saved_accounts_fixture(&dir, &[first.clone(), second.clone()], &[None, None]);
+
+        // The launch reads the fixture file, as the egui app's launch would.
+        let config = Config::load();
+        assert_eq!(config.server, None, "the fixture leaves no current account");
+        assert_eq!(config.accounts, vec![first.clone(), second.clone()]);
+
+        let rt = runtime(launch_state(&dir, config));
+        assert_eq!(rt.state.screen, Screen::Accounts, "the picker opens at launch");
+
+        // The heading and each account render through the shared catalogs, labeled as the egui
+        // app labels them: *user on server*, the address when the server has no name.
+        assert_eq!(
+            element_text(&rt, "accounts-title").as_deref(),
+            Some(tr!("login-welcome-back").as_str())
+        );
+        assert_eq!(
+            element_text(&rt, "accounts-subtitle").as_deref(),
+            Some(tr!("login-welcome-back-subtitle").as_str())
+        );
+        let name = "dev".to_string();
+        let server = "tabbyfin dev".to_string();
+        assert_eq!(
+            element_text(&rt, "account-label-0").as_deref(),
+            Some(tr!("shell-account-on", name = name, server = server).as_str())
+        );
+        assert_eq!(
+            element_text(&rt, "account-label-0").as_deref(),
+            Some("dev on tabbyfin dev")
+        );
+        let name = "viewer".to_string();
+        let server = second.url.clone();
+        assert_eq!(
+            element_text(&rt, "account-label-1").as_deref(),
+            Some(tr!("shell-account-on", name = name, server = server).as_str())
+        );
+        assert_eq!(
+            element_text(&rt, "account-label-1").as_deref(),
+            Some("viewer on http://127.0.0.1:2")
+        );
+
+        // A restore action per account, and the way back to the address screen.
+        assert!(rt.find("account-0").is_some(), "the first account's restore action");
+        assert!(rt.find("account-1").is_some(), "the second account's restore action");
+        assert!(rt.find("use-another-server").is_some());
+        assert!(rt.find("address").is_none(), "the address form is not on the picker");
+    }
+
+    #[tokio::test]
+    async fn picking_an_account_restores_it_with_its_saved_token() {
+        let dir = ConfigDir::new("picker-restore");
+        let server = MockServer::start().await;
+        mount_probe(&server).await;
+        let auth: serde_json::Value = serde_json::from_str(AUTH).expect("the fixture is JSON");
+        Mock::given(method("GET"))
+            .and(path("/Users/Me"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(auth["User"].clone()))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let saved = picker_account(server.uri());
+        saved_accounts_fixture(&dir, std::slice::from_ref(&saved), &[Some("saved-token")]);
+
+        let mut rt = runtime(launch_state(&dir, Config::load()));
+        assert_eq!(rt.state.screen, Screen::Accounts);
+        click(&mut rt, "account-0");
+        step_until(&mut rt, |rt| rt.state.screen == Screen::SignedIn);
+
+        // The restore asked the server who the saved token belongs to, with that token.
+        let requests = server.received_requests().await.expect("the requests were recorded");
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[0].url.path(), "/System/Info/Public");
+        assert_eq!(requests[1].url.path(), "/Users/Me");
+        for request in &requests {
+            let authorization = request
+                .headers
+                .get("authorization")
+                .and_then(|value| value.to_str().ok())
+                .expect("the token header");
+            assert!(authorization.contains(r#"Token="saved-token""#), "{authorization}");
+        }
+
+        // The existing signed-in confirmation, through the shared catalogs.
+        let name = "dev".to_string();
+        let server_name = "tabbyfin dev".to_string();
+        assert_eq!(
+            element_text(&rt, "account").as_deref(),
+            Some(tr!("shell-account-on", name = name, server = server_name).as_str())
+        );
+        assert_eq!(
+            rt.state.session.as_ref().expect("the restored session").user.name,
+            "dev"
+        );
+        assert_no_token(&rt, &["saved-token"]);
+        server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn an_expired_picked_token_is_deleted_and_sign_in_is_prefilled() {
+        let dir = ConfigDir::new("picker-expired");
+        let server = MockServer::start().await;
+        mount_probe(&server).await;
+        Mock::given(method("GET"))
+            .and(path("/Users/Me"))
+            .respond_with(ResponseTemplate::new(401))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let saved = picker_account(server.uri());
+        saved_accounts_fixture(&dir, std::slice::from_ref(&saved), &[Some("expired-token")]);
+        let token_path = fallback_path_in(&dir.dir, &saved.credential_account());
+
+        let mut rt = runtime(launch_state(&dir, Config::load()));
+        click(&mut rt, "account-0");
+        step_until(&mut rt, |rt| rt.state.error.is_some());
+
+        assert_eq!(rt.state.screen, Screen::Address);
+        let error = rt.state.error.as_ref().expect("the classified failure");
+        assert_eq!(error.message_id, "shell-error-expired");
+        assert_eq!(
+            element_text(&rt, "error").as_deref(),
+            Some(tr!("shell-error-expired").as_str())
+        );
+
+        // Core's token policy, as the egui app applies it: the rejected token is removed and
+        // the account record stays for the other shell.
+        rt.state.credentials.flush();
+        assert!(!token_path.exists(), "the expired token is deleted");
+        assert_eq!(Config::load().accounts, vec![saved.clone()], "the account record stays");
+
+        // Sign-in is offered again with the server prefilled; an expired token is not retried.
+        assert_eq!(rt.state.address.text, saved.url);
+        assert_eq!(rt.state.username.text, "dev");
+        assert!(rt.find("retry").is_none(), "an expired token is not retried");
+        assert_no_token(&rt, &["expired-token"]);
+        server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_picked_server_keeps_its_token_and_offers_a_retry() {
+        let dir = ConfigDir::new("picker-unreachable");
+        let server = MockServer::start().await;
+        // The server answers 503 (still starting) on the first restore and 200 after: core
+        // classifies ServerStarting as unreachable, so the token is kept and a retry offered.
+        let public_info_calls = Arc::new(AtomicUsize::new(0));
+        let calls = public_info_calls.clone();
+        Mock::given(method("GET"))
+            .and(path("/System/Info/Public"))
+            .respond_with(move |_: &wiremock::Request| {
+                if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                    ResponseTemplate::new(503)
+                } else {
+                    ResponseTemplate::new(200).set_body_string(PUBLIC_INFO)
+                }
+            })
+            .expect(2)
+            .mount(&server)
+            .await;
+        let auth: serde_json::Value = serde_json::from_str(AUTH).expect("the fixture is JSON");
+        Mock::given(method("GET"))
+            .and(path("/Users/Me"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(auth["User"].clone()))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let saved = picker_account(server.uri());
+        saved_accounts_fixture(&dir, std::slice::from_ref(&saved), &[Some("saved-token")]);
+        let token_path = fallback_path_in(&dir.dir, &saved.credential_account());
+
+        let mut rt = runtime(launch_state(&dir, Config::load()));
+        click(&mut rt, "account-0");
+        step_until(&mut rt, |rt| rt.state.error.is_some());
+
+        // Unreachable: the token is kept and a retry is offered, as the egui app's reconnect.
+        assert_eq!(rt.state.screen, Screen::Address);
+        assert_eq!(
+            rt.state.error.as_ref().expect("the classified failure").message_id,
+            "shell-error-starting"
+        );
+        rt.state.credentials.flush();
+        assert!(token_path.exists(), "an unreachable server keeps its token");
+        assert!(rt.find("retry").is_some(), "the retry action");
+        assert_no_token(&rt, &["saved-token"]);
+
+        // The retry runs the same restore again, and the server has answered by now.
+        click(&mut rt, "retry");
+        step_until(&mut rt, |rt| rt.state.screen == Screen::SignedIn);
+        assert_eq!(
+            public_info_calls.load(Ordering::SeqCst),
+            2,
+            "the retry re-ran the restore"
+        );
+        assert_eq!(
+            rt.state.session.as_ref().expect("the restored session").user.name,
+            "dev"
+        );
+        assert!(rt.state.error.is_none(), "the retry cleared the failure");
+        assert_no_token(&rt, &["saved-token"]);
+        server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn a_picked_account_without_a_token_offers_sign_in_prefilled() {
+        let dir = ConfigDir::new("picker-missing-token");
+        let saved = picker_account("http://127.0.0.1:1".into());
+        saved_accounts_fixture(&dir, std::slice::from_ref(&saved), &[None]);
+
+        let mut rt = runtime(launch_state(&dir, Config::load()));
+        assert_eq!(rt.state.screen, Screen::Accounts);
+        click(&mut rt, "account-0");
+        // The prefill is the observable mark that the restore attempt finished.
+        step_until(&mut rt, |rt| !rt.state.address.text.is_empty());
+
+        // A missing token has no request error to render; sign-in is offered prefilled, as the
+        // egui app's launch does, and there is no token to retry with.
+        assert_eq!(rt.state.screen, Screen::Address);
+        assert_eq!(rt.state.error, None);
+        assert_eq!(rt.state.address.text, saved.url);
+        assert_eq!(rt.state.username.text, "dev");
+        assert!(rt.find("retry").is_none(), "there is no token to retry with");
+        assert_eq!(Config::load().accounts, vec![saved.clone()], "the account record stays");
+    }
+
+    #[tokio::test]
+    async fn use_another_server_leaves_the_picker_for_the_address_screen() {
+        let dir = ConfigDir::new("picker-another-server");
+        let saved = picker_account("http://127.0.0.1:1".into());
+        saved_accounts_fixture(&dir, &[saved], &[None]);
+
+        let mut rt = runtime(launch_state(&dir, Config::load()));
+        assert_eq!(rt.state.screen, Screen::Accounts);
+        click(&mut rt, "use-another-server");
+        step_until(&mut rt, |rt| rt.find("address").is_some());
+
+        assert_eq!(rt.state.screen, Screen::Address);
+        assert!(rt.find("connect").is_some(), "the existing address screen");
+        assert!(rt.find("account-0").is_none(), "the picker is gone");
+        assert_eq!(
+            element_text(&rt, "label-address").as_deref(),
+            Some(tr!("login-server-address").as_str())
         );
     }
 }
