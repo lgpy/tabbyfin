@@ -41,11 +41,12 @@ use crate::toasts::Toast;
 use crate::track_languages::{MediaLanguage, TrackLanguages};
 use crate::tracks;
 use tabbyfin_core::playback::{
-    FencedSender, FencedSubscription, FinishedDisposition, LostDisposition, Outgoing, PlayCommand, PlaybackEventQueue,
-    PlaybackSession, ReconnectTracks, Reporting, Retirement, SessionBook, SessionEndFacts, SessionOutcome, StepQuiet,
-    TerminalKind, VolumeOwner, classify_session_end, drop_end_timer as core_drop_end_timer, finished_disposition,
-    hold_after_end as core_hold_after_end, lost_disposition, reconnect_options as core_reconnect_options,
-    settle_session_outcome as core_settle_session_outcome, subtitle_index,
+    FencedSender, FencedSubscription, FinishedDisposition, LostDisposition, OpenGate, OpenResource, Outgoing,
+    PlayCommand, PlaybackEventQueue, PlaybackSession, ReconnectTracks, Reporting, Retirement, SessionBook,
+    SessionEndFacts, SessionOutcome, StepQuiet, TerminalKind, VolumeOwner, cancel_open_before_player,
+    classify_session_end, drop_end_timer as core_drop_end_timer, finished_disposition,
+    hold_after_end as core_hold_after_end, lost_disposition, open_resource,
+    reconnect_options as core_reconnect_options, settle_session_outcome as core_settle_session_outcome, subtitle_index,
 };
 use tabbyfin_core::tracks::{subtitle_number as mpv_subtitle_id, track_number as mpv_track_id};
 
@@ -3008,85 +3009,6 @@ fn playback_start_position(options: &PlayOptions) -> Option<Ticks> {
     options.start.map(Ticks::from)
 }
 
-/// Samples generation ownership and a replacement/sign-out stop without waiting, before proxy or
-/// player creation. Supersession or a requested stop cleans up any negotiated transcode and
-/// returns true; no playback report exists yet. A pending stop on a current generation leaves the
-/// receiver untouched for the event loop's quit-and-drain path.
-async fn cancel_open_before_player(
-    stop: &mut oneshot::Receiver<()>,
-    fence: &FencedSender<Running, UiCommand>,
-    client: &Client,
-    method: PlayMethod,
-    play_session_id: Option<&str>,
-) -> bool {
-    let stopped = stop.now_or_never().is_some();
-    if fence.is_live_current() && !stopped {
-        return false;
-    }
-    if let (PlayMethod::Transcode, Some(id)) = (method, play_session_id) {
-        report_or_log(client.stop_transcoding(id).await, "transcode stop");
-    }
-    true
-}
-
-/// The result of creating an open resource and then checking its generation.
-enum OpenResource<T> {
-    Ready(T),
-    Stopped,
-}
-
-/// Gates a created resource before its first use. Creation has already happened when the gate
-/// runs: supersession drops a successful resource and suppresses a stale creation error, while a
-/// current generation keeps the resource or returns the original error unchanged.
-async fn open_resource<T, E>(
-    create: impl std::future::Future<Output = Result<T, E>>,
-    stop: &mut oneshot::Receiver<()>,
-    fence: &FencedSender<Running, UiCommand>,
-    client: &Client,
-    method: PlayMethod,
-    play_session_id: Option<&str>,
-) -> Result<OpenResource<T>, E> {
-    let resource = create.await;
-    if cancel_open_before_player(stop, fence, client, method, play_session_id).await {
-        return Ok(OpenResource::Stopped);
-    }
-    match resource {
-        Ok(resource) => Ok(OpenResource::Ready(resource)),
-        Err(error) => Err(error),
-    }
-}
-
-/// Generation/stop checks around one player-open mutation.
-struct OpenGate<'a> {
-    stop: &'a mut oneshot::Receiver<()>,
-    fence: &'a FencedSender<Running, UiCommand>,
-    client: &'a Client,
-    method: PlayMethod,
-    play_session_id: Option<&'a str>,
-}
-
-impl OpenGate<'_> {
-    /// Runs a mutation only while this open is current. The post-check discards a result or
-    /// suppresses an error when supersession or a stop arrived during the mutation itself.
-    async fn run<T, E>(
-        &mut self,
-        mutation: impl std::future::Future<Output = Result<T, E>>,
-    ) -> Result<OpenResource<T>, E> {
-        if self.stopped().await {
-            return Ok(OpenResource::Stopped);
-        }
-        let result = mutation.await;
-        if self.stopped().await {
-            return Ok(OpenResource::Stopped);
-        }
-        result.map(OpenResource::Ready)
-    }
-
-    async fn stopped(&mut self) -> bool {
-        cancel_open_before_player(self.stop, self.fence, self.client, self.method, self.play_session_id).await
-    }
-}
-
 /// Runs one playback from negotiation to the final stop report. Returns a user-facing error.
 #[allow(clippy::too_many_arguments)]
 async fn run_session(
@@ -4064,7 +3986,7 @@ mod tests {
         let client = Client::new(&server.uri(), crate::session::client_info("open-cancel")).unwrap();
         let mut book = SessionBook::<Running>::new();
         let generation = book.start();
-        let (commands_tx, _commands_rx) = mpsc::unbounded_channel();
+        let (commands_tx, _commands_rx) = mpsc::unbounded_channel::<UiCommand>();
         let fence = book.fenced_sender(generation, commands_tx);
 
         // A pending stop is not consumed: the event loop can still await it after this check.
@@ -4106,7 +4028,7 @@ mod tests {
         let client = Client::new(&server.uri(), crate::session::client_info("open-superseded")).unwrap();
         let mut book = SessionBook::<Running>::new();
         let first = book.start();
-        let (commands_tx, _commands_rx) = mpsc::unbounded_channel();
+        let (commands_tx, _commands_rx) = mpsc::unbounded_channel::<UiCommand>();
         let fence = book.fenced_sender(first, commands_tx);
         let _second = book.start();
         let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel();
@@ -4139,7 +4061,7 @@ mod tests {
         let client = Client::new(&server.uri(), crate::session::client_info("open-resource")).unwrap();
         let mut book = SessionBook::<Running>::new();
         let first = book.start();
-        let (commands_tx, _commands_rx) = mpsc::unbounded_channel();
+        let (commands_tx, _commands_rx) = mpsc::unbounded_channel::<UiCommand>();
         let fence = book.fenced_sender(first, commands_tx);
         let (_stop_tx, mut stop_rx) = tokio::sync::oneshot::channel();
         let (started_tx, started_rx) = tokio::sync::oneshot::channel();
@@ -4184,10 +4106,10 @@ mod tests {
         let client = Client::new("http://127.0.0.1:1", crate::session::client_info("open-resource-error")).unwrap();
         let mut book = SessionBook::<Running>::new();
         let first = book.start();
-        let (commands_tx, _commands_rx) = mpsc::unbounded_channel();
+        let (commands_tx, _commands_rx) = mpsc::unbounded_channel::<UiCommand>();
         let stale_fence = book.fenced_sender(first, commands_tx);
         let second = book.start();
-        let (current_tx, _current_rx) = mpsc::unbounded_channel();
+        let (current_tx, _current_rx) = mpsc::unbounded_channel::<UiCommand>();
         let current_fence = book.fenced_sender(second, current_tx);
         let (_stop_tx, mut stop_rx) = tokio::sync::oneshot::channel();
 
@@ -4234,7 +4156,7 @@ mod tests {
         .unwrap();
         let mut book = SessionBook::<Running>::new();
         let generation = book.start();
-        let (commands_tx, _commands_rx) = mpsc::unbounded_channel();
+        let (commands_tx, _commands_rx) = mpsc::unbounded_channel::<UiCommand>();
         let fence = book.fenced_sender(generation, commands_tx);
         let (_stop_tx, mut stop_rx) = tokio::sync::oneshot::channel();
         let mut open = OpenGate {
@@ -4280,7 +4202,7 @@ mod tests {
         let client = Client::new(&server.uri(), crate::session::client_info("open-mutation-stale")).unwrap();
         let mut book = SessionBook::<Running>::new();
         let first = book.start();
-        let (commands_tx, _commands_rx) = mpsc::unbounded_channel();
+        let (commands_tx, _commands_rx) = mpsc::unbounded_channel::<UiCommand>();
         let fence = book.fenced_sender(first, commands_tx);
         let _second = book.start();
         let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel();
@@ -4327,7 +4249,7 @@ mod tests {
         let client = Client::new(&server.uri(), crate::session::client_info("open-mutation-during")).unwrap();
         let mut book = SessionBook::<Running>::new();
         let first = book.start();
-        let (commands_tx, _commands_rx) = mpsc::unbounded_channel();
+        let (commands_tx, _commands_rx) = mpsc::unbounded_channel::<UiCommand>();
         let fence = book.fenced_sender(first, commands_tx);
         let (_stop_tx, mut stop_rx) = tokio::sync::oneshot::channel();
         let (started_tx, started_rx) = tokio::sync::oneshot::channel();
@@ -4372,7 +4294,7 @@ mod tests {
         let client = Client::new("http://127.0.0.1:1", crate::session::client_info("open-mutation-error")).unwrap();
         let mut book = SessionBook::<Running>::new();
         let first = book.start();
-        let (commands_tx, _commands_rx) = mpsc::unbounded_channel();
+        let (commands_tx, _commands_rx) = mpsc::unbounded_channel::<UiCommand>();
         let fence = book.fenced_sender(first, commands_tx);
         let (_stop_tx, mut stop_rx) = tokio::sync::oneshot::channel();
         let (started_tx, started_rx) = tokio::sync::oneshot::channel();

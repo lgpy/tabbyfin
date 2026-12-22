@@ -5,6 +5,7 @@ mod adjustments;
 mod aspect;
 mod event_queue;
 mod finish;
+mod open;
 mod options;
 mod picture;
 mod port;
@@ -25,6 +26,7 @@ pub use adjustments::Adjustments;
 pub use aspect::Aspect;
 pub use event_queue::PlaybackEventQueue;
 pub use finish::{FinishedDisposition, finished_disposition};
+pub use open::{OpenGate, OpenResource, cancel_open_before_player, open_resource};
 pub use options::PlayOptions;
 pub use picture::Picture;
 pub use port::{
