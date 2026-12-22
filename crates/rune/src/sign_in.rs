@@ -1,16 +1,23 @@
-//! Headless Rune integration for the real asynchronous password sign-in core task.
+//! Headless Rune integration for real asynchronous session core tasks.
 //!
-//! This is not a production sign-in screen or controller. Enter starts the shared core future on
-//! the existing core runtime; Rune's real setup waker and poll hook deliver its result into the
-//! element tree. Credential storage, localization, navigation, and production text editing stay
-//! with the shell. Enter is a fixture input, not a proposed production binding.
+//! This is not a production sign-in screen or controller. Enter starts the shared core sign-in
+//! future and L revokes the current fixture session; both run on the existing core runtime, with
+//! Rune's setup waker and poll hook delivering their results. Local session removal is best-effort
+//! when revocation fails. Credential storage, localization, navigation, and production text editing
+//! stay with the shell. Enter/L are fixture inputs, not proposed production bindings.
 
 use jellyfin::models::PublicSystemInfo;
 use jellyfin::{Client, ClientInfo};
 use rune::{AppSpec, Cx, El, Key, KeyEvent, Tx, Waker, col, text};
 use tabbyfin_core::CoreError;
 use tabbyfin_core::runtime::Task;
-use tabbyfin_core::session::{Session, sign_in_with_password};
+use tabbyfin_core::session::{Session, revoke_session, sign_in_with_password};
+
+/// One completed core operation delivered to the shell poll.
+enum Outcome {
+    SignIn(Result<Box<Session>, CoreError>),
+    Revoke(Result<(), CoreError>),
+}
 
 /// Shell-owned form input and the running core task.
 #[derive(Default)]
@@ -20,7 +27,7 @@ pub struct State {
     pub password: String,
     pub server: Option<PublicSystemInfo>,
     wake: Option<Waker>,
-    task: Option<Task<Result<Session, CoreError>>>,
+    task: Option<Task<Outcome>>,
     session: Option<Session>,
     action: Option<String>,
 }
@@ -46,8 +53,27 @@ impl State {
         let password = self.password.clone();
         let wake = self.wake.clone().expect("Rune setup supplies a waker");
         self.task = Some(Task::spawn(move || wake(), async move {
-            sign_in_with_password(client, username, password, server).await
+            Outcome::SignIn(
+                sign_in_with_password(client, username, password, server)
+                    .await
+                    .map(Box::new),
+            )
         }));
+    }
+
+    /// Clears the fixture's local session and revokes its token, as the shell's best-effort
+    /// sign-out does even when the server request fails.
+    fn start_revoke(&mut self) -> bool {
+        self.task = None;
+        let Some(client) = self.session.take().map(|session| session.client) else {
+            return false;
+        };
+        self.action = Some("revoking".to_owned());
+        let wake = self.wake.clone().expect("Rune setup supplies a waker");
+        self.task = Some(Task::spawn(move || wake(), async move {
+            Outcome::Revoke(revoke_session(client).await)
+        }));
+        true
     }
 }
 
@@ -62,11 +88,18 @@ fn poll(state: &mut State, _: f64, _: &mut Tx) -> bool {
     };
     state.task = None;
     match result {
-        Ok(session) => {
+        Outcome::SignIn(Ok(session)) => {
             state.action = Some("signed-in".to_owned());
-            state.session = Some(session);
+            state.session = Some(*session);
         }
-        Err(error) => state.action = Some(format!("error-{}", error.code)),
+        Outcome::SignIn(Err(error)) => state.action = Some(format!("error-{}", error.code)),
+        Outcome::Revoke(result) => {
+            state.session = None;
+            state.action = Some(match result {
+                Ok(()) => "revoked".to_owned(),
+                Err(error) => format!("revoked-with-error-{}", error.code),
+            });
+        }
     }
     true
 }
@@ -87,13 +120,14 @@ fn view(state: &State, _: &mut Cx<State>) -> El {
     page
 }
 
-/// Enter is only the fixture's sign-in input mapping.
+/// Enter/L are only the fixture's sign-in/revocation input mappings.
 fn on_key(state: &mut State, event: &KeyEvent, _: &mut Tx) -> bool {
     match &event.key {
         Key::Enter => {
             state.start_sign_in();
             true
         }
+        Key::Text(text) if text == "l" => state.start_revoke(),
         _ => false,
     }
 }
@@ -201,6 +235,11 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    fn sign_in(rt: &mut rune::Runtime<State>) {
+        press(rt, Key::Enter);
+        step_until(rt, |rt| keys(rt, "action-").iter().any(|key| key == "action-signed-in"));
     }
 
     #[tokio::test]
@@ -332,5 +371,98 @@ mod tests {
         );
         first.verify().await;
         second.verify().await;
+    }
+
+    #[tokio::test]
+    async fn l_revokes_the_signed_in_session() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/Users/AuthenticateByName"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(AUTH))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/Sessions/Logout"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let (mut rt, _, _) = runtime();
+        configure(&mut rt, server.uri(), "server");
+        sign_in(&mut rt);
+
+        press(&mut rt, Key::Text("l".to_owned()));
+        step_until(&mut rt, |rt| {
+            keys(rt, "action-").iter().any(|key| key == "action-revoked")
+        });
+
+        assert_eq!(keys(&rt, "action-"), ["action-revoked"]);
+        assert!(rt.state.session.is_none());
+        assert!(keys(&rt, "user-").is_empty());
+        assert!(keys(&rt, "account-").is_empty());
+        let requests = server.received_requests().await.expect("the requests were recorded");
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[0].url.path(), "/Users/AuthenticateByName");
+        assert_eq!(requests[1].url.path(), "/Sessions/Logout");
+        assert!(requests[1].body.is_empty());
+        let authorization = requests[1]
+            .headers
+            .get("authorization")
+            .and_then(|value| value.to_str().ok())
+            .expect("the session token authenticates logout");
+        assert!(authorization.contains(&format!(r#"Token="{TOKEN}""#)));
+        assert!(
+            !keys(&rt, "")
+                .iter()
+                .any(|key| key.contains("secret-password") || key.contains(TOKEN))
+        );
+        server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn failed_revocation_still_clears_the_local_session_without_secrets() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/Users/AuthenticateByName"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(AUTH))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/Sessions/Logout"))
+            .respond_with(ResponseTemplate::new(500).set_body_string("secret response body"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let (mut rt, _, _) = runtime();
+        configure(&mut rt, server.uri(), "server");
+        sign_in(&mut rt);
+
+        press(&mut rt, Key::Text("l".to_owned()));
+        step_until(&mut rt, |rt| {
+            keys(rt, "action-")
+                .iter()
+                .any(|key| key == "action-revoked-with-error-status")
+        });
+
+        assert_eq!(keys(&rt, "action-"), ["action-revoked-with-error-status"]);
+        assert!(rt.state.session.is_none(), "local sign-out is best-effort");
+        assert!(keys(&rt, "user-").is_empty());
+        assert!(keys(&rt, "account-").is_empty());
+        assert!(
+            !keys(&rt, "").iter().any(|key| key.contains("secret-password")
+                || key.contains(TOKEN)
+                || key.contains("secret response body"))
+        );
+        assert_eq!(
+            server
+                .received_requests()
+                .await
+                .expect("the requests were recorded")
+                .len(),
+            2
+        );
+        server.verify().await;
     }
 }

@@ -9,8 +9,8 @@
 //! [`tabbyfin_core::local_queue`] solo queue history/repeat/end policy,
 //! [`tabbyfin_core::playback`] finished/lost/terminal dispositions and session registration/ownership,
 //! [`tabbyfin_core::quick_connect`] sign-in poll/device-authorization classification,
-//! [`tabbyfin_core::session`] real password sign-in/restore tasks, restore classification, and
-//! offline reconnect backoff,
+//! [`tabbyfin_core::session`] real password sign-in/restore/revocation tasks, restore
+//! classification, and offline reconnect backoff,
 //! [`tabbyfin_core::server_probe`] address/version/startup/certificate probe policy,
 //! [`tabbyfin_core::library`] value filters and [`tabbyfin_core::library_menu`] menu/year/jump-bar policy,
 //! [`tabbyfin_core::layout`] adaptive/scroll policies and [`tabbyfin_core::images`] queue/memory
