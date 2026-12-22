@@ -36,6 +36,26 @@ pub struct StreamProxy {
     task: JoinHandle<()>,
 }
 
+/// The URL-authentication owner held for one playback session. Dropping the loopback variant
+/// drops its `StreamProxy`, stopping the accept loop and its connections.
+pub enum PlaybackProxy {
+    /// Downloaded media needs no authentication and keeps its original URLs.
+    Direct,
+    /// Network media shares one loopback proxy across main and subtitle URLs.
+    Loopback(StreamProxy),
+}
+
+impl PlaybackProxy {
+    /// Applies this session's URL policy. Foreign origins stay unchanged even with a loopback
+    /// owner, so a playlist or redirect cannot receive the server's token.
+    pub fn wrap(&self, url: &Url) -> Url {
+        match self {
+            Self::Direct => url.clone(),
+            Self::Loopback(proxy) => proxy.wrap(url),
+        }
+    }
+}
+
 /// What each accepted connection needs, cloned into its task.
 #[derive(Clone)]
 struct Forward {
@@ -378,6 +398,67 @@ mod tests {
             let url = Url::parse(&other).expect("a URL");
             assert_eq!(proxy.wrap(&url), url, "{other} stays as it is");
         }
+    }
+
+    #[tokio::test]
+    async fn playback_proxy_shares_one_owner_across_main_and_subtitle_urls() {
+        let server = MockServer::start().await;
+        let client = client(&server).await;
+        let proxy = PlaybackProxy::Loopback(client.stream_proxy().await.expect("a loopback proxy"));
+        let main = Url::parse(&format!("{}/Videos/movie/stream?static=true", server.uri())).expect("main URL");
+        let initial =
+            Url::parse(&format!("{}/Videos/movie/subtitles/1/stream", server.uri())).expect("initial subtitle");
+        let added = Url::parse(&format!("{}/Videos/movie/subtitles/2/stream", server.uri())).expect("added subtitle");
+
+        let wrapped_main = proxy.wrap(&main);
+        assert_eq!(wrapped_main.host_str(), Some("127.0.0.1"));
+        assert_eq!(wrapped_main.path(), main.path());
+        assert_eq!(wrapped_main.query(), main.query());
+        for url in [&main, &initial, &added] {
+            let wrapped = proxy.wrap(url);
+            assert_eq!(wrapped.host_str(), Some("127.0.0.1"), "{url}");
+            assert_eq!(wrapped.port(), wrapped_main.port(), "one owner for {url}");
+            assert_eq!(wrapped.path(), url.path());
+            assert_eq!(wrapped.query(), url.query());
+        }
+
+        let foreign = Url::parse("https://example.com/subtitle.srt").expect("foreign URL");
+        assert_eq!(proxy.wrap(&foreign), foreign);
+        let direct = PlaybackProxy::Direct;
+        for url in [
+            Url::parse("file:///media/movie.mkv").expect("downloaded movie"),
+            Url::parse("file:///media/subtitle.srt").expect("downloaded subtitle"),
+            main,
+        ] {
+            assert_eq!(direct.wrap(&url), url, "direct playback keeps {url}");
+        }
+    }
+
+    #[tokio::test]
+    async fn dropping_playback_proxy_stops_its_loopback_listener() {
+        let server = MockServer::start().await;
+        let client = client(&server).await;
+        let proxy = PlaybackProxy::Loopback(client.stream_proxy().await.expect("a loopback proxy"));
+        let (port, task) = match &proxy {
+            PlaybackProxy::Loopback(proxy) => (
+                proxy.loopback.port().expect("the loopback port"),
+                proxy.task.abort_handle(),
+            ),
+            PlaybackProxy::Direct => unreachable!("the test owns a loopback proxy"),
+        };
+        drop(proxy);
+
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while !task.is_finished() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("dropping the owner stops the accept task");
+        assert!(
+            TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.is_err(),
+            "the listener is gone after its accept task stops"
+        );
     }
 
     /// The request carries this client's `Authorization` header. A custom matcher because
