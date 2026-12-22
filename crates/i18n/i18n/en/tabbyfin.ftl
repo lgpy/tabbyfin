@@ -750,6 +750,12 @@ shell-error-status = The server returned an error ({ $status }).
 shell-error-superseded = A newer action replaced this one.
 shell-error-credentials = The app couldn't store its sign-in credentials.
 
+bridge-error-cancelled = The request was cancelled.
+bridge-error-credentials-unavailable = Sign-in credentials can't be stored on this device.
+bridge-error-dropped = The request ended without an answer.
+bridge-error-duplicate-request = A request with ID { $request_id } is already running.
+bridge-error-unknown-client = Unknown client { $client_handle }. Connect to the server before signing in.
+
 login-cancel = Cancel
 login-use-another-server = Use another server
 login-min-version = Works with Jellyfin { $version } or newer

@@ -751,6 +751,12 @@ shell-error-status = El servidor ha devuelto un error ({ $status }).
 shell-error-superseded = Una acción más reciente reemplazó esta.
 shell-error-credentials = No se pudieron guardar las credenciales de inicio de sesión.
 
+bridge-error-cancelled = Se ha cancelado la petición.
+bridge-error-credentials-unavailable = No se pueden guardar las credenciales de inicio de sesión en este dispositivo.
+bridge-error-dropped = La petición ha terminado sin respuesta.
+bridge-error-duplicate-request = Ya hay una petición en curso con el ID { $request_id }.
+bridge-error-unknown-client = Cliente desconocido { $client_handle }. Conéctate al servidor antes de iniciar sesión.
+
 login-cancel = Cancelar
 login-use-another-server = Usar otro servidor
 login-min-version = Funciona con Jellyfin { $version } o posterior
