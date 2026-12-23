@@ -29,8 +29,8 @@ use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use jellyfin::models::{BaseItemDto, BaseItemKind};
 use jellyfin::{
-    BufferReport, Client, ClockSample, Command, CommandKind, GroupInfo, GroupUpdate, ItemsQuery, PlayQueue, QueueItem,
-    RepeatMode, ServerClock, ShuffleMode, Ticks,
+    BufferReport, Client, ClockSample, Command, CommandKind, GroupInfo, GroupState, GroupUpdate, ItemsQuery, PlayQueue,
+    QueueItem, RepeatMode, ServerClock, ShuffleMode, Ticks,
 };
 use tabbyfin_core::playback::{TerminalDisposition, TerminalKind, terminal_disposition};
 use tabbyfin_core::syncplay::{
@@ -43,6 +43,7 @@ use crate::i18n::tr;
 use crate::playback::{NowPlaying, PlayOptions, PlayerCommands, UiCommand};
 use crate::runtime;
 use crate::services::{AppEvent, Services};
+use crate::session::Session;
 use crate::task::{self, Deadline, Task};
 use crate::toast::Toast;
 use crate::wake::Wake;
@@ -1115,6 +1116,41 @@ impl Services {
     }
 }
 
+/// A group's state in words, with the colour tone its dot takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatusTone {
+    Success,
+    Warning,
+    Muted,
+}
+
+/// A group's state as a note and the tone of the dot beside it.
+pub fn group_status(state: GroupState) -> (String, StatusTone) {
+    match state {
+        GroupState::Playing => (tr!("shell-group-status-playing"), StatusTone::Success),
+        GroupState::Waiting => (tr!("shell-group-status-waiting"), StatusTone::Warning),
+        GroupState::Paused => (tr!("shell-group-status-paused"), StatusTone::Muted),
+        GroupState::Idle => (tr!("shell-group-status-idle"), StatusTone::Muted),
+    }
+}
+
+/// Who's in a group, as a sentence: "dev", "dev and ana", "dev, ana and bo".
+pub fn people(names: &[String]) -> String {
+    match names {
+        [] => tr!("shell-people-nobody"),
+        [one] => one.clone(),
+        [rest @ .., last] => {
+            let others = rest.join(", ");
+            tr!("shell-people-and", others = others.as_str(), last = last.as_str())
+        }
+    }
+}
+
+/// The name *New group* gives the group: `"{user}'s group"`.
+pub fn new_group_name(session: &Session) -> String {
+    tr!("shell-new-group-name", user = session.user.name.as_str())
+}
+
 /// Dev aid: `TABBYFIN_SYNCPLAY_SKEW_MS=800` starts playback that much after the group, to
 /// watch drift correction catch up.
 fn debug_skew() -> Duration {
@@ -1132,7 +1168,7 @@ fn debug_skew() -> Duration {
 mod tests {
     use std::time::{Duration, Instant, SystemTime};
 
-    use jellyfin::{Command, CommandKind, PlayQueue, QueueItem, RepeatMode, Ticks};
+    use jellyfin::{Command, CommandKind, GroupState, PlayQueue, QueueItem, RepeatMode, Ticks};
     use tabbyfin_core::playback::TerminalKind;
 
     use super::{Services, SyncPlay};
@@ -1332,5 +1368,27 @@ mod tests {
         syncplay.begin_load(entry, Ticks::default());
         syncplay.loaded = None;
         assert!(syncplay.resumed_entry(&command(CommandKind::Unpause, "a")).is_none());
+    }
+
+    #[test]
+    fn group_words_say_who_is_here_and_what_it_is_doing() {
+        use super::{StatusTone, group_status, new_group_name, people};
+
+        assert_eq!(people(&[]), crate::i18n::tr!("shell-people-nobody"));
+        assert_eq!(people(&["dev".into()]), "dev");
+        assert_eq!(people(&["dev".into(), "ana".into()]), "dev and ana");
+        assert_eq!(people(&["dev".into(), "ana".into(), "bo".into()]), "dev, ana and bo");
+
+        assert_eq!(group_status(GroupState::Playing).1, StatusTone::Success);
+        assert_eq!(group_status(GroupState::Waiting).1, StatusTone::Warning);
+        assert_eq!(group_status(GroupState::Paused).1, StatusTone::Muted);
+        assert_eq!(group_status(GroupState::Idle).1, StatusTone::Muted);
+
+        let server = crate::testing::FixtureServer::start();
+        let session = crate::testing::session(&server);
+        assert_eq!(
+            new_group_name(&session),
+            crate::i18n::tr!("shell-new-group-name", user = session.user.name.as_str())
+        );
     }
 }

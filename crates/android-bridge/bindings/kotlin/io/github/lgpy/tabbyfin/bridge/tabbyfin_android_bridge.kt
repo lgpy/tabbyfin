@@ -866,6 +866,34 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_player(
     ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_cast_command(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_cast_disconnect(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_cast_start(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_cast_stop(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_syncplay_cycle_repeat(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_syncplay_join(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_syncplay_leave(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_syncplay_move_entry(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_syncplay_new_group(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_syncplay_play_entry(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_syncplay_refresh_groups(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_syncplay_remove_entry(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_syncplay_toggle_shuffle(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_together(
+    ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_sessionlistener_on_player(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_sessionlistener_on_subtitles(
@@ -957,6 +985,34 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_player(`ptr`: Long,`command`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_cast_command(`ptr`: Long,`command`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_cast_disconnect(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_cast_start(`ptr`: Long,`deviceId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_cast_stop(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_syncplay_cycle_repeat(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_syncplay_join(`ptr`: Long,`groupId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_syncplay_leave(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_syncplay_move_entry(`ptr`: Long,`playlistItemId`: RustBuffer.ByValue,`by`: Int,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_syncplay_new_group(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_syncplay_play_entry(`ptr`: Long,`playlistItemId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_syncplay_refresh_groups(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_syncplay_remove_entry(`ptr`: Long,`playlistItemId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_syncplay_toggle_shuffle(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_together(`ptr`: Long,
+    ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_clone_sessionlistener(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_free_sessionlistener(`handle`: Long,uniffi_out_err: Pointer, 
@@ -1194,6 +1250,48 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_player() and 0xFFFF) != 3802) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_cast_command() and 0xFFFF) != 11394) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_cast_disconnect() and 0xFFFF) != 63181) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_cast_start() and 0xFFFF) != 26639) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_cast_stop() and 0xFFFF) != 19888) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_syncplay_cycle_repeat() and 0xFFFF) != 45491) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_syncplay_join() and 0xFFFF) != 9251) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_syncplay_leave() and 0xFFFF) != 27870) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_syncplay_move_entry() and 0xFFFF) != 7583) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_syncplay_new_group() and 0xFFFF) != 37544) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_syncplay_play_entry() and 0xFFFF) != 1168) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_syncplay_refresh_groups() and 0xFFFF) != 58580) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_syncplay_remove_entry() and 0xFFFF) != 38020) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_syncplay_toggle_shuffle() and 0xFFFF) != 25578) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_together() and 0xFFFF) != 58936) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_sessionlistener_on_player() and 0xFFFF) != 3493) {
@@ -2358,6 +2456,44 @@ public interface LiveSessionInterface {
     
     fun `player`(`command`: PlayerCommand)
     
+    fun `castCommand`(`command`: CastCommand)
+    
+    fun `castDisconnect`()
+    
+    fun `castStart`(`deviceId`: kotlin.String)
+    
+    fun `castStop`()
+    
+    fun `syncplayCycleRepeat`()
+    
+    /**
+     * Joins a group. The caller asks first when casting: this stops the cast.
+     */
+    fun `syncplayJoin`(`groupId`: kotlin.String)
+    
+    fun `syncplayLeave`()
+    
+    fun `syncplayMoveEntry`(`playlistItemId`: kotlin.String, `by`: kotlin.Int)
+    
+    /**
+     * Starts a group named for the user. The caller asks first when casting: this stops the cast.
+     */
+    fun `syncplayNewGroup`()
+    
+    fun `syncplayPlayEntry`(`playlistItemId`: kotlin.String)
+    
+    fun `syncplayRefreshGroups`()
+    
+    fun `syncplayRemoveEntry`(`playlistItemId`: kotlin.String)
+    
+    fun `syncplayToggleShuffle`()
+    
+    /**
+     * The cast and the SyncPlay group as they are now, for the button, the sheets, the bar and
+     * the remote.
+     */
+    suspend fun `together`(): Together
+    
     companion object
 }
 
@@ -2837,6 +2973,200 @@ open class LiveSession: Disposable, AutoCloseable, LiveSessionInterface
     }
     
     
+
+    override fun `castCommand`(`command`: CastCommand)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_cast_command(
+        it,
+        
+        FfiConverterTypeCastCommand.lower(`command`),_status)
+}
+    }
+    
+    
+
+    override fun `castDisconnect`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_cast_disconnect(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    override fun `castStart`(`deviceId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_cast_start(
+        it,
+        
+        FfiConverterString.lower(`deviceId`),_status)
+}
+    }
+    
+    
+
+    override fun `castStop`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_cast_stop(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    override fun `syncplayCycleRepeat`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_syncplay_cycle_repeat(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Joins a group. The caller asks first when casting: this stops the cast.
+     */override fun `syncplayJoin`(`groupId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_syncplay_join(
+        it,
+        
+        FfiConverterString.lower(`groupId`),_status)
+}
+    }
+    
+    
+
+    override fun `syncplayLeave`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_syncplay_leave(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    override fun `syncplayMoveEntry`(`playlistItemId`: kotlin.String, `by`: kotlin.Int)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_syncplay_move_entry(
+        it,
+        
+        FfiConverterString.lower(`playlistItemId`),
+        FfiConverterInt.lower(`by`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Starts a group named for the user. The caller asks first when casting: this stops the cast.
+     */override fun `syncplayNewGroup`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_syncplay_new_group(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    override fun `syncplayPlayEntry`(`playlistItemId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_syncplay_play_entry(
+        it,
+        
+        FfiConverterString.lower(`playlistItemId`),_status)
+}
+    }
+    
+    
+
+    override fun `syncplayRefreshGroups`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_syncplay_refresh_groups(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    override fun `syncplayRemoveEntry`(`playlistItemId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_syncplay_remove_entry(
+        it,
+        
+        FfiConverterString.lower(`playlistItemId`),_status)
+}
+    }
+    
+    
+
+    override fun `syncplayToggleShuffle`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_syncplay_toggle_shuffle(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The cast and the SyncPlay group as they are now, for the button, the sheets, the bar and
+     * the remote.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `together`() : Together {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_together(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeTogether.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
 
     
 
@@ -3842,6 +4172,496 @@ public object FfiConverterTypeCard: FfiConverterRustBuffer<Card> {
 
 
 
+data class CastChapter (
+    var `name`: kotlin.String
+    , 
+    var `startMs`: kotlin.ULong
+    , 
+    var `current`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCastChapter: FfiConverterRustBuffer<CastChapter> {
+    override fun read(buf: ByteBuffer): CastChapter {
+        return CastChapter(
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CastChapter) = (
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterULong.allocationSize(value.`startMs`) +
+            FfiConverterBoolean.allocationSize(value.`current`)
+    )
+
+    override fun write(value: CastChapter, buf: ByteBuffer) {
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterULong.write(value.`startMs`, buf)
+            FfiConverterBoolean.write(value.`current`, buf)
+    }
+}
+
+
+
+data class CastDevice (
+    var `id`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    /**
+     * What the row says at its end: the model, "Group", "Casting"...
+     */
+    var `detail`: kotlin.String
+    , 
+    /**
+     * What a screen reader says for the row.
+     */
+    var `label`: kotlin.String
+    , 
+    var `icon`: CastDeviceIcon
+    , 
+    var `inUse`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCastDevice: FfiConverterRustBuffer<CastDevice> {
+    override fun read(buf: ByteBuffer): CastDevice {
+        return CastDevice(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeCastDeviceIcon.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CastDevice) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`detail`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterTypeCastDeviceIcon.allocationSize(value.`icon`) +
+            FfiConverterBoolean.allocationSize(value.`inUse`)
+    )
+
+    override fun write(value: CastDevice, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`detail`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterTypeCastDeviceIcon.write(value.`icon`, buf)
+            FfiConverterBoolean.write(value.`inUse`, buf)
+    }
+}
+
+
+
+/**
+ * What the TV plays, for the cast panel's card, the now-casting bar and the remote.
+ */
+data class CastNow (
+    var `title`: kotlin.String
+    , 
+    var `meta`: kotlin.String
+    , 
+    var `thumbnail`: kotlin.String?
+    , 
+    var `backdrop`: kotlin.String?
+    , 
+    var `blurHash`: kotlin.String?
+    , 
+    var `positionMs`: kotlin.ULong
+    , 
+    var `durationMs`: kotlin.ULong?
+    , 
+    var `paused`: kotlin.Boolean
+    , 
+    var `playing`: kotlin.Boolean
+    , 
+    var `canSeek`: kotlin.Boolean
+    , 
+    var `volume`: kotlin.Double
+    , 
+    var `muted`: kotlin.Boolean
+    , 
+    var `device`: kotlin.String
+    , 
+    /**
+     * "Reconnecting to <TV>…" or the TV's name, for the remote's top pill.
+     */
+    var `deviceText`: kotlin.String
+    , 
+    var `reconnecting`: kotlin.Boolean
+    , 
+    var `audioLabel`: kotlin.String?
+    , 
+    var `subtitleLabel`: kotlin.String?
+    , 
+    /**
+     * The current chapter's name, or "Chapters".
+     */
+    var `chapterLabel`: kotlin.String
+    , 
+    var `versionLabel`: kotlin.String
+    , 
+    var `showAudio`: kotlin.Boolean
+    , 
+    var `showSubtitles`: kotlin.Boolean
+    , 
+    var `showChapters`: kotlin.Boolean
+    , 
+    var `showVersion`: kotlin.Boolean
+    , 
+    var `audioChoices`: List<CastTrack>
+    , 
+    var `subtitleChoices`: List<CastTrack>
+    , 
+    var `chapters`: List<CastChapter>
+    , 
+    var `versions`: List<CastVersion>
+    , 
+    var `seekStepMs`: kotlin.ULong
+    , 
+    var `seekIcon`: SeekIcon
+    , 
+    var `seekBackLabel`: kotlin.String
+    , 
+    var `seekForwardLabel`: kotlin.String
+    , 
+    /**
+     * The bar's second line: "on <TV>" or "Reconnecting to <TV>…".
+     */
+    var `place`: kotlin.String
+    , 
+    /**
+     * What the bar and the panel's card say to a screen reader.
+     */
+    var `barLabel`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCastNow: FfiConverterRustBuffer<CastNow> {
+    override fun read(buf: ByteBuffer): CastNow {
+        return CastNow(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterOptionalULong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeCastTrack.read(buf),
+            FfiConverterSequenceTypeCastTrack.read(buf),
+            FfiConverterSequenceTypeCastChapter.read(buf),
+            FfiConverterSequenceTypeCastVersion.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterTypeSeekIcon.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CastNow) = (
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterString.allocationSize(value.`meta`) +
+            FfiConverterOptionalString.allocationSize(value.`thumbnail`) +
+            FfiConverterOptionalString.allocationSize(value.`backdrop`) +
+            FfiConverterOptionalString.allocationSize(value.`blurHash`) +
+            FfiConverterULong.allocationSize(value.`positionMs`) +
+            FfiConverterOptionalULong.allocationSize(value.`durationMs`) +
+            FfiConverterBoolean.allocationSize(value.`paused`) +
+            FfiConverterBoolean.allocationSize(value.`playing`) +
+            FfiConverterBoolean.allocationSize(value.`canSeek`) +
+            FfiConverterDouble.allocationSize(value.`volume`) +
+            FfiConverterBoolean.allocationSize(value.`muted`) +
+            FfiConverterString.allocationSize(value.`device`) +
+            FfiConverterString.allocationSize(value.`deviceText`) +
+            FfiConverterBoolean.allocationSize(value.`reconnecting`) +
+            FfiConverterOptionalString.allocationSize(value.`audioLabel`) +
+            FfiConverterOptionalString.allocationSize(value.`subtitleLabel`) +
+            FfiConverterString.allocationSize(value.`chapterLabel`) +
+            FfiConverterString.allocationSize(value.`versionLabel`) +
+            FfiConverterBoolean.allocationSize(value.`showAudio`) +
+            FfiConverterBoolean.allocationSize(value.`showSubtitles`) +
+            FfiConverterBoolean.allocationSize(value.`showChapters`) +
+            FfiConverterBoolean.allocationSize(value.`showVersion`) +
+            FfiConverterSequenceTypeCastTrack.allocationSize(value.`audioChoices`) +
+            FfiConverterSequenceTypeCastTrack.allocationSize(value.`subtitleChoices`) +
+            FfiConverterSequenceTypeCastChapter.allocationSize(value.`chapters`) +
+            FfiConverterSequenceTypeCastVersion.allocationSize(value.`versions`) +
+            FfiConverterULong.allocationSize(value.`seekStepMs`) +
+            FfiConverterTypeSeekIcon.allocationSize(value.`seekIcon`) +
+            FfiConverterString.allocationSize(value.`seekBackLabel`) +
+            FfiConverterString.allocationSize(value.`seekForwardLabel`) +
+            FfiConverterString.allocationSize(value.`place`) +
+            FfiConverterString.allocationSize(value.`barLabel`)
+    )
+
+    override fun write(value: CastNow, buf: ByteBuffer) {
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterString.write(value.`meta`, buf)
+            FfiConverterOptionalString.write(value.`thumbnail`, buf)
+            FfiConverterOptionalString.write(value.`backdrop`, buf)
+            FfiConverterOptionalString.write(value.`blurHash`, buf)
+            FfiConverterULong.write(value.`positionMs`, buf)
+            FfiConverterOptionalULong.write(value.`durationMs`, buf)
+            FfiConverterBoolean.write(value.`paused`, buf)
+            FfiConverterBoolean.write(value.`playing`, buf)
+            FfiConverterBoolean.write(value.`canSeek`, buf)
+            FfiConverterDouble.write(value.`volume`, buf)
+            FfiConverterBoolean.write(value.`muted`, buf)
+            FfiConverterString.write(value.`device`, buf)
+            FfiConverterString.write(value.`deviceText`, buf)
+            FfiConverterBoolean.write(value.`reconnecting`, buf)
+            FfiConverterOptionalString.write(value.`audioLabel`, buf)
+            FfiConverterOptionalString.write(value.`subtitleLabel`, buf)
+            FfiConverterString.write(value.`chapterLabel`, buf)
+            FfiConverterString.write(value.`versionLabel`, buf)
+            FfiConverterBoolean.write(value.`showAudio`, buf)
+            FfiConverterBoolean.write(value.`showSubtitles`, buf)
+            FfiConverterBoolean.write(value.`showChapters`, buf)
+            FfiConverterBoolean.write(value.`showVersion`, buf)
+            FfiConverterSequenceTypeCastTrack.write(value.`audioChoices`, buf)
+            FfiConverterSequenceTypeCastTrack.write(value.`subtitleChoices`, buf)
+            FfiConverterSequenceTypeCastChapter.write(value.`chapters`, buf)
+            FfiConverterSequenceTypeCastVersion.write(value.`versions`, buf)
+            FfiConverterULong.write(value.`seekStepMs`, buf)
+            FfiConverterTypeSeekIcon.write(value.`seekIcon`, buf)
+            FfiConverterString.write(value.`seekBackLabel`, buf)
+            FfiConverterString.write(value.`seekForwardLabel`, buf)
+            FfiConverterString.write(value.`place`, buf)
+            FfiConverterString.write(value.`barLabel`, buf)
+    }
+}
+
+
+
+data class CastState (
+    /**
+     * The cast button is there (online, with a device found or a cast under way).
+     */
+    var `visible`: kotlin.Boolean
+    , 
+    var `casting`: kotlin.Boolean
+    , 
+    var `connected`: kotlin.Boolean
+    , 
+    var `reconnecting`: kotlin.Boolean
+    , 
+    var `deviceId`: kotlin.String?
+    , 
+    var `deviceName`: kotlin.String?
+    , 
+    /**
+     * The button's label to a screen reader.
+     */
+    var `label`: kotlin.String
+    , 
+    var `enabled`: kotlin.Boolean
+    , 
+    var `status`: StatusNote?
+    , 
+    var `devices`: List<CastDevice>
+    , 
+    var `now`: CastNow?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCastState: FfiConverterRustBuffer<CastState> {
+    override fun read(buf: ByteBuffer): CastState {
+        return CastState(
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalTypeStatusNote.read(buf),
+            FfiConverterSequenceTypeCastDevice.read(buf),
+            FfiConverterOptionalTypeCastNow.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CastState) = (
+            FfiConverterBoolean.allocationSize(value.`visible`) +
+            FfiConverterBoolean.allocationSize(value.`casting`) +
+            FfiConverterBoolean.allocationSize(value.`connected`) +
+            FfiConverterBoolean.allocationSize(value.`reconnecting`) +
+            FfiConverterOptionalString.allocationSize(value.`deviceId`) +
+            FfiConverterOptionalString.allocationSize(value.`deviceName`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterBoolean.allocationSize(value.`enabled`) +
+            FfiConverterOptionalTypeStatusNote.allocationSize(value.`status`) +
+            FfiConverterSequenceTypeCastDevice.allocationSize(value.`devices`) +
+            FfiConverterOptionalTypeCastNow.allocationSize(value.`now`)
+    )
+
+    override fun write(value: CastState, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`visible`, buf)
+            FfiConverterBoolean.write(value.`casting`, buf)
+            FfiConverterBoolean.write(value.`connected`, buf)
+            FfiConverterBoolean.write(value.`reconnecting`, buf)
+            FfiConverterOptionalString.write(value.`deviceId`, buf)
+            FfiConverterOptionalString.write(value.`deviceName`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterBoolean.write(value.`enabled`, buf)
+            FfiConverterOptionalTypeStatusNote.write(value.`status`, buf)
+            FfiConverterSequenceTypeCastDevice.write(value.`devices`, buf)
+            FfiConverterOptionalTypeCastNow.write(value.`now`, buf)
+    }
+}
+
+
+
+data class CastTrack (
+    var `index`: kotlin.Int
+    , 
+    var `label`: kotlin.String
+    , 
+    var `chosen`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCastTrack: FfiConverterRustBuffer<CastTrack> {
+    override fun read(buf: ByteBuffer): CastTrack {
+        return CastTrack(
+            FfiConverterInt.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CastTrack) = (
+            FfiConverterInt.allocationSize(value.`index`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterBoolean.allocationSize(value.`chosen`)
+    )
+
+    override fun write(value: CastTrack, buf: ByteBuffer) {
+            FfiConverterInt.write(value.`index`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterBoolean.write(value.`chosen`, buf)
+    }
+}
+
+
+
+data class CastVersion (
+    var `id`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    var `chosen`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCastVersion: FfiConverterRustBuffer<CastVersion> {
+    override fun read(buf: ByteBuffer): CastVersion {
+        return CastVersion(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CastVersion) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterBoolean.allocationSize(value.`chosen`)
+    )
+
+    override fun write(value: CastVersion, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterBoolean.write(value.`chosen`, buf)
+    }
+}
+
+
+
 data class ChapterMark (
     var `name`: kotlin.String?
     , 
@@ -3978,6 +4798,214 @@ public object FfiConverterTypeDownloadsNotice: FfiConverterRustBuffer<DownloadsN
             FfiConverterString.write(value.`title`, buf)
             FfiConverterString.write(value.`text`, buf)
             FfiConverterOptionalFloat.write(value.`progress`, buf)
+    }
+}
+
+
+
+data class GroupMember (
+    var `name`: kotlin.String
+    , 
+    /**
+     * "you" on the signed-in user's row.
+     */
+    var `aside`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGroupMember: FfiConverterRustBuffer<GroupMember> {
+    override fun read(buf: ByteBuffer): GroupMember {
+        return GroupMember(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: GroupMember) = (
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterOptionalString.allocationSize(value.`aside`)
+    )
+
+    override fun write(value: GroupMember, buf: ByteBuffer) {
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterOptionalString.write(value.`aside`, buf)
+    }
+}
+
+
+
+data class GroupQueue (
+    var `entries`: List<QueueEntry>
+    , 
+    var `shuffle`: kotlin.Boolean
+    , 
+    var `shuffleLabel`: kotlin.String
+    , 
+    var `repeat`: QueueRepeat
+    , 
+    var `repeatLabel`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGroupQueue: FfiConverterRustBuffer<GroupQueue> {
+    override fun read(buf: ByteBuffer): GroupQueue {
+        return GroupQueue(
+            FfiConverterSequenceTypeQueueEntry.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeQueueRepeat.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: GroupQueue) = (
+            FfiConverterSequenceTypeQueueEntry.allocationSize(value.`entries`) +
+            FfiConverterBoolean.allocationSize(value.`shuffle`) +
+            FfiConverterString.allocationSize(value.`shuffleLabel`) +
+            FfiConverterTypeQueueRepeat.allocationSize(value.`repeat`) +
+            FfiConverterString.allocationSize(value.`repeatLabel`)
+    )
+
+    override fun write(value: GroupQueue, buf: ByteBuffer) {
+            FfiConverterSequenceTypeQueueEntry.write(value.`entries`, buf)
+            FfiConverterBoolean.write(value.`shuffle`, buf)
+            FfiConverterString.write(value.`shuffleLabel`, buf)
+            FfiConverterTypeQueueRepeat.write(value.`repeat`, buf)
+            FfiConverterString.write(value.`repeatLabel`, buf)
+    }
+}
+
+
+
+data class GroupSummary (
+    var `id`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    var `avatars`: List<kotlin.String>
+    , 
+    var `subtitle`: kotlin.String
+    , 
+    var `label`: kotlin.String
+    , 
+    var `status`: StatusNote
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGroupSummary: FfiConverterRustBuffer<GroupSummary> {
+    override fun read(buf: ByteBuffer): GroupSummary {
+        return GroupSummary(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeStatusNote.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: GroupSummary) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterSequenceString.allocationSize(value.`avatars`) +
+            FfiConverterString.allocationSize(value.`subtitle`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterTypeStatusNote.allocationSize(value.`status`)
+    )
+
+    override fun write(value: GroupSummary, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterSequenceString.write(value.`avatars`, buf)
+            FfiConverterString.write(value.`subtitle`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterTypeStatusNote.write(value.`status`, buf)
+    }
+}
+
+
+
+data class GroupView (
+    var `title`: kotlin.String
+    , 
+    var `status`: StatusNote
+    , 
+    /**
+     * "Watching · 2".
+     */
+    var `membersTitle`: kotlin.String
+    , 
+    var `members`: List<GroupMember>
+    , 
+    var `queue`: GroupQueue?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGroupView: FfiConverterRustBuffer<GroupView> {
+    override fun read(buf: ByteBuffer): GroupView {
+        return GroupView(
+            FfiConverterString.read(buf),
+            FfiConverterTypeStatusNote.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceTypeGroupMember.read(buf),
+            FfiConverterOptionalTypeGroupQueue.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: GroupView) = (
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterTypeStatusNote.allocationSize(value.`status`) +
+            FfiConverterString.allocationSize(value.`membersTitle`) +
+            FfiConverterSequenceTypeGroupMember.allocationSize(value.`members`) +
+            FfiConverterOptionalTypeGroupQueue.allocationSize(value.`queue`)
+    )
+
+    override fun write(value: GroupView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterTypeStatusNote.write(value.`status`, buf)
+            FfiConverterString.write(value.`membersTitle`, buf)
+            FfiConverterSequenceTypeGroupMember.write(value.`members`, buf)
+            FfiConverterOptionalTypeGroupQueue.write(value.`queue`, buf)
     }
 }
 
@@ -4761,6 +5789,64 @@ public object FfiConverterTypePlayerState: FfiConverterRustBuffer<PlayerState> {
 
 
 
+data class QueueEntry (
+    var `id`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    var `playing`: kotlin.Boolean
+    , 
+    var `canUp`: kotlin.Boolean
+    , 
+    var `canDown`: kotlin.Boolean
+    , 
+    var `label`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeQueueEntry: FfiConverterRustBuffer<QueueEntry> {
+    override fun read(buf: ByteBuffer): QueueEntry {
+        return QueueEntry(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: QueueEntry) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterBoolean.allocationSize(value.`playing`) +
+            FfiConverterBoolean.allocationSize(value.`canUp`) +
+            FfiConverterBoolean.allocationSize(value.`canDown`) +
+            FfiConverterString.allocationSize(value.`label`)
+    )
+
+    override fun write(value: QueueEntry, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterBoolean.write(value.`playing`, buf)
+            FfiConverterBoolean.write(value.`canUp`, buf)
+            FfiConverterBoolean.write(value.`canDown`, buf)
+            FfiConverterString.write(value.`label`, buf)
+    }
+}
+
+
+
 /**
  * The result of a restore request: the caller-issued id echoed back, plus
  * the classification.
@@ -5293,6 +6379,44 @@ public object FfiConverterTypeStart: FfiConverterRustBuffer<Start> {
 
 
 
+data class StatusNote (
+    var `text`: kotlin.String
+    , 
+    var `tone`: Tone
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeStatusNote: FfiConverterRustBuffer<StatusNote> {
+    override fun read(buf: ByteBuffer): StatusNote {
+        return StatusNote(
+            FfiConverterString.read(buf),
+            FfiConverterTypeTone.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: StatusNote) = (
+            FfiConverterString.allocationSize(value.`text`) +
+            FfiConverterTypeTone.allocationSize(value.`tone`)
+    )
+
+    override fun write(value: StatusNote, buf: ByteBuffer) {
+            FfiConverterString.write(value.`text`, buf)
+            FfiConverterTypeTone.write(value.`tone`, buf)
+    }
+}
+
+
+
 data class Subtitles (
     var `shown`: List<Subtitle>
     , 
@@ -5330,6 +6454,103 @@ public object FfiConverterTypeSubtitles: FfiConverterRustBuffer<Subtitles> {
     override fun write(value: Subtitles, buf: ByteBuffer) {
             FfiConverterSequenceTypeSubtitle.write(value.`shown`, buf)
             FfiConverterFloat.write(value.`aspect`, buf)
+    }
+}
+
+
+
+data class SyncPlayState (
+    var `inGroup`: kotlin.Boolean
+    , 
+    var `group`: GroupView?
+    , 
+    var `groups`: List<GroupSummary>
+    , 
+    /**
+     * The listing failed, in words; the sheet offers Retry.
+     */
+    var `groupsError`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSyncPlayState: FfiConverterRustBuffer<SyncPlayState> {
+    override fun read(buf: ByteBuffer): SyncPlayState {
+        return SyncPlayState(
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalTypeGroupView.read(buf),
+            FfiConverterSequenceTypeGroupSummary.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SyncPlayState) = (
+            FfiConverterBoolean.allocationSize(value.`inGroup`) +
+            FfiConverterOptionalTypeGroupView.allocationSize(value.`group`) +
+            FfiConverterSequenceTypeGroupSummary.allocationSize(value.`groups`) +
+            FfiConverterOptionalString.allocationSize(value.`groupsError`)
+    )
+
+    override fun write(value: SyncPlayState, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`inGroup`, buf)
+            FfiConverterOptionalTypeGroupView.write(value.`group`, buf)
+            FfiConverterSequenceTypeGroupSummary.write(value.`groups`, buf)
+            FfiConverterOptionalString.write(value.`groupsError`, buf)
+    }
+}
+
+
+
+data class Together (
+    /**
+     * Offline there is no casting and no watching together.
+     */
+    var `online`: kotlin.Boolean
+    , 
+    var `cast`: CastState
+    , 
+    var `syncplay`: SyncPlayState
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTogether: FfiConverterRustBuffer<Together> {
+    override fun read(buf: ByteBuffer): Together {
+        return Together(
+            FfiConverterBoolean.read(buf),
+            FfiConverterTypeCastState.read(buf),
+            FfiConverterTypeSyncPlayState.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Together) = (
+            FfiConverterBoolean.allocationSize(value.`online`) +
+            FfiConverterTypeCastState.allocationSize(value.`cast`) +
+            FfiConverterTypeSyncPlayState.allocationSize(value.`syncplay`)
+    )
+
+    override fun write(value: Together, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`online`, buf)
+            FfiConverterTypeCastState.write(value.`cast`, buf)
+            FfiConverterTypeSyncPlayState.write(value.`syncplay`, buf)
     }
 }
 
@@ -5497,6 +6718,303 @@ public object FfiConverterTypeCardKind: FfiConverterRustBuffer<CardKind> {
     override fun allocationSize(value: CardKind) = 4UL
 
     override fun write(value: CardKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+sealed class CastCommand {
+    
+    object TogglePause : CastCommand()
+    
+    
+    data class SeekTo(
+        val `positionMs`: kotlin.ULong) : CastCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class SeekBy(
+        val `seconds`: kotlin.Double) : CastCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    object Previous : CastCommand()
+    
+    
+    object Next : CastCommand()
+    
+    
+    data class SetVolume(
+        val `volume`: kotlin.Double) : CastCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class SetMuted(
+        val `muted`: kotlin.Boolean) : CastCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    object ToggleMute : CastCommand()
+    
+    
+    data class SetAudio(
+        val `index`: kotlin.Int) : CastCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * -1 for none.
+     */
+    data class SetSubtitle(
+        val `index`: kotlin.Int) : CastCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class SetVersion(
+        val `sourceId`: kotlin.String) : CastCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCastCommand : FfiConverterRustBuffer<CastCommand>{
+    override fun read(buf: ByteBuffer): CastCommand {
+        return when(buf.getInt()) {
+            1 -> CastCommand.TogglePause
+            2 -> CastCommand.SeekTo(
+                FfiConverterULong.read(buf),
+                )
+            3 -> CastCommand.SeekBy(
+                FfiConverterDouble.read(buf),
+                )
+            4 -> CastCommand.Previous
+            5 -> CastCommand.Next
+            6 -> CastCommand.SetVolume(
+                FfiConverterDouble.read(buf),
+                )
+            7 -> CastCommand.SetMuted(
+                FfiConverterBoolean.read(buf),
+                )
+            8 -> CastCommand.ToggleMute
+            9 -> CastCommand.SetAudio(
+                FfiConverterInt.read(buf),
+                )
+            10 -> CastCommand.SetSubtitle(
+                FfiConverterInt.read(buf),
+                )
+            11 -> CastCommand.SetVersion(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: CastCommand): ULong = when(value) {
+        is CastCommand.TogglePause -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is CastCommand.SeekTo -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterULong.allocationSize(value.`positionMs`)
+            )
+        }
+        is CastCommand.SeekBy -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterDouble.allocationSize(value.`seconds`)
+            )
+        }
+        is CastCommand.Previous -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is CastCommand.Next -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is CastCommand.SetVolume -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterDouble.allocationSize(value.`volume`)
+            )
+        }
+        is CastCommand.SetMuted -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterBoolean.allocationSize(value.`muted`)
+            )
+        }
+        is CastCommand.ToggleMute -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is CastCommand.SetAudio -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterInt.allocationSize(value.`index`)
+            )
+        }
+        is CastCommand.SetSubtitle -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterInt.allocationSize(value.`index`)
+            )
+        }
+        is CastCommand.SetVersion -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`sourceId`)
+            )
+        }
+    }
+
+    override fun write(value: CastCommand, buf: ByteBuffer) {
+        when(value) {
+            is CastCommand.TogglePause -> {
+                buf.putInt(1)
+                Unit
+            }
+            is CastCommand.SeekTo -> {
+                buf.putInt(2)
+                FfiConverterULong.write(value.`positionMs`, buf)
+                Unit
+            }
+            is CastCommand.SeekBy -> {
+                buf.putInt(3)
+                FfiConverterDouble.write(value.`seconds`, buf)
+                Unit
+            }
+            is CastCommand.Previous -> {
+                buf.putInt(4)
+                Unit
+            }
+            is CastCommand.Next -> {
+                buf.putInt(5)
+                Unit
+            }
+            is CastCommand.SetVolume -> {
+                buf.putInt(6)
+                FfiConverterDouble.write(value.`volume`, buf)
+                Unit
+            }
+            is CastCommand.SetMuted -> {
+                buf.putInt(7)
+                FfiConverterBoolean.write(value.`muted`, buf)
+                Unit
+            }
+            is CastCommand.ToggleMute -> {
+                buf.putInt(8)
+                Unit
+            }
+            is CastCommand.SetAudio -> {
+                buf.putInt(9)
+                FfiConverterInt.write(value.`index`, buf)
+                Unit
+            }
+            is CastCommand.SetSubtitle -> {
+                buf.putInt(10)
+                FfiConverterInt.write(value.`index`, buf)
+                Unit
+            }
+            is CastCommand.SetVersion -> {
+                buf.putInt(11)
+                FfiConverterString.write(value.`sourceId`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+
+enum class CastDeviceIcon {
+    
+    TV,
+    GROUP,
+    CONNECTED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCastDeviceIcon: FfiConverterRustBuffer<CastDeviceIcon> {
+    override fun read(buf: ByteBuffer) = try {
+        CastDeviceIcon.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: CastDeviceIcon) = 4UL
+
+    override fun write(value: CastDeviceIcon, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -6267,6 +7785,41 @@ public object FfiConverterTypePlayerCommand : FfiConverterRustBuffer<PlayerComma
 
 
 
+enum class QueueRepeat {
+    
+    OFF,
+    ALL,
+    ONE;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeQueueRepeat: FfiConverterRustBuffer<QueueRepeat> {
+    override fun read(buf: ByteBuffer) = try {
+        QueueRepeat.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: QueueRepeat) = 4UL
+
+    override fun write(value: QueueRepeat, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
 enum class Repeat {
     
     OFF,
@@ -6461,6 +8014,42 @@ public object FfiConverterTypeRestoreOutcome : FfiConverterRustBuffer<RestoreOut
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+
+enum class SeekIcon {
+    
+    FIVE,
+    TEN,
+    THIRTY,
+    FAST;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSeekIcon: FfiConverterRustBuffer<SeekIcon> {
+    override fun read(buf: ByteBuffer) = try {
+        SeekIcon.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: SeekIcon) = 4UL
+
+    override fun write(value: SeekIcon, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
     }
 }
 
@@ -6860,6 +8449,41 @@ public object FfiConverterTypeSubtitle : FfiConverterRustBuffer<Subtitle>{
 
 
 
+enum class Tone {
+    
+    SUCCESS,
+    WARNING,
+    MUTED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTone: FfiConverterRustBuffer<Tone> {
+    override fun read(buf: ByteBuffer) = try {
+        Tone.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: Tone) = 4UL
+
+    override fun write(value: Tone, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
 /**
  * @suppress
  */
@@ -7055,6 +8679,38 @@ public object FfiConverterOptionalTypeCard: FfiConverterRustBuffer<Card?> {
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeCastNow: FfiConverterRustBuffer<CastNow?> {
+    override fun read(buf: ByteBuffer): CastNow? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeCastNow.read(buf)
+    }
+
+    override fun allocationSize(value: CastNow?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeCastNow.allocationSize(value)
+        }
+    }
+
+    override fun write(value: CastNow?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeCastNow.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeDownloadsNotice: FfiConverterRustBuffer<DownloadsNotice?> {
     override fun read(buf: ByteBuffer): DownloadsNotice? {
         if (buf.get().toInt() == 0) {
@@ -7077,6 +8733,70 @@ public object FfiConverterOptionalTypeDownloadsNotice: FfiConverterRustBuffer<Do
         } else {
             buf.put(1)
             FfiConverterTypeDownloadsNotice.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeGroupQueue: FfiConverterRustBuffer<GroupQueue?> {
+    override fun read(buf: ByteBuffer): GroupQueue? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeGroupQueue.read(buf)
+    }
+
+    override fun allocationSize(value: GroupQueue?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeGroupQueue.allocationSize(value)
+        }
+    }
+
+    override fun write(value: GroupQueue?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeGroupQueue.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeGroupView: FfiConverterRustBuffer<GroupView?> {
+    override fun read(buf: ByteBuffer): GroupView? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeGroupView.read(buf)
+    }
+
+    override fun allocationSize(value: GroupView?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeGroupView.allocationSize(value)
+        }
+    }
+
+    override fun write(value: GroupView?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeGroupView.write(value, buf)
         }
     }
 }
@@ -7215,6 +8935,38 @@ public object FfiConverterOptionalTypeSkip: FfiConverterRustBuffer<Skip?> {
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeStatusNote: FfiConverterRustBuffer<StatusNote?> {
+    override fun read(buf: ByteBuffer): StatusNote? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeStatusNote.read(buf)
+    }
+
+    override fun allocationSize(value: StatusNote?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeStatusNote.allocationSize(value)
+        }
+    }
+
+    override fun write(value: StatusNote?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeStatusNote.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeSleep: FfiConverterRustBuffer<Sleep?> {
     override fun read(buf: ByteBuffer): Sleep? {
         if (buf.get().toInt() == 0) {
@@ -7303,6 +9055,118 @@ public object FfiConverterSequenceTypeCard: FfiConverterRustBuffer<List<Card>> {
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeCastChapter: FfiConverterRustBuffer<List<CastChapter>> {
+    override fun read(buf: ByteBuffer): List<CastChapter> {
+        val len = buf.getInt()
+        return List<CastChapter>(len) {
+            FfiConverterTypeCastChapter.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<CastChapter>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeCastChapter.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<CastChapter>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeCastChapter.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeCastDevice: FfiConverterRustBuffer<List<CastDevice>> {
+    override fun read(buf: ByteBuffer): List<CastDevice> {
+        val len = buf.getInt()
+        return List<CastDevice>(len) {
+            FfiConverterTypeCastDevice.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<CastDevice>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeCastDevice.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<CastDevice>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeCastDevice.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeCastTrack: FfiConverterRustBuffer<List<CastTrack>> {
+    override fun read(buf: ByteBuffer): List<CastTrack> {
+        val len = buf.getInt()
+        return List<CastTrack>(len) {
+            FfiConverterTypeCastTrack.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<CastTrack>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeCastTrack.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<CastTrack>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeCastTrack.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeCastVersion: FfiConverterRustBuffer<List<CastVersion>> {
+    override fun read(buf: ByteBuffer): List<CastVersion> {
+        val len = buf.getInt()
+        return List<CastVersion>(len) {
+            FfiConverterTypeCastVersion.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<CastVersion>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeCastVersion.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<CastVersion>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeCastVersion.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeChapterMark: FfiConverterRustBuffer<List<ChapterMark>> {
     override fun read(buf: ByteBuffer): List<ChapterMark> {
         val len = buf.getInt()
@@ -7321,6 +9185,62 @@ public object FfiConverterSequenceTypeChapterMark: FfiConverterRustBuffer<List<C
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeChapterMark.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeGroupMember: FfiConverterRustBuffer<List<GroupMember>> {
+    override fun read(buf: ByteBuffer): List<GroupMember> {
+        val len = buf.getInt()
+        return List<GroupMember>(len) {
+            FfiConverterTypeGroupMember.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<GroupMember>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeGroupMember.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<GroupMember>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeGroupMember.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeGroupSummary: FfiConverterRustBuffer<List<GroupSummary>> {
+    override fun read(buf: ByteBuffer): List<GroupSummary> {
+        val len = buf.getInt()
+        return List<GroupSummary>(len) {
+            FfiConverterTypeGroupSummary.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<GroupSummary>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeGroupSummary.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<GroupSummary>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeGroupSummary.write(it, buf)
         }
     }
 }
@@ -7377,6 +9297,34 @@ public object FfiConverterSequenceTypePerson: FfiConverterRustBuffer<List<Person
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypePerson.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeQueueEntry: FfiConverterRustBuffer<List<QueueEntry>> {
+    override fun read(buf: ByteBuffer): List<QueueEntry> {
+        val len = buf.getInt()
+        return List<QueueEntry>(len) {
+            FfiConverterTypeQueueEntry.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<QueueEntry>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeQueueEntry.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<QueueEntry>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeQueueEntry.write(it, buf)
         }
     }
 }

@@ -18,8 +18,8 @@ use std::time::{Duration, Instant};
 
 use cast::jellyfin::{self as receiver_app, Command, Credentials, ItemStub, MediaStatus, PlayRequest, ReceiverEvent};
 use cast::{Channel, ChannelConfig, DiscoveryEvent, NS_MEDIA, NS_RECEIVER, ReceiverStatus, receiver};
-use jellyfin::models::{BaseItemDto, ItemField};
-use jellyfin::{Client, Ticks};
+use jellyfin::models::{BaseItemDto, BaseItemKind, ImageType, ItemField};
+use jellyfin::{Client, ImageRequest, Ticks};
 use serde_json::Value;
 pub use tabbyfin_core::cast::Reconnect;
 use tabbyfin_core::cast::{position_now, server_address, subtitle_from_index};
@@ -29,7 +29,7 @@ use tokio::sync::mpsc;
 pub use ::cast::Device;
 
 use crate::config::Config;
-use crate::i18n::tr;
+use crate::i18n::{decimal, item_text, tr};
 use crate::playback::{PlayOptions, SubtitleChoice, UiCommand, step_volume};
 use crate::runtime;
 use crate::services::{AppEvent, Services};
@@ -260,6 +260,11 @@ pub struct Casting {
 }
 
 impl Casting {
+    /// Whether there is an item for the bar and the panel's card to show.
+    pub fn has_item(&self) -> bool {
+        self.item_id.is_some() || self.item.is_some()
+    }
+
     /// The position now, extrapolated from the last report while playing.
     pub fn position(&self) -> Duration {
         position_now(
@@ -618,6 +623,71 @@ impl Cast {
         let session = self.session.take()?;
         let _ = session.commands.send(Outgoing::Disconnect);
         Some(session.done)
+    }
+}
+
+/// The item's name, or what the receiver reported before the server's item arrives.
+pub fn cast_title(casting: &Casting) -> String {
+    casting
+        .item
+        .as_ref()
+        .map_or_else(|| casting.name.clone(), |item| item.name.clone())
+}
+
+/// The item's meta line for the casting controller: year, runtime, rating and score, with an
+/// episode's series before them.
+pub fn cast_meta(item: &BaseItemDto) -> String {
+    let mut parts = Vec::new();
+    if item.kind == BaseItemKind::Episode {
+        let label = item_text::episode_label(item);
+        if !label.is_empty() {
+            parts.push(label);
+        }
+    }
+    if let Some(year) = item.production_year {
+        parts.push(year.to_string());
+    }
+    if let Some(ticks) = item.run_time_ticks.filter(|ticks| ticks.0 > 0) {
+        parts.push(item_text::runtime_text(ticks));
+    }
+    if let Some(rating) = &item.official_rating {
+        parts.push(rating.clone());
+    }
+    if let Some(score) = item.community_rating {
+        parts.push(format!("★ {}", decimal(format!("{score:.1}"))));
+    }
+    let line = parts.join(" · ");
+    match (&item.series_name, item.kind) {
+        (Some(series), BaseItemKind::Episode) if !series.is_empty() => format!("{series} · {line}"),
+        _ => line,
+    }
+}
+
+/// The 16:9 picture of a casting item: an episode's own still, otherwise its thumb or its
+/// parent's, then its backdrop.
+pub fn thumbnail(item: &BaseItemDto) -> Option<ImageRequest> {
+    if item.kind == BaseItemKind::Episode
+        && let Some(still) = item.image(ImageType::Primary)
+    {
+        return Some(still);
+    }
+    item.image(ImageType::Thumb)
+        .or_else(|| {
+            let parent = item.parent_thumb_item_id.as_ref()?;
+            let tag = item.parent_thumb_image_tag.clone()?;
+            Some(ImageRequest::new(parent, ImageType::Thumb, Some(tag)))
+        })
+        .or_else(|| item.backdrop_image())
+}
+
+/// What the cast button says, as its label to a screen reader: in a SyncPlay group, why it's off.
+pub fn cast_button_label(services: &Services) -> String {
+    if services.is_casting() {
+        tr!("cast-button-casting")
+    } else if services.in_group() {
+        tr!("cast-button-off-in-group")
+    } else {
+        tr!("cast-button")
     }
 }
 
@@ -2050,5 +2120,50 @@ mod tests {
         // The ends hold, as the player's own volume does.
         assert_eq!(stepped_volume(97., 2), 100.);
         assert_eq!(stepped_volume(3., -2), 0.);
+    }
+
+    #[test]
+    fn a_cast_item_reads_its_title_meta_and_picture() {
+        let mut item = BaseItemDto {
+            id: "episode".into(),
+            name: "Pilot".into(),
+            kind: BaseItemKind::Episode,
+            series_name: Some("Show".into()),
+            parent_index_number: Some(1),
+            index_number: Some(2),
+            production_year: Some(2020),
+            run_time_ticks: Some(jellyfin::Ticks(3_600_000_000)),
+            official_rating: Some("TV-14".into()),
+            community_rating: Some(8.0),
+            ..Default::default()
+        };
+        item.image_tags.insert(ImageType::Primary, "still".into());
+        assert_eq!(cast_meta(&item), "Show · S1:E2 · 2020 · 1h · TV-14 · ★ 8.0");
+        let still = thumbnail(&item).expect("an episode's own still");
+        assert_eq!(
+            (still.item_id.as_str(), still.image_type),
+            ("episode", ImageType::Primary)
+        );
+
+        let casting = Casting {
+            name: "Pilot".into(),
+            item: Some(item.clone()),
+            ..Casting::default()
+        };
+        assert_eq!(cast_title(&casting), "Pilot");
+        assert!(casting.has_item());
+        let without_item = Casting {
+            item_id: Some("episode".into()),
+            ..Casting::default()
+        };
+        assert!(without_item.has_item());
+        assert!(!Casting::default().has_item());
+
+        // Without its own still, an episode takes its series' thumb.
+        item.image_tags.clear();
+        item.parent_thumb_item_id = Some("series".into());
+        item.parent_thumb_image_tag = Some("thumb".into());
+        let thumb = thumbnail(&item).expect("the series' thumb");
+        assert_eq!((thumb.item_id.as_str(), thumb.image_type), ("series", ImageType::Thumb));
     }
 }
