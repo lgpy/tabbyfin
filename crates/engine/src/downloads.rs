@@ -79,9 +79,13 @@ const NOTICE_INTERVAL: Duration = Duration::from_secs(1);
 const NETWORK_SETTLE: Duration = Duration::from_secs(3);
 /// How many more times a transfer that stalled is tried before its item fails. A server that
 /// is slow to start answering (a library spun down, or on cloud storage) comes round in this
-/// time, and each attempt resumes from the `.part`. Only a stall is tried again: any other
-/// error says something a retry wouldn't change.
+/// time, and each attempt resumes from the `.part`.
 const STALL_RETRIES: u32 = 2;
+/// How many times in a row a transfer whose connection broke is tried again without a byte more
+/// coming. The waits between them double up to [`BREAK_PAUSE_MAX`], so a phone has some seven
+/// minutes to find its network again. Any other error says something a retry wouldn't change.
+const BREAK_RETRIES: u32 = 10;
+const BREAK_PAUSE_MAX: Duration = Duration::from_secs(60);
 /// How long a stalled transfer waits before its next attempt.
 const STALL_PAUSE: Duration = Duration::from_secs(5);
 /// Image widths kept for offline pages: a poster for a card, a backdrop for a header (twice
@@ -241,6 +245,8 @@ struct Patience {
     /// `None` is the client's own limit ([`Client::download_resuming`]).
     stall: Option<Duration>,
     pause: Duration,
+    /// How many times a broken connection is tried again ([`BREAK_RETRIES`]).
+    breaks: u32,
 }
 
 impl Default for Patience {
@@ -248,6 +254,7 @@ impl Default for Patience {
         Self {
             stall: None,
             pause: STALL_PAUSE,
+            breaks: BREAK_RETRIES,
         }
     }
 }
@@ -913,6 +920,11 @@ impl Downloads {
         fs4::available_space(existing).ok()
     }
 
+    /// How much of an unfinished download is on the disk, its `.part`; 0 without one.
+    pub fn partial_size(&self, item_id: &str) -> u64 {
+        partial_size(&item_dir(&self.account, item_id))
+    }
+
     /// The poster saved with the item's download (`primary.<ext>`), for a page drawing it
     /// where the server can't be reached. The offline Downloads page draws these.
     pub fn primary_image_path(&self, item_id: &str) -> Option<PathBuf> {
@@ -1415,6 +1427,8 @@ fn set_held(queue: &Mutex<Queue>, held: bool) {
 struct DownloadError {
     message: String,
     unauthorized: bool,
+    /// The connection failed or broke off, which passes by itself.
+    broken: bool,
 }
 
 impl DownloadError {
@@ -1422,6 +1436,7 @@ impl DownloadError {
         Self {
             message: describe_error(err),
             unauthorized: matches!(err, jellyfin::Error::Unauthorized),
+            broken: matches!(err, jellyfin::Error::Http(_) | jellyfin::Error::ServerStarting),
         }
     }
 }
@@ -1431,6 +1446,7 @@ impl From<String> for DownloadError {
         Self {
             message,
             unauthorized: false,
+            broken: false,
         }
     }
 }
@@ -1452,16 +1468,46 @@ async fn transfer(
     dir: PathBuf,
     updates: &Reporter,
 ) -> Option<Failure> {
-    // A panic in the transfer would otherwise leave the item downloading forever; the UI hears
-    // about it like any other failure.
-    let result = AssertUnwindSafe(download(&client, &item, media_source_id.as_deref(), &dir, updates))
-        .catch_unwind()
-        .await;
-    match result {
-        Ok(Ok(())) => None,
-        Ok(Err(err)) => Some(Failure::Error(err)),
-        Err(_) => Some(Failure::Error(tr!("downloads-error-stopped").into())),
+    let Patience { pause, breaks, .. } = lock(&updates.queue).patience;
+    let mut tried = 0;
+    let mut had = partial_size(&dir);
+    loop {
+        // A panic in the transfer would otherwise leave the item downloading forever; the UI hears
+        // about it like any other failure.
+        let result = AssertUnwindSafe(download(&client, &item, media_source_id.as_deref(), &dir, updates))
+            .catch_unwind()
+            .await;
+        let err = match result {
+            Ok(Ok(())) => return None,
+            Ok(Err(err)) => err,
+            Err(_) => return Some(Failure::Error(tr!("downloads-error-stopped").into())),
+        };
+        let has = partial_size(&dir);
+        if has > had {
+            had = has;
+            tried = 0;
+        }
+        if !err.broken || tried >= breaks {
+            return Some(Failure::Error(err));
+        }
+        let wait = (pause * 2u32.pow(tried.min(4))).min(BREAK_PAUSE_MAX);
+        tried += 1;
+        tracing::info!(item = %item.name, attempt = tried, "the connection broke; carrying on shortly: {}", err.message);
+        // Cancelling, pausing or leaving Wi-Fi ends the transfer, and with it this wait.
+        tokio::time::sleep(wait).await;
     }
+}
+
+/// How much of a file on its way is in `dir`.
+fn partial_size(dir: &Path) -> u64 {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.path().extension().is_some_and(|extension| extension == "part"))
+        .filter_map(|entry| entry.metadata().ok())
+        .map(|meta| meta.len())
+        .sum()
 }
 
 /// `item.json`, its subtitles and images, then the media file, resuming where a `.part` stopped.
@@ -1543,7 +1589,7 @@ async fn download(
         verified_size: None,
     };
     let local = save_item(dir, local).await?;
-    let Patience { stall, pause } = lock(&updates.queue).patience;
+    let Patience { stall, pause, .. } = lock(&updates.queue).patience;
     let mut stalls = 0;
     loop {
         match fetch_media(client, &local, dir, stall, updates).await {
@@ -1953,7 +1999,7 @@ pub fn bytes(count: u64) -> String {
 }
 
 /// A video's quality as the pages name it: its height `1080p`, `4K`.
-fn quality_of(source: &MediaSourceInfo) -> Option<String> {
+pub fn quality_of(source: &MediaSourceInfo) -> Option<String> {
     let height = source
         .media_streams
         .iter()
@@ -2640,6 +2686,7 @@ mod tests {
         let url = dying_server("\"v1\"");
         let wake = Wake::default();
         let mut downloads = Downloads::new(client_at(&url), ACCOUNT, &wake, false);
+        lock(&downloads.queue).patience = quick();
         downloads.request(&item(ITEM)).expect("queued");
         tick_until(&mut downloads, |downloads| {
             matches!(downloads.state(ITEM), Some(DownloadState::Failed(_)))
@@ -3524,11 +3571,46 @@ mod tests {
         assert_eq!(media_requests(&server), 1 + STALL_RETRIES as usize);
     }
 
+    /// A connection that breaks is tried again by itself, and the item fails only once it has
+    /// broken that many times in a row.
+    #[test]
+    fn a_download_carries_on_after_its_connection_breaks() {
+        let _config = ConfigDir::new("downloads-break");
+        let server = start();
+        serve_item(&server, ITEM);
+        let broken = |times| {
+            Mock::given(method("GET"))
+                .and(path(format!("/Items/{ITEM}/Download")))
+                .respond_with_err(|_: &wiremock::Request| std::io::Error::from(std::io::ErrorKind::ConnectionReset))
+                .up_to_n_times(times)
+                .with_priority(1)
+        };
+        mount(&server, broken(2));
+        mount(
+            &server,
+            Mock::given(method("GET"))
+                .and(path(format!("/Items/{ITEM}/Download")))
+                .respond_with(ResponseTemplate::new(200).set_body_bytes(b"hello")),
+        );
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, false);
+        lock(&downloads.queue).patience = quick();
+        downloads.request(&item(ITEM)).expect("queued");
+        tick_until(&mut downloads, |downloads| {
+            matches!(
+                downloads.state(ITEM),
+                Some(DownloadState::Done { .. } | DownloadState::Failed(_))
+            )
+        });
+        assert_eq!(downloads.state(ITEM), Some(DownloadState::Done { size: 5 }));
+    }
+
     /// Waits that fit a test: a stall is 400 ms of nothing, and the pause after it a few.
     fn quick() -> Patience {
         Patience {
             stall: Some(Duration::from_millis(400)),
             pause: Duration::from_millis(20),
+            breaks: 3,
         }
     }
 
