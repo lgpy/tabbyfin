@@ -15,7 +15,8 @@ import java.util.UUID
  */
 class TabbyfinApp : Application() {
 
-    private var bridgeInstance: AndroidBridge? = null
+    /** Lazy and synchronized: restore first reaches it from Dispatchers.IO. */
+    private val bridgeHolder = lazy { AndroidBridge(deviceName(), deviceId()) }
 
     override fun onCreate() {
         super.onCreate()
@@ -25,16 +26,11 @@ class TabbyfinApp : Application() {
 
     /** The process-lifetime bridge, constructed on first access (after init). */
     val bridge: AndroidBridge
-        get() {
-            if (bridgeInstance == null) {
-                bridgeInstance = AndroidBridge(deviceName(), deviceId())
-            }
-            return bridgeInstance!!
-        }
+        get() = bridgeHolder.value
 
     /** Null until first access — onDestroy must not construct just to cancel. */
     val bridgeOrNull: AndroidBridge?
-        get() = bridgeInstance
+        get() = if (bridgeHolder.isInitialized()) bridgeHolder.value else null
 
     /** The device model, sent to the server in the authorization header. */
     private fun deviceName(): String = Build.MODEL

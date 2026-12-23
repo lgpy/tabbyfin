@@ -207,6 +207,18 @@ class MainActivity : Activity() {
         statusView = TextView(this).apply { setPadding(0, gap, 0, 0) }
         layout.addView(statusView)
 
+        // Android 15+ draws edge to edge: without the insets the first control
+        // sits under the status bar, which takes its taps.
+        layout.setOnApplyWindowInsetsListener { view, insets ->
+            @Suppress("DEPRECATION") // the type-based getters need API 30; minSdk is 26
+            view.setPadding(
+                pad + insets.systemWindowInsetLeft,
+                pad + insets.systemWindowInsetTop,
+                pad + insets.systemWindowInsetRight,
+                pad + insets.systemWindowInsetBottom,
+            )
+            insets
+        }
         setContentView(layout)
 
         savedAccounts = SavedAccountStore(applicationContext)

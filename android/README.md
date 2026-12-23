@@ -124,9 +124,9 @@ missing coordinate. Version drift outside this table means a network fetch.
 
 ## 4. Boundaries of this slice (honest limits)
 
-- **No emulator, no on-device behavior claimed by this README.** A separate
-  verification slice runs the shared `pixel` AVD against the kiri dev server
-  (`http://10.0.2.2:8096`, `dev`/`dev`); its report lives with that slice.
+- **Emulator only.** Sign-in, restore on cold launch, cancel (sign-in and
+  restore) and supersession were run on the shared `pixel` AVD (API 36) against
+  the kiri dev server; see docs/RUNE_PORT.md. No physical device has run it.
 - **minSdk 26–33 JNA Cleaner path unproven**: the bindings use
   `android.system.SystemCleaner` on API >= 34 and fall back to
   `com.sun.jna.internal.Cleaner` below; every spike run was API 36. API 26–33
