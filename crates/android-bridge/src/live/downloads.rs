@@ -54,6 +54,8 @@ pub struct DownloadRow {
     pub picture: Option<String>,
     /// For an episode, its show and season, so a run of one show's rows can share a heading.
     pub group: Option<String>,
+    /// An episode's name without its show's, for under the heading its group has.
+    pub episode: Option<String>,
     /// The quality and size ("1080p · 3.1 GB"), whichever are known.
     pub detail: String,
     /// Where it stands in the row's words.
@@ -226,6 +228,7 @@ fn build_row(
         title: tabbyfin_engine::playback::title(item),
         poster_path,
         picture,
+        episode: (item.kind == BaseItemKind::Episode).then(|| tabbyfin_engine::item_page::episode_title(item)),
         group,
         detail: downloads::quality_and_size(item, Some(state)),
         status: downloads::row_status(state, wifi, left),
@@ -458,7 +461,17 @@ fn open_offline(session: Session, listener: Arc<dyn SessionListener>) -> Arc<Liv
 impl LiveSession {
     /// What's downloaded and on its way, in the queue's order.
     pub async fn downloads(&self) -> Result<Downloads, BridgeError> {
-        self.see(|services| build_downloads(services)).await
+        let (page, items) = self
+            .see(|services| {
+                let items: Vec<BaseItemDto> = services.downloads.entries().map(|(item, _)| item.clone()).collect();
+                (build_downloads(services), items)
+            })
+            .await?;
+        // Playing one looks it up, and there's no server to ask then.
+        if !page.online {
+            self.keep(&items);
+        }
+        Ok(page)
     }
 
     /// What the item page's Download control says for `item_id`.

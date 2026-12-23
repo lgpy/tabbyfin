@@ -59,6 +59,8 @@ import io.github.lgpy.tabbyfin.ui.GridPlaceholder
 import io.github.lgpy.tabbyfin.ui.Loading
 import io.github.lgpy.tabbyfin.ui.Side
 import io.github.lgpy.tabbyfin.ui.look
+import io.github.lgpy.tabbyfin.ui.posterMin
+import io.github.lgpy.tabbyfin.ui.wide
 import io.github.lgpy.tabbyfin.words
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -139,10 +141,11 @@ private fun LibraryContent(id: String, name: String, setup: io.github.lgpy.tabby
         val problem = pager.problem
         val top = topRoom()
         val bottom = pageEnd()
-        val columns = remember(width, letters) {
-            signed.live.libraryGridColumns(width.value, letters).toInt().coerceAtLeast(1)
-        }
         val end = Side + if (letters) LETTERS_ROOM else 0.dp
+        val roomy = if (wide) ((width - Side - end + Gap) / (posterMin + Gap)).toInt() else null
+        val columns = remember(width, letters, roomy) {
+            (roomy ?: signed.live.libraryGridColumns(width.value, letters).toInt()).coerceAtLeast(1)
+        }
         val headerVisible by remember(grid) {
             derivedStateOf { grid.layoutInfo.visibleItemsInfo.any { it.key == "toolbar" } }
         }

@@ -1,6 +1,15 @@
 package io.github.lgpy.tabbyfin.pages
 
 import android.content.Context
+import io.github.lgpy.tabbyfin.topRoom
+import io.github.lgpy.tabbyfin.ui.ListRow
+import io.github.lgpy.tabbyfin.ui.wide
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -70,7 +79,9 @@ import kotlinx.coroutines.launch
 fun SettingsPage(section: String?) {
     val navigator = LocalNavigator.current
     val target = remember(section) { SettingsSection.fromKey(section) }
-    if (section == null || target == null) {
+    if (wide) {
+        WideSettings(navigator, target ?: SettingsSection.entries.first())
+    } else if (section == null || target == null) {
         SettingsListPage(navigator)
     } else {
         SettingsSectionPage(navigator, target)
@@ -174,6 +185,77 @@ private fun SettingsListPage(navigator: Navigator) {
                 }
             }
             item(key = "end-gap") { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}
+
+/** With a tablet's room, the sections are a menu beside the one that's open. */
+@Composable
+private fun WideSettings(navigator: Navigator, first: SettingsSection) {
+    val signed = LocalSigned.current
+    val context = LocalContext.current
+    val settings = rememberDeviceSettings()
+    var query by rememberSaveable { mutableStateOf("") }
+    var key by rememberSaveable { mutableStateOf(first.key) }
+    val open = SettingsSection.fromKey(key) ?: first
+    val specs = remember { settingsRowSpecs() }
+    val searching = SettingsSearch.active(query)
+    val found = if (searching) {
+        remember(context, query) { io.github.lgpy.tabbyfin.pages.settings.searchSections(context, query, specs) }
+    } else {
+        listOf(open)
+    }
+    val controllers = rememberSettingsControllers(signed, remember(found) { found.toSet() }, settings)
+    val save = rememberDeviceSave()
+    val title = stringResource(R.string.settings_title)
+    val top = topRoom()
+    val bottom = pageEnd()
+    val rows = rememberLazyListState()
+    LaunchedEffect(key) { rows.scrollToItem(0) }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Row(
+            Modifier.widthIn(max = 1116.dp).fillMaxSize().padding(horizontal = Side),
+            horizontalArrangement = Arrangement.spacedBy(28.dp),
+        ) {
+            LazyColumn(Modifier.width(248.dp), contentPadding = PaddingValues(top = top, bottom = bottom)) {
+                item(key = "title") { Text(title, Modifier.padding(bottom = 16.dp), style = Type.title) }
+                item(key = "search") {
+                    SettingsSearchField(query, { query = it }, stringResource(R.string.shell_search_page, title.lowercase()))
+                }
+                for (store in SettingsStore.entries) {
+                    item(key = "store-${store.name}") { StoreOverline(store, Modifier.padding(top = 12.dp)) }
+                    items(SettingsSection.entries.filter { it.store == store }, key = { it.key }) { section ->
+                        ListRow(
+                            stringResource(section.title),
+                            { query = ""; key = section.key },
+                            icon = section.icon,
+                            chosen = !searching && section == open,
+                        )
+                    }
+                }
+            }
+            LazyColumn(
+                Modifier.weight(1f),
+                state = rows,
+                contentPadding = PaddingValues(top = top, bottom = bottom),
+            ) {
+                if (found.isEmpty()) {
+                    item(key = "no-match") {
+                        Text(stringResource(R.string.settings_no_match, query.trim()), color = look.inkMuted, style = Type.base)
+                    }
+                }
+                for ((index, section) in found.withIndex()) {
+                    item(key = "heading-${section.key}") {
+                        SettingsSectionHeading(
+                            section,
+                            explain = section.isFirstOfStore || (searching && (index == 0 || found[index - 1].store != section.store)),
+                            saves = controllers.saves,
+                            modifier = if (index == 0) Modifier else Modifier.padding(top = 36.dp),
+                        )
+                    }
+                    sectionItems(section, context, if (searching) query else "", settings, signed, navigator, controllers, save)
+                }
+            }
         }
     }
 }

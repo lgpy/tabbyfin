@@ -398,7 +398,7 @@ fun PickerPill(label: String, value: String, onClick: () -> Unit, enabled: Boole
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(value, color = if (enabled) look.ink else look.inkMuted, style = Type.sm, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(value, Modifier.weight(1f, fill = false), color = if (enabled) look.ink else look.inkMuted, style = Type.sm, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Icon(Icons.ArrowDropDown, null, Modifier.size(18.dp), tint = look.inkMuted)
         }
     }

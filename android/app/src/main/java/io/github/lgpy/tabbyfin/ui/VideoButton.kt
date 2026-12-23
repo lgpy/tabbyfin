@@ -25,6 +25,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+private val KEY_HINT = Regex(" \\([^()]*\\)$")
+
 /**
  * A frameless round icon button over the video: white ink, a soft light circle while pressed or
  * while its menu is [on], and its icon in the brand while it's on. [label] names it.
@@ -41,6 +43,8 @@ fun VideoButton(
     enabled: Boolean = true,
     tint: Color = OverVideo.Foreground,
 ) {
+    // The desktop's names end in their key: "Play (Space)".
+    val name = remember(label) { label.replace(KEY_HINT, "") }
     val touches = remember { MutableInteractionSource() }
     val pressed by touches.collectIsPressedAsState()
     val ink = if (on) OverVideo.Brand else tint
@@ -59,7 +63,7 @@ fun VideoButton(
                 onClick = onClick,
             )
             .semantics {
-                contentDescription = label
+                contentDescription = name
                 if (on) selected = true
             },
         contentAlignment = Alignment.Center,

@@ -54,6 +54,8 @@ import java.io.File
 @Composable
 fun DownloadRowView(
     row: DownloadRow,
+    /** Under its show's and season's heading. */
+    grouped: Boolean,
     online: Boolean,
     onOpen: () -> Unit,
     onPlay: () -> Unit,
@@ -65,11 +67,11 @@ fun DownloadRowView(
     modifier: Modifier = Modifier,
 ) {
     val look = look
-    val width = if (row.card.kind == CardKind.EPISODE) 135.dp else 51.dp
+    val width = if (row.card.kind == CardKind.EPISODE) 100.dp else 51.dp
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = 100.dp)
+            .heightIn(min = 80.dp)
             .clip(Shapes.card)
             .background(look.surface)
             .border(1.dp, look.surfaceBorder, Shapes.card)
@@ -81,19 +83,19 @@ fun DownloadRowView(
                 },
             )
             .semantics { row.message?.let { stateDescription = it } }
-            .padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(start = 12.dp, top = 12.dp, end = 4.dp, bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DownloadPicture(row, Modifier.size(width, 76.dp))
+        DownloadPicture(row, Modifier.size(width, if (row.card.kind == CardKind.EPISODE) 56.dp else 76.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(row.title, style = Type.base, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(row.episode?.takeIf { grouped } ?: row.title, style = Type.base, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (row.detail.isNotEmpty()) {
                 Text(row.detail, color = look.inkMuted, style = Type.sm, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             StateLine(row)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             when (row.phase) {
                 DownloadPhase.DONE -> {
                     ActionButton(Icons.PlayArrow, stringResource(R.string.downloads_action_play), onPlay)
@@ -118,7 +120,7 @@ fun DownloadRowView(
 
 @Composable
 private fun ActionButton(icon: ImageVector, label: String, onClick: () -> Unit) {
-    RoundButton(icon, label, onClick, size = 40.dp, iconSize = 20.dp, frosted = true)
+    RoundButton(icon, label, onClick, size = 40.dp, iconSize = 20.dp, frosted = false)
 }
 
 @Composable

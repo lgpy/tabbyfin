@@ -10,6 +10,8 @@ use crate::dto::{AccountForget, AccountUse, SavedAccount};
 /// The accounts signed in before: the one used last first.
 #[uniffi::export]
 pub fn saved_accounts() -> Vec<SavedAccount> {
+    // A sign-in is written in the background: this would read the file from before it.
+    Config::flush_stores();
     let config = Config::load();
     let mut accounts: Vec<SavedServer> = config.server.into_iter().collect();
     for account in config.accounts {

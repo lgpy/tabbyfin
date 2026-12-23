@@ -75,6 +75,7 @@ import io.github.lgpy.tabbyfin.ui.Spinner
 import io.github.lgpy.tabbyfin.ui.Type
 import io.github.lgpy.tabbyfin.ui.cardWidth
 import io.github.lgpy.tabbyfin.ui.look
+import io.github.lgpy.tabbyfin.ui.posterMin
 import io.github.lgpy.tabbyfin.words
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.launch
@@ -358,7 +359,7 @@ private fun FavoritesOfKind(kind: FavoritesKind, onBack: () -> Unit) {
                 cards.isEmpty() && !loading && problem == null && total == 0u ->
                     Empty(stringResource(R.string.favorites_empty))
                 else -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 100.dp),
+                    columns = GridCells.Adaptive(minSize = posterMin),
                     modifier = Modifier.fillMaxSize(),
                     state = gridState,
                     contentPadding = PaddingValues(start = Side, end = Side, top = 8.dp, bottom = pageEnd()),

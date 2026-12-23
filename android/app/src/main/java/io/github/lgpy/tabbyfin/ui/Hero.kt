@@ -9,6 +9,14 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +47,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -63,34 +70,63 @@ import kotlinx.coroutines.delay
 private const val TURN = 10_000L
 private const val TURN_STEP = 50L
 
-/** The picture's band, how much of it fades into the page, and how much of that the words cover. */
-private val BAND = 300.dp
+/** How much of a hero's picture fades into the page, and how far the words come up over a narrow one. */
 private val FADE = 140.dp
-private val OVERLAP = 50.dp
+private val OVERLAP = 60.dp
 
-/** Lets what comes under the band start on its fade. */
-private fun Modifier.overlapped() = layout { measurable, constraints ->
-    val band = measurable.measure(constraints)
-    layout(band.width, band.height - OVERLAP.roundToPx()) { band.place(0, 0) }
-}
+/** How wide the words over a wide picture get, and where the veil behind them has cleared. */
+private val WORDS = 520.dp
+private val VEIL = 780.dp
 
-/** The band at a page's top: the item's picture, running up under the status bar. */
+/**
+ * The top of a page: its picture running up under the status bar, and [words]. A phone has them
+ * under the picture, over its fade; with a tablet's room they're on it, over a veil at its start.
+ */
 @Composable
-fun HeroBand(card: Card, modifier: Modifier = Modifier) {
+fun HeroFrame(picture: @Composable (Modifier) -> Unit, modifier: Modifier = Modifier, words: @Composable ColumnScope.() -> Unit) {
     val look = look
-    Box(modifier.fillMaxWidth().height(BAND)) {
-        Picture(card.backdrop ?: card.landscape, Modifier.fillMaxSize())
-        // The status bar and the top row read over it.
-        Box(
-            Modifier.fillMaxWidth().height(110.dp)
-                .background(Brush.verticalGradient(listOf(look.backdropTop.copy(alpha = 0.7f), Color.Transparent))),
-        )
-        Box(
-            Modifier.fillMaxWidth().height(FADE).align(Alignment.BottomCenter)
-                .background(Brush.verticalGradient(listOf(look.backdropTop.copy(alpha = 0f), look.backdropTop))),
+    val wide = wide
+    val height = heroHeight
+    Box(modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().height(height)) {
+            picture(Modifier.fillMaxSize())
+            if (wide) {
+                val veil = look.backdropTop.copy(alpha = 0.9f)
+                Box(
+                    Modifier.width(VEIL).fillMaxHeight()
+                        .background(Brush.horizontalGradient(0f to veil, 0.46f to veil, 1f to veil.copy(alpha = 0f))),
+                )
+            }
+            // The status bar and the top row read over it.
+            Box(
+                Modifier.fillMaxWidth().height(110.dp)
+                    .background(Brush.verticalGradient(listOf(look.backdropTop.copy(alpha = 0.7f), Color.Transparent))),
+            )
+            Box(
+                Modifier.fillMaxWidth().height(FADE).align(Alignment.BottomCenter)
+                    .background(Brush.verticalGradient(listOf(look.backdropTop.copy(alpha = 0f), look.backdropTop))),
+            )
+        }
+        Column(
+            if (wide) {
+                Modifier
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
+                    .padding(start = Side)
+                    .widthIn(max = WORDS)
+                    .heightIn(min = height)
+                    .padding(top = 84.dp, bottom = 12.dp)
+            } else {
+                Modifier.fillMaxWidth().padding(top = height - OVERLAP).padding(horizontal = Side)
+            },
+            verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom),
+            content = words,
         )
     }
 }
+
+/** What a hero's main button takes of its row: what's left on a phone, its own width on a tablet. */
+@Composable
+fun RowScope.heroAction(): Modifier = if (wide) Modifier.widthIn(min = 200.dp) else Modifier.weight(1f)
 
 /** An item's name as its own lettering, or written out. */
 @Composable
@@ -116,29 +152,12 @@ fun HeroTitle(card: Card, modifier: Modifier = Modifier) {
     }
 }
 
-/**
- * The top of an item's page or of Home: the picture, the words overlapping its fade, then what
- * [content] adds, all at the page's sides.
- */
 @Composable
-fun Hero(card: Card, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier) {
-        HeroBand(card, Modifier.overlapped())
-        HeroWords(card, content = content)
-    }
-}
-
-@Composable
-private fun HeroWords(card: Card, modifier: Modifier = Modifier, lines: Int = 3, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier.fillMaxWidth().padding(horizontal = Side),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        HeroTitle(card)
-        if (card.facts.isNotEmpty()) Text(card.facts.joinToString(" · "), color = look.inkMuted, style = Type.sm)
-        card.overview?.let { Text(it, style = Type.base, maxLines = lines, overflow = TextOverflow.Ellipsis) }
-        content()
-    }
+private fun ColumnScope.HeroWords(card: Card, content: @Composable ColumnScope.() -> Unit) {
+    HeroTitle(card)
+    if (card.facts.isNotEmpty()) Text(card.facts.joinToString(" · "), color = look.inkMuted, style = Type.sm)
+    card.overview?.let { Text(it, style = Type.base, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+    content()
 }
 
 /** Play, or Resume with what's left; how far it's been watched is the button's own fill. */
@@ -192,17 +211,24 @@ fun TurningHero(cards: List<Card>, onPlay: (Card) -> Unit, onOpen: (Card) -> Uni
             ) { _, by -> dragged += by }
         },
     ) {
-        Crossfade(card, Modifier.overlapped(), animationSpec = tween(600), label = "hero") { HeroBand(it) }
-        AnimatedContent(
-            card,
-            transitionSpec = { fadeIn(tween(400, 100)) togetherWith fadeOut(tween(200)) },
-            contentAlignment = Alignment.BottomStart,
-            label = "words",
-        ) { shown ->
-            HeroWords(shown) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PlayButton(shown, { if (shown.playable) onPlay(shown) else onOpen(shown) }, Modifier.weight(1f))
-                    RoundButton(Icons.Info, stringResource(R.string.home_details), { onOpen(shown) }, size = 48.dp, iconSize = 24.dp)
+        HeroFrame({ fill ->
+            Crossfade(card, fill, animationSpec = tween(600), label = "hero") {
+                Picture(it.backdrop ?: it.landscape, Modifier.fillMaxSize())
+            }
+        }) {
+            AnimatedContent(
+                card,
+                transitionSpec = { fadeIn(tween(400, 100)) togetherWith fadeOut(tween(200)) },
+                contentAlignment = Alignment.BottomStart,
+                label = "words",
+            ) { shown ->
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HeroWords(shown) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            PlayButton(shown, { if (shown.playable) onPlay(shown) else onOpen(shown) }, heroAction())
+                            RoundButton(Icons.Info, stringResource(R.string.home_details), { onOpen(shown) }, size = 48.dp, iconSize = 24.dp)
+                        }
+                    }
                 }
             }
         }

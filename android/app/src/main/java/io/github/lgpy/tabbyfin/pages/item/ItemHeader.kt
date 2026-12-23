@@ -46,7 +46,10 @@ import io.github.lgpy.tabbyfin.bridge.Note
 import io.github.lgpy.tabbyfin.bridge.Source
 import io.github.lgpy.tabbyfin.ui.Button
 import io.github.lgpy.tabbyfin.ui.Heading
+import io.github.lgpy.tabbyfin.ui.HeroFrame
 import io.github.lgpy.tabbyfin.ui.HeroTitle
+import io.github.lgpy.tabbyfin.ui.heroAction
+import io.github.lgpy.tabbyfin.ui.wide
 import io.github.lgpy.tabbyfin.ui.Icons
 import io.github.lgpy.tabbyfin.ui.Picture
 import io.github.lgpy.tabbyfin.ui.RoundButton
@@ -56,11 +59,6 @@ import io.github.lgpy.tabbyfin.ui.look
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
-
-private val BAND = 300.dp
-private const val WORDS_OVERLAP = 70
-private val WASH = 110.dp
-private val FADE = 140.dp
 
 /** The page's top: the picture band, the item's logo or name, its meta line and one action. */
 @Composable
@@ -74,55 +72,39 @@ fun ItemHero(page: ItemPageData, source: Source?, isShow: Boolean, onPrimary: ()
     val hasMore = actions.fromStart || actions.shuffle || actions.trailer || actions.togglePlayed ||
         actions.toggleFavorite || actions.addToPlaylist || actions.editPlaylist || actions.deletePlaylist ||
         actions.download || actions.searchSubtitles || actions.syncSubtitles || actions.mediaInfo || actions.versions
-    Box(Modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().height(BAND)) {
-            Picture(page.heroPicture, Modifier.fillMaxSize(), page.heroBlurHash)
-            Box(
-                Modifier.fillMaxWidth().height(WASH)
-                    .background(Brush.verticalGradient(listOf(look.backdropTop.copy(alpha = 0.7f), Color.Transparent))),
+    HeroFrame({ Picture(page.heroPicture, it, page.heroBlurHash) }) {
+        if (card.kind == CardKind.EPISODE) {
+            Text(
+                page.nameText,
+                Modifier.semantics { heading() },
+                style = Type.title,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
-            Box(
-                Modifier.fillMaxWidth().height(FADE).align(Alignment.BottomCenter)
-                    .background(Brush.verticalGradient(listOf(look.backdropTop.copy(alpha = 0f), look.backdropTop))),
-            )
+        } else {
+            HeroTitle(shown)
         }
-        Column(
-            Modifier.fillMaxWidth().padding(top = (BAND - WORDS_OVERLAP.dp)).padding(horizontal = Side),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        MetaLine(page, source)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (card.kind == CardKind.EPISODE) {
-                Text(
-                    page.nameText,
-                    Modifier.semantics { heading() },
-                    style = Type.title,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+            val primary = page.primary
+            if (primary != null) {
+                Button(
+                    primary.label,
+                    onPrimary,
+                    heroAction(),
+                    icon = Icons.PlayArrow,
+                    note = note.takeIf { it.isNotEmpty() },
+                    progress = targetCard.progress,
                 )
-            } else {
-                HeroTitle(shown)
+            } else if (hasMore && !wide) {
+                Spacer(Modifier.weight(1f))
             }
-            MetaLine(page, source)
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val primary = page.primary
-                if (primary != null) {
-                    Button(
-                        primary.label,
-                        onPrimary,
-                        Modifier.weight(1f),
-                        icon = Icons.PlayArrow,
-                        note = note.takeIf { it.isNotEmpty() },
-                        progress = targetCard.progress,
-                    )
-                } else if (hasMore) {
-                    Spacer(Modifier.weight(1f))
-                }
-                if (hasMore) {
-                    RoundButton(Icons.MoreHoriz, stringResource(R.string.item_more), onMore, size = 44.dp, iconSize = 22.dp)
-                }
+            if (hasMore) {
+                RoundButton(Icons.MoreHoriz, stringResource(R.string.item_more), onMore, size = 44.dp, iconSize = 22.dp)
             }
         }
     }

@@ -138,10 +138,6 @@ object Shapes {
     val sheet = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
 }
 
-/** How far a page keeps from its sides, and between a row's cards. */
-val Side = 16.dp
-val Gap = 12.dp
-
 private val LocalLook = staticCompositionLocalOf { Look.Dark }
 
 /** The look here: `look.ink`. */
@@ -167,8 +163,10 @@ fun Themed(look: Look? = null, content: @Composable () -> Unit) {
     val systemLanguage = rememberSystemLanguage()
     val language = settings.language ?: systemLanguage
     LaunchedEffect(settings.language) { applyApplicationLocales(context, settings.language) }
-    val localized = remember(context, language) { localizedContext(context, language) }
-    val configuration = remember(context, language) { localizedConfiguration(context, language) }
+    // The screen's own: it turns, and a window is resized, without the activity starting again.
+    val screen = LocalConfiguration.current
+    val localized = remember(context, screen, language) { localizedContext(context, screen, language) }
+    val configuration = remember(screen, language) { localizedConfiguration(screen, language) }
     val density = LocalDensity.current
     val scaled = remember(density, settings.textSize) {
         settings.textSize?.let { percent ->

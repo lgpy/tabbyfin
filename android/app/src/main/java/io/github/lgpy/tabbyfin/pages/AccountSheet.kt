@@ -101,8 +101,10 @@ fun AccountSheet(accounts: Accounts, onClose: () -> Unit) {
                     Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
-            Hairline(Modifier.padding(vertical = 4.dp))
-            for (account in saved) {
+            // The one signed in is named above already.
+            val several = saved.takeIf { it.size > 1 }.orEmpty()
+            if (several.isNotEmpty()) Hairline(Modifier.padding(vertical = 4.dp))
+            for (account in several) {
                 val current = account.accountKey == info.accountKey
                 AccountRow(
                     account,

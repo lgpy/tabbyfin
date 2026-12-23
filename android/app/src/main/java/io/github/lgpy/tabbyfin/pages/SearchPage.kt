@@ -69,13 +69,13 @@ import io.github.lgpy.tabbyfin.ui.Side
 import io.github.lgpy.tabbyfin.ui.Type
 import io.github.lgpy.tabbyfin.ui.cardWidth
 import io.github.lgpy.tabbyfin.ui.look
+import io.github.lgpy.tabbyfin.ui.posterMin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** How long the field has to be still before the search goes out. */
 private const val DEBOUNCE_MS = 300L
 /** The narrowest a poster may be before another goes beside it, and the gap between posters. */
-private val PosterMin = 100.dp
 private val PosterGap = 14.dp
 
 /** Looking for something: recent searches and what's new, or results by kind. */
@@ -190,7 +190,7 @@ fun SearchPage() {
                         Message(stringResource(R.string.search_type_to_search)) {}
                     } else {
                         BoxWithConstraints(Modifier.fillMaxSize()) {
-                            val columns = remember(maxWidth) { posterColumns(maxWidth) }
+                            val columns = posterColumns(maxWidth)
                             DiscoveryContent(
                                 recent,
                                 latest,
@@ -211,7 +211,7 @@ fun SearchPage() {
                     val chosen = SearchKind.values().firstOrNull { it.name == kindName } ?: SearchKind.ALL
                     val shown = remember(found, chosen) { signed.live.settleSearchKind(chosen, found.kinds) }
                     BoxWithConstraints(Modifier.fillMaxSize()) {
-                        val columns = remember(maxWidth) { posterColumns(maxWidth) }
+                        val columns = posterColumns(maxWidth)
                         ResultsContent(
                             found,
                             columns,
@@ -230,9 +230,10 @@ fun SearchPage() {
 }
 
 /** How many posters fit a page [width] wide at the phone's margins. */
+@Composable
 private fun posterColumns(width: Dp): Int {
     val inner = (width - Side * 2).coerceAtLeast(0.dp)
-    return ((inner + PosterGap) / (PosterMin + PosterGap)).toInt().coerceAtLeast(1)
+    return ((inner + PosterGap) / (posterMin + PosterGap)).toInt().coerceAtLeast(1)
 }
 
 @OptIn(ExperimentalLayoutApi::class)

@@ -121,7 +121,7 @@ fun PlayerTopBar(
             ),
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val actionsMax = (maxWidth * 0.5f).coerceIn(48.dp, 360.dp)
+            val actionsMax = (maxWidth * 0.55f).coerceIn(48.dp, 420.dp)
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -221,15 +221,15 @@ fun PlayerTopBar(
                         size = 44.dp,
                         iconSize = 22.dp,
                     )
-                    VideoButton(
-                        Icons.MoreVert,
-                        stringResource(R.string.item_more),
-                        onMore,
-                        on = openMenu == PlayerMenu.More,
-                        size = 44.dp,
-                        iconSize = 22.dp,
-                    )
                 }
+                VideoButton(
+                    Icons.MoreVert,
+                    stringResource(R.string.item_more),
+                    onMore,
+                    on = openMenu == PlayerMenu.More,
+                    size = 44.dp,
+                    iconSize = 22.dp,
+                )
             }
         }
     }

@@ -58,6 +58,7 @@ import io.github.lgpy.tabbyfin.ui.ItemCard
 import io.github.lgpy.tabbyfin.ui.Kind
 import io.github.lgpy.tabbyfin.ui.Spinner
 import io.github.lgpy.tabbyfin.ui.Type
+import io.github.lgpy.tabbyfin.ui.cardWidth
 import io.github.lgpy.tabbyfin.ui.look
 import io.github.lgpy.tabbyfin.words
 
@@ -158,7 +159,7 @@ fun ItemPageContent(page: ItemPageData, onChanged: () -> Unit) {
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val contentWidth = (maxWidth - Side * 2).coerceAtLeast(0.dp)
-        val posterWidth = 112.dp
+        val posterWidth = cardWidth(false)
         val posterGap = 10.dp
         val columns = ((contentWidth + posterGap) / (posterWidth + posterGap)).toInt().coerceAtLeast(1)
         val usingPageSeason = pageSeasonId != null && openSeasonId == pageSeasonId
@@ -212,8 +213,10 @@ fun ItemPageContent(page: ItemPageData, onChanged: () -> Unit) {
                     )
                 }
             }
-            item("summary") {
-                Summary(page, isShow, overviewOpen) { overviewOpen = !overviewOpen }
+            if (!page.tagline.isNullOrEmpty() || !card.overview.isNullOrEmpty()) {
+                item("summary") {
+                    Summary(page, isShow, overviewOpen) { overviewOpen = !overviewOpen }
+                }
             }
             if (page.genres.isNotEmpty() || page.studios.isNotEmpty() || page.tags.isNotEmpty()) {
                 item("tags") { ItemTags(page) }

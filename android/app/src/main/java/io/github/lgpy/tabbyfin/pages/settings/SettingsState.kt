@@ -108,11 +108,8 @@ fun applyApplicationLocales(context: Context, language: SettingsLanguage?) {
 }
 
 /** A context whose resources are in [language], so strings redraw at once on every API. */
-fun localizedContext(context: Context, language: SettingsLanguage): Context {
-    val configuration = Configuration(context.resources.configuration)
-    configuration.setLocale(java.util.Locale.forLanguageTag(language.tag))
-    return Localized(context, configuration)
-}
+fun localizedContext(context: Context, screen: Configuration, language: SettingsLanguage): Context =
+    Localized(context, localizedConfiguration(screen, language))
 
 /** [base] with other resources. It wraps it, so the activity can still be found from it. */
 private class Localized(base: Context, configuration: Configuration) : ContextWrapper(base) {
@@ -124,8 +121,8 @@ private class Localized(base: Context, configuration: Configuration) : ContextWr
 }
 
 /** The same configuration localized for [language], for LocalConfiguration. */
-fun localizedConfiguration(context: Context, language: SettingsLanguage): Configuration {
-    val configuration = Configuration(context.resources.configuration)
+fun localizedConfiguration(screen: Configuration, language: SettingsLanguage): Configuration {
+    val configuration = Configuration(screen)
     configuration.setLocale(java.util.Locale.forLanguageTag(language.tag))
     return configuration
 }

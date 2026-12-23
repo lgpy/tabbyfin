@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -171,8 +172,11 @@ private fun SignedIn(accounts: Accounts, signed: Signed) {
         // From Home, Back is the system's: it leaves the app.
         BackHandler(navigator.goesBack) { navigator.back() }
         LaunchedEffect(playing == null) { navigator.player = playing != null }
-        Frame(navigator, libraries, { account = true }) {
-            Pages(navigator) { route -> Page(route) { libraries = it } }
+        // The player covers the page, which a screen reader then has nothing to do with.
+        Box(if (navigator.player) Modifier.clearAndSetSemantics {} else Modifier) {
+            Frame(navigator, libraries, { account = true }) {
+                Pages(navigator) { route -> Page(route) { libraries = it } }
+            }
         }
         if (account) AccountSheet(accounts) { account = false }
         if (navigator.player) PlayerPage()

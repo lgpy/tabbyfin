@@ -47,7 +47,7 @@ fun SelectPill(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, color = ink, style = Type.sm, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, Modifier.weight(1f, fill = false), color = ink, style = Type.sm, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (trailing != null) Icon(trailing, null, Modifier.size(18.dp), tint = ink)
     }
 }

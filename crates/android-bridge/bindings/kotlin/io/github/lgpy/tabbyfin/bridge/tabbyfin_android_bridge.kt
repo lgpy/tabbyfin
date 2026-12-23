@@ -9056,6 +9056,11 @@ data class DownloadRow (
     var `group`: kotlin.String?
     , 
     /**
+     * An episode's name without its show's, for under the heading its group has.
+     */
+    var `episode`: kotlin.String?
+    , 
+    /**
      * The quality and size ("1080p · 3.1 GB"), whichever are known.
      */
     var `detail`: kotlin.String
@@ -9098,6 +9103,7 @@ public object FfiConverterTypeDownloadRow: FfiConverterRustBuffer<DownloadRow> {
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterOptionalString.read(buf),
@@ -9113,6 +9119,7 @@ public object FfiConverterTypeDownloadRow: FfiConverterRustBuffer<DownloadRow> {
             FfiConverterOptionalString.allocationSize(value.`posterPath`) +
             FfiConverterOptionalString.allocationSize(value.`picture`) +
             FfiConverterOptionalString.allocationSize(value.`group`) +
+            FfiConverterOptionalString.allocationSize(value.`episode`) +
             FfiConverterString.allocationSize(value.`detail`) +
             FfiConverterString.allocationSize(value.`status`) +
             FfiConverterOptionalString.allocationSize(value.`message`) +
@@ -9127,6 +9134,7 @@ public object FfiConverterTypeDownloadRow: FfiConverterRustBuffer<DownloadRow> {
             FfiConverterOptionalString.write(value.`posterPath`, buf)
             FfiConverterOptionalString.write(value.`picture`, buf)
             FfiConverterOptionalString.write(value.`group`, buf)
+            FfiConverterOptionalString.write(value.`episode`, buf)
             FfiConverterString.write(value.`detail`, buf)
             FfiConverterString.write(value.`status`, buf)
             FfiConverterOptionalString.write(value.`message`, buf)

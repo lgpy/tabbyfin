@@ -194,9 +194,6 @@ fun CardShelf(
     }
 }
 
-/** How wide a shelf's card is. */
-fun cardWidth(landscape: Boolean): Dp = if (landscape) 220.dp else 112.dp
-
 val CardKind.icon
     get() = when (this) {
         CardKind.SERIES, CardKind.SEASON, CardKind.EPISODE -> Icons.Tv

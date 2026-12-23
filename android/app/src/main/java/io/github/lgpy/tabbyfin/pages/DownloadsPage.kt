@@ -62,8 +62,8 @@ fun DownloadsPage() {
                 item(key = "header") { DownloadsHeader(here) }
                 itemsIndexed(here.entries, key = { _, row -> row.id }) { index, row ->
                     val group = row.group
-                    val leadsGroup = group != null && (index == 0 || here.entries[index - 1].group != group) &&
-                        index + 1 < here.entries.size && here.entries[index + 1].group == group
+                    val follows = group != null && here.entries.getOrNull(index - 1)?.group == group
+                    val leadsGroup = group != null && !follows && here.entries.getOrNull(index + 1)?.group == group
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (leadsGroup && group != null) {
                             Text(
@@ -76,6 +76,7 @@ fun DownloadsPage() {
                         }
                         DownloadRowView(
                             row,
+                            grouped = follows || leadsGroup,
                             online = here.online,
                             onOpen = { navigator.open(Route.Item(row.id)) },
                             onPlay = { play(row.card) },
