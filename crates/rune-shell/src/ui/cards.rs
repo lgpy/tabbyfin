@@ -9,13 +9,15 @@ use std::rc::Rc;
 
 use jellyfin::ImageRequest;
 use jellyfin::models::BaseItemDto;
-use rune::{Color, Cursor, El, PointerKind, SurfaceFit, Tx, col, el, icon, row, text};
+use rune::{Color, Cursor, El, Icon, PointerKind, SurfaceFit, Tx, col, el, icon, row, text};
 use tabbyfin_core::browse::Position;
 use tabbyfin_core::item_menu;
+use tabbyfin_engine::downloads::DownloadState;
 use tabbyfin_i18n::item_text::{card_text, landscape_image, left_text, poster_image};
 use tabbyfin_i18n::tr;
 
 use super::icons;
+use crate::browse::play::play_action;
 use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme::{self, Look};
@@ -80,7 +82,53 @@ pub fn card_height(look: Look, image_h: f32) -> f32 {
     image_h + CARD_LINE_GAP + look.line(theme::SM) + CARD_LINE_GAP + look.line(theme::XS)
 }
 
-/// An item's card, `scale` times its shape's size, opening the item when pressed.
+/// The radius of a card's play disc: a share of its picture, kept a comfortable target.
+fn play_radius(w: f32, h: f32) -> f32 {
+    (w.min(h) * 0.16).clamp(16., 28.)
+}
+
+/// A small state badge over a card's picture: a favourite heart, a download.
+fn badge(look: Look, key: String, glyph: &'static Icon, ink: Color, label: String) -> El {
+    el().key(key)
+        .size(16., 16.)
+        .center()
+        .radius(8.)
+        .fill(look.surface.alpha(0.85))
+        .shadow(1., 4., Color::BLACK.alpha(0.25))
+        .role("img")
+        .label(label)
+        .child(icon(glyph, 11.).color(ink))
+}
+
+/// The badge for an item's download, where it has one on its way or on disk; a series' or
+/// season's counts its episodes.
+fn download_badge(scene: Scene, key: String, item: &BaseItemDto) -> Option<El> {
+    let look = scene.look;
+    let downloads = &scene.services.downloads;
+    let (glyph, ink, label) = if let Some(children) = downloads.children_progress(item) {
+        if children.pending > 0 {
+            (&icons::DOWNLOADING, look.brand, tr!("item-downloading"))
+        } else if children.failed > 0 {
+            (&icons::ERROR_OUTLINE, look.danger, tr!("item-retry-download"))
+        } else if children.done > 0 {
+            (&icons::DOWNLOAD_DONE, look.success, tr!("item-downloaded"))
+        } else {
+            return None;
+        }
+    } else {
+        match downloads.state(&item.id)? {
+            DownloadState::Queued | DownloadState::Paused | DownloadState::Downloading { .. } => {
+                (&icons::DOWNLOADING, look.brand, tr!("item-downloading"))
+            }
+            DownloadState::Done { .. } => (&icons::DOWNLOAD_DONE, look.success, tr!("item-downloaded")),
+            DownloadState::Failed(_) => (&icons::ERROR_OUTLINE, look.danger, tr!("item-retry-download")),
+        }
+    };
+    Some(badge(look, key, glyph, ink, label))
+}
+
+/// An item's card, `scale` times its shape's size, opening the item when pressed. The play
+/// disc over the middle of its picture plays it instead, and a right-click opens its item menu.
 pub fn item_card(scene: Scene, item: &BaseItemDto, shape: Shape, scale: f32, at: Position) -> El {
     let (w, h, request) = match shape {
         Shape::Poster => (POSTER_W, POSTER_H, poster_image(item)),
@@ -92,23 +140,50 @@ pub fn item_card(scene: Scene, item: &BaseItemDto, shape: Shape, scale: f32, at:
         Shape::Poster => card_text(item),
     };
     let request = request.filter(|_| !scene.hides(item));
+    let look = scene.look;
+    let key = place_key(at);
     let mut image = picture(scene, request.as_ref(), w, h, theme::RADIUS)
-        .focus_ring(2.5, 2., scene.look.brand)
+        .focus_ring(2.5, 2., look.brand)
         // The page's colour over the picture, so it dims on a light theme as well as a dark one.
         .child(
             el().pin(Some(0.), Some(0.), Some(0.), Some(0.))
                 .radius(theme::RADIUS)
-                .fill(scene.look.backdrop_top.alpha(0.2))
+                .fill(look.backdrop_top.alpha(0.2))
                 .group_opacity(0., 1.),
         );
     if item_menu::is_played(item) {
         image = image.child(
-            el().pin(None, Some(4.), Some(4.), None)
+            el().key(format!("{key}-watched"))
+                .pin(None, Some(4.), Some(4.), None)
                 .size(16., 16.)
                 .center()
                 .radius(8.)
-                .fill(scene.look.brand)
-                .child(icon(&icons::CHECK, 12.).color(scene.look.brand_foreground)),
+                .fill(look.brand)
+                .role("img")
+                .label(tr!("item-watched"))
+                .child(icon(&icons::CHECK, 12.).color(look.brand_foreground)),
+        );
+    }
+    let mut marks = Vec::new();
+    if item_menu::is_favorite(item) {
+        marks.push(badge(
+            look,
+            format!("{key}-favorite"),
+            &icons::FAVORITE,
+            look.red,
+            tr!("item-favorite"),
+        ));
+    }
+    if let Some(download) = download_badge(scene, format!("{key}-download"), item) {
+        marks.push(download);
+    }
+    if !marks.is_empty() {
+        image = image.child(
+            row()
+                .key(format!("{key}-badges"))
+                .pin(Some(4.), Some(4.), None, None)
+                .gap(4.)
+                .children(marks),
         );
     }
     if let Some(fraction) = item_menu::progress(item) {
@@ -119,14 +194,40 @@ pub fn item_card(scene: Scene, item: &BaseItemDto, shape: Shape, scale: f32, at:
                     .corners([0., 0., theme::RADIUS, theme::RADIUS])
                     .gradient(Color::BLACK.alpha(0.), Color::BLACK.alpha(0.43)),
             )
-            .child(progress_bar(fraction, w - 20., 5.).pin(Some(10.), None, None, Some(10.)));
+            .child(progress_bar(fraction, w - 20., 5.).key(format!("{key}-progress")).pin(
+                Some(10.),
+                None,
+                None,
+                Some(10.),
+            ));
     }
-    let opened = item.clone();
-    let key = place_key(at);
-    col()
-        .key(key)
+    let play = play_action(item);
+    let resume = item_menu::resume_point(item).is_some();
+    let words = if resume { tr!("item-resume") } else { tr!("item-play") };
+    if play.is_some() {
+        let radius = play_radius(w, h);
+        image = image.child(
+            el().key(format!("{key}-play"))
+                .pin(Some(w / 2. - radius), Some(h / 2. - radius), None, None)
+                .size(radius * 2., radius * 2.)
+                .center()
+                .radius(radius)
+                .fill(look.brand)
+                .hover_fill(look.brand_hover)
+                .shadow(4., 16., Color::BLACK.alpha(90. / 255.))
+                .group_opacity(0., 1.)
+                .role("img")
+                .label(words)
+                .child(icon(&icons::PLAY_ARROW, radius * 1.25).color(look.brand_foreground)),
+        );
+    }
+    let clicked = item.clone();
+    // The disc reads as the target, and clicks in its middle play; the rest of the card opens it.
+    let reach = play_radius(w, h) * 0.7;
+    let card = col()
+        .key(key.clone())
         .w(w)
-        .h(card_height(scene.look, h))
+        .h(card_height(look, h))
         .shrink_by(0.)
         .gap(CARD_LINE_GAP)
         .hover_group()
@@ -135,22 +236,39 @@ pub fn item_card(scene: Scene, item: &BaseItemDto, shape: Shape, scale: f32, at:
         .focusable(true)
         .press_on_return()
         .cursor(Cursor::Pointer)
-        .on_press(move |state: &mut State, tx: &mut Tx| state.open_item(&opened, tx))
+        .on_press(move |state: &mut State, tx: &mut Tx| {
+            let on_play = play.is_some()
+                && tx.press_point().is_some_and(|point| {
+                    let (dx, dy) = (point.x - w / 2., point.y - h / 2.);
+                    dx * dx + dy * dy <= reach * reach
+                });
+            if on_play && let Some(action) = play {
+                state.carry_out(action, &clicked);
+            } else {
+                state.open_item(&clicked, tx);
+            }
+        })
         .child(image)
         .child(
             text(title)
-                .font(scene.look.text(theme::SM))
-                .color(scene.look.ink)
+                .font(look.text(theme::SM))
+                .color(look.ink)
                 .truncate()
                 .w_full(),
         )
         .child(
             text(subtitle)
-                .font(scene.look.text(theme::XS))
-                .color(scene.look.ink_muted)
+                .font(look.text(theme::XS))
+                .color(look.ink_muted)
                 .truncate()
                 .w_full(),
-        )
+        );
+    let has_menu = item_menu::can_mark(item) || (item_menu::can_queue(item) && scene.services.queueing());
+    if has_menu {
+        crate::ui::menu_anchor(card, crate::browse::item_menu::item_menu(item))
+    } else {
+        card
+    }
 }
 
 /// A round bar with `fraction` of it filled, for over a picture.

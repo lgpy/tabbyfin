@@ -10,6 +10,15 @@ use crate::theme::{self, Look};
 
 type Act = Rc<dyn Fn(&mut State, &mut Tx)>;
 
+/// A colour an icon can take beyond the muted default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tint {
+    /// A watched tick's green.
+    Success,
+    /// A favorite's red.
+    Red,
+}
+
 /// A line of a menu.
 pub enum Entry {
     Item(Item),
@@ -24,9 +33,11 @@ pub struct Item {
     pub(super) key: String,
     pub(super) label: String,
     icon: Option<&'static Icon>,
+    tint: Option<Tint>,
     note: Option<String>,
     detail: Option<String>,
     checked: Option<bool>,
+    toggled: Option<bool>,
     danger: bool,
     disabled: bool,
     pub(super) stays: bool,
@@ -39,9 +50,11 @@ impl Item {
             key: key.into(),
             label: label.into(),
             icon: None,
+            tint: None,
             note: None,
             detail: None,
             checked: None,
+            toggled: None,
             danger: false,
             disabled: false,
             stays: false,
@@ -51,6 +64,12 @@ impl Item {
 
     pub fn icon(mut self, icon: &'static Icon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// The icon in a colour of its own: a watched tick's green, a favorite's red.
+    pub fn tint(mut self, tint: Tint) -> Self {
+        self.tint = Some(tint);
         self
     }
 
@@ -69,6 +88,12 @@ impl Item {
     /// One of the choices, ticked while it's the one.
     pub fn checked(mut self, on: bool) -> Self {
         self.checked = Some(on);
+        self
+    }
+
+    /// A state turned on or off by picking it (Watched, Favorite), which its icon shows.
+    pub fn toggled(mut self, on: bool) -> Self {
+        self.toggled = Some(on);
         self
     }
 
@@ -113,7 +138,16 @@ impl Item {
             .items_center()
             .radius(10.);
         if let Some(glyph) = self.icon {
-            line = line.child(icon(glyph, 18.).color(if self.danger { ink } else { look.ink_muted }));
+            let colour = if self.danger {
+                ink
+            } else {
+                match self.tint {
+                    Some(Tint::Success) => look.success,
+                    Some(Tint::Red) => look.red,
+                    None => look.ink_muted,
+                }
+            };
+            line = line.child(icon(glyph, 18.).color(colour));
         }
         line = line.child(words);
         if let Some(note) = self.note {
@@ -126,7 +160,7 @@ impl Item {
         }
         let (act, stays) = (self.act, self.stays);
         line = line
-            .role(if self.checked.is_some() {
+            .role(if self.checked.is_some() || self.toggled.is_some() {
                 "menuitemcheckbox"
             } else {
                 "menuitem"
@@ -141,7 +175,7 @@ impl Item {
                 }
                 act(state, tx);
             });
-        if let Some(on) = self.checked {
+        if let Some(on) = self.checked.or(self.toggled) {
             line = line.checked(on);
         }
         if self.disabled { unavailable(line) } else { line }
