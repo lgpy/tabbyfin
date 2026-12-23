@@ -8,12 +8,17 @@
     <!-- Casting: Android drops multicast packets unless the app holds a Wi-Fi multicast lock
          while it looks for devices. -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Playback: the media session runs in a mediaPlayback foreground service while the app is
+         in the background, with its media notification (POST_NOTIFICATIONS on Android 13+). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <!-- The tokens and the config name the server and the user, so none of it leaves the phone:
          allowBackup ends backups, and dataExtractionRules device-to-device transfer. Home
-         servers are often plain http. -->
+         servers are often plain http. Predictive Back is on, so Back's gesture is the system's. -->
     <application
         android:name=".TabbyfinApp"
         android:label="Tabbyfin"
@@ -24,21 +29,37 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:supportsRtl="true"
-        android:extractNativeLibs="false">
+        android:extractNativeLibs="false"
+        android:enableOnBackInvokedCallback="true">
 
-        <!-- configChanges: Compose lays out again by itself, and the video's surface survives a
-             turn of the phone. -->
+        <!-- configChanges: Compose lays out again by itself and keeps the playback session (it
+             belongs to the application), so no system change recreates the activity: rotation,
+             theme, font size, language or direction. The player's SurfaceView survives a turn
+             of the phone too. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:supportsPictureInPicture="true"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode|fontScale|locale|layoutDirection|touchscreen|colorMode|mcc|mnc|grammaticalGender|fontWeightAdjustment"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- The media session and its notification while something plays: the system's controls
+             drive the Rust engine through it, and it stops with playback, the task or the
+             session (PlaybackService). -->
+        <service
+            android:name=".system.PlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

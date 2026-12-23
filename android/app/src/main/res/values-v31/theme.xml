@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12's splash screen: the app's own icon on the backdrop while it starts, so a
+         launch from the launcher is the mascot's screen already. -->
+    <style name="Tabbyfin" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/backdrop</item>
+        <item name="android:windowSplashScreenBackground">@color/backdrop</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+    </style>
+</resources>

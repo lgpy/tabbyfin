@@ -19,6 +19,7 @@ mod player;
 mod playlists;
 mod settings;
 mod subtitles;
+mod system;
 mod together;
 
 use std::collections::HashMap;
