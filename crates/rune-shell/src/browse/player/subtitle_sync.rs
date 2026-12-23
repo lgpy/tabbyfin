@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use jellyfin::models::{ItemField, MediaSourceInfo, MediaStreamType};
 use jellyfin::{Client, Error, SubtitleOption, SyncOutcome};
-use rune::{Cursor, El, ScrollSpec, Tx, col, icon, row};
+use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, Tx, col, icon, row};
 use tabbyfin_core::runtime::Task;
 use tabbyfin_engine::services::Services;
 use tabbyfin_engine::toast::Toast;
@@ -296,6 +296,59 @@ impl Dialog for SubtitleSync {
             );
         }
         body.child(buttons)
+            .on_key(|state: &mut State, event: &KeyEvent, tx: &mut Tx| {
+                let mods = event.mods;
+                if mods.cmd || mods.ctrl || mods.alt || mods.logo {
+                    return false;
+                }
+                let Some(dialog) = state.dialog_mut::<SubtitleSync>() else {
+                    return false;
+                };
+                if dialog.syncing.is_some() {
+                    return false;
+                }
+                let count = match &dialog.subtitles {
+                    Subtitles::Loaded(subtitles) => subtitles.len(),
+                    _ => 0,
+                };
+                if count == 0 {
+                    return false;
+                }
+                match event.key {
+                    Key::Enter => {
+                        if dialog.selected.is_some() {
+                            dialog.submit_requested = true;
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    Key::Up | Key::Down => {
+                        let Some(selected) = dialog.selected else {
+                            return false;
+                        };
+                        let step = if event.key == Key::Down { 1 } else { -1 };
+                        let next = {
+                            let Subtitles::Loaded(subtitles) = &dialog.subtitles else {
+                                return false;
+                            };
+                            (1..=count)
+                                .map(|distance| {
+                                    (selected as i32 + step * distance as i32).rem_euclid(count as i32) as usize
+                                })
+                                .find(|&index| eligible(&subtitles[index]))
+                        };
+                        if let Some(next) = next {
+                            dialog.selected = Some(next);
+                            tx.scroll_into_view(format!("subtitle-sync-{next}"));
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    _ => false,
+                }
+            })
     }
 
     fn poll(&mut self, work: &mut Work) -> Polled {

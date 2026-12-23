@@ -417,26 +417,24 @@ fn subtitles_tab(
         }
         rows.push(divider(look));
     }
-    if !choices.is_empty() {
-        let selected = match playing.subtitle {
-            SubtitleChoice::Stream(index) => index,
-            SubtitleChoice::Off => SUBTITLES_OFF,
-            SubtitleChoice::Auto => default_subtitle.unwrap_or(SUBTITLES_OFF),
-        };
-        let selected = selected_value(choices, Some(selected));
-        let tracks = track_rows(look, "subtitle-track", choices, selected, |value, state, tx| {
-            with(move |page, services, tx| {
-                let choice = match value {
-                    SUBTITLES_OFF => SubtitleChoice::Off,
-                    index => SubtitleChoice::Stream(index),
-                };
-                services.change_subtitle(choice);
-                page.settings_list = None;
-                page.show_controls(tx);
-            })(state, tx);
-        });
-        rows.push(track_list(look, tr!("player-no-subtitles"), tracks));
-    }
+    let selected = match playing.subtitle {
+        SubtitleChoice::Stream(index) => index,
+        SubtitleChoice::Off => SUBTITLES_OFF,
+        SubtitleChoice::Auto => default_subtitle.unwrap_or(SUBTITLES_OFF),
+    };
+    let selected = selected_value(choices, Some(selected));
+    let tracks = track_rows(look, "subtitle-track", choices, selected, |value, state, tx| {
+        with(move |page, services, tx| {
+            let choice = match value {
+                SUBTITLES_OFF => SubtitleChoice::Off,
+                index => SubtitleChoice::Stream(index),
+            };
+            services.change_subtitle(choice);
+            page.settings_list = None;
+            page.show_controls(tx);
+        })(state, tx);
+    });
+    rows.push(track_list(look, tr!("player-no-subtitles"), tracks));
     col().w_full().gap(8.).children(rows)
 }
 

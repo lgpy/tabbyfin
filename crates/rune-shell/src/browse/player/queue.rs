@@ -7,11 +7,12 @@ use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, Tx, col, el, row};
 use tabbyfin_engine::playback::title;
 use tabbyfin_i18n::tr;
 
+use super::save_queue::open_save_queue;
 use super::{PlayerPage, Work};
 use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme;
-use crate::ui::{Round, handles, icons, number_slot, phrase};
+use crate::ui::{Button, Round, handles, icons, number_slot, phrase};
 
 /// The key the queue panel hangs from.
 pub(super) const QUEUE_KEY: &str = "queue";
@@ -31,7 +32,6 @@ pub(super) fn toggle_queue(state: &mut State, tx: &mut Tx) {
         return;
     }
     if let Some((page, _, _)) = state.page_mut::<PlayerPage>() {
-        page.queue_from_keyboard = false;
         page.show_controls(tx);
     }
     state.toggle_panel_above(QUEUE_KEY, queue_panel);
@@ -46,23 +46,22 @@ impl PlayerPage {
         if work.services.playback.queued().len() == 0 {
             return true;
         }
-        self.queue_from_keyboard = true;
         if let Some(layers) = work.layers.as_mut() {
             layers.toggle_panel_above(QUEUE_KEY, queue_panel);
         }
+        work.tx.focus_when_shown("queue-item-0", true);
         self.show_controls(work.tx);
         true
     }
 }
 
 /// The panel, rebuilt each frame from the queue as it is now.
-pub(super) fn queue_panel(state: &State, scene: Scene) -> El {
+pub(super) fn queue_panel(_state: &State, scene: Scene) -> El {
     let look = scene.look;
     let services = scene.services;
     let playing = services.playback.now_playing().map(|state| title(&state.item));
     let queued: Vec<String> = services.playback.queued().map(title).collect();
     let (repeat, shuffled) = services.playback.modes();
-    let from_keyboard = state.page::<PlayerPage>().is_some_and(|page| page.queue_from_keyboard);
     let (repeat_icon, repeat_tip, repeat_on) = match repeat {
         RepeatMode::RepeatNone => (&icons::REPEAT, tr!("shell-queue-repeat-off"), false),
         RepeatMode::RepeatAll => (&icons::REPEAT, tr!("shell-queue-repeat-all"), true),
@@ -80,14 +79,13 @@ pub(super) fn queue_panel(state: &State, scene: Scene) -> El {
         .gap(4.)
         .child(phrase(look, theme::SM, look.ink_muted, tr!("shell-queue")))
         .child(el().grow(1.))
-        .child({
-            let repeat = Round::new("queue-repeat", repeat_icon, repeat_tip)
+        .child(
+            Round::new("queue-repeat", repeat_icon, repeat_tip)
                 .size(30., 18.)
                 .on(repeat_on)
                 .build(look)
-                .on_press(super::with(|_, services, _| services.cycle_repeat()));
-            if from_keyboard { repeat } else { repeat.autofocus() }
-        })
+                .on_press(super::with(|_, services, _| services.cycle_repeat())),
+        )
         .child(
             Round::new("queue-shuffle", &icons::SHUFFLE, shuffle_tip)
                 .size(30., 18.)
@@ -95,12 +93,7 @@ pub(super) fn queue_panel(state: &State, scene: Scene) -> El {
                 .build(look)
                 .on_press(super::with(|_, services, _| services.toggle_shuffle())),
         );
-    let mut list = col()
-        .w_full()
-        .gap(2.)
-        .max_h(QUEUE_MAX_H)
-        .scroll(ScrollSpec::default())
-        .focus_group();
+    let mut list = col().w_full().gap(2.).max_h(QUEUE_MAX_H).scroll(ScrollSpec::default());
     if let Some(playing) = playing {
         list = list.child(
             row()
@@ -111,14 +104,14 @@ pub(super) fn queue_panel(state: &State, scene: Scene) -> El {
                 .gap(8.)
                 .items_center()
                 .role("listitem")
-                .label(playing.clone())
+                .label(tr!("shell-queue-playing", name = playing.clone()))
                 .child(number_slot(look, 0, true))
                 .child(phrase(look, theme::SM, look.ink, playing).truncate().grow(1.)),
         );
     }
     for (at, name) in queued.iter().enumerate() {
         let key = format!("queue-item-{at}");
-        let mut main = row()
+        let main = row()
             .key(key.clone())
             .grow(1.)
             .min_w(0.)
@@ -144,9 +137,6 @@ pub(super) fn queue_panel(state: &State, scene: Scene) -> El {
             })
             .child(number_slot(look, at + 1, false))
             .child(phrase(look, theme::SM, look.ink, name.clone()).truncate().grow(1.));
-        if from_keyboard && at == 0 {
-            main = main.autofocus();
-        }
         let moves = handles(
             look,
             &key,
@@ -177,48 +167,63 @@ pub(super) fn queue_panel(state: &State, scene: Scene) -> El {
     if queued.is_empty() {
         list = list.child(phrase(look, theme::SM, look.ink_muted, tr!("player-queue-empty")));
     }
-    col()
+    let mut panel = col()
         .key("player-queue-panel")
         .w(QUEUE_W)
         .gap(8.)
         .focus_group()
-        .on_key(|state: &mut State, event: &KeyEvent, tx: &mut Tx| {
-            let mods = event.mods;
-            let plain = !(mods.cmd || mods.ctrl || mods.alt || mods.logo);
-            if plain
-                && let Key::Text(typed) = &event.key
-                && (typed == "q" || typed == "Q")
-            {
-                state.close_popup();
-                return true;
-            }
-            let Some(at) = focused_queue_item(tx.focused().unwrap_or_default()) else {
-                return false;
-            };
-            if plain && event.key == Key::Delete {
-                if let Some((page, _, services)) = state.page_mut::<PlayerPage>() {
-                    services.queue_remove(at);
-                    page.show_controls(tx);
-                }
-                return true;
-            }
-            if mods.alt && !mods.cmd && !mods.ctrl && !mods.logo && matches!(event.key, Key::Up | Key::Down) {
-                let by = if event.key == Key::Up { -1 } else { 1 };
-                if let Some((page, _, services)) = state.page_mut::<PlayerPage>() {
-                    if let Some(to) = services.queue_move(at, by) {
-                        tx.focus(format!("queue-item-{to}"), true);
-                    }
-                    page.show_controls(tx);
-                }
-                return true;
-            }
-            false
-        })
+        .focus_group_wrap(true)
         .child(heading)
-        .child(list)
+        .child(list);
+    if !queued.is_empty() {
+        panel = panel.child(
+            Button::quiet("queue-save", tr!("player-queue-save"))
+                .wide()
+                .build(look)
+                .on_press(|state: &mut State, _: &mut Tx| open_save_queue(state)),
+        );
+    }
+    panel.on_key(|state: &mut State, event: &KeyEvent, tx: &mut Tx| {
+        let mods = event.mods;
+        let plain = !(mods.cmd || mods.ctrl || mods.alt || mods.logo);
+        if plain
+            && let Key::Text(typed) = &event.key
+            && (typed == "q" || typed == "Q")
+        {
+            state.close_popup();
+            return true;
+        }
+        let Some(at) = focused_queue_item(tx.focused().unwrap_or_default()) else {
+            return false;
+        };
+        if plain && event.key == Key::Delete {
+            if let Some((page, _, services)) = state.page_mut::<PlayerPage>() {
+                services.queue_remove(at);
+                let remaining = services.playback.queued().len();
+                if remaining > 0 {
+                    tx.focus(format!("queue-item-{}", at.min(remaining - 1)), true);
+                } else {
+                    tx.focus("queue-repeat", true);
+                }
+                page.show_controls(tx);
+            }
+            return true;
+        }
+        if mods.alt && !mods.cmd && !mods.ctrl && !mods.logo && matches!(event.key, Key::Up | Key::Down) {
+            let by = if event.key == Key::Up { -1 } else { 1 };
+            if let Some((page, _, services)) = state.page_mut::<PlayerPage>() {
+                if let Some(to) = services.queue_move(at, by) {
+                    tx.focus(format!("queue-item-{to}"), true);
+                }
+                page.show_controls(tx);
+            }
+            return true;
+        }
+        false
+    })
 }
 
-/// The queued entry whose row or handle has the keyboard.
+/// The queued entry whose row has the keyboard.
 fn focused_queue_item(key: &str) -> Option<usize> {
     let start = key.rfind("queue-item-")? + "queue-item-".len();
     let digits: String = key[start..].chars().take_while(|c| c.is_ascii_digit()).collect();

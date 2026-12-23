@@ -1,13 +1,13 @@
 //! The player page over the engine's own session, with no player behind it: what its keys, bars
 //! and prompts ask the session for.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use jellyfin::RepeatMode;
-use jellyfin::models::BaseItemDto;
-use rune::{Key, KeyEvent};
+use jellyfin::models::{BaseItemDto, TrickplayInfo};
+use rune::{Key, KeyEvent, Mods};
 use serde_json::json;
 use tabbyfin_core::markers::SegmentKind;
 use tabbyfin_core::playback::Aspect;
@@ -600,9 +600,16 @@ async fn the_subtitle_search_dialog_loads_results_and_downloads_the_picked_one()
                         "ProviderName": "Open Subtitles",
                         "Format": "srt",
                         "IsHashMatch": true
+                    },
+                    {
+                        "Id": "sub-2",
+                        "Name": "English ASS",
+                        "ProviderName": "Open Subtitles",
+                        "Format": "ass",
+                        "IsHashMatch": false
                     }
                 ])),
-                ("POST", "/Items/film/RemoteSearch/Subtitles/sub-1") => ResponseTemplate::new(204),
+                ("POST", "/Items/film/RemoteSearch/Subtitles/sub-2") => ResponseTemplate::new(204),
                 ("GET", "/Items/film") => {
                     let seen = count.fetch_add(1, Ordering::SeqCst);
                     let streams = if seen == 0 {
@@ -636,7 +643,8 @@ async fn the_subtitle_search_dialog_loads_results_and_downloads_the_picked_one()
         it.on.shows("subtitle-search-result-0")
     })
     .await;
-    it.on.press("subtitle-search-result-0");
+    it.on.key(Key::Down);
+    it.on.key(Key::Enter);
     wait_until(&mut it, "the dialog to close after the download", |it| {
         !it.on.shows("dialog")
     })
@@ -656,6 +664,8 @@ async fn the_subtitle_search_dialog_loads_results_and_downloads_the_picked_one()
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_subtitle_sync_dialog_syncs_the_picked_track() {
     let server = MockServer::start().await;
+    let synced: Arc<Mutex<Option<serde_json::Value>>> = Arc::new(Mutex::new(None));
+    let body = synced.clone();
     Mock::given(any())
         .respond_with(move |request: &Request| {
             let path = request.url.path();
@@ -666,13 +676,24 @@ async fn the_subtitle_sync_dialog_syncs_the_picked_track() {
                         "DisplayName": "English",
                         "Format": "srt",
                         "Supported": true
+                    },
+                    {
+                        "Path": "/subs/b.srt",
+                        "DisplayName": "English forced",
+                        "Format": "srt",
+                        "Supported": true
                     }
                 ])),
-                ("POST", "/Lapse/Sync") => ResponseTemplate::new(200).set_body_json(json!({
-                    "Success": true,
-                    "Verdict": "solid",
-                    "OutputPath": "/subs/a.synced.srt"
-                })),
+                ("POST", "/Lapse/Sync") => {
+                    if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&request.body) {
+                        *body.lock().expect("the capture") = Some(value);
+                    }
+                    ResponseTemplate::new(200).set_body_json(json!({
+                        "Success": true,
+                        "Verdict": "solid",
+                        "OutputPath": "/subs/b.synced.srt"
+                    }))
+                }
                 ("POST", "/Lapse/Items/film/Rescan") => ResponseTemplate::new(204),
                 ("GET", "/Items/film") => ResponseTemplate::new(200).set_body_json(json!({
                     "Id": "film", "Name": "First Movie", "Type": "Movie",
@@ -681,9 +702,9 @@ async fn the_subtitle_sync_dialog_syncs_the_picked_track() {
                         "MediaStreams": [
                             { "Index": 0, "Type": "Video" },
                             {
-                                "Index": 2, "Type": "Subtitle", "Codec": "subrip",
-                                "DisplayTitle": "English", "IsExternal": true,
-                                "IsTextSubtitleStream": true, "Path": "/subs/a.synced.srt"
+                                "Index": 3, "Type": "Subtitle", "Codec": "subrip",
+                                "DisplayTitle": "English forced", "IsExternal": true,
+                                "IsTextSubtitleStream": true, "Path": "/subs/b.synced.srt"
                             }
                         ]
                     }]
@@ -699,9 +720,200 @@ async fn the_subtitle_sync_dialog_syncs_the_picked_track() {
     it.on.press("sync-subtitle");
     assert!(it.on.shows("dialog"));
     wait_until(&mut it, "the subtitle list", |it| it.on.shows("subtitle-sync-0")).await;
-    it.on.press("dialog-main");
+    it.on.key(Key::Down);
+    it.on.key(Key::Enter);
     wait_until(&mut it, "the sync dialog to close", |it| !it.on.shows("dialog")).await;
+    let request = synced.lock().expect("the capture").clone().expect("a sync request");
+    assert_eq!(request["SubtitlePath"], "/subs/b.srt");
     let browser = it.on.rt.state.browser().expect("signed in");
     let playing = browser.services.playback.now_playing().expect("still playing");
-    assert_eq!(playing.subtitle, SubtitleChoice::Stream(2));
+    assert_eq!(playing.subtitle, SubtitleChoice::Stream(3));
+}
+
+#[test]
+fn the_settings_buttons_open_the_one_panel_on_their_tab() {
+    let mut it = playing("player-settings-buttons");
+    let source = json!({
+        "Id": "film",
+        "MediaStreams": [
+            { "Index": 0, "Type": "Video", "Codec": "h264" },
+            { "Index": 1, "Type": "Audio", "Codec": "aac", "DisplayTitle": "English" },
+            { "Index": 2, "Type": "Audio", "Codec": "ac3", "DisplayTitle": "French" },
+            {
+                "Index": 3, "Type": "Subtitle", "Codec": "subrip",
+                "DisplayTitle": "English", "IsTextSubtitleStream": true
+            }
+        ]
+    });
+    it.set(|state| {
+        state.source = serde_json::from_value(source).expect("a source");
+    });
+    it.on.press("audio");
+    assert!(it.on.shows("player-settings-panel") && it.on.shows("audio-delay"));
+    it.on.press("audio");
+    assert!(!it.on.shows("player-settings-panel"));
+    it.on.press("subtitles");
+    assert!(it.on.shows("player-settings-panel") && it.on.shows("subtitle-delay"));
+    it.on.key(Key::Escape);
+    assert!(!it.on.shows("player-settings-panel"));
+    it.on.press("settings");
+    assert!(it.on.shows("player-settings-panel") && it.on.shows("settings-speed-select"));
+    it.on.press("player-settings-tabs-0");
+    assert!(it.on.shows("player-settings-panel") && it.on.shows("audio-delay"));
+}
+
+#[test]
+fn the_queue_keyboard_walks_moves_and_removes_entries() {
+    let mut it = playing("player-queue-keys");
+    {
+        let browser = it.on.rt.state.browser_mut().expect("signed in");
+        let items: Vec<BaseItemDto> = ["q1", "q2"]
+            .into_iter()
+            .map(|id| {
+                serde_json::from_value(json!({ "Id": id, "Name": format!("Queued {id}"), "Type": "Movie" }))
+                    .expect("an item")
+            })
+            .collect();
+        browser.services.enqueue(items, true);
+    }
+    it.on.rt.state.redraw();
+    it.on.settle();
+    let queued = |it: &Playing| -> Vec<String> {
+        it.on
+            .rt
+            .state
+            .browser()
+            .expect("signed in")
+            .services
+            .playback
+            .queued()
+            .map(|item| item.id.clone())
+            .collect()
+    };
+    let before = queued(&it);
+    assert_eq!(before.len(), 2);
+    it.on.key(Key::Text("q".into()));
+    assert_eq!(it.on.focused().as_deref(), Some("queue-item-0"));
+    it.on.key(Key::Down);
+    assert_eq!(it.on.focused().as_deref(), Some("queue-item-1"));
+    it.on.rt.key(KeyEvent {
+        key: Key::Up,
+        mods: Mods::ALT,
+    });
+    it.on.settle();
+    assert_eq!(queued(&it), [before[1].clone(), before[0].clone()]);
+    assert_eq!(it.on.focused().as_deref(), Some("queue-item-0"));
+    it.on.key(Key::Delete);
+    assert_eq!(queued(&it), [before[0].clone()]);
+    assert_eq!(it.on.focused().as_deref(), Some("queue-item-0"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_queue_can_be_saved_as_a_playlist() {
+    let server = MockServer::start().await;
+    let captured: Arc<Mutex<Option<serde_json::Value>>> = Arc::new(Mutex::new(None));
+    let body = captured.clone();
+    Mock::given(any())
+        .respond_with(move |request: &Request| {
+            if request.method.as_str() == "POST" && request.url.path() == "/Playlists" {
+                if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&request.body) {
+                    *body.lock().expect("the capture") = Some(value);
+                }
+                ResponseTemplate::new(200).set_body_json(json!({ "Id": "pl-1" }))
+            } else {
+                ResponseTemplate::new(404)
+            }
+        })
+        .mount(&server)
+        .await;
+    let mut it = playing_on("player-save-queue", &server).await;
+    {
+        let browser = it.on.rt.state.browser_mut().expect("signed in");
+        let queued: BaseItemDto =
+            serde_json::from_value(json!({ "Id": "q1", "Name": "Queued One", "Type": "Movie" })).expect("an item");
+        browser.services.enqueue(vec![queued], true);
+    }
+    it.on.rt.state.redraw();
+    it.on.settle();
+    it.on.press("queue");
+    assert!(it.on.shows("player-queue-panel"));
+    it.on.press("queue-save");
+    assert!(it.on.shows("dialog"));
+    assert!(it.on.shows("save-queue-name"));
+    it.on.key(Key::Enter);
+    wait_until(&mut it, "the save dialog to close", |it| !it.on.shows("dialog")).await;
+    let saved = captured.lock().expect("the capture").clone().expect("a create request");
+    assert_eq!(saved["Name"], "First Movie");
+    assert_eq!(saved["Ids"], json!(["film", "q1"]));
+}
+
+async fn playing_with_mock_playback(name: &str, server: &MockServer) -> Playing {
+    let mut on = gallery(name);
+    let client = jellyfin::Client::new(&server.uri(), tabbyfin_engine::session::client_info("test"))
+        .expect("the mock address")
+        .with_token("token");
+    on.rt.state.signed_in(tabbyfin_core::session::Session {
+        client,
+        user: serde_json::from_value(json!({ "Id": "user", "Name": "dev" })).expect("a user"),
+        server: serde_json::from_value(json!({ "Id": "mock" })).expect("a server"),
+    });
+    let browser = on.rt.state.browser_mut().expect("signed in");
+    let item = json!({ "Id": "film", "Name": "First Movie", "Type": "Movie" });
+    let source = json!({ "Id": "film", "MediaStreams": [{ "Index": 0, "Type": "Video", "Codec": "h264" }] });
+    let sent = browser.services.playback.start_for_test(
+        serde_json::from_value(item).expect("an item"),
+        serde_json::from_value(source).expect("a source"),
+    );
+    browser.services.events.push(AppEvent::PlaybackStarted);
+    browser.services.playback.now_playing_mut().expect("playing").duration = Some(Duration::from_secs(100));
+    let mut this = Playing { on, sent };
+    this.set(|state| {
+        state.loading = false;
+        state.paused = false;
+        state.volume = 90.;
+    });
+    this
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_trickplay_sheet_shows_the_picture_over_the_seek_bar() {
+    const JPEG: &[u8] = include_bytes!("../../../../../docs/screenshots/player.jpg");
+    let server = MockServer::start().await;
+    Mock::given(any())
+        .respond_with(move |request: &Request| {
+            if request.method.as_str() == "GET" && request.url.path() == "/Videos/film/Trickplay/1728/0.jpg" {
+                ResponseTemplate::new(200).set_body_bytes(JPEG.to_vec())
+            } else {
+                ResponseTemplate::new(404)
+            }
+        })
+        .mount(&server)
+        .await;
+    let mut it = playing_with_mock_playback("player-trickplay", &server).await;
+    it.set(|state| {
+        let mut sets = std::collections::HashMap::new();
+        sets.insert(
+            "0".to_owned(),
+            TrickplayInfo {
+                width: 1728,
+                height: 1080,
+                tile_width: 1,
+                tile_height: 1,
+                thumbnail_count: 1,
+                interval: 1000,
+            },
+        );
+        state.trickplay.insert("film".to_owned(), sets);
+    });
+    it.page_mut().controls_until = Some(f64::INFINITY);
+    let (x, y) = it.on.at("seek");
+    it.on.rt.pointer_move(x, y);
+    it.on.rt.step_headless(1. / 60.);
+    let page = it.page().expect("the player");
+    assert!(page.hover.is_some(), "the pointer is over the seek bar");
+    assert!(page.trickplay.is_some(), "the sheet loader was made");
+    wait_until(&mut it, "the trickplay preview", |it| {
+        it.on.shows("seek-preview-picture")
+    })
+    .await;
 }

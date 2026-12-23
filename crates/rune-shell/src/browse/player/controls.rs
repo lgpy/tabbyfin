@@ -386,7 +386,7 @@ fn aside(item: &BaseItemDto) -> Option<String> {
 }
 
 pub(super) fn speed_text(speed: f64) -> String {
-    format!("{}x", tabbyfin_i18n::decimal(speed.to_string()))
+    format!("{}×", tabbyfin_i18n::decimal(speed.to_string()))
 }
 
 pub(super) fn aspect_text(aspect: Aspect) -> String {

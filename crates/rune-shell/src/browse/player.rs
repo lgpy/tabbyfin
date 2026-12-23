@@ -11,6 +11,7 @@ mod info;
 mod menus;
 mod prompt;
 mod queue;
+mod save_queue;
 mod settings;
 mod subtitle_search;
 mod subtitle_sync;
@@ -91,8 +92,6 @@ pub struct PlayerPage {
     /// The minutes the sleep timer last counted, which a step from "off" or the end of the item
     /// goes back to.
     sleep_minutes: u64,
-    /// The queue panel was opened by Q, so it focuses the first queued entry.
-    queue_from_keyboard: bool,
     /// Seek-bar previews, once the session knows the server has tiles for this version.
     trickplay: Option<Trickplay>,
 }
@@ -121,7 +120,6 @@ impl PlayerPage {
             info_shown: false,
             info_poll_at: 0.,
             sleep_minutes: SLEEP_MINUTES[0],
-            queue_from_keyboard: false,
             trickplay: None,
         }
     }
@@ -155,7 +153,6 @@ impl PlayerPage {
         self.trickplay = None;
         self.settings_tab = SettingsTab::General;
         self.settings_list = None;
-        self.queue_from_keyboard = false;
         work.close_popup();
         // Settings may have changed since the last one.
         let config = Config::load();

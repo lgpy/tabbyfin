@@ -7,7 +7,7 @@ use jellyfin::Error;
 use jellyfin::models::{
     BaseItemDto, Culture, ItemField, MediaSourceInfo, MediaStreamType, RemoteSubtitleInfo, UserDto,
 };
-use rune::{Cursor, El, ScrollSpec, Tx, col, icon, row};
+use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, Tx, col, icon, row};
 use tabbyfin_core::item_menu;
 use tabbyfin_core::runtime::Task;
 use tabbyfin_engine::toast::Toast;
@@ -78,6 +78,8 @@ pub(super) struct SubtitleSearch {
     wants_search: bool,
     download_request: Option<usize>,
     picker_open: bool,
+    highlighted: usize,
+    keyboard: bool,
 }
 
 impl SubtitleSearch {
@@ -95,6 +97,8 @@ impl SubtitleSearch {
             wants_search: true,
             download_request: None,
             picker_open: false,
+            highlighted: 0,
+            keyboard: false,
         }
     }
 
@@ -114,7 +118,9 @@ impl SubtitleSearch {
     }
 
     fn list(&self, look: Look, found: &[RemoteSubtitleInfo]) -> El {
+        let highlighted = self.highlighted.min(found.len().saturating_sub(1));
         let rows = found.iter().enumerate().map(|(index, subtitle)| {
+            let lit = index == highlighted;
             let detail = detail(subtitle);
             let label = if detail.is_empty() {
                 subtitle.name.clone()
@@ -137,7 +143,7 @@ impl SubtitleSearch {
             if !detail.is_empty() {
                 words = words.child(phrase(look, theme::XS, look.ink_muted, detail).truncate());
             }
-            row()
+            let mut line = row()
                 .key(format!("subtitle-search-result-{index}"))
                 .w_full()
                 .min_h(44.)
@@ -155,6 +161,15 @@ impl SubtitleSearch {
                 .focus_highlight(look.inset_hover)
                 .focus_ring(2., -2., look.brand)
                 .cursor(Cursor::Pointer)
+                .on_hover_change(move |state: &mut State, inside: bool, _: &mut Tx| {
+                    if inside
+                        && let Some(dialog) = state.dialog_mut::<SubtitleSearch>()
+                        && (dialog.highlighted != index || dialog.keyboard)
+                    {
+                        dialog.highlighted = index;
+                        dialog.keyboard = false;
+                    }
+                })
                 .on_press(move |state: &mut State, _: &mut Tx| {
                     if let Some(dialog) = state.dialog_mut::<SubtitleSearch>()
                         && dialog.working.is_none()
@@ -163,7 +178,14 @@ impl SubtitleSearch {
                     }
                 })
                 .child(leading)
-                .child(words)
+                .child(words);
+            if lit {
+                line = line.fill(look.inset_hover);
+            }
+            if lit && self.keyboard {
+                line = line.border(1., look.brand);
+            }
+            line
         });
         col()
             .w_full()
@@ -190,6 +212,7 @@ impl Dialog for SubtitleSearch {
         let current_name = options
             .get(selected)
             .map_or_else(|| self.language.clone(), |(_, name)| name.clone());
+        let option_codes: Vec<String> = options.iter().map(|(code, _)| code.clone()).collect();
         let mut body = col()
             .w_full()
             .gap(12.)
@@ -212,9 +235,16 @@ impl Dialog for SubtitleSearch {
                             current_name,
                         )
                         .w(LANGUAGE_W)
-                        .on_press(|state: &mut State, _: &mut Tx| {
+                        .on_press(move |state: &mut State, tx: &mut Tx| {
                             if let Some(dialog) = state.dialog_mut::<SubtitleSearch>() {
                                 dialog.picker_open = !dialog.picker_open;
+                                if dialog.picker_open {
+                                    let index = option_codes
+                                        .iter()
+                                        .position(|code| *code == dialog.language)
+                                        .unwrap_or(0);
+                                    tx.focus_when_shown(format!("subtitle-search-language-{index}"), true);
+                                }
                             }
                         }),
                     ),
@@ -273,7 +303,44 @@ impl Dialog for SubtitleSearch {
         let cancel = Button::quiet("dialog-cancel", tr!("widget-cancel"))
             .build(look)
             .on_press(|state: &mut State, _: &mut Tx| state.close_dialog());
-        body.child(row().w_full().pt(20.).justify_end().child(cancel))
+        body.child(row().w_full().pt(20.).justify_end().child(cancel)).on_key(
+            |state: &mut State, event: &KeyEvent, tx: &mut Tx| {
+                let mods = event.mods;
+                if mods.cmd || mods.ctrl || mods.alt || mods.logo {
+                    return false;
+                }
+                let focused_language = tx
+                    .focused()
+                    .is_some_and(|key| key.starts_with("subtitle-search-language"));
+                let Some(dialog) = state.dialog_mut::<SubtitleSearch>() else {
+                    return false;
+                };
+                if dialog.picker_open || dialog.working.is_some() {
+                    return false;
+                }
+                let count = match &dialog.results {
+                    Results::Loaded(found) => found.len(),
+                    _ => 0,
+                };
+                if count == 0 {
+                    return false;
+                }
+                match event.key {
+                    Key::Down | Key::Up => {
+                        let step = if event.key == Key::Down { 1 } else { -1 };
+                        dialog.highlighted = (dialog.highlighted as i32 + step).rem_euclid(count as i32) as usize;
+                        dialog.keyboard = true;
+                        tx.scroll_into_view(format!("subtitle-search-result-{}", dialog.highlighted));
+                        true
+                    }
+                    Key::Enter if !(focused_language && !dialog.keyboard) => {
+                        dialog.download_request = Some(dialog.highlighted.min(count - 1));
+                        true
+                    }
+                    _ => false,
+                }
+            },
+        )
     }
 
     fn poll(&mut self, work: &mut Work) -> Polled {
@@ -289,6 +356,8 @@ impl Dialog for SubtitleSearch {
             let client = work.services.session.client.clone();
             let (item_id, language) = (self.item_id.clone(), self.language.clone());
             self.results = Results::Loading;
+            self.highlighted = 0;
+            self.keyboard = false;
             self.searching = Some(
                 work.requests
                     .spawn(async move { client.search_subtitles(&item_id, &language, false).await }),
@@ -312,6 +381,8 @@ impl Dialog for SubtitleSearch {
                 Err(Error::Forbidden) => Results::Failed(tr!("subtitle-search-forbidden")),
                 Err(err) => Results::Failed(work.services.handle_error(&err)),
             };
+            self.highlighted = 0;
+            self.keyboard = false;
             changed = true;
         }
         if let Some(index) = self.download_request.take()
@@ -435,9 +506,9 @@ fn detail(subtitle: &RemoteSubtitleInfo) -> String {
 
 #[cfg(test)]
 mod tests {
-    use jellyfin::models::UserDto;
+    use jellyfin::models::{Culture, RemoteSubtitleInfo, UserDto};
 
-    use super::{Language, initial_language};
+    use super::{Language, detail, initial_language, language_list};
 
     fn user(preference: Option<&str>) -> UserDto {
         serde_json::from_value(serde_json::json!({
@@ -453,5 +524,36 @@ mod tests {
         assert_eq!(initial_language(&user(Some("")), Language::PortuguesePortugal), "por");
         assert_eq!(initial_language(&user(None), Language::Spanish), "spa");
         assert_eq!(initial_language(&user(None), Language::English), "eng");
+    }
+
+    #[test]
+    fn the_cultures_are_sorted_and_deduplicated_by_code() {
+        let cultures: Vec<Culture> = serde_json::from_value(serde_json::json!([
+            { "DisplayName": "Spanish", "ThreeLetterISOLanguageName": "spa" },
+            { "DisplayName": "english", "ThreeLetterISOLanguageName": "eng" },
+            { "DisplayName": "English again", "ThreeLetterISOLanguageName": "eng" },
+            { "DisplayName": "No code", "ThreeLetterISOLanguageName": null }
+        ]))
+        .expect("cultures");
+        assert_eq!(
+            language_list(cultures),
+            [
+                ("eng".to_owned(), "english".to_owned()),
+                ("spa".to_owned(), "Spanish".to_owned())
+            ]
+        );
+    }
+
+    #[test]
+    fn a_result_details_its_match_provider_format_and_downloads() {
+        let subtitle: RemoteSubtitleInfo = serde_json::from_value(serde_json::json!({
+            "Id": "sub", "Name": "English SRT", "ProviderName": "Open Subtitles",
+            "Format": "srt", "IsHashMatch": true, "DownloadCount": 1284
+        }))
+        .expect("a subtitle");
+        assert_eq!(
+            detail(&subtitle),
+            "Exact match · Open Subtitles · SRT · 1,284 downloads"
+        );
     }
 }
