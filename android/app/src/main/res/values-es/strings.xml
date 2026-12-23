@@ -950,6 +950,11 @@
     <string name="subtitle_sync_added">Subtítulo sincronizado añadido</string>
     <string name="subtitle_sync_other_version">Subtítulo sincronizado añadido a otra versión</string>
     <string name="player_position">Posición</string>
+    <string name="player_quality">Calidad</string>
+    <string name="player_queue_clear">Vaciar la cola</string>
+    <string name="player_queue_reorder">Reordenar %1$s</string>
+    <string name="player_no_chapters">No hay capítulos</string>
+    <string name="player_sleep_unavailable">El temporizador de apagado no está disponible en un grupo de SyncPlay.</string>
     <string name="settings_subtitle_position">Posición</string>
     <string name="settings_subtitle_position_detail">Compartida con el menú de ajustes del reproductor. Pasa al gestor de reproducción al momento, así que una sesión en curso cambia con ella.</string>
     <string name="settings_subtitle_position_unset">Abajo</string>

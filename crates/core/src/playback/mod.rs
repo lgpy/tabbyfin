@@ -24,7 +24,7 @@ mod subtitles;
 mod terminal;
 
 pub use ab_loop::AbLoop;
-pub use adjustments::Adjustments;
+pub use adjustments::{AdjustmentStep, Adjustments};
 pub use aspect::Aspect;
 pub use event_queue::PlaybackEventQueue;
 pub use finish::{FinishedDisposition, finished_disposition};

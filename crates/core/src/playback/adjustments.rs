@@ -28,6 +28,14 @@ impl Default for Adjustments {
     }
 }
 
+/// One press of a settings stepper.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdjustmentStep {
+    Down,
+    Up,
+    Reset,
+}
+
 impl Adjustments {
     pub const SPEEDS: [f64; 7] = [0.5, 0.75, 1., 1.25, 1.5, 1.75, 2.];
     pub const DELAY_STEP: f64 = 0.1;
@@ -70,6 +78,50 @@ impl Adjustments {
         }
     }
 
+    /// One step of the subtitles' delay: later when up, earlier when down, zero on reset.
+    pub fn step_subtitle_delay(self, step: AdjustmentStep) -> Self {
+        let subtitle_delay = match step {
+            AdjustmentStep::Down => self.subtitle_delay - Self::DELAY_STEP,
+            AdjustmentStep::Up => self.subtitle_delay + Self::DELAY_STEP,
+            AdjustmentStep::Reset => 0.,
+        };
+        Self { subtitle_delay, ..self }
+    }
+
+    /// One step of the audio's delay: later when up, earlier when down, zero on reset.
+    pub fn step_audio_delay(self, step: AdjustmentStep) -> Self {
+        let audio_delay = match step {
+            AdjustmentStep::Down => self.audio_delay - Self::DELAY_STEP,
+            AdjustmentStep::Up => self.audio_delay + Self::DELAY_STEP,
+            AdjustmentStep::Reset => 0.,
+        };
+        Self { audio_delay, ..self }
+    }
+
+    /// One step of the subtitles' size: larger when up, smaller when down, 100% on reset.
+    pub fn step_subtitle_scale(self, step: AdjustmentStep) -> Self {
+        let subtitle_scale = match step {
+            AdjustmentStep::Down => self.subtitle_scale - Self::SCALE_STEP,
+            AdjustmentStep::Up => self.subtitle_scale + Self::SCALE_STEP,
+            AdjustmentStep::Reset => 1.,
+        };
+        Self { subtitle_scale, ..self }
+    }
+
+    /// One step of where the subtitles sit: down moves them lower, up lifts them, reset goes
+    /// back to the bottom.
+    pub fn step_subtitle_position(self, step: AdjustmentStep) -> Self {
+        let subtitle_position = match step {
+            AdjustmentStep::Down => self.subtitle_position.saturating_add(Self::POSITION_STEP),
+            AdjustmentStep::Up => self.subtitle_position.saturating_sub(Self::POSITION_STEP),
+            AdjustmentStep::Reset => Self::BOTTOM,
+        };
+        Self {
+            subtitle_position,
+            ..self
+        }
+    }
+
     /// For the next item: the same speed, subtitle size and position, no delays.
     pub fn for_next_item(self) -> Self {
         Self {
@@ -83,7 +135,7 @@ impl Adjustments {
 
 #[cfg(test)]
 mod tests {
-    use super::Adjustments;
+    use super::{AdjustmentStep, Adjustments};
 
     #[test]
     fn speed_steps_through_the_menu() {
@@ -115,6 +167,30 @@ mod tests {
         assert_eq!(wild.audio_delay, -30.);
         assert_eq!(wild.subtitle_scale, 0.5);
         assert_eq!(wild.subtitle_position, 100);
+    }
+
+    #[test]
+    fn the_settings_steppers_move_and_reset_each_adjustment() {
+        let start = Adjustments::default();
+        let later = start.step_subtitle_delay(AdjustmentStep::Up);
+        assert!((later.subtitle_delay - 0.1).abs() < 1e-9);
+        assert_eq!(later.step_subtitle_delay(AdjustmentStep::Reset).subtitle_delay, 0.);
+        let earlier = start.step_audio_delay(AdjustmentStep::Down);
+        assert!((earlier.audio_delay + 0.1).abs() < 1e-9);
+        let larger = start.step_subtitle_scale(AdjustmentStep::Up);
+        assert!((larger.subtitle_scale - 1.1).abs() < 1e-9);
+        assert_eq!(larger.step_subtitle_scale(AdjustmentStep::Reset).subtitle_scale, 1.);
+        // Up lifts the subtitles (a smaller sub-pos), down lowers them, reset goes to the bottom.
+        let lifted = start.step_subtitle_position(AdjustmentStep::Up);
+        assert_eq!(lifted.subtitle_position, 95);
+        assert_eq!(
+            lifted.step_subtitle_position(AdjustmentStep::Down).subtitle_position,
+            100
+        );
+        assert_eq!(
+            lifted.step_subtitle_position(AdjustmentStep::Reset).subtitle_position,
+            100
+        );
     }
 
     #[test]

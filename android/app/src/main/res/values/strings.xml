@@ -950,6 +950,11 @@
     <string name="subtitle_sync_added">Synced subtitle added</string>
     <string name="subtitle_sync_other_version">Synced subtitle added to another version</string>
     <string name="player_position">Position</string>
+    <string name="player_quality">Quality</string>
+    <string name="player_queue_clear">Clear queue</string>
+    <string name="player_queue_reorder">Reorder %1$s</string>
+    <string name="player_no_chapters">No chapters</string>
+    <string name="player_sleep_unavailable">The sleep timer isn\'t available in a SyncPlay group.</string>
     <string name="settings_subtitle_position">Position</string>
     <string name="settings_subtitle_position_detail">Shared with the player\'s settings menu. Goes to the playback manager at once, so a running session changes with it.</string>
     <string name="settings_subtitle_position_unset">Bottom</string>

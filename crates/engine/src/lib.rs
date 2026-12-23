@@ -18,6 +18,7 @@ pub mod item_page;
 pub mod live;
 pub mod markers;
 pub mod person;
+pub mod menus;
 pub mod platform;
 pub mod playback;
 pub mod playlists;
@@ -26,6 +27,7 @@ pub mod search;
 pub mod services;
 pub mod session;
 pub mod startup;
+pub mod subtitles;
 pub mod syncplay;
 pub mod task;
 #[cfg(any(test, feature = "test-support"))]
