@@ -13,7 +13,9 @@ here="$(cd "$(dirname "$0")" && pwd)"
 
 iscc="${ISCC:-}"
 if [[ -z "$iscc" ]]; then
-  for candidate in ISCC.exe iscc "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" \
+  # Installed for one user, it's in their own folder.
+  own="$(cygpath -u "${LOCALAPPDATA:-}" 2>/dev/null || true)/Programs/Inno Setup 6/ISCC.exe"
+  for candidate in ISCC.exe iscc "$own" "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" \
     "/mnt/c/Program Files (x86)/Inno Setup 6/ISCC.exe"; do
     if command -v "$candidate" >/dev/null 2>&1 || [[ -x "$candidate" ]]; then
       iscc="$candidate"
