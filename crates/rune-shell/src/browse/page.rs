@@ -129,6 +129,12 @@ pub trait Page: Any {
 
     /// Something on the page can be made whole again by leaving it: unsaved text, say.
     fn on_leave(&mut self, _services: &mut Services) {}
+
+    /// Controls that float over the page without scrolling with it, drawn after the page and
+    /// before the bar; the library's jump bar.
+    fn overlay(&self, _state: &State, _scene: Scene) -> Vec<El> {
+        Vec::new()
+    }
 }
 
 /// A failed page's words and Retry.

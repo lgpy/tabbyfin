@@ -1,11 +1,13 @@
 //! Home: the hero, *Continue Watching* rising into its bottom edge, then Latest Movies and
 //! Latest TV Shows side by side.
 
+use std::time::Duration;
+
 use jellyfin::models::BaseItemDto;
 use rune::{Color, Cursor, El, Tx, col, el, row, text};
 use tabbyfin_core::browse::{Position, Section};
 use tabbyfin_core::config::HomeSettings;
-use tabbyfin_core::hero::{HeroSize, Turn, TurnTick, select};
+use tabbyfin_core::hero::{CROSSFADE, Crossfade, HeroSize, Turn, select};
 use tabbyfin_core::home::{Home, Latest};
 use tabbyfin_core::runtime::Task;
 use tabbyfin_i18n::tr;
@@ -17,7 +19,7 @@ use crate::screens::State;
 use crate::theme;
 use crate::ui::{
     BACKDROP_W, LANDSCAPE_W, Link, Round, SIDE, Shape, Shelf, ShelfScroll, empty, genres, hero_name, hero_picture,
-    icons, item_card_playing, loading, meta_line, place_key, place_of, shelf,
+    icons, item_card_playing, loading, meta_line, place_key, place_of, progress_bar, shelf,
 };
 
 const CONTINUE_SCALE: f32 = 214. / LANDSCAPE_W;
@@ -37,6 +39,12 @@ pub struct HomePage {
     data: Load<Loaded>,
     loading: Option<Task<jellyfin::Result<Home>>>,
     turn: Turn,
+    /// Crossfades the hero's picture from the item a turn left.
+    fade: Crossfade,
+    /// The item the hero is turning from and how far the fade is (0 to 1).
+    turning: Option<(BaseItemDto, f32)>,
+    /// How far through its turn the hero is; none while it waits (the bar shows full).
+    progress: Option<f32>,
     /// The pointer is on the hero, which holds its turn.
     hovered: bool,
     watching: ShelfScroll,
@@ -62,6 +70,9 @@ impl HomePage {
             loading: Some(request(&settings, requests)),
             settings,
             turn: Turn::default(),
+            fade: Crossfade::default(),
+            turning: None,
+            progress: None,
             hovered: false,
             watching: ShelfScroll::default(),
             movies: ShelfScroll::default(),
@@ -80,6 +91,9 @@ impl HomePage {
             loading: None,
             settings,
             turn: Turn::default(),
+            fade: Crossfade::default(),
+            turning: None,
+            progress: None,
             hovered: false,
             watching: ShelfScroll::default(),
             movies: ShelfScroll::default(),
@@ -123,6 +137,9 @@ impl Page for HomePage {
                     .into_iter()
                     .map(|(item, _)| item.clone())
                     .collect();
+                self.fade = Crossfade::default();
+                self.turning = None;
+                self.progress = None;
                 Load::Loaded(Loaded { home, hero })
             }
             // What's shown stays when asking again for it failed.
@@ -134,7 +151,7 @@ impl Page for HomePage {
         true
     }
 
-    /// Moves the hero on when its turn is up. Returns whether it changed.
+    /// Advances the hero's turn and crossfade. Returns whether it changed.
     fn tick(&mut self, work: &mut Work) -> bool {
         let Load::Loaded(data) = &self.data else {
             return false;
@@ -145,14 +162,32 @@ impl Page for HomePage {
             .and_then(place_of)
             .is_some_and(|at| at.section == HERO);
         let before = self.turn.index();
-        // No pixels: the shown bar is drawn full, so the hero only wakes the app once a turn.
-        let tick = self
-            .turn
-            .tick(work.clock, data.hero.len(), self.hovered || on_hero, None);
-        if let TurnTick::Running { next_frame, .. } = tick {
-            work.tx.wake_after(std::time::Duration::from_secs_f64(next_frame));
+        let tick = self.turn.tick(
+            work.clock,
+            data.hero.len(),
+            self.hovered || on_hero,
+            Some(work.tx.scale()),
+        );
+        if let Some(next_frame) = tick.next_frame() {
+            work.tx.wake_after(Duration::from_secs_f64(next_frame));
         }
-        tick.index() != before
+        self.progress = tick.progress();
+        let mut changed = tick.index() != before || tick.progress().is_some();
+        if !data.hero.is_empty()
+            && let Some(item) = data.hero.get(tick.index() % data.hero.len())
+        {
+            let was_turning = self.turning.is_some();
+            match self.fade.update(item, work.clock) {
+                Some((from, since)) => {
+                    let elapsed = ((work.clock - since) / CROSSFADE).clamp(0., 1.) as f32;
+                    self.turning = Some((from.clone(), elapsed));
+                    work.tx.wake_after(Duration::from_secs_f64(1. / 60.));
+                }
+                None => self.turning = None,
+            }
+            changed |= self.turning.is_some() != was_turning || self.turning.is_some();
+        }
+        changed
     }
 
     fn sections(&self) -> Vec<Section> {
@@ -268,6 +303,7 @@ impl HomePage {
         }
         let opened = item.clone();
         let action_key = |index| place_key(Position { section: HERO, index });
+        let turning = self.turning.as_ref().filter(|(from, _)| from.id != item.id);
         let mut hero = el()
             .key("hero")
             .w_full()
@@ -278,36 +314,48 @@ impl HomePage {
                     browser.home.hovered = on;
                 }
             })
-            .child(hero_picture(scene, item, size.height, HERO_FADE))
-            .child(
-                col()
-                    .pin(Some(SIDE), None, None, Some(size.flow - size.actions + 16.))
-                    .max_w((scene.width - 2. * SIDE).max(1.))
-                    .gap(10.)
-                    .child(hero_name(scene, item, 44., item.name.clone()))
-                    .child(meta_line(look, item, true, genres(item)))
-                    .children(item.overview.as_ref().filter(|words| !words.is_empty()).map(|words| {
-                        text(words.clone())
-                            .font(look.text(theme::BASE))
-                            .color(look.ink)
-                            .max_lines(2)
-                            .w(520_f32.min(scene.width - 2. * SIDE))
-                    })),
-            )
-            .child(
-                row()
-                    .pin(Some(SIDE), Some(size.actions), None, None)
-                    .gap(10.)
-                    .items_center()
-                    .children(play_button(scene, action_key(0), item))
-                    .child(
-                        Round::new(action_key(1), &icons::INFO, tr!("home-details"))
-                            .size(44., 22.)
-                            .frosted()
-                            .build(look)
-                            .on_press(move |state: &mut State, tx: &mut Tx| state.open_item(&opened, tx)),
-                    ),
+            .child(hero_picture(scene, item, size.height, HERO_FADE));
+        if let Some((from, through)) = turning {
+            hero = hero.child(
+                hero_picture(scene, from, size.height, HERO_FADE)
+                    .opacity(1. - through)
+                    .instant_changes(),
             );
+        }
+        let through = turning.map_or(1., |(_, through)| *through);
+        let words = col()
+            .pin(Some(SIDE), None, None, Some(size.flow - size.actions + 16.))
+            .max_w((scene.width - 2. * SIDE).max(1.))
+            .gap(10.)
+            .child(hero_name(scene, item, 44., item.name.clone()))
+            .child(meta_line(look, item, true, genres(item)))
+            .children(item.overview.as_ref().filter(|words| !words.is_empty()).map(|words| {
+                text(words.clone())
+                    .font(look.text(theme::BASE))
+                    .color(look.ink)
+                    .max_lines(2)
+                    .w(520_f32.min(scene.width - 2. * SIDE))
+            }));
+        let actions = row()
+            .pin(Some(SIDE), Some(size.actions), None, None)
+            .gap(10.)
+            .items_center()
+            .children(play_button(scene, action_key(0), item))
+            .child(
+                Round::new(action_key(1), &icons::INFO, tr!("home-details"))
+                    .size(44., 22.)
+                    .frosted()
+                    .build(look)
+                    .on_press(move |state: &mut State, tx: &mut Tx| state.open_item(&opened, tx)),
+            );
+        hero = hero.child(
+            el().pin(Some(0.), Some(0.), Some(0.), Some(0.))
+                .opacity(through)
+                .offset(0., 12. * (1. - through))
+                .instant_changes()
+                .child(words)
+                .child(actions),
+        );
         if data.hero.len() > 1 {
             let bars = data.hero.iter().enumerate().map(|(index, item)| {
                 let on = index == shown;
@@ -330,21 +378,15 @@ impl HomePage {
                         browser.home.turn.show(index);
                     }
                 })
-                .child(
-                    el().size(if on { 44. } else { 10. }, 5.)
+                .child(if on {
+                    progress_bar(self.progress.unwrap_or(1.), 44., 5.).focus_ring(2., 2., look.brand)
+                } else {
+                    el().size(10., 5.)
                         .radius(2.5)
                         .focus_ring(2., 2., look.brand)
-                        .fill(if on {
-                            theme::picture_brand()
-                        } else {
-                            Color::WHITE.alpha(0.59)
-                        })
-                        .group_fill(if on {
-                            theme::picture_brand()
-                        } else {
-                            Color::WHITE.alpha(0.92)
-                        }),
-                )
+                        .fill(Color::WHITE.alpha(0.59))
+                        .group_fill(Color::WHITE.alpha(0.92))
+                })
             });
             hero = hero.child(
                 row()

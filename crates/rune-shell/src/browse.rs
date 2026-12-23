@@ -91,6 +91,8 @@ pub struct Browser {
     woken: Arc<AtomicBool>,
     /// The player has been told which frames it can send.
     video_ready: bool,
+    /// The bar's slide away on scroll.
+    bar: bar::BarState,
 }
 
 impl Browser {
@@ -135,7 +137,7 @@ impl Browser {
             });
         }
         Self {
-            pictures: Pictures::new(requests.client.clone(), wake),
+            pictures: Pictures::new(requests.client.clone(), wake.clone()),
             appearance: Appearance::of(config),
             hide_spoilers: config.hide_spoilers.unwrap_or(false),
             home,
@@ -146,6 +148,7 @@ impl Browser {
             scale: Cell::new(1.),
             woken,
             video_ready: false,
+            bar: bar::BarState::new(wake),
             requests,
             services,
         }
@@ -184,7 +187,7 @@ impl Browser {
             self.video_ready = true;
             self.services.playback.set_video_import(import);
         }
-        let mut changed = self.woken.swap(false, Ordering::Relaxed);
+        let mut changed = self.woken.swap(false, Ordering::Relaxed) | self.bar.take_dirty();
         self.services.tick();
         // A cast's progress moves between the receiver's reports: redraw the bar and panel card.
         if cast::has_bar(&self.services)
@@ -249,6 +252,7 @@ impl Browser {
         if let Some(at) = tx.focused().and_then(place_of) {
             self.place().cursor.set(at);
         }
+        self.bar.reset();
         self.pages.push(Slot {
             page: Box::new(page),
             place: Place::default(),
@@ -259,6 +263,7 @@ impl Browser {
     /// Opens a page of the bar's: alone over Home.
     pub fn open_tab(&mut self, page: Option<impl Page>, tx: &mut Tx) {
         self.leave_all();
+        self.bar.reset();
         match page {
             Some(page) => self.push(page, tx),
             None => tx.scroll_to_y(self.page_key(), 0.),
@@ -267,6 +272,7 @@ impl Browser {
 
     #[cfg(any(test, feature = "snap"))]
     pub fn open_gallery(&mut self) {
+        self.bar.reset();
         self.pages.push(Slot {
             page: Box::new(gallery::GalleryPage::new()),
             place: Place::default(),
@@ -375,6 +381,7 @@ impl Browser {
             return false;
         };
         slot.page.on_leave(&mut self.services);
+        self.bar.reset();
         let place = self.place();
         let scroll = place.scroll.get();
         let cursor = place.cursor.get();
@@ -459,7 +466,10 @@ impl Browser {
                 tx.scroll_into_view(place_key(at));
                 tx.focus_when_shown(place_key(at), true);
             }
-            None if step == Move::Up && self.services.online => tx.focus(bar::tab_key(self.open_tab_id()), true),
+            None if step == Move::Up && self.services.online => {
+                self.bar.show();
+                tx.focus(bar::tab_key(self.open_tab_id()), true);
+            }
             None => {}
         }
         true
@@ -530,6 +540,7 @@ impl Browser {
                 .child(self.bar(state, scene)),
             Frame::Scrolling => {
                 let scroll = self.place().scroll.clone();
+                let follow = self.bar.clone();
                 root.gradient(look.backdrop_top, look.backdrop_bottom)
                     .child(
                         col()
@@ -537,7 +548,10 @@ impl Browser {
                             .pin(Some(0.), Some(0.), Some(0.), Some(0.))
                             .scroll(ScrollSpec::default())
                             .scroll_margin(24.)
-                            .on_scroll_offset(move |pos| scroll.set(pos.offset[1]))
+                            .on_scroll_offset(move |pos| {
+                                scroll.set(pos.offset[1]);
+                                follow.follow(pos, 2. * tabbyfin_core::layout::SPOTLIGHT_BAR_H);
+                            })
                             .pb(if cast::has_bar(&self.services) {
                                 cast::room()
                             } else {
@@ -549,7 +563,9 @@ impl Browser {
             }
         };
         if frame != Frame::Bare {
-            root = root.children(cast::now_casting(state, scene));
+            root = root
+                .children(self.open().overlay(state, scene))
+                .children(cast::now_casting(state, scene));
         }
         root.children(state.layers.view(state, scene))
     }
