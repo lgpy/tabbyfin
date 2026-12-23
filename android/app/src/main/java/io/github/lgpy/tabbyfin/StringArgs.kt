@@ -177,6 +177,7 @@ object StringArgs {
         "subtitle-search-row-label" to listOf("name", "detail"),
         "media-info-channels" to listOf("count"),
         "subtitle-sync-track" to listOf("number"),
+        "player-queue-reorder" to listOf("name"),
         "settings-subtitle-position-raised" to listOf("percent"),
         "cast-toast-handover-failed" to listOf("device"),
         "item-subload-failed" to listOf("message"),

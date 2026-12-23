@@ -942,6 +942,11 @@
     <string name="subtitle_sync_added">Legenda sincronizada adicionada</string>
     <string name="subtitle_sync_other_version">Legenda sincronizada adicionada a outra versão</string>
     <string name="player_position">Posição</string>
+    <string name="player_quality">Qualidade</string>
+    <string name="player_queue_clear">Limpar a fila</string>
+    <string name="player_queue_reorder">Reordenar %1$s</string>
+    <string name="player_no_chapters">Sem capítulos</string>
+    <string name="player_sleep_unavailable">O temporizador de sono não está disponível num grupo SyncPlay.</string>
     <string name="settings_subtitle_position">Posição</string>
     <string name="settings_subtitle_position_detail">Partilhada com o menu de definições do leitor. Chega de imediato ao gestor de reprodução, por isso uma sessão em curso muda com ela.</string>
     <string name="settings_subtitle_position_unset">Em baixo</string>

@@ -34,8 +34,9 @@ fn row(label: String, value: String) -> Row {
     Row { label, value }
 }
 
-/// The overlay's rows for the playing item. `path` is how the video widget draws the picture.
-pub fn rows(state: &NowPlaying, path: Option<OutputPath>) -> Vec<Row> {
+/// What is playing now: how it gets here and the video and audio streams it uses, without the
+/// live decoder statistics.
+pub fn quality_rows(state: &NowPlaying) -> Vec<Row> {
     let stats = state.player_stats.as_ref();
     let method = Method::of(&state.source, &state.stream);
     let mut rows = vec![row(
@@ -134,6 +135,13 @@ pub fn rows(state: &NowPlaying, path: Option<OutputPath>) -> Vec<Row> {
         rows.push(row(tr!("player-info-audio-bitrate"), bitrate_text(bits)));
     }
 
+    rows
+}
+
+/// The overlay's rows for the playing item. `path` is how the video widget draws the picture.
+pub fn rows(state: &NowPlaying, path: Option<OutputPath>) -> Vec<Row> {
+    let stats = state.player_stats.as_ref();
+    let mut rows = quality_rows(state);
     if let Some(stats) = stats.filter(|s| s.any()) {
         if let Some(hwdec) = &stats.hwdec {
             rows.push(row(tr!("player-info-decoder"), decoder_text(hwdec)));
