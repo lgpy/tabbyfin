@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Retake the screenshots the README and the website show (docs/screenshots/, dark and light),
+# Retake the screenshots the website shows (docs/screenshots/, dark and light),
 # from the real app, then the website's copies of them and its social card. Run it after the
 # look of a page changes.
 #
@@ -98,7 +98,7 @@ bash dev/win-assets.sh
 cargo build -p tabbyfin
 python -I dev/site-shots.py capture "$@"
 
-# The README's pictures, then the website's copies of them.
+# The full-size pictures, then the website's copies of them.
 mkdir -p docs/screenshots/light
 for picture in "$data"/png/*.png; do
   shot=$(basename "$picture" .png)

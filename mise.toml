@@ -155,5 +155,5 @@ description = "Regenerate the website's images from docs/screenshots and the app
 run = "bash dev/site-assets.sh"
 
 [tasks."site:shots"]
-description = "Retake the README's and the website's screenshots from the real app, and the social card (Windows; dev/site-shots.sh)"
+description = "Retake the website's screenshots from the real app, and the social card (Windows; dev/site-shots.sh)"
 run = "bash dev/site-shots.sh"
