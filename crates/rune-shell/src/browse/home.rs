@@ -69,6 +69,24 @@ impl HomePage {
         }
     }
 
+    /// Home without a server: no request and nothing to show. An offline session opens Downloads
+    /// as its root instead.
+    pub(super) fn idle(settings: HomeSettings) -> Self {
+        Self {
+            data: Load::Loaded(Loaded {
+                home: Home::default(),
+                hero: Vec::new(),
+            }),
+            loading: None,
+            settings,
+            turn: Turn::default(),
+            hovered: false,
+            watching: ShelfScroll::default(),
+            movies: ShelfScroll::default(),
+            shows: ShelfScroll::default(),
+        }
+    }
+
     pub fn settings(&self) -> &HomeSettings {
         &self.settings
     }

@@ -37,9 +37,11 @@ use tabbyfin_core::session::{
 };
 use tabbyfin_engine::services::AppEvent;
 use tabbyfin_engine::session::{client_info, describe_core_error};
+use tabbyfin_engine::toast::Toast;
 use tabbyfin_i18n::tr;
 
 use crate::browse::Browser;
+use crate::browse::downloads::{Reconnect, Reconnected, offline_session};
 use crate::credentials::KeyringFileStore;
 use crate::ui::Layers;
 
@@ -56,12 +58,19 @@ pub enum Screen {
     Accounts,
 }
 
+/// Why a saved account's restore failed, with the server's client when one was built.
+struct RestoreError {
+    /// `None` is a missing token, as the egui app's restore reports it.
+    error: Option<Error>,
+    /// The client with the saved token, which an offline session keeps for reconnecting.
+    client: Option<Client>,
+}
+
 /// One completed core operation delivered to the shell's poll.
 enum Outcome {
     Probe(Result<(Client, PublicSystemInfo), CoreError>),
     SignIn(Result<Box<Session>, CoreError>),
-    /// `Err(None)` is a missing token, as the egui app's restore reports it.
-    Restore(Result<Box<Session>, Option<Error>>),
+    Restore(Result<Box<Session>, RestoreError>),
 }
 
 /// The shell's state: the launch config, the platform credential store, the form models, and
@@ -93,6 +102,10 @@ pub struct State {
     /// The saved account whose restore found the server unreachable: its token was kept, and
     /// the address screen offers a retry, as the egui app's reconnect does.
     retry: Option<SavedServer>,
+    /// Offline: asking the server again until it answers.
+    reconnect: Option<Reconnect>,
+    /// Whether the restore on its way may open the offline downloads when the server is unreachable.
+    restore_allow_reconnect: bool,
 }
 
 impl State {
@@ -122,6 +135,8 @@ impl State {
             fresh: false,
             restoring: None,
             retry: None,
+            reconnect: None,
+            restore_allow_reconnect: false,
         }
     }
 
@@ -175,10 +190,11 @@ impl State {
     /// Restore a saved account with its stored token. The launch path and the account picker's
     /// restore action share this logic, so a sign-in either shell made is recognized. Credential
     /// loading blocks its caller, so it runs on a blocking thread, as the egui app's restore does.
-    fn restore_account(&mut self, saved: SavedServer) {
+    fn restore_account(&mut self, saved: SavedServer, allow_reconnect: bool) {
         self.task = None;
         self.error = None;
         self.retry = None;
+        self.restore_allow_reconnect = allow_reconnect;
         self.restoring = Some(saved.clone());
         let account = saved.credential_account();
         let credentials = self.credentials.clone();
@@ -190,13 +206,30 @@ impl State {
                 .ok()
                 .flatten();
             let Some(token) = token else {
-                return Outcome::Restore(Err(None));
+                return Outcome::Restore(Err(RestoreError {
+                    error: None,
+                    client: None,
+                }));
             };
             let client = match Client::new(&saved.url, info) {
                 Ok(client) => client.with_token(token),
-                Err(error) => return Outcome::Restore(Err(Some(error))),
+                Err(error) => {
+                    return Outcome::Restore(Err(RestoreError {
+                        error: Some(error),
+                        client: None,
+                    }));
+                }
             };
-            Outcome::Restore(restore_session(client).await.map(Box::new).map_err(Some))
+            let failed = client.clone();
+            Outcome::Restore(
+                restore_session(client)
+                    .await
+                    .map(Box::new)
+                    .map_err(|error| RestoreError {
+                        error: Some(error),
+                        client: Some(failed),
+                    }),
+            )
         }));
     }
 
@@ -249,7 +282,28 @@ impl State {
     pub(crate) fn signed_in(&mut self, session: Session) {
         let wake = self.wake.clone().expect("Rune setup supplies a waker");
         self.browser = Some(Browser::new(session, &self.config, wake));
+        self.reconnect = None;
+        self.restore_allow_reconnect = false;
         self.screen = Screen::SignedIn;
+        self.fresh = true;
+    }
+
+    /// Opens the signed-in screen offline, with the account's downloads alone, and starts asking
+    /// the server again until it answers.
+    fn open_offline(&mut self, session: Session, saved: SavedServer) {
+        let wake = self.wake.clone().expect("Rune setup supplies a waker");
+        self.reconnect = Some(Reconnect::new(
+            saved,
+            self.credentials.clone(),
+            self.config.device_id.clone(),
+            wake.clone(),
+        ));
+        self.browser = Some(Browser::offline(session, &self.config, wake));
+        self.screen = Screen::SignedIn;
+        self.error = None;
+        self.retry = None;
+        self.restoring = None;
+        self.restore_allow_reconnect = false;
         self.fresh = true;
     }
 
@@ -271,12 +325,20 @@ impl State {
     /// form is filled in.
     fn expire(&mut self, error: Error) {
         self.restoring = self.leave().map(|session| session.saved_server());
-        finish(self, Outcome::Restore(Err(Some(error))));
+        self.restore_allow_reconnect = false;
+        finish(
+            self,
+            Outcome::Restore(Err(RestoreError {
+                error: Some(error),
+                client: None,
+            })),
+        );
     }
 
     /// Ends the open session's work and closes its pages. The account itself stays saved.
     fn leave(&mut self) -> Option<Session> {
         self.layers.clear();
+        self.reconnect = None;
         let mut browser = self.browser.take()?;
         browser.services.end();
         Some(browser.services.session)
@@ -320,7 +382,36 @@ impl State {
     /// restore runs again, as the egui app's reconnect does once the server answers.
     fn retry_restore(&mut self) {
         if let Some(saved) = self.retry.clone() {
-            self.restore_account(saved);
+            self.restore_account(saved, false);
+        }
+    }
+
+    /// Moves an offline session's reconnect on; returns whether the screen changed.
+    fn poll_reconnect(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        let playing = self
+            .browser
+            .as_ref()
+            .is_some_and(|browser| browser.services.playback.is_active());
+        let Some(outcome) = self
+            .reconnect
+            .as_mut()
+            .and_then(|reconnect| reconnect.tick(clock, playing, tx))
+        else {
+            return false;
+        };
+        match outcome {
+            Reconnected::Online(session) => {
+                self.leave();
+                persist_account(&session);
+                self.signed_in(*session);
+                self.toast(Toast::success(tr!("shell-back-online")));
+                true
+            }
+            Reconnected::Expired => {
+                self.reconnect = None;
+                self.expire(Error::Unauthorized);
+                true
+            }
         }
     }
 }
@@ -342,7 +433,7 @@ fn setup(state: &mut State, wake: Waker) {
     // restored with its stored token, so an existing egui sign-in is recognized. With no current
     // account, `State::new` opened the picker over the saved accounts instead.
     if let Some(saved) = state.config.server.clone() {
-        state.restore_account(saved);
+        state.restore_account(saved, true);
     }
 }
 
@@ -366,6 +457,7 @@ fn poll(state: &mut State, clock: f64, tx: &mut Tx) -> bool {
             }
         }
     }
+    changed |= state.poll_reconnect(clock, tx);
     changed |= state.layers.tick(clock, tx);
     changed
 }
@@ -398,8 +490,8 @@ fn finish(state: &mut State, outcome: Outcome) {
             state.restoring = None;
             state.retry = None;
         }
-        Outcome::Restore(Err(error)) => {
-            let failure = classify_restore_failure(error.as_ref());
+        Outcome::Restore(Err(failed)) => {
+            let failure = classify_restore_failure(failed.error.as_ref());
             if let RestoreFailure::Expired(_) = &failure
                 && let Some(saved) = &state.restoring
             {
@@ -407,6 +499,17 @@ fn finish(state: &mut State, outcome: Outcome) {
                 // stays, as the egui app's launch keeps it for the other shell.
                 state.credentials.delete_ordered(saved.credential_account());
             }
+            // An unreachable launch with downloads to show opens them offline, as the egui app
+            // does, and keeps trying the server in the background.
+            if state.restore_allow_reconnect
+                && matches!(&failure, RestoreFailure::Unreachable(_))
+                && let (Some(client), Some(saved)) = (failed.client, state.restoring.clone())
+                && let Some(session) = offline_session(client, &saved)
+            {
+                state.open_offline(session, saved);
+                return;
+            }
+            state.restore_allow_reconnect = false;
             state.error = failure.core_error().cloned();
             state.screen = Screen::Address;
             // An unreachable server keeps its token and offers a retry, as the egui app's
@@ -520,7 +623,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
                 page = page.child(
                     el().key(format!("account-{index}"))
                         .padding(8.0)
-                        .on_press(move |state: &mut State| state.restore_account(saved.clone()))
+                        .on_press(move |state: &mut State| state.restore_account(saved.clone(), false))
                         .child(text(label).key(format!("account-label-{index}"))),
                 );
             }
