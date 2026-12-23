@@ -4,7 +4,7 @@ use rune::{Color, El, Icon, LoopSpec, Tx, col, el, icon, row};
 use tabbyfin_engine::toast::Kind;
 use tabbyfin_i18n::tr;
 
-use super::{Button, icons, owned, phrase};
+use super::{Button, icons, mascot, owned, phrase, spread};
 use crate::screens::State;
 use crate::theme::{self, Look};
 
@@ -114,19 +114,68 @@ pub fn empty(look: Look, key: &str, glyph: &'static Icon, words: impl Into<Strin
         )
 }
 
+/// The mascot's glow, `radius` wide, to sit behind it: pinned round the middle of what it's in,
+/// `drop` further down.
+pub fn glow(look: Look, radius: f32, drop: f32) -> El {
+    /// It's wider than it is tall.
+    const SQUASH: f32 = 0.85;
+    const STOPS: usize = 10;
+    let stops: Vec<(f32, Color)> = (0..=STOPS)
+        .map(|stop| {
+            let at = stop as f32 / STOPS as f32;
+            // Flat as it reaches nothing, so no edge shows.
+            (at, look.glow.alpha(look.glow.a * (1. - at * at).powi(3)))
+        })
+        .collect();
+    let (width, height) = (radius, radius * SQUASH);
+    let light = rune::ShapeGradient::radial([width, height], [width, height], stops);
+    spread(el()).center().inert().child(
+        el().size(2. * width, 2. * height)
+            .shrink_by(0.)
+            .offset(0., drop)
+            .shape(rune::Shape::new().rect_gradient([0., 0., 2. * width, 2. * height], light)),
+    )
+}
+
+/// The page's mascot in its glow, in the middle of the page whatever hangs below it.
+fn with_mascot(look: Look, mascot: El, below: Option<El>) -> El {
+    el().w_full().h_full().center().child(
+        el().size(mascot::PAGE, mascot::PAGE)
+            .shrink_by(0.)
+            .child(glow(look, 200., 18.))
+            .child(mascot)
+            .children(below.map(|below| {
+                row()
+                    .key("page-state")
+                    .pin(Some(-300.), Some(mascot::PAGE + 16.), Some(-300.), None)
+                    .justify_center()
+                    .child(below)
+            })),
+    )
+}
+
+/// A page on its way.
+pub fn loading(look: Look) -> El {
+    with_mascot(look, mascot::loader(look, mascot::PAGE), None).key("page-loading")
+}
+
 /// What failed, and another try at it.
 pub fn error(look: Look, key: &str, words: impl Into<String>, retry: impl Fn(&mut State, &mut Tx) + 'static) -> El {
-    col().w_full().h_full().center().child(
-        col()
-            .w(420.)
-            .gap(12.)
-            .items_center()
-            .child(notice(look, Kind::Error, words).key(owned(key)))
-            .child(
-                Button::brand("page-retry", tr!("widget-retry"))
-                    .icon(&icons::REFRESH)
-                    .build(look)
-                    .on_press(retry),
-            ),
+    with_mascot(
+        look,
+        mascot::confused(look, mascot::PAGE),
+        Some(
+            col()
+                .w(420.)
+                .gap(12.)
+                .items_center()
+                .child(notice(look, Kind::Error, words).key(owned(key)))
+                .child(
+                    Button::brand("page-retry", tr!("widget-retry"))
+                        .icon(&icons::REFRESH)
+                        .build(look)
+                        .on_press(retry),
+                ),
+        ),
     )
 }

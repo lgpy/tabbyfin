@@ -21,6 +21,7 @@ pub const RADIUS: f32 = 12.;
 pub struct Appearance {
     theme: ThemePreference,
     text_size: Option<u16>,
+    still: bool,
 }
 
 impl Appearance {
@@ -28,6 +29,7 @@ impl Appearance {
         Self {
             theme: config.theme,
             text_size: config.text_size,
+            still: config.animations == Some(false),
         }
     }
 
@@ -41,7 +43,10 @@ impl Appearance {
         let scale = self
             .text_size
             .map_or_else(|| cx.system_text_scale(), |percent| f32::from(percent) / 100.);
-        Look::new(dark, scale.clamp(0.75, 2.))
+        Look {
+            still: self.still,
+            ..Look::new(dark, scale.clamp(0.75, 2.))
+        }
     }
 }
 
@@ -49,6 +54,8 @@ impl Appearance {
 #[derive(Debug, Clone, Copy)]
 pub struct Look {
     scale: f32,
+    /// Animations are off.
+    pub still: bool,
     pub backdrop_top: Color,
     pub backdrop_bottom: Color,
     pub surface: Color,
@@ -77,6 +84,8 @@ pub struct Look {
     pub round_hover: Color,
     /// What a slider hasn't filled.
     pub track: Color,
+    /// The light the mascot sits in.
+    pub glow: Color,
 }
 
 /// The brand over a picture, the dark theme's in both: the light theme's would sink into a dark
@@ -109,6 +118,7 @@ impl Look {
         if dark {
             Self {
                 scale,
+                still: false,
                 backdrop_top: Color::srgb(0x0e0b16),
                 backdrop_bottom: Color::srgb(0x1d1633),
                 surface: Color::srgb(0x1a1526),
@@ -131,10 +141,12 @@ impl Look {
                 scrim: Color::srgb(0x0e0b16).alpha(0.6),
                 round_hover: Color::srgb(0x221b31),
                 track: Color::srgb(0x2c2440),
+                glow: Color::srgb(0xc396e7).alpha(0.38),
             }
         } else {
             Self {
                 scale,
+                still: false,
                 backdrop_top: Color::srgb(0xfcfaff),
                 backdrop_bottom: Color::srgb(0xeee6fa),
                 surface: Color::srgb(0xffffff),
@@ -157,6 +169,7 @@ impl Look {
                 scrim: Color::srgb(0x1f182b).alpha(0.3),
                 round_hover: Color::srgb(0xf0eaf9),
                 track: Color::srgb(0xe8e0f4),
+                glow: Color::srgb(0xc396e7).alpha(0.3),
             }
         }
     }
@@ -176,6 +189,7 @@ impl Look {
         Self {
             round_hover: Color::WHITE.alpha(0.16),
             track: Color::WHITE.alpha(0.2),
+            still: self.still,
             ..Self::new(true, self.scale)
         }
     }

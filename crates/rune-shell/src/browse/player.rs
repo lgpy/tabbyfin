@@ -23,7 +23,7 @@ use tabbyfin_engine::services::{AppEvent, Services};
 use super::{Frame, Page, Requests, Work};
 use crate::scene::Scene;
 use crate::screens::State;
-use crate::ui::{spinner, spread};
+use crate::ui::{mascot, spread};
 use crate::video::Video;
 
 /// How much a key or a wheel notch changes the volume, in percent.
@@ -403,7 +403,7 @@ impl Page for PlayerPage {
                     .key("player-loading")
                     .center()
                     .inert()
-                    .child(spinner(look.ink, 64.)),
+                    .child(mascot::loader(look, 128.)),
             );
         }
         if small {

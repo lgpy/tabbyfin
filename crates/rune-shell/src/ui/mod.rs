@@ -15,6 +15,7 @@ mod dialog;
 mod field;
 pub mod icons;
 pub mod layers;
+pub mod mascot;
 mod menu;
 mod rows;
 mod status;
@@ -30,7 +31,7 @@ pub use field::{input, input_box, labelled, search_box};
 pub use layers::{Layers, menu_anchor};
 pub use menu::{Entry, Item, menu_panel};
 pub use rows::{account_row, avatar, handles, list_block, list_row, number_slot, section_title, setting_row};
-pub use status::{countdown, empty, error, notice, spinner, status_dot, waiting};
+pub use status::{countdown, empty, error, glow, loading, notice, spinner, status_dot, waiting};
 pub use surface::{heading, popover, surface};
 
 use crate::theme::Look;

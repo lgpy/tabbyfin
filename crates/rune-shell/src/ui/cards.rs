@@ -384,26 +384,6 @@ pub fn hero_name(scene: Scene, item: &BaseItemDto, size: f32, name: String) -> E
         .max_w((scene.width - 2. * SIDE).max(1.))
 }
 
-/// The grey cards a page shows while its first data loads.
-pub fn loading(look: Look) -> El {
-    let card = |w: f32, h: f32| {
-        el().size(w, h)
-            .shrink_by(0.)
-            .radius(theme::RADIUS)
-            .fill(look.inset_hover)
-    };
-    col()
-        .key("page-loading")
-        .w_full()
-        .h_full()
-        .pt(100.)
-        .px(SIDE)
-        .gap(32.)
-        .clip_rounded(0.)
-        .child(row().gap(18.).children((0..8).map(|_| card(214., 120.))))
-        .child(row().gap(18.).children((0..12).map(|_| card(135., 203.))))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

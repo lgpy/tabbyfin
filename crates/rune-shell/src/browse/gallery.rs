@@ -311,6 +311,16 @@ impl Page for GalleryPage {
             [
                 line([
                     spinner(look.brand, 32.),
+                    mascot::loader(look, mascot::PAGE),
+                    mascot::confused(look, mascot::PAGE),
+                    mascot::watching(
+                        look,
+                        mascot::PAGE,
+                        mascot::Watch {
+                            look_at: Some([200., 80.]),
+                            ..Default::default()
+                        },
+                    ),
                     waiting(look, "Waiting for approval…"),
                     countdown(look.brand, &icons::PLAY_ARROW, 0.35),
                     status_dot(look.success),
