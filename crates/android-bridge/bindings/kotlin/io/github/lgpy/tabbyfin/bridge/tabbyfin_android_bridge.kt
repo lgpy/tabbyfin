@@ -717,6 +717,12 @@ internal open class UniffiForeignFutureResultVoid(
 internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
     fun callback(`callbackData`: Long,`result`: UniffiForeignFutureResultVoid.UniffiByValue,)
 }
+internal interface UniffiCallbackInterfaceAccountListenerMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceAccountListenerMethod1 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`code`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
 internal interface UniffiCallbackInterfaceSessionListenerMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`state`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
@@ -734,6 +740,28 @@ internal interface UniffiCallbackInterfacePhoneMethod1 : com.sun.jna.Callback {
 }
 internal interface UniffiCallbackInterfacePhoneMethod2 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`held`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "onServerStarting", "onQuickConnectCode")
+internal open class UniffiVTableCallbackInterfaceAccountListener(
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+    @JvmField internal var `onServerStarting`: UniffiCallbackInterfaceAccountListenerMethod0? = null,
+    @JvmField internal var `onQuickConnectCode`: UniffiCallbackInterfaceAccountListenerMethod1? = null,
+) : Structure() {
+    class UniffiByValue(
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+        `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+        `onServerStarting`: UniffiCallbackInterfaceAccountListenerMethod0? = null,
+        `onQuickConnectCode`: UniffiCallbackInterfaceAccountListenerMethod1? = null,
+    ): UniffiVTableCallbackInterfaceAccountListener(`uniffiFree`,`uniffiClone`,`onServerStarting`,`onQuickConnectCode`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceAccountListener) {
+        `uniffiFree` = other.`uniffiFree`
+        `uniffiClone` = other.`uniffiClone`
+        `onServerStarting` = other.`onServerStarting`
+        `onQuickConnectCode` = other.`onQuickConnectCode`
+    }
+
 }
 @Structure.FieldOrder("uniffiFree", "uniffiClone", "onPlayer", "onSubtitles", "onEvent")
 internal open class UniffiVTableCallbackInterfaceSessionListener(
@@ -810,7 +838,15 @@ internal object IntegrityCheckingUniffiLib {
     }
 
     internal fun ensureInitialized() = Unit
+    external fun uniffi_tabbyfin_android_bridge_checksum_func_current_account(
+    ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_func_device_id(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_func_min_supported_version(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_func_plan_account_forget(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_func_plan_account_use(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_func_saved_accounts(
     ): Int
@@ -822,15 +858,39 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_func_system_volume_changed(
     ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_reconnectbackoff_failed_ms(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_reconnectbackoff_wait_ms(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_accountlistener_on_server_starting(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_accountlistener_on_quick_connect_code(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_authorize_device(
+    ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_cancel_request(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_discover_servers(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_forget_account(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_forget_token(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_open_session(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_probe_server(
     ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_probe_server_listening(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_quick_connect_enabled(
+    ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_restore_session(
     ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_revoke_session(
+    ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_sign_in_with_password(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_sign_in_with_quick_connect(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_end(
     ): Int
@@ -878,6 +938,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_phone_multicast_lock(
     ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_constructor_reconnectbackoff_new(
+    ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_constructor_androidbridge_new(
     ): Int
     external fun ffi_tabbyfin_android_bridge_uniffi_contract_version(
@@ -897,27 +959,64 @@ internal object UniffiLib {
     init {
         Native.register(UniffiLib::class.java, findLibraryName(componentName = "tabbyfin_android_bridge"))
         uniffiEnsureInitialized()
+        uniffiCallbackInterfaceAccountListener.register(this)
         uniffiCallbackInterfacePhone.register(this)
         uniffiCallbackInterfaceSessionListener.register(this)
         
     }
 
     internal fun ensureInitialized() = Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_clone_reconnectbackoff(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_free_reconnectbackoff(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_constructor_reconnectbackoff_new(uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_reconnectbackoff_failed_ms(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_reconnectbackoff_wait_ms(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_clone_accountlistener(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_free_accountlistener(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_init_callback_vtable_accountlistener(`vtable`: UniffiVTableCallbackInterfaceAccountListener,
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_accountlistener_on_server_starting(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_accountlistener_on_quick_connect_code(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_tabbyfin_android_bridge_fn_clone_androidbridge(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_free_androidbridge(`handle`: Long,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_tabbyfin_android_bridge_fn_constructor_androidbridge_new(`deviceName`: RustBuffer.ByValue,`deviceId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_androidbridge_authorize_device(`ptr`: Long,`requestId`: Long,`sessionHandle`: Long,`typed`: RustBuffer.ByValue,
+    ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_method_androidbridge_cancel_request(`ptr`: Long,`requestId`: Long,uniffi_out_err: Pointer, 
     ): Byte
+    external fun uniffi_tabbyfin_android_bridge_fn_method_androidbridge_discover_servers(`ptr`: Long,`requestId`: Long,
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_androidbridge_forget_account(`ptr`: Long,`account`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_androidbridge_forget_token(`ptr`: Long,`account`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_tabbyfin_android_bridge_fn_method_androidbridge_open_session(`ptr`: Long,`sessionHandle`: Long,`listener`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_tabbyfin_android_bridge_fn_method_androidbridge_probe_server(`ptr`: Long,`requestId`: Long,`address`: RustBuffer.ByValue,
     ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_androidbridge_probe_server_listening(`ptr`: Long,`requestId`: Long,`address`: RustBuffer.ByValue,`listener`: Long,
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_androidbridge_quick_connect_enabled(`ptr`: Long,`requestId`: Long,`sessionHandle`: Long,
+    ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_method_androidbridge_restore_session(`ptr`: Long,`requestId`: Long,`account`: RustBuffer.ByValue,
     ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_androidbridge_revoke_session(`ptr`: Long,`requestId`: Long,`sessionHandle`: Long,
+    ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_method_androidbridge_sign_in_with_password(`ptr`: Long,`requestId`: Long,`clientHandle`: Long,`username`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_androidbridge_sign_in_with_quick_connect(`ptr`: Long,`requestId`: Long,`clientHandle`: Long,`listener`: Long,
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_clone_livesession(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
@@ -981,7 +1080,15 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_tabbyfin_android_bridge_fn_method_phone_multicast_lock(`ptr`: Long,`held`: Byte,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_func_current_account(uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_tabbyfin_android_bridge_fn_func_device_id(uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_tabbyfin_android_bridge_fn_func_min_supported_version(uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_tabbyfin_android_bridge_fn_func_plan_account_forget(`current`: RustBuffer.ByValue,`parked`: RustBuffer.ByValue,`selected`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_tabbyfin_android_bridge_fn_func_plan_account_use(`parked`: RustBuffer.ByValue,`selected`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_tabbyfin_android_bridge_fn_func_saved_accounts(uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1112,7 +1219,19 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 }
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_func_current_account() and 0xFFFF) != 11253) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_func_device_id() and 0xFFFF) != 20414) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_func_min_supported_version() and 0xFFFF) != 4514) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_func_plan_account_forget() and 0xFFFF) != 31753) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_func_plan_account_use() and 0xFFFF) != 53992) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_func_saved_accounts() and 0xFFFF) != 9217) {
@@ -1130,19 +1249,55 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_func_system_volume_changed() and 0xFFFF) != 20575) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_reconnectbackoff_failed_ms() and 0xFFFF) != 29999) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_reconnectbackoff_wait_ms() and 0xFFFF) != 12110) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_accountlistener_on_server_starting() and 0xFFFF) != 39680) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_accountlistener_on_quick_connect_code() and 0xFFFF) != 26920) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_authorize_device() and 0xFFFF) != 40047) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_cancel_request() and 0xFFFF) != 55437) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_discover_servers() and 0xFFFF) != 4855) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_forget_account() and 0xFFFF) != 24131) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_forget_token() and 0xFFFF) != 12302) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_open_session() and 0xFFFF) != 57637) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_probe_server() and 0xFFFF) != 30080) {
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_probe_server() and 0xFFFF) != 47548) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_restore_session() and 0xFFFF) != 12193) {
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_probe_server_listening() and 0xFFFF) != 44724) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_quick_connect_enabled() and 0xFFFF) != 3417) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_restore_session() and 0xFFFF) != 32886) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_revoke_session() and 0xFFFF) != 54406) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_sign_in_with_password() and 0xFFFF) != 23975) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_sign_in_with_quick_connect() and 0xFFFF) != 18034) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_end() and 0xFFFF) != 63776) {
@@ -1212,6 +1367,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_phone_multicast_lock() and 0xFFFF) != 53720) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_constructor_reconnectbackoff_new() and 0xFFFF) != 42669) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_constructor_androidbridge_new() and 0xFFFF) != 55237) {
@@ -1810,9 +1968,374 @@ public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
 
 
 /**
+ * What a sign-in form's running request reports before it finishes.
+ */
+public interface AccountListener {
+    
+    /**
+     * The probe reached a server that is still starting up.
+     */
+    fun `onServerStarting`()
+    
+    /**
+     * The Quick Connect code to show and wait for approval.
+     */
+    fun `onQuickConnectCode`(`code`: kotlin.String)
+    
+    companion object
+}
+
+/**
+ * What a sign-in form's running request reports before it finishes.
+ */
+open class AccountListenerImpl: Disposable, AutoCloseable, AccountListener
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_tabbyfin_android_bridge_fn_free_accountlistener(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_clone_accountlistener(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+    
+    /**
+     * The probe reached a server that is still starting up.
+     */override fun `onServerStarting`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_accountlistener_on_server_starting(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The Quick Connect code to show and wait for approval.
+     */override fun `onQuickConnectCode`(`code`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_accountlistener_on_quick_connect_code(
+        it,
+        
+        FfiConverterString.lower(`code`),_status)
+}
+    }
+    
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfaceAccountListener {
+    internal object `onServerStarting`: UniffiCallbackInterfaceAccountListenerMethod0 {
+        override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeAccountListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onServerStarting`(
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `onQuickConnectCode`: UniffiCallbackInterfaceAccountListenerMethod1 {
+        override fun callback(`uniffiHandle`: Long,`code`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeAccountListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onQuickConnectCode`(
+                    FfiConverterString.lift(`code`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypeAccountListener.handleMap.remove(handle)
+        }
+    }
+
+    internal object uniffiClone: UniffiCallbackInterfaceClone {
+        override fun callback(handle: Long): Long {
+            return FfiConverterTypeAccountListener.handleMap.clone(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfaceAccountListener.UniffiByValue(
+        uniffiFree,
+        uniffiClone,
+        `onServerStarting`,
+        `onQuickConnectCode`,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_tabbyfin_android_bridge_fn_init_callback_vtable_accountlistener(vtable)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAccountListener: FfiConverter<AccountListener, Long> {
+    internal val handleMap = UniffiHandleMap<AccountListener>()
+
+    override fun lower(value: AccountListener): Long {
+        if (value is AccountListenerImpl) {
+             // Rust-implemented object.  Clone the handle and return it
+            return value.uniffiCloneHandle()
+         } else {
+            // Kotlin object, generate a new vtable handle and return that.
+            return handleMap.insert(value)
+         }
+    }
+
+    override fun lift(value: Long): AccountListener {
+        if ((value and 1.toLong()) == 0.toLong()) {
+            // Rust-generated handle, construct a new class that uses the handle to implement the
+            // interface
+            return AccountListenerImpl(UniffiWithHandle, value)
+        } else {
+            // Kotlin-generated handle, get the object from the handle map
+            return handleMap.remove(value)
+        }
+    }
+
+    override fun read(buf: ByteBuffer): AccountListener {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: AccountListener) = 8UL
+
+    override fun write(value: AccountListener, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
  * The bridge object the shell constructs one of per process.
  */
 public interface AndroidBridgeInterface {
+    
+    /**
+     * Authorises another device's Quick Connect code for the signed-in account.
+     */
+    suspend fun `authorizeDevice`(`requestId`: kotlin.ULong, `sessionHandle`: kotlin.ULong, `typed`: kotlin.String): AuthoriseOutcome
     
     /**
      * Cancels one in-flight request by its caller-issued ID. Returns false
@@ -1826,6 +2349,24 @@ public interface AndroidBridgeInterface {
     fun `cancelRequest`(`requestId`: kotlin.ULong): kotlin.Boolean
     
     /**
+     * Looks for Jellyfin servers on the local network for the discovery wait.
+     */
+    suspend fun `discoverServers`(`requestId`: kotlin.ULong): List<DiscoveredServerInfo>
+    
+    /**
+     * Forgets a saved account: drops it from the saved accounts, deletes its
+     * token in the ordered credential queue, and revokes any token still
+     * stored on the server (best-effort).
+     */
+    fun `forgetAccount`(`account`: SavedAccount)
+    
+    /**
+     * Deletes a saved account's token without dropping the account, for an
+     * expired token the server refused.
+     */
+    fun `forgetToken`(`account`: SavedAccount)
+    
+    /**
      * Starts the engine for a signed-in session. `None` for a handle that isn't one.
      */
     fun `openSession`(`sessionHandle`: kotlin.ULong, `listener`: SessionListener): LiveSession?
@@ -1835,10 +2376,20 @@ public interface AndroidBridgeInterface {
      * opaque handle of the bridge-owned client sign-in continues with.
      *
      * The address may omit the scheme (HTTPS is tried first, then plain HTTP
-     * — core `server_probe::candidates`). Probe progress (ServerStarting) is
-     * traced, not yet exported — the subscriber surface is a later slice.
+     * — core `server_probe::candidates`). Probe progress is traced only; see
+     * `probe_server_listening` for the form's progress.
      */
     suspend fun `probeServer`(`requestId`: kotlin.ULong, `address`: kotlin.String): ServerInfo
+    
+    /**
+     * `probe_server`, telling the listener while the server is still starting up.
+     */
+    suspend fun `probeServerListening`(`requestId`: kotlin.ULong, `address`: kotlin.String, `listener`: AccountListener): ServerInfo
+    
+    /**
+     * Whether the server has Quick Connect turned on, for the account sheet.
+     */
+    suspend fun `quickConnectEnabled`(`requestId`: kotlin.ULong, `sessionHandle`: kotlin.ULong): kotlin.Boolean
     
     /**
      * Restores a saved account's session and classifies the outcome.
@@ -1851,10 +2402,16 @@ public interface AndroidBridgeInterface {
      * call this from an IO dispatcher.
      *
      * Token policy stays with the shell: an [`RestoreOutcome::Expired`]
-     * result means the shell must remove the token (a `forget_account`
-     * export is a later slice); the bridge does not delete it here.
+     * result means the shell must remove the token with `forget_token`; the
+     * bridge does not delete it here.
      */
     suspend fun `restoreSession`(`requestId`: kotlin.ULong, `account`: SavedAccount): RestoreResult
+    
+    /**
+     * Ends the session on the server, revoking its token. Best-effort for the
+     * shell's sign-out; local removal happens with `forget_account`.
+     */
+    suspend fun `revokeSession`(`requestId`: kotlin.ULong, `sessionHandle`: kotlin.ULong)
     
     /**
      * Authenticates on a probed client and installs the session as current.
@@ -1871,6 +2428,13 @@ public interface AndroidBridgeInterface {
      * error and never commits.
      */
     suspend fun `signInWithPassword`(`requestId`: kotlin.ULong, `clientHandle`: kotlin.ULong, `username`: kotlin.String, `password`: kotlin.String): SessionInfo
+    
+    /**
+     * Signs in with Quick Connect: the listener hears the code to show, then
+     * the session installs under the same token store and stale-mutation
+     * fence as a password sign-in.
+     */
+    suspend fun `signInWithQuickConnect`(`requestId`: kotlin.ULong, `clientHandle`: kotlin.ULong, `listener`: AccountListener): SessionInfo
     
     companion object
 }
@@ -2008,6 +2572,33 @@ open class AndroidBridge: Disposable, AutoCloseable, AndroidBridgeInterface
 
     
     /**
+     * Authorises another device's Quick Connect code for the signed-in account.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `authorizeDevice`(`requestId`: kotlin.ULong, `sessionHandle`: kotlin.ULong, `typed`: kotlin.String) : AuthoriseOutcome {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_androidbridge_authorize_device(
+                uniffiHandle,
+                
+        FfiConverterULong.lower(`requestId`),
+        FfiConverterULong.lower(`sessionHandle`),
+        FfiConverterString.lower(`typed`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeAuthoriseOutcome.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
+
+    
+    /**
      * Cancels one in-flight request by its caller-issued ID. Returns false
      * when no such request is in flight. The cancelled request completes
      * with the coded "cancelled" error rather than hanging.
@@ -2027,6 +2618,66 @@ open class AndroidBridge: Disposable, AutoCloseable, AndroidBridgeInterface
     }
     )
     }
+    
+
+    
+    /**
+     * Looks for Jellyfin servers on the local network for the discovery wait.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `discoverServers`(`requestId`: kotlin.ULong) : List<DiscoveredServerInfo> {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_androidbridge_discover_servers(
+                uniffiHandle,
+                
+        FfiConverterULong.lower(`requestId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeDiscoveredServerInfo.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
+
+    
+    /**
+     * Forgets a saved account: drops it from the saved accounts, deletes its
+     * token in the ordered credential queue, and revokes any token still
+     * stored on the server (best-effort).
+     */override fun `forgetAccount`(`account`: SavedAccount)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_androidbridge_forget_account(
+        it,
+        
+        FfiConverterTypeSavedAccount.lower(`account`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Deletes a saved account's token without dropping the account, for an
+     * expired token the server refused.
+     */override fun `forgetToken`(`account`: SavedAccount)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_androidbridge_forget_token(
+        it,
+        
+        FfiConverterTypeSavedAccount.lower(`account`),_status)
+}
+    }
+    
     
 
     
@@ -2053,8 +2704,8 @@ open class AndroidBridge: Disposable, AutoCloseable, AndroidBridgeInterface
      * opaque handle of the bridge-owned client sign-in continues with.
      *
      * The address may omit the scheme (HTTPS is tried first, then plain HTTP
-     * — core `server_probe::candidates`). Probe progress (ServerStarting) is
-     * traced, not yet exported — the subscriber surface is a later slice.
+     * — core `server_probe::candidates`). Probe progress is traced only; see
+     * `probe_server_listening` for the form's progress.
      */
     @Throws(BridgeException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -2080,6 +2731,59 @@ open class AndroidBridge: Disposable, AutoCloseable, AndroidBridgeInterface
 
     
     /**
+     * `probe_server`, telling the listener while the server is still starting up.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `probeServerListening`(`requestId`: kotlin.ULong, `address`: kotlin.String, `listener`: AccountListener) : ServerInfo {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_androidbridge_probe_server_listening(
+                uniffiHandle,
+                
+        FfiConverterULong.lower(`requestId`),
+        FfiConverterString.lower(`address`),
+        FfiConverterTypeAccountListener.lower(`listener`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeServerInfo.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
+
+    
+    /**
+     * Whether the server has Quick Connect turned on, for the account sheet.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `quickConnectEnabled`(`requestId`: kotlin.ULong, `sessionHandle`: kotlin.ULong) : kotlin.Boolean {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_androidbridge_quick_connect_enabled(
+                uniffiHandle,
+                
+        FfiConverterULong.lower(`requestId`),
+        FfiConverterULong.lower(`sessionHandle`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_i8(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_i8(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_i8(future) },
+        // lift function
+        { FfiConverterBoolean.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
+
+    
+    /**
      * Restores a saved account's session and classifies the outcome.
      *
      * The token is loaded bridge-side from the platform credential store —
@@ -2090,8 +2794,8 @@ open class AndroidBridge: Disposable, AutoCloseable, AndroidBridgeInterface
      * call this from an IO dispatcher.
      *
      * Token policy stays with the shell: an [`RestoreOutcome::Expired`]
-     * result means the shell must remove the token (a `forget_account`
-     * export is a later slice); the bridge does not delete it here.
+     * result means the shell must remove the token with `forget_token`; the
+     * bridge does not delete it here.
      */
     @Throws(BridgeException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -2110,6 +2814,34 @@ open class AndroidBridge: Disposable, AutoCloseable, AndroidBridgeInterface
         { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
         // lift function
         { FfiConverterTypeRestoreResult.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
+
+    
+    /**
+     * Ends the session on the server, revoking its token. Best-effort for the
+     * shell's sign-out; local removal happens with `forget_account`.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `revokeSession`(`requestId`: kotlin.ULong, `sessionHandle`: kotlin.ULong) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_androidbridge_revoke_session(
+                uniffiHandle,
+                
+        FfiConverterULong.lower(`requestId`),
+        FfiConverterULong.lower(`sessionHandle`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_void(future) },
+        // lift function
+        { },
+        
         // Error FFI converter
         BridgeException.ErrorHandler,
     )
@@ -2142,6 +2874,35 @@ open class AndroidBridge: Disposable, AutoCloseable, AndroidBridgeInterface
         FfiConverterULong.lower(`clientHandle`),
         FfiConverterString.lower(`username`),
         FfiConverterString.lower(`password`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeSessionInfo.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
+
+    
+    /**
+     * Signs in with Quick Connect: the listener hears the code to show, then
+     * the session installs under the same token store and stale-mutation
+     * fence as a password sign-in.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `signInWithQuickConnect`(`requestId`: kotlin.ULong, `clientHandle`: kotlin.ULong, `listener`: AccountListener) : SessionInfo {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_androidbridge_sign_in_with_quick_connect(
+                uniffiHandle,
+                
+        FfiConverterULong.lower(`requestId`),
+        FfiConverterULong.lower(`clientHandle`),
+        FfiConverterTypeAccountListener.lower(`listener`),
             )
         },
         { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
@@ -3373,6 +4134,309 @@ public object FfiConverterTypePhone: FfiConverter<Phone, Long> {
 
 
 /**
+ * Core's reconnect delay rule, handed to the shell so it doesn't repeat the schedule: ten seconds
+ * at first, doubling on each failed attempt up to a minute.
+ */
+public interface ReconnectBackoffInterface {
+    
+    /**
+     * Records a failed attempt and returns the delay before the next one.
+     */
+    fun `failedMs`(): kotlin.ULong
+    
+    /**
+     * How long to wait before the next attempt.
+     */
+    fun `waitMs`(): kotlin.ULong
+    
+    companion object
+}
+
+/**
+ * Core's reconnect delay rule, handed to the shell so it doesn't repeat the schedule: ten seconds
+ * at first, doubling on each failed attempt up to a minute.
+ */
+open class ReconnectBackoff: Disposable, AutoCloseable, ReconnectBackoffInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    constructor() :
+        this(UniffiWithHandle, 
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_constructor_reconnectbackoff_new(
+    
+        _status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_tabbyfin_android_bridge_fn_free_reconnectbackoff(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_clone_reconnectbackoff(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+    
+    /**
+     * Records a failed attempt and returns the delay before the next one.
+     */override fun `failedMs`(): kotlin.ULong {
+            return FfiConverterULong.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_reconnectbackoff_failed_ms(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * How long to wait before the next attempt.
+     */override fun `waitMs`(): kotlin.ULong {
+            return FfiConverterULong.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_reconnectbackoff_wait_ms(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeReconnectBackoff: FfiConverter<ReconnectBackoff, Long> {
+    override fun lower(value: ReconnectBackoff): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): ReconnectBackoff {
+        return ReconnectBackoff(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): ReconnectBackoff {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: ReconnectBackoff) = 8UL
+
+    override fun write(value: ReconnectBackoff, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
  * What the session tells the shell, on the session's own thread: hand it on, don't work there.
  */
 public interface SessionListener {
@@ -3671,6 +4735,48 @@ public object FfiConverterTypeSessionListener: FfiConverter<SessionListener, Lon
 
 
 /**
+ * Which existing sessions a forgotten account occupies (core
+ * `session::AccountForget`).
+ */
+data class AccountForget (
+    var `wasCurrent`: kotlin.Boolean
+    , 
+    var `wasParked`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAccountForget: FfiConverterRustBuffer<AccountForget> {
+    override fun read(buf: ByteBuffer): AccountForget {
+        return AccountForget(
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AccountForget) = (
+            FfiConverterBoolean.allocationSize(value.`wasCurrent`) +
+            FfiConverterBoolean.allocationSize(value.`wasParked`)
+    )
+
+    override fun write(value: AccountForget, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`wasCurrent`, buf)
+            FfiConverterBoolean.write(value.`wasParked`, buf)
+    }
+}
+
+
+
+/**
  * An item as a card or a hero shows it. The texts are in the app's language. The pictures'
  * addresses carry no token: the server gives pictures to anyone.
  */
@@ -3932,6 +5038,52 @@ public object FfiConverterTypeCodedFailure: FfiConverterRustBuffer<CodedFailure>
             FfiConverterString.write(value.`code`, buf)
             FfiConverterString.write(value.`messageId`, buf)
             FfiConverterMapStringString.write(value.`args`, buf)
+    }
+}
+
+
+
+/**
+ * A server found on the local network by discovery.
+ */
+data class DiscoveredServerInfo (
+    var `address`: kotlin.String
+    , 
+    var `id`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDiscoveredServerInfo: FfiConverterRustBuffer<DiscoveredServerInfo> {
+    override fun read(buf: ByteBuffer): DiscoveredServerInfo {
+        return DiscoveredServerInfo(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DiscoveredServerInfo) = (
+            FfiConverterString.allocationSize(value.`address`) +
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`)
+    )
+
+    override fun write(value: DiscoveredServerInfo, buf: ByteBuffer) {
+            FfiConverterString.write(value.`address`, buf)
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
     }
 }
 
@@ -4828,6 +5980,12 @@ data class SavedAccount (
      * accounts.
      */
     var `serverName`: kotlin.String?
+    , 
+    /**
+     * The credential identity `"{server_id}/{user_id}"` (core
+     * `SavedServer::credential_account`). Not the token.
+     */
+    var `accountKey`: kotlin.String
     
 ){
     
@@ -4849,6 +6007,7 @@ public object FfiConverterTypeSavedAccount: FfiConverterRustBuffer<SavedAccount>
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
@@ -4857,7 +6016,8 @@ public object FfiConverterTypeSavedAccount: FfiConverterRustBuffer<SavedAccount>
             FfiConverterString.allocationSize(value.`serverId`) +
             FfiConverterString.allocationSize(value.`userId`) +
             FfiConverterString.allocationSize(value.`username`) +
-            FfiConverterOptionalString.allocationSize(value.`serverName`)
+            FfiConverterOptionalString.allocationSize(value.`serverName`) +
+            FfiConverterString.allocationSize(value.`accountKey`)
     )
 
     override fun write(value: SavedAccount, buf: ByteBuffer) {
@@ -4866,6 +6026,7 @@ public object FfiConverterTypeSavedAccount: FfiConverterRustBuffer<SavedAccount>
             FfiConverterString.write(value.`userId`, buf)
             FfiConverterString.write(value.`username`, buf)
             FfiConverterOptionalString.write(value.`serverName`, buf)
+            FfiConverterString.write(value.`accountKey`, buf)
     }
 }
 
@@ -4941,6 +6102,17 @@ data class ServerInfo (
      * The normalized base URL of the server.
      */
     var `url`: kotlin.String
+    , 
+    /**
+     * The host the server line shows: plain HTTP keeps its scheme.
+     */
+    var `host`: kotlin.String
+    , 
+    /**
+     * The address named no scheme and only plain HTTP answered, so the user must say yes before
+     * credentials are typed.
+     */
+    var `unencrypted`: kotlin.Boolean
     
 ){
     
@@ -4963,6 +6135,8 @@ public object FfiConverterTypeServerInfo: FfiConverterRustBuffer<ServerInfo> {
             FfiConverterOptionalString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -4972,7 +6146,9 @@ public object FfiConverterTypeServerInfo: FfiConverterRustBuffer<ServerInfo> {
             FfiConverterString.allocationSize(value.`serverId`) +
             FfiConverterOptionalString.allocationSize(value.`serverName`) +
             FfiConverterString.allocationSize(value.`version`) +
-            FfiConverterString.allocationSize(value.`url`)
+            FfiConverterString.allocationSize(value.`url`) +
+            FfiConverterString.allocationSize(value.`host`) +
+            FfiConverterBoolean.allocationSize(value.`unencrypted`)
     )
 
     override fun write(value: ServerInfo, buf: ByteBuffer) {
@@ -4982,6 +6158,8 @@ public object FfiConverterTypeServerInfo: FfiConverterRustBuffer<ServerInfo> {
             FfiConverterOptionalString.write(value.`serverName`, buf)
             FfiConverterString.write(value.`version`, buf)
             FfiConverterString.write(value.`url`, buf)
+            FfiConverterString.write(value.`host`, buf)
+            FfiConverterBoolean.write(value.`unencrypted`, buf)
     }
 }
 
@@ -5373,6 +6551,149 @@ public object FfiConverterTypeTrack: FfiConverterRustBuffer<Track> {
             FfiConverterString.write(value.`label`, buf)
     }
 }
+
+
+
+/**
+ * What choosing a saved account should do to the session parked behind
+ * the sign-in form (core `session::AccountUse`).
+ */
+
+enum class AccountUse {
+    
+    /**
+     * The selected account is the parked one; return to that existing session.
+     */
+    RESUME_PARKED,
+    /**
+     * End the current and parked sessions and restore the selected account.
+     */
+    SWITCH;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAccountUse: FfiConverterRustBuffer<AccountUse> {
+    override fun read(buf: ByteBuffer) = try {
+        AccountUse.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: AccountUse) = 4UL
+
+    override fun write(value: AccountUse, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * The result of authorising another device's Quick Connect code.
+ */
+sealed class AuthoriseOutcome {
+    
+    /**
+     * The other device is signed in.
+     */
+    object Done : AuthoriseOutcome()
+    
+    
+    /**
+     * Quick Connect is turned off on this server.
+     */
+    object Off : AuthoriseOutcome()
+    
+    
+    /**
+     * The request failed; the shell renders the coded message.
+     */
+    data class Failed(
+        val `error`: io.github.lgpy.tabbyfin.bridge.CodedFailure) : AuthoriseOutcome()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAuthoriseOutcome : FfiConverterRustBuffer<AuthoriseOutcome>{
+    override fun read(buf: ByteBuffer): AuthoriseOutcome {
+        return when(buf.getInt()) {
+            1 -> AuthoriseOutcome.Done
+            2 -> AuthoriseOutcome.Off
+            3 -> AuthoriseOutcome.Failed(
+                FfiConverterTypeCodedFailure.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: AuthoriseOutcome): ULong = when(value) {
+        is AuthoriseOutcome.Done -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is AuthoriseOutcome.Off -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is AuthoriseOutcome.Failed -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeCodedFailure.allocationSize(value.`error`)
+            )
+        }
+    }
+
+    override fun write(value: AuthoriseOutcome, buf: ByteBuffer) {
+        when(value) {
+            is AuthoriseOutcome.Done -> {
+                buf.putInt(1)
+                Unit
+            }
+            is AuthoriseOutcome.Off -> {
+                buf.putInt(2)
+                Unit
+            }
+            is AuthoriseOutcome.Failed -> {
+                buf.putInt(3)
+                FfiConverterTypeCodedFailure.write(value.`error`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
 
 
 
@@ -7183,6 +8504,38 @@ public object FfiConverterOptionalTypePlayerState: FfiConverterRustBuffer<Player
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeSavedAccount: FfiConverterRustBuffer<SavedAccount?> {
+    override fun read(buf: ByteBuffer): SavedAccount? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeSavedAccount.read(buf)
+    }
+
+    override fun allocationSize(value: SavedAccount?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeSavedAccount.allocationSize(value)
+        }
+    }
+
+    override fun write(value: SavedAccount?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeSavedAccount.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeSkip: FfiConverterRustBuffer<Skip?> {
     override fun read(buf: ByteBuffer): Skip? {
         if (buf.get().toInt() == 0) {
@@ -7321,6 +8674,34 @@ public object FfiConverterSequenceTypeChapterMark: FfiConverterRustBuffer<List<C
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeChapterMark.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDiscoveredServerInfo: FfiConverterRustBuffer<List<DiscoveredServerInfo>> {
+    override fun read(buf: ByteBuffer): List<DiscoveredServerInfo> {
+        val len = buf.getInt()
+        return List<DiscoveredServerInfo>(len) {
+            FfiConverterTypeDiscoveredServerInfo.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DiscoveredServerInfo>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDiscoveredServerInfo.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DiscoveredServerInfo>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDiscoveredServerInfo.write(it, buf)
         }
     }
 }
@@ -7568,6 +8949,19 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
 
 
         /**
+         * The account restored at launch, if the last session was left signed in.
+         */ fun `currentAccount`(): SavedAccount? {
+            return FfiConverterOptionalTypeSavedAccount.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_func_current_account(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
          * This install's id, by which the server knows its sign-ins.
          */ fun `deviceId`(): kotlin.String {
             return FfiConverterString.lift(
@@ -7575,6 +8969,50 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     UniffiLib.uniffi_tabbyfin_android_bridge_fn_func_device_id(
     
         _status)
+}
+    )
+    }
+    
+
+        /**
+         * The oldest Jellyfin version this build works with, as the sign-in note names it.
+         */ fun `minSupportedVersion`(): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_func_min_supported_version(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * Which of the current and parked sessions forgetting `selected` affects.
+         */ fun `planAccountForget`(`current`: SavedAccount?, `parked`: SavedAccount?, `selected`: SavedAccount): AccountForget {
+            return FfiConverterTypeAccountForget.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_func_plan_account_forget(
+    
+        
+        FfiConverterOptionalTypeSavedAccount.lower(`current`),
+        FfiConverterOptionalTypeSavedAccount.lower(`parked`),
+        FfiConverterTypeSavedAccount.lower(`selected`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Whether choosing `selected` on the sign-in form returns to the parked account or switches to it.
+         */ fun `planAccountUse`(`parked`: SavedAccount?, `selected`: SavedAccount): AccountUse {
+            return FfiConverterTypeAccountUse.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_func_plan_account_use(
+    
+        
+        FfiConverterOptionalTypeSavedAccount.lower(`parked`),
+        FfiConverterTypeSavedAccount.lower(`selected`),_status)
 }
     )
     }

@@ -756,6 +756,7 @@ bridge-error-credentials-unavailable = No se pueden guardar las credenciales de 
 bridge-error-dropped = La petición ha terminado sin respuesta.
 bridge-error-duplicate-request = Ya hay una petición en curso con el ID { $request_id }.
 bridge-error-unknown-client = Cliente desconocido { $client_handle }. Conéctate al servidor antes de iniciar sesión.
+bridge-error-unknown-session = Este inicio de sesión ya no está abierto. Inicia sesión de nuevo.
 
 login-cancel = Cancelar
 login-use-another-server = Usar otro servidor
@@ -777,6 +778,9 @@ login-quick-connect-expired = El código de Conexión rápida ha caducado. Vuelv
 login-reconnect = Volverás a iniciar sesión automáticamente en cuanto el servidor responda.
 login-restoring = Iniciando sesión de nuevo…
 login-remove-account = Quitar esta cuenta
+login-forget-title = ¿Olvidar esta cuenta?
+login-forget-note = Se quitará su inicio de sesión guardado de este teléfono. Tendrás que iniciar sesión de nuevo para usarla aquí.
+login-forget-action = Olvidar cuenta
 login-server-address = Dirección del servidor
 login-other-server = O conéctate a otro servidor
 login-found-servers = Servidores encontrados en tu red

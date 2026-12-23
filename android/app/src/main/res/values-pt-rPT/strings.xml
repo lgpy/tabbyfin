@@ -708,6 +708,7 @@
     <string name="bridge_error_dropped">O pedido terminou sem resposta.</string>
     <string name="bridge_error_duplicate_request">Já existe um pedido em curso com o ID %1$s.</string>
     <string name="bridge_error_unknown_client">Cliente desconhecido %1$s. Ligue-se ao servidor antes de iniciar sessão.</string>
+    <string name="bridge_error_unknown_session">Este início de sessão já não está aberto. Inicie sessão novamente.</string>
     <string name="login_cancel">Cancelar</string>
     <string name="login_use_another_server">Usar outro servidor</string>
     <string name="login_min_version">Funciona com o Jellyfin %1$s ou mais recente</string>
@@ -728,6 +729,9 @@
     <string name="login_reconnect">A sessão será retomada automaticamente assim que o servidor responder.</string>
     <string name="login_restoring">A iniciar sessão novamente…</string>
     <string name="login_remove_account">Remover esta conta</string>
+    <string name="login_forget_title">Esquecer esta conta?</string>
+    <string name="login_forget_note">O início de sessão guardado será removido deste telefone. Terá de iniciar sessão novamente para a usar aqui.</string>
+    <string name="login_forget_action">Esquecer conta</string>
     <string name="login_server_address">Endereço do servidor</string>
     <string name="login_other_server">Ou ligue-se a outro servidor</string>
     <string name="login_found_servers">Servidores encontrados na sua rede</string>

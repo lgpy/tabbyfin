@@ -755,6 +755,7 @@ bridge-error-credentials-unavailable = Sign-in credentials can't be stored on th
 bridge-error-dropped = The request ended without an answer.
 bridge-error-duplicate-request = A request with ID { $request_id } is already running.
 bridge-error-unknown-client = Unknown client { $client_handle }. Connect to the server before signing in.
+bridge-error-unknown-session = This sign-in is no longer open. Sign in again.
 
 login-cancel = Cancel
 login-use-another-server = Use another server
@@ -776,6 +777,9 @@ login-quick-connect-expired = The Quick Connect code expired. Try again.
 login-reconnect = You'll be signed back in automatically as soon as the server answers.
 login-restoring = Signing you back in…
 login-remove-account = Remove this account
+login-forget-title = Forget this account?
+login-forget-note = Its saved sign-in will be removed from this phone. You'll need to sign in again to use it here.
+login-forget-action = Forget account
 login-server-address = Server address
 login-other-server = Or connect to another server
 login-found-servers = Servers found on your network
