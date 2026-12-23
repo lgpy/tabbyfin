@@ -5,6 +5,7 @@
 //! ordering over the persisted [`LibraryView`].
 
 use crate::config::LibraryView;
+use crate::library_menu::year_choices;
 
 /// The library's genres, tags and official ratings, which its pickers offer.
 #[derive(Clone, Default)]
@@ -99,6 +100,78 @@ pub fn set_off(view: &mut LibraryView, kind: ValueKind, value: &str) {
     excluded.retain(|v| v != value);
 }
 
+/// What a chosen value says in a summary: its name, and whether it excludes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValueSummary {
+    pub value: String,
+    pub excluded: bool,
+}
+
+/// What the genres and tags filter says: nothing chosen, one value, two, or a count.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Summary {
+    Empty,
+    One(ValueSummary),
+    Two(ValueSummary, ValueSummary),
+    Many(usize),
+}
+
+/// The filter's summary from the chosen values, in the same order as [`chosen`].
+pub fn summary(view: &LibraryView) -> Summary {
+    let describe = |(_, value, mark): &(ValueKind, String, Mark)| ValueSummary {
+        value: value.clone(),
+        excluded: *mark == Mark::Excluded,
+    };
+    match chosen(view).as_slice() {
+        [] => Summary::Empty,
+        [one] => Summary::One(describe(one)),
+        [first, second] => Summary::Two(describe(first), describe(second)),
+        many => Summary::Many(many.len()),
+    }
+}
+
+/// The remembered choices alone, before the library's offered values arrive.
+pub fn view_values(view: &LibraryView) -> FilterValues {
+    FilterValues {
+        genres: view.genres.iter().chain(&view.exclude_genres).cloned().collect(),
+        tags: view.tags.iter().chain(&view.exclude_tags).cloned().collect(),
+        ratings: view.rating.iter().cloned().collect(),
+    }
+}
+
+/// The values the library offers, with the view's remembered choices kept listed when the
+/// library no longer reports them; a list extended that way is sorted by lowercase.
+pub fn offered(values: FilterValues, view: &LibraryView) -> FilterValues {
+    let merge = |mut found: Vec<String>, chosen: Vec<String>| {
+        let missing: Vec<String> = chosen.into_iter().filter(|value| !found.contains(value)).collect();
+        if !missing.is_empty() {
+            found.extend(missing);
+            found.sort_by_key(|value| value.to_lowercase());
+        }
+        found
+    };
+    let chosen_genres: Vec<String> = view.genres.iter().chain(&view.exclude_genres).cloned().collect();
+    let chosen_tags: Vec<String> = view.tags.iter().chain(&view.exclude_tags).cloned().collect();
+    let chosen_ratings: Vec<String> = view.rating.iter().cloned().collect();
+    FilterValues {
+        genres: merge(values.genres, chosen_genres),
+        tags: merge(values.tags, chosen_tags),
+        ratings: merge(values.ratings, chosen_ratings),
+    }
+}
+
+/// The year menu keys the library offers, with a remembered year the library no longer has
+/// kept listed after them.
+pub fn offered_years(years: &[i32], view: &LibraryView) -> Vec<String> {
+    let mut keys = year_choices(years);
+    if let Some(year) = &view.year
+        && !keys.contains(year)
+    {
+        keys.push(year.clone());
+    }
+    keys
+}
+
 #[cfg(test)]
 mod tests {
     use super::{FilterValues, Mark, ValueKind, chosen, cycle, mark, matching, set_off};
@@ -158,6 +231,61 @@ mod tests {
                 (ValueKind::Tag, "Remake".into(), Mark::Excluded),
             ]
         );
+    }
+
+    #[test]
+    fn the_summary_names_the_chosen_values() {
+        let mut view = LibraryView::default();
+        assert_eq!(super::summary(&view), super::Summary::Empty);
+        view.genres.push("Comedy".into());
+        view.exclude_tags.push("4K".into());
+        assert_eq!(
+            super::summary(&view),
+            super::Summary::Two(
+                super::ValueSummary {
+                    value: "Comedy".into(),
+                    excluded: false,
+                },
+                super::ValueSummary {
+                    value: "4K".into(),
+                    excluded: true,
+                },
+            )
+        );
+        view.tags.push("Kids".into());
+        assert_eq!(super::summary(&view), super::Summary::Many(3));
+    }
+
+    #[test]
+    fn remembered_values_stay_offered_when_the_library_lost_them() {
+        let view = LibraryView {
+            genres: vec!["Western".into()],
+            exclude_genres: vec!["Horror".into()],
+            exclude_tags: vec!["Old".into()],
+            rating: Some("R".into()),
+            year: Some("1990s".into()),
+            ..LibraryView::default()
+        };
+        let values = FilterValues {
+            genres: vec!["Drama".into(), "Comedy".into()],
+            tags: vec!["Tag".into()],
+            ratings: vec!["PG-13".into()],
+        };
+        let offered = super::offered(values, &view);
+        assert_eq!(offered.genres, ["Comedy", "Drama", "Horror", "Western"]);
+        assert_eq!(offered.tags, ["Old", "Tag"]);
+        assert_eq!(offered.ratings, ["PG-13", "R"]);
+        assert_eq!(super::offered_years(&[2024, 2023], &view), ["2024", "2023", "1990s"]);
+        // Without a missing choice the server's order stands.
+        let plain = super::offered(
+            FilterValues {
+                genres: vec!["Zeta".into(), "Alpha".into()],
+                ..FilterValues::default()
+            },
+            &LibraryView::default(),
+        );
+        assert_eq!(plain.genres, ["Zeta", "Alpha"]);
+        assert_eq!(super::view_values(&view).genres, ["Western", "Horror"]);
     }
 
     #[test]

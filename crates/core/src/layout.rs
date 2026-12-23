@@ -54,6 +54,37 @@ pub const PHONE_DOCK_LIFT: f32 = 8.;
 /// What a page keeps at its end so its last row clears the dock.
 pub const PHONE_DOCK_ROOM: f32 = PHONE_DOCK_H + PHONE_DOCK_LIFT;
 
+/// The narrowest a phone's grid makes a card, with 12 points between them and the 16-point
+/// sides: three across the phone.
+pub const COMPACT_CARD_MIN_W: f32 = 84.;
+pub const COMPACT_CARD_GAP: f32 = 12.;
+/// The room a phone's grid keeps at its right edge for the letter bar, inside its side margin:
+/// the bar is 10-point letters there, in the picked design.
+pub const COMPACT_LETTERS_ROOM: f32 = 16.;
+/// A poster card's width at scale 1.
+const POSTER_W: f32 = 150.;
+
+/// With touch: the cards per row that fit `width` at `narrowest` or wider, with `padding` on
+/// both sides, and how much bigger than a poster card they are to fill the row.
+pub fn touch_columns(width: f32, padding: f32, narrowest: f32, gap: f32) -> (usize, f32) {
+    let inner = (width - 2. * padding).max(0.);
+    let columns = (((inner + gap) / (narrowest + gap)).floor() as usize).max(1);
+    let card = (inner - gap * (columns - 1) as f32) / columns as f32;
+    (columns, (card / POSTER_W).max(0.1))
+}
+
+/// A phone library grid's cards per row and poster scale at `width` points, keeping the jump
+/// bar's room while `letters` is shown.
+pub fn compact_library_columns(width: f32, letters: bool) -> (usize, f32) {
+    let letters_room = if letters { COMPACT_LETTERS_ROOM } else { 0. };
+    touch_columns(
+        width - letters_room,
+        side_for(true),
+        COMPACT_CARD_MIN_W,
+        COMPACT_CARD_GAP,
+    )
+}
+
 /// The room a page keeps at its end so its last row clears a phone's floating dock: the dock's
 /// height and lift on a compact tab root, none on a pushed page or the wider layouts.
 pub fn page_end(compact: bool, phone_dock: bool) -> f32 {
@@ -171,6 +202,21 @@ mod tests {
         scroll.note(None, 50., 100.);
         assert_eq!(scroll.delta, 10., "a new area adds no jump");
         assert_eq!(scroll.offset, 50.);
+    }
+
+    #[test]
+    fn phone_library_columns_fill_the_row_and_keep_the_letter_bars_room() {
+        let (columns, scale) = compact_library_columns(369., true);
+        assert_eq!(columns, 3);
+        assert!(
+            (scale - 99. / 150.).abs() < 1e-4,
+            "three posters between the sides: {scale}"
+        );
+        // The letter bar's room can cost a column on a narrow window.
+        assert_eq!(compact_library_columns(410., false).0, 4);
+        assert_eq!(compact_library_columns(410., true).0, 3);
+        // No room at all is still one column.
+        assert_eq!(touch_columns(0., 16., 84., 12.).0, 1);
     }
 
     #[test]

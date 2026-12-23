@@ -58,6 +58,17 @@ pub fn jump_target(letter: char, descending: bool) -> Jump {
     }
 }
 
+/// Where a jump lands: `before` names sort before the letter's first name (or after its last
+/// descending) out of `total`, clamped to the grid's last item.
+pub fn jump_land(before: usize, total: usize, descending: bool) -> usize {
+    let index = if descending {
+        total.saturating_sub(before)
+    } else {
+        before
+    };
+    index.min(total.saturating_sub(1))
+}
+
 /// The jump bar's letter for `name`: its first letter once a leading article is dropped (as
 /// Jellyfin's sort names drop "The", "A" and "An"), in capitals, or `#` when that isn't a
 /// letter from A to Z.
@@ -96,6 +107,18 @@ mod tests {
         assert_eq!(jump_target('#', true), Jump::Bottom);
         assert_eq!(jump_target('M', true), Jump::After('N'));
         assert_eq!(jump_target('Z', true), Jump::Top);
+    }
+
+    #[test]
+    fn a_descending_jump_lands_before_the_letter_and_ascending_on_it() {
+        use super::jump_land;
+        assert_eq!(jump_land(5, 20, false), 5);
+        assert_eq!(jump_land(5, 20, true), 15);
+        // Descending past the end of the grid lands on the last item, never past it.
+        assert_eq!(jump_land(25, 20, true), 0);
+        assert_eq!(jump_land(0, 20, true), 19);
+        assert_eq!(jump_land(5, 0, false), 0);
+        assert_eq!(jump_land(5, 20, false), 5);
     }
 
     #[test]
