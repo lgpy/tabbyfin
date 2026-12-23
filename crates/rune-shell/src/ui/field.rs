@@ -26,6 +26,7 @@ pub fn placeholder(look: Look, key: impl Into<String>, edit: &TextEdit, hint: im
         .color(look.ink)
         .placeholder(hint, look.ink_muted)
         .caret(look.brand, look.brand.alpha(0.35))
+        .reveal_caret_on_focus(true)
 }
 
 /// A line of secret text at body size, redacted until its visibility is toggled.
@@ -36,7 +37,8 @@ pub fn secret(look: Look, key: impl Into<String>, edit: &SecretInput, hint: impl
         .grow(1.)
         .color(look.ink)
         .placeholder(hint.clone(), look.ink_muted)
-        .caret(look.brand, look.brand.alpha(0.35));
+        .caret(look.brand, look.brand.alpha(0.35))
+        .reveal_caret_on_focus(true);
     if hint.is_empty() { field } else { field.label(hint) }
 }
 

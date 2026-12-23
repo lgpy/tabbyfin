@@ -15,7 +15,7 @@ mod authorise;
 #[cfg(test)]
 mod tests;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use jellyfin::models::PublicSystemInfo;
 use jellyfin::{Client, DiscoveredServer, Error, MIN_SUPPORTED_VERSION};
@@ -48,6 +48,11 @@ use crate::ui::{
 
 /// How long the network has to answer the search for servers.
 const DISCOVERY_WAIT: Duration = Duration::from_millis(1500);
+/// How long the sign-in form waits before trying a saved session again while its server is
+/// unreachable.
+const RECONNECT_WAIT: Duration = Duration::from_secs(5);
+/// How long the Quick Connect code's copy button shows its check mark.
+const COPIED_FOR: f64 = 1.5;
 
 /// Which screen the shell shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,6 +63,8 @@ pub enum Screen {
     SignIn,
     /// Signed in, browsing.
     SignedIn,
+    /// Restoring a saved account with its stored token.
+    Restoring,
     /// The saved accounts to continue as, when launch found no current account to restore.
     Accounts,
 }
@@ -91,6 +98,12 @@ struct Prefill {
     url: String,
     username: String,
     error: Option<CoreError>,
+}
+
+/// A saved account waiting for its unreachable server to answer, tried again on a timer.
+struct Resume {
+    saved: SavedServer,
+    due: Instant,
 }
 
 /// The shell's state: the launch config, the platform credential store, the form models, the
@@ -130,15 +143,26 @@ pub struct State {
     browser: Option<Browser>,
     /// The signed-in session kept while another account is added, still ticking behind the form.
     parked: Option<Browser>,
+    /// The field that takes the keyboard once the next screen is drawn.
+    focus: Option<&'static str>,
     /// What floats over the page.
     pub(crate) layers: crate::ui::Layers,
     /// Pages opened outside a handler, which the next poll has to draw.
     fresh: bool,
     /// The saved account a restore is trying, for the expired-token policy and prefill.
     restoring: Option<SavedServer>,
+    /// Whether the restore in flight may reconnect once the server answers.
+    restoring_reconnect: bool,
     /// The saved account whose restore found the server unreachable: its token was kept, and
     /// the address screen offers a retry, as the egui app's reconnect does.
     retry: Option<SavedServer>,
+    /// Whether another try after that retry failure should reconnect by itself too.
+    retry_resumes: bool,
+    /// The unreachable saved account waiting for its next automatic restore attempt.
+    resume: Option<Resume>,
+    /// The frame's clock, and when the Quick Connect code's copied tick goes away.
+    now: f64,
+    code_copied_until: f64,
     /// Whether the signed-in server has Quick Connect on, asked once per sign-in.
     quick_connect: Option<bool>,
     quick_connect_check: Option<Task<bool>>,
@@ -179,10 +203,16 @@ impl State {
             discovery: None,
             browser: None,
             parked: None,
+            focus: None,
             layers: crate::ui::Layers::default(),
             fresh: false,
             restoring: None,
+            restoring_reconnect: false,
             retry: None,
+            retry_resumes: false,
+            resume: None,
+            now: 0.,
+            code_copied_until: 0.,
             quick_connect: None,
             quick_connect_check: None,
             update: None,
@@ -202,9 +232,10 @@ impl State {
         }
     }
 
-    /// Looks for servers on the network, for a second or two. Tests don't broadcast.
+    /// Looks for servers on the network, for a second or two, replacing any earlier search.
+    /// Tests don't broadcast.
     fn discover(&mut self) {
-        if cfg!(test) || self.discovery.is_some() {
+        if cfg!(test) {
             return;
         }
         let Some(wake) = self.wake.clone() else {
@@ -222,6 +253,8 @@ impl State {
         self.error = None;
         // The user's attempt replaces a pending reconnect, as the egui app's does.
         self.retry = None;
+        self.retry_resumes = false;
+        self.resume = None;
         self.status = None;
         self.quick_connect_code = None;
         self.server = None;
@@ -260,6 +293,8 @@ impl State {
         self.progress = None;
         self.error = None;
         self.retry = None;
+        self.retry_resumes = false;
+        self.resume = None;
         self.status = None;
         let username = self.username.text.trim().to_owned();
         if username.is_empty() {
@@ -294,6 +329,7 @@ impl State {
         self.progress = None;
         self.error = None;
         self.status = None;
+        self.resume = None;
         self.quick_connect_code = None;
         let wake = self.waker();
         let sender_wake = wake.clone();
@@ -324,6 +360,9 @@ impl State {
     fn change_server(&mut self) {
         self.cancel_request();
         self.retry = None;
+        self.retry_resumes = false;
+        self.resume = None;
+        self.focus = Some("address");
         self.server = None;
         self.client = None;
         self.unencrypted = None;
@@ -339,17 +378,28 @@ impl State {
             self.client = Some(client);
             self.server = Some(server);
             self.screen = Screen::SignIn;
+            self.focus = Some(if self.username.text.trim().is_empty() {
+                "username"
+            } else {
+                "password"
+            });
         }
     }
 
     /// Restore a saved account with its stored token. The launch path and the account picker's
     /// restore action share this logic, so a sign-in either shell made is recognized. Credential
     /// loading blocks its caller, so it runs on a blocking thread, as the egui app's restore does.
-    fn restore_account(&mut self, saved: SavedServer) {
+    /// With `allow_reconnect`, an unreachable server leaves the token in place and the form
+    /// tries again on a timer until it answers.
+    fn restore_account(&mut self, saved: SavedServer, allow_reconnect: bool) {
         self.cancel_request();
         self.error = None;
         self.retry = None;
+        self.resume = None;
         self.restoring = Some(saved.clone());
+        self.restoring_reconnect = allow_reconnect;
+        self.focus = None;
+        self.screen = Screen::Restoring;
         let account = saved.credential_account();
         let credentials = self.credentials.clone();
         let info = client_info(&self.config.device_id);
@@ -375,10 +425,13 @@ impl State {
         self.cancel_request();
         self.error = None;
         self.retry = None;
+        self.retry_resumes = false;
+        self.resume = None;
         self.server = None;
         self.client = None;
         self.unencrypted = None;
         self.screen = Screen::Address;
+        self.focus = Some("address");
         self.discover();
     }
 
@@ -471,9 +524,22 @@ impl State {
         tracing::info!(user = %parked.services.session.user.name, "back to the signed-in account");
         self.cancel_request();
         self.layers.clear();
-        self.config = Config::load();
+        self.resume = None;
+        self.retry_resumes = false;
+        self.restoring_reconnect = false;
+        let mut config = Config::load();
+        let key = parked.services.session.account_key();
+        if let Some(account) = config
+            .accounts
+            .iter()
+            .find(|account| account.credential_account() == key)
+        {
+            config.server = Some(account.clone());
+        }
+        self.config = config;
         self.browser = Some(parked);
         self.screen = Screen::SignedIn;
+        self.focus = None;
         self.fresh = true;
     }
 
@@ -497,7 +563,10 @@ impl State {
         self.cancel_request();
         self.layers.clear();
         self.restoring = None;
+        self.restoring_reconnect = false;
         self.retry = None;
+        self.retry_resumes = false;
+        self.resume = None;
         self.error = None;
         self.update = None;
         self.update_check = None;
@@ -506,8 +575,7 @@ impl State {
         self.address = TextEdit::new(account.url.clone());
         self.username = TextEdit::new(account.username.clone());
         self.password = SecretInput::empty().single_line();
-        self.screen = Screen::Address;
-        self.restore_account(account);
+        self.restore_account(account, false);
         self.fresh = true;
     }
 
@@ -580,6 +648,8 @@ impl State {
         self.forget_account(&account);
         if planned.was_current {
             self.retry = None;
+            self.retry_resumes = false;
+            self.resume = None;
             self.status = None;
         }
         if planned.was_parked
@@ -594,7 +664,10 @@ impl State {
     fn show_login(&mut self, prefill: Option<Prefill>) {
         self.cancel_request();
         self.retry = None;
+        self.retry_resumes = false;
+        self.resume = None;
         self.restoring = None;
+        self.restoring_reconnect = false;
         self.server = None;
         self.client = None;
         self.unencrypted = None;
@@ -608,6 +681,7 @@ impl State {
         self.password = SecretInput::empty().single_line();
         self.error = error;
         self.screen = Screen::Address;
+        self.focus = Some("address");
         self.discover();
         self.fresh = true;
     }
@@ -617,6 +691,8 @@ impl State {
         let wake = self.waker();
         self.browser = Some(Browser::new(session, &self.config, wake));
         self.screen = Screen::SignedIn;
+        self.focus = None;
+        self.resume = None;
         self.fresh = true;
         self.start_quick_connect_check();
     }
@@ -707,6 +783,9 @@ impl State {
     /// form is filled in.
     fn expire(&mut self, error: Error) {
         self.restoring = self.leave().map(|session| session.saved_server());
+        self.restoring_reconnect = false;
+        self.retry_resumes = false;
+        self.resume = None;
         finish(self, Outcome::Restore(Err(Some(error))));
     }
 
@@ -717,6 +796,8 @@ impl State {
         self.update_check = None;
         self.quick_connect = None;
         self.quick_connect_check = None;
+        self.resume = None;
+        self.retry_resumes = false;
         let mut browser = self.browser.take()?;
         browser.services.end();
         Some(browser.services.session)
@@ -802,7 +883,9 @@ impl State {
     /// restore runs again, as the egui app's reconnect does once the server answers.
     fn retry_restore(&mut self) {
         if let Some(saved) = self.retry.clone() {
-            self.restore_account(saved);
+            let allow_reconnect = self.retry_resumes;
+            self.resume = None;
+            self.restore_account(saved, allow_reconnect);
         }
     }
 }
@@ -827,15 +910,20 @@ fn setup(state: &mut State, wake: Waker) {
     // restored with its stored token, so an existing egui sign-in is recognized. With no current
     // account, `State::new` opened the picker over the saved accounts instead.
     if let Some(saved) = state.config.server.clone() {
-        state.restore_account(saved);
+        state.restore_account(saved, true);
     } else {
+        if state.screen == Screen::Address && state.address.text.is_empty() {
+            state.focus = Some("address");
+        }
         state.discover();
     }
 }
 
 /// Delivers a completed core result through Rune's ordinary poll hook.
 fn poll(state: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    let mut changed = std::mem::take(&mut state.fresh);
+    let copied_expired = state.now < state.code_copied_until && clock >= state.code_copied_until;
+    state.now = clock;
+    let mut changed = std::mem::take(&mut state.fresh) || copied_expired;
     if let Some(progress) = &mut state.progress {
         for item in progress.drain() {
             match item {
@@ -862,7 +950,9 @@ fn poll(state: &mut State, clock: f64, tx: &mut Tx) -> bool {
         state.quick_connect = Some(result);
         changed = true;
     }
-    if let Some(result) = state.update_check.as_mut().and_then(Task::poll) {
+    if state.browser.is_some()
+        && let Some(result) = state.update_check.as_mut().and_then(Task::poll)
+    {
         state.update_check = None;
         changed = true;
         if let Some(update) = result {
@@ -902,7 +992,24 @@ fn poll(state: &mut State, clock: f64, tx: &mut Tx) -> bool {
         state.toast(toast);
         changed = true;
     }
+    if let Some(resume) = &state.resume
+        && state.task.is_none()
+    {
+        let now = Instant::now();
+        if resume.due <= now {
+            let saved = resume.saved.clone();
+            state.resume = None;
+            state.restore_account(saved, true);
+            changed = true;
+        } else {
+            tx.wake_after(resume.due.saturating_duration_since(now));
+        }
+    }
     changed |= state.layers.tick(clock, tx);
+    if let Some(key) = state.focus.take() {
+        tx.focus_when_shown(key, true);
+        changed = true;
+    }
     changed
 }
 
@@ -931,12 +1038,18 @@ fn finish(state: &mut State, outcome: Outcome) {
                 state.client = Some(client);
                 state.server = Some(server);
                 state.screen = Screen::SignIn;
+                state.focus = Some(if state.username.text.trim().is_empty() {
+                    "username"
+                } else {
+                    "password"
+                });
             }
             state.quick_connect_code = None;
         }
         Outcome::Probe(Err(error)) => {
             state.error = Some(error);
             state.quick_connect_code = None;
+            state.focus = Some("address");
         }
         Outcome::SignIn(Ok(session)) => {
             state.quick_connect_code = None;
@@ -951,13 +1064,19 @@ fn finish(state: &mut State, outcome: Outcome) {
                 parked.services.end();
             }
             state.restoring = None;
+            state.restoring_reconnect = false;
             state.retry = None;
+            state.retry_resumes = false;
+            state.resume = None;
             state.signed_in(*session);
             state.start_update_check();
         }
         Outcome::SignIn(Err(error)) => {
-            state.quick_connect_code = None;
+            // A failed sign-in keeps the password field ready for another try; a failed Quick
+            // Connect leaves the step and asks for a new attempt.
+            let from_quick_connect = state.quick_connect_code.take().is_some();
             state.error = Some(error);
+            state.focus = (state.server.is_some() && !from_quick_connect).then_some("password");
         }
         Outcome::Restore(Ok(session)) => {
             // The egui app marks the restored account current before the confirmation:
@@ -971,13 +1090,18 @@ fn finish(state: &mut State, outcome: Outcome) {
             state.config = config;
             state.signed_in(*session);
             state.restoring = None;
+            state.restoring_reconnect = false;
             state.retry = None;
+            state.retry_resumes = false;
+            state.resume = None;
             state.start_update_check();
         }
         Outcome::Restore(Err(error)) => {
+            let allow_reconnect = std::mem::take(&mut state.restoring_reconnect);
+            let saved = state.restoring.take();
             let failure = classify_restore_failure(error.as_ref());
             if let RestoreFailure::Expired(_) = &failure
-                && let Some(saved) = &state.restoring
+                && let Some(saved) = &saved
             {
                 // Core's token policy: a rejected token is removed. The saved account record
                 // stays, as the egui app's launch keeps it for the other shell.
@@ -985,15 +1109,32 @@ fn finish(state: &mut State, outcome: Outcome) {
             }
             state.error = failure.core_error().cloned();
             state.screen = Screen::Address;
+            state.focus = None;
             // An unreachable server keeps its token and offers a retry, as the egui app's
             // launch resumes the saved session once the server answers; every other failure
             // goes to sign-in without one.
-            state.retry = match &failure {
-                RestoreFailure::Unreachable(_) => state.restoring.clone(),
-                _ => None,
-            };
+            match &failure {
+                RestoreFailure::Unreachable(_) => {
+                    state.retry = saved.clone();
+                    state.retry_resumes = allow_reconnect;
+                    if allow_reconnect && let Some(saved) = &saved {
+                        state.status = Some(tr!("login-reconnect"));
+                        state.resume = Some(Resume {
+                            saved: saved.clone(),
+                            due: Instant::now() + RECONNECT_WAIT,
+                        });
+                    } else {
+                        state.resume = None;
+                    }
+                }
+                _ => {
+                    state.retry = None;
+                    state.retry_resumes = false;
+                    state.resume = None;
+                }
+            }
             // Pre-fill the saved server and username, as the egui app's launch does.
-            if let Some(saved) = state.restoring.take() {
+            if let Some(saved) = saved {
                 state.address = TextEdit::new(saved.url);
                 state.username = TextEdit::new(saved.username);
             }
@@ -1151,6 +1292,7 @@ fn screen_view(state: &State, look: Look) -> El {
         Screen::Address => address_step(state, look),
         Screen::SignIn => sign_in_step(state, look),
         Screen::Accounts => accounts_step(state, look),
+        Screen::Restoring => return restoring_step(look),
         // The browser drew it.
         Screen::SignedIn => return el().w_full().h_full(),
     };
@@ -1167,7 +1309,7 @@ fn screen_view(state: &State, look: Look) -> El {
                 .build(look)
                 .on_press(|state: &mut State, _: &mut Tx| state.change_server()),
         );
-    } else if state.screen == Screen::Address || state.screen == Screen::SignIn {
+    } else if state.unencrypted.is_none() && state.server.is_none() {
         content = content.child(
             phrase(
                 look,
@@ -1295,6 +1437,71 @@ fn address_step(state: &State, look: Look) -> El {
     form_panel(state, look, heading, inner)
 }
 
+/// The screen while a saved account's token is restored.
+fn restoring_step(look: Look) -> El {
+    el().key("restoring-screen")
+        .w_full()
+        .h_full()
+        .gradient(look.backdrop_top, look.backdrop_bottom)
+        .child(
+            col()
+                .w_full()
+                .h_full()
+                .center()
+                .gap(16.)
+                .child(spinner(look.brand, 44.))
+                .child(
+                    phrase(look, theme::BASE, look.ink_muted, tr!("login-restoring"))
+                        .key("restoring")
+                        .align(rune::Align::Center),
+                ),
+        )
+}
+
+fn quick_connect_step(state: &State, look: Look, code: &str) -> El {
+    let copied = state.now < state.code_copied_until;
+    let (glyph, label) = if copied {
+        (&icons::CHECK, tr!("widget-copied"))
+    } else {
+        (&icons::CONTENT_COPY, tr!("widget-copy-code"))
+    };
+    let owned = code.to_owned();
+    let copy = Round::new("copy-code", glyph, label)
+        .size(32., 20.)
+        .build(look)
+        .on_press(move |state: &mut State, tx: &mut Tx| {
+            tx.copy(owned.clone());
+            state.code_copied_until = state.now + COPIED_FOR;
+            tx.wake_after(Duration::from_secs_f64(COPIED_FOR));
+        });
+    col()
+        .key("quick-connect-step")
+        .w_full()
+        .gap(8.)
+        .items_center()
+        .child(
+            row()
+                .key("quick-connect-code-box")
+                .w_full()
+                .h(68.)
+                .px(14.)
+                .gap(12.)
+                .items_center()
+                .radius(theme::RADIUS)
+                .fill(look.inset)
+                .border(1., look.surface_border)
+                .child(
+                    phrase(look, 36., look.ink, code.to_owned())
+                        .key("quick-connect-code")
+                        .span_family(0..code.len(), "ui-monospace")
+                        .grow(1.)
+                        .align(rune::Align::Center),
+                )
+                .child(copy),
+        )
+        .child(waiting(look, tr!("login-waiting-approval")))
+}
+
 fn sign_in_step(state: &State, look: Look) -> El {
     let shown = match (&state.unencrypted, &state.client, &state.server) {
         (Some((client, server)), _, _) => Some((client, server)),
@@ -1322,13 +1529,7 @@ fn sign_in_step(state: &State, look: Look) -> El {
     };
     let heading = heading(look, "heading", title, line_key, line);
     let inner = if let Some(code) = &state.quick_connect_code {
-        col()
-            .key("quick-connect-step")
-            .w_full()
-            .gap(8.)
-            .items_center()
-            .child(phrase(look, theme::XXL, look.ink, code.clone()).key("quick-connect-code"))
-            .child(waiting(look, tr!("login-waiting-approval")))
+        quick_connect_step(state, look, code)
     } else if state.unencrypted.is_some() {
         unencrypted_step(state, look)
     } else if state.server.is_some() {

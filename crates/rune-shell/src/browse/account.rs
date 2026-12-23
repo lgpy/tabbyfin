@@ -2,7 +2,7 @@
 //! saved accounts, adding one, downloads, settings, authorising a device with Quick Connect, a
 //! newer release, and signing out behind a confirmation.
 
-use rune::{Cursor, El, Icon, ScrollSpec, Tx, col, el, icon, row};
+use rune::{Cursor, El, Icon, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row};
 use tabbyfin_core::config::SavedServer;
 use tabbyfin_engine::services::AppEvent;
 use tabbyfin_i18n::tr;
@@ -17,12 +17,14 @@ pub fn button(_: &State, scene: Scene) -> El {
     let look = scene.look;
     let session = &scene.services.session;
     let saved = session.saved_server();
-    let server = saved.server_name.unwrap_or(saved.url);
-    let account = tr!(
-        "shell-account-on",
-        name = saved.username.as_str(),
-        server = server.as_str()
-    );
+    let account = match &saved.server_name {
+        Some(server) => tr!(
+            "shell-account-on",
+            name = saved.username.as_str(),
+            server = server.as_str()
+        ),
+        None => saved.username.clone(),
+    };
     el().key("account")
         .size(40., 40.)
         .shrink_by(0.)
@@ -54,6 +56,15 @@ fn menu(state: &State, scene: Scene) -> El {
         .scroll(ScrollSpec::default())
         .role("menu")
         .focus_group()
+        .focus_group_wrap(true)
+        .on_key(|state: &mut State, event: &KeyEvent, _: &mut Tx| {
+            if event.key == Key::Backspace || (event.mods.alt && event.key == Key::Left) {
+                state.close_popup();
+                true
+            } else {
+                false
+            }
+        })
         .child(header(look, &saved))
         .child(separator(look, "accounts-separator"));
 

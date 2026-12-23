@@ -1318,6 +1318,20 @@ async fn the_account_menu_lists_the_signed_in_account_other_accounts_and_actions
         rt.state.session().expect("the same session").client.token(),
         Some("token-a")
     );
+
+    // Choosing the parked account from the sign-in form returns to its session too.
+    rt.state.redraw();
+    open_menu(&mut rt);
+    click(&mut rt, "account-add");
+    step_until_for(&mut rt, 3, |rt| rt.state.screen == Screen::Address);
+    click(&mut rt, "saved-account-0");
+    step_until_for(&mut rt, 3, |rt| rt.state.screen == Screen::SignedIn);
+    assert!(rt.state.parked.is_none() && rt.state.browser.is_some());
+
+    // Backspace closes the account menu, as Escape and Alt+Left do.
+    open_menu(&mut rt);
+    rt.key(KeyEvent::from(Key::Backspace));
+    step_until_for(&mut rt, 3, |rt| rt.find("account-menu").is_none());
 }
 
 #[tokio::test]
@@ -1815,6 +1829,285 @@ async fn cancelling_quick_connect_returns_to_the_credentials_step() {
             .iter()
             .any(|request| request.url.path() == "/QuickConnect/Connect"),
         "the cancelled request stopped polling"
+    );
+    server.verify().await;
+}
+
+fn focused(rt: &rune::Runtime<State>, key: &str) -> bool {
+    rt.elements()
+        .into_iter()
+        .any(|element| element.key.as_deref() == Some(key) && element.focused && !element.exiting)
+}
+
+#[tokio::test]
+async fn a_launch_restore_shows_its_waiting_screen_until_the_session_answers() {
+    let dir = ConfigDir::new("restoring-screen");
+    let server = MockServer::start().await;
+    let auth: serde_json::Value = serde_json::from_str(AUTH).expect("the fixture is JSON");
+    Mock::given(method("GET"))
+        .and(path("/System/Info/Public"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_string(PUBLIC_INFO)
+                .set_delay(Duration::from_millis(150)),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/Users/Me"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(auth["User"].clone()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let saved = saved_sign_in(&dir, server.uri(), Some("saved-token"));
+
+    let config = Config::load();
+    let mut rt = runtime(launch_state(&dir, config));
+    assert_eq!(rt.state.screen, Screen::Restoring);
+    step_until_for(&mut rt, 2, |rt| rt.find("restoring").is_some());
+    assert_eq!(
+        element_text(&rt, "restoring").as_deref(),
+        Some(tr!("login-restoring").as_str())
+    );
+    step_until_for(&mut rt, 5, |rt| rt.state.screen == Screen::SignedIn);
+    assert!(rt.find("restoring").is_none());
+    assert_eq!(
+        rt.state.session().expect("the restored session").user.name,
+        saved.username
+    );
+    server.verify().await;
+}
+
+#[tokio::test]
+async fn an_unreachable_launch_restores_itself_when_the_server_answers() {
+    let dir = ConfigDir::new("launch-reconnect");
+    let server = MockServer::start().await;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let seen = calls.clone();
+    Mock::given(method("GET"))
+        .and(path("/System/Info/Public"))
+        .respond_with(move |_: &wiremock::Request| {
+            if seen.fetch_add(1, Ordering::SeqCst) == 0 {
+                ResponseTemplate::new(503)
+            } else {
+                ResponseTemplate::new(200).set_body_string(PUBLIC_INFO)
+            }
+        })
+        .expect(2)
+        .mount(&server)
+        .await;
+    let auth: serde_json::Value = serde_json::from_str(AUTH).expect("the fixture is JSON");
+    Mock::given(method("GET"))
+        .and(path("/Users/Me"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(auth["User"].clone()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let saved = picker_account(server.uri());
+    saved_accounts_fixture(&dir, std::slice::from_ref(&saved), &[Some("saved-token")]);
+    let mut config = Config::load();
+    config.server = Some(saved.clone());
+
+    let mut rt = runtime(launch_state(&dir, config));
+    step_until_for(&mut rt, 3, |rt| {
+        rt.state.error.is_some() && element_text(rt, "status").as_deref() == Some(tr!("login-reconnect").as_str())
+    });
+    assert_eq!(rt.state.screen, Screen::Address);
+    assert_eq!(
+        rt.state.error.as_ref().expect("the failure").message_id,
+        "shell-error-starting"
+    );
+    assert!(rt.find("retry").is_some());
+
+    // The launch's unreachable restore tries again by itself once the server answers.
+    step_until_for(&mut rt, 8, |rt| rt.state.screen == Screen::SignedIn);
+    assert_eq!(
+        rt.state.session().expect("the restored session").client.token(),
+        Some("saved-token")
+    );
+    assert!(rt.state.error.is_none());
+    assert!(calls.load(Ordering::SeqCst) >= 2);
+    Config::flush_stores();
+    server.verify().await;
+}
+
+#[tokio::test]
+async fn focus_follows_the_sign_in_steps() {
+    let dir = ConfigDir::new("focus-steps");
+    let server = MockServer::start().await;
+    mount_probe(&server).await;
+    Mock::given(method("POST"))
+        .and(path("/Users/AuthenticateByName"))
+        .respond_with(ResponseTemplate::new(401))
+        .mount(&server)
+        .await;
+    let mut rt = runtime(state(&dir, Arc::new(RecordingStore::default())));
+
+    // The address field takes the keyboard at launch, and Enter connects from it.
+    step_until_for(&mut rt, 2, |rt| focused(rt, "address"));
+    type_text(&mut rt, &server.uri());
+    rt.key(KeyEvent::from(Key::Enter));
+    step_until_for(&mut rt, 3, |rt| rt.state.screen == Screen::SignIn);
+    step_until_for(&mut rt, 2, |rt| focused(rt, "username"));
+
+    // Enter moves from the username to the password, which signs in.
+    type_text(&mut rt, "dev");
+    rt.key(KeyEvent::from(Key::Enter));
+    step_until_for(&mut rt, 2, |rt| focused(rt, "password"));
+    type_text(&mut rt, "wrong");
+    rt.key(KeyEvent::from(Key::Enter));
+    step_until_for(&mut rt, 3, |rt| rt.state.error.is_some());
+    assert_eq!(
+        rt.state.error.as_ref().expect("the failure").message_id,
+        "login-wrong-credentials"
+    );
+    // A failed sign-in puts the keyboard back in the password field.
+    step_until_for(&mut rt, 2, |rt| focused(rt, "password"));
+    server.verify().await;
+
+    // A failed probe puts the keyboard back in the address field.
+    let failing = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/System/Info/Public"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&failing)
+        .await;
+    let mut rt = runtime(state(&dir, Arc::new(RecordingStore::default())));
+    step_until_for(&mut rt, 2, |rt| focused(rt, "address"));
+    type_text(&mut rt, &failing.uri());
+    rt.key(KeyEvent::from(Key::Enter));
+    step_until_for(&mut rt, 3, |rt| rt.state.error.is_some());
+    step_until_for(&mut rt, 2, |rt| focused(rt, "address"));
+}
+
+#[tokio::test]
+async fn the_quick_connect_code_copies_and_shows_a_check_mark_for_a_moment() {
+    let dir = ConfigDir::new("quick-connect-copy");
+    let server = MockServer::start().await;
+    mount_probe(&server).await;
+    Mock::given(method("GET"))
+        .and(path("/QuickConnect/Enabled"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("true"))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/QuickConnect/Initiate"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "Authenticated": false,
+            "Secret": "qc-secret",
+            "Code": "482913"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/QuickConnect/Connect"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "Authenticated": false,
+            "Secret": "qc-secret",
+            "Code": "482913"
+        })))
+        .mount(&server)
+        .await;
+    let mut rt = runtime(state(&dir, Arc::new(RecordingStore::default())));
+    let board = rune::clipboard::memory();
+    rt.use_clipboard(&board);
+
+    connect(&mut rt, &server.uri());
+    click(&mut rt, "quick-connect");
+    step_until_for(&mut rt, 5, |rt| {
+        element_text(rt, "quick-connect-code").as_deref() == Some("482913")
+    });
+    assert_eq!(
+        element_label(&rt, "copy-code").as_deref(),
+        Some(tr!("widget-copy-code").as_str())
+    );
+    click(&mut rt, "copy-code");
+    for _ in 0..10 {
+        rt.step_headless(0.02);
+    }
+    assert_eq!(
+        board.text().map(|text| text.to_string()).as_deref(),
+        Some("482913"),
+        "the copy button put the code on the clipboard"
+    );
+    assert_eq!(
+        element_label(&rt, "copy-code").as_deref(),
+        Some(tr!("widget-copied").as_str())
+    );
+    let started = Instant::now();
+    loop {
+        rt.step_headless(0.05);
+        if element_label(&rt, "copy-code").as_deref() == Some(tr!("widget-copy-code").as_str()) {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "now={} until={} label={:?}",
+            rt.state.now,
+            rt.state.code_copied_until,
+            element_label(&rt, "copy-code")
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    server.verify().await;
+}
+
+#[tokio::test]
+async fn a_newer_release_shows_the_update_notice_and_its_account_menu_row() {
+    struct UpdateEnv;
+    impl Drop for UpdateEnv {
+        fn drop(&mut self) {
+            // SAFETY: the test holds the crate-wide config guard for its duration.
+            unsafe { std::env::remove_var("TABBYFIN_UPDATE_URL") };
+        }
+    }
+
+    let dir = ConfigDir::new("update-notice");
+    let server = MockServer::start().await;
+    mount_probe(&server).await;
+    let auth: serde_json::Value = serde_json::from_str(AUTH).expect("the fixture is JSON");
+    Mock::given(method("GET"))
+        .and(path("/Users/Me"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(auth["User"].clone()))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/release"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "tag_name": "v99.0.0",
+            "html_url": "https://example.invalid/release",
+            "draft": false,
+            "prerelease": false
+        })))
+        .mount(&server)
+        .await;
+    saved_sign_in(&dir, server.uri(), Some("saved-token"));
+    let _guard = UpdateEnv;
+    // SAFETY: the test holds the crate-wide config guard for its duration.
+    unsafe { std::env::set_var("TABBYFIN_UPDATE_URL", format!("{}/release", server.uri())) };
+
+    let config = Config::load();
+    let mut rt = runtime(launch_state(&dir, config));
+    step_until_for(&mut rt, 5, |rt| rt.state.screen == Screen::SignedIn);
+    step_until_for(&mut rt, 5, |rt| rt.state.update.is_some());
+
+    let message = tr!(
+        "shell-update-message",
+        version = "99.0.0",
+        current = env!("CARGO_PKG_VERSION")
+    );
+    step_until_for(&mut rt, 3, |rt| {
+        rt.find("toast-0").is_some()
+            && rt
+                .elements()
+                .iter()
+                .any(|element| element.text.as_deref() == Some(message.as_str()))
+    });
+    open_menu(&mut rt);
+    assert_eq!(
+        element_label(&rt, "account-update").as_deref(),
+        Some(tr!("shell-update-title").as_str())
     );
     server.verify().await;
 }

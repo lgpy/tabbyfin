@@ -39,6 +39,8 @@ impl Dialog for AuthoriseDevice {
         let name = scene.services.session.user.name.clone();
         let code = input(look, "authorise-code", &self.typed, "")
             .labelled_by("label-authorise-code")
+            .autofocus()
+            .read_only(busy)
             .on_edit(|state: &mut State| {
                 &mut state
                     .dialog_mut::<AuthoriseDevice>()
@@ -98,6 +100,7 @@ impl Dialog for AuthoriseDevice {
             }
             QuickConnectAuthorization::Off => {
                 self.error = Some(tr!("dialog-authorise-off"));
+                work.tx.focus_when_shown("authorise-code", true);
                 Polled::Changed
             }
             QuickConnectAuthorization::Failed(error) => {
@@ -109,6 +112,7 @@ impl Dialog for AuthoriseDevice {
                     work.services.handle_core_error(&error)
                 };
                 self.error = Some(message);
+                work.tx.focus_when_shown("authorise-code", true);
                 Polled::Changed
             }
         }
