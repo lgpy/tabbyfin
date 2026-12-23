@@ -2466,6 +2466,7 @@ dependencies = [
  "rune-codecs",
  "rune-core",
  "rune-cpu-boot",
+ "rune-dbus",
  "rune-devtools",
  "rune-edit",
  "rune-el",
@@ -2474,6 +2475,7 @@ dependencies = [
  "rune-image",
  "rune-json",
  "rune-layout",
+ "rune-media-av",
  "rune-media-surface",
  "rune-motion",
  "rune-objc",
@@ -2668,10 +2670,12 @@ dependencies = [
  "rune-codecs",
  "rune-core",
  "rune-cpu-boot",
+ "rune-dbus",
  "rune-el",
  "rune-gpu",
  "rune-image",
  "rune-json",
+ "rune-media-av",
  "rune-media-surface",
  "rune-motion",
  "rune-objc",
@@ -2726,6 +2730,23 @@ source = "git+https://github.com/anomalyco/rune.git?rev=e11cb372b9c51fd4b1597d40
 name = "rune-layout"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune.git?rev=e11cb372b9c51fd4b1597d4051a27e47ce9ac736#e11cb372b9c51fd4b1597d4051a27e47ce9ac736"
+
+[[package]]
+name = "rune-media-av"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune.git?rev=e11cb372b9c51fd4b1597d4051a27e47ce9ac736#e11cb372b9c51fd4b1597d4051a27e47ce9ac736"
+dependencies = [
+ "bytemuck",
+ "libc",
+ "rune-core",
+ "rune-dbus",
+ "rune-gpu",
+ "rune-image",
+ "rune-media-surface",
+ "rune-objc",
+ "rune-staging",
+ "rune-win32",
+]
 
 [[package]]
 name = "rune-media-surface"
@@ -2902,6 +2923,7 @@ dependencies = [
  "libc",
  "raw-window-handle",
  "rune-core",
+ "rune-dbus",
  "rune-el",
  "rune-gpu",
  "rune-host",
