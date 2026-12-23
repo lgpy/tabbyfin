@@ -14,7 +14,8 @@ val version: String = Regex("""(?m)^version = "(\d+\.\d+\.\d+)"""")
 val versionBase = version.split(".").map(String::toInt).let { (major, minor, patch) ->
     major * 10_000 + minor * 100 + patch
 }
-val abiDigits = mapOf("arm64-v8a" to 1, "x86_64" to 2)
+// Many televisions run 32-bit only, whatever their chip: armeabi-v7a is for them.
+val abiDigits = mapOf("arm64-v8a" to 1, "x86_64" to 2, "armeabi-v7a" to 3)
 
 android {
     namespace = "io.github.lgpy.tabbyfin"

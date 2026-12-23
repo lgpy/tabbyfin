@@ -2,7 +2,7 @@
 # Builds the Android APK: the Rust library for each ABI, then the Gradle project around it. That's
 # the Compose app (android/), or with TABBYFIN_SHELL=egui the one before it (packaging/android),
 # kept for a release as the way back.
-#   bash packaging/android/build.sh [--release | --sign | --unsigned | --sign-only] [--abi arm64-v8a|x86_64]...
+#   bash packaging/android/build.sh [--release | --sign | --unsigned | --sign-only] [--abi arm64-v8a|armeabi-v7a|x86_64]...
 # - Debug by default: one debug-signed APK with every ABI built.
 # - `--release` builds the library in release, still in a debug-signed APK, so it installs over
 #   a debug build (CI's APK on every push).
@@ -51,7 +51,7 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-[ ${#abis[@]} -gt 0 ] || abis=(arm64-v8a x86_64)
+[ ${#abis[@]} -gt 0 ] || abis=(arm64-v8a armeabi-v7a x86_64)
 
 : "${ANDROID_HOME:?set ANDROID_HOME to the Android SDK}"
 if [ -n "$sign" ]; then
