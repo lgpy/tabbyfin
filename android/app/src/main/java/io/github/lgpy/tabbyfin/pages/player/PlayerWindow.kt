@@ -143,7 +143,7 @@ class PlayerWindowState internal constructor(
         window.attributes = attributes
     }
 
-    fun setBrightness(value: Float) {
+    fun applyBrightness(value: Float) {
         val clamped = value.coerceIn(0.01f, 1f)
         brightness = clamped
         val window = activity?.window ?: return

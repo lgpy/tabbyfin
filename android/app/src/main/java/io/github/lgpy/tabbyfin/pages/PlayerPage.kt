@@ -220,7 +220,7 @@ fun PlayerPage() {
                     showControls()
                 },
                 onVolume = { value -> tell(PlayerCommand.SetVolume(value)) },
-                onBrightness = { value -> window.setBrightness(value) },
+                onBrightness = { value -> window.applyBrightness(value) },
                 onDragFeedback = { dragFeedback = it },
                 onShape = { shape -> tell(PlayerCommand.SetShape(shape)) },
                 onShowControls = { showControls() },
