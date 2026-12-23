@@ -1,5 +1,4 @@
-//! What the browse pages are built from: cards, shelves, the hero's picture, round and pill
-//! buttons. Sizes and colours are `docs/DESIGN.md`'s, the egui app's.
+//! What shows items: cards, shelves, a hero's picture and its words.
 //!
 //! Every card is a button keyed by its place on the page ([`place_key`]), so Rune's keyboard focus
 //! is the browse cursor: moving it focuses the next card's key, which draws the ring, reads the
@@ -10,13 +9,14 @@ use std::rc::Rc;
 
 use jellyfin::ImageRequest;
 use jellyfin::models::BaseItemDto;
-use rune::{Color, Cursor, El, Icon, PointerKind, SurfaceFit, Tx, col, el, icon, row, text};
+use rune::{Color, Cursor, El, PointerKind, SurfaceFit, Tx, col, el, icon, row, text};
 use tabbyfin_core::browse::Position;
 use tabbyfin_core::item_menu;
 use tabbyfin_i18n::item_text::{card_text, landscape_image, left_text, poster_image};
 use tabbyfin_i18n::tr;
 
-use crate::pictures::Pictures;
+use super::icons;
+use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme::{self, Look};
 
@@ -37,47 +37,6 @@ const BACKDROP_ANCHOR: f32 = 0.15;
 const VEIL_SOLID: f32 = 360.;
 const VEIL_CLEAR: f32 = 780.;
 
-pub static BACK: Icon = stroked(
-    "back",
-    r#"<path d="M20 12H5M11 5.5L4.5 12L11 18.5" stroke="currentColor" stroke-width="2" fill="none"/>"#,
-);
-pub static RIGHT: Icon = stroked(
-    "right",
-    r#"<path d="M9.5 6L15.5 12L9.5 18" stroke="currentColor" stroke-width="2" fill="none"/>"#,
-);
-pub static LEFT: Icon = stroked(
-    "left",
-    r#"<path d="M14.5 6L8.5 12L14.5 18" stroke="currentColor" stroke-width="2" fill="none"/>"#,
-);
-pub static DOWN: Icon = stroked(
-    "down",
-    r#"<path d="M6 9.5L12 15.5L18 9.5" stroke="currentColor" stroke-width="2" fill="none"/>"#,
-);
-pub static CHECK: Icon = stroked(
-    "check",
-    r#"<path d="M5 12.5L10 17.5L19.5 7" stroke="currentColor" stroke-width="2.5" fill="none"/>"#,
-);
-pub static ASCENDING: Icon = stroked(
-    "ascending",
-    r#"<path d="M12 20V5M5.5 11.5L12 5L18.5 11.5" stroke="currentColor" stroke-width="2" fill="none"/>"#,
-);
-pub static DESCENDING: Icon = stroked(
-    "descending",
-    r#"<path d="M12 4V19M5.5 12.5L12 19L18.5 12.5" stroke="currentColor" stroke-width="2" fill="none"/>"#,
-);
-pub static STAR: Icon = stroked(
-    "star",
-    r#"<path d="M12 2.5L14.9 8.7L21.7 9.5L16.7 14.2L18 20.9L12 17.6L6 20.9L7.3 14.2L2.3 9.5L9.1 8.7Z" fill="currentColor"/>"#,
-);
-pub static INFO: Icon = stroked(
-    "info",
-    r#"<circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" fill="none"/><path d="M12 11V16.5M12 7.2V7.8" stroke="currentColor" stroke-width="2" fill="none"/>"#,
-);
-
-const fn stroked(name: &'static str, body: &'static str) -> Icon {
-    Icon { name, view: 24., body }
-}
-
 /// The key of the button at `position`, which is where the browse cursor finds it.
 pub fn place_key(position: Position) -> String {
     format!("at-{}-{}", position.section, position.index)
@@ -90,24 +49,6 @@ pub fn place_of(key: &str) -> Option<Position> {
         section: section.parse().ok()?,
         index: index.parse().ok()?,
     })
-}
-
-/// What a page's views share.
-#[derive(Clone, Copy)]
-pub struct Scene<'a> {
-    pub look: Look,
-    pub pictures: &'a Pictures,
-    /// Unwatched episodes hide their picture and summary.
-    pub hide_spoilers: bool,
-    /// The window, in points.
-    pub width: f32,
-    pub height: f32,
-}
-
-impl Scene<'_> {
-    pub fn hides(&self, item: &BaseItemDto) -> bool {
-        self.hide_spoilers && item_menu::is_spoiler(item)
-    }
 }
 
 /// An image filling a box, cropped to it, on the grey that shows until it loads.
@@ -167,7 +108,7 @@ pub fn item_card(scene: Scene, item: &BaseItemDto, shape: Shape, scale: f32, at:
                 .center()
                 .radius(8.)
                 .fill(scene.look.brand)
-                .child(icon(&CHECK, 12.).color(scene.look.brand_foreground)),
+                .child(icon(&icons::CHECK, 12.).color(scene.look.brand_foreground)),
         );
     }
     if let Some(fraction) = item_menu::progress(item) {
@@ -269,14 +210,18 @@ pub fn shelf(scene: Scene, spec: Shelf, cards: impl IntoIterator<Item = El>) -> 
             .hover_group()
             .radius(6.)
             .on_press(move |state: &mut State, tx: &mut Tx| open(state, tx))
-            .child(icon(&RIGHT, 18.).color(look.ink_muted).group_color(look.ink));
+            .child(
+                icon(&icons::CHEVRON_RIGHT, 18.)
+                    .color(look.ink_muted)
+                    .group_color(look.ink),
+            );
     }
     let arrow = |forward: bool| {
         let at = scroll.0.clone();
         let (glyph, label) = if forward {
-            (&RIGHT, tr!("widget-scroll-right"))
+            (&icons::CHEVRON_RIGHT, tr!("widget-scroll-right"))
         } else {
-            (&LEFT, tr!("widget-scroll-left"))
+            (&icons::CHEVRON_LEFT, tr!("widget-scroll-left"))
         };
         el().key(format!("{key}-{}", if forward { "forward" } else { "back" }))
             .size(32., 32.)
@@ -372,57 +317,6 @@ pub fn hero_picture(scene: Scene, item: &BaseItemDto, h: f32, fade: f32) -> El {
         )
 }
 
-/// A round button over a picture, `size` across.
-pub fn frosted_round(
-    look: Look,
-    key: &'static str,
-    glyph: &'static Icon,
-    size: f32,
-    icon_size: f32,
-    label: String,
-) -> El {
-    el().key(key)
-        .size(size, size)
-        .center()
-        .radius(size / 2.)
-        .fill(look.frost())
-        .border(1., look.surface_border)
-        .hover_fill(look.surface)
-        .hover_border(look.ink_muted)
-        .press_scale(0.96)
-        .focusable(true)
-        .press_on_return()
-        .focus_ring(2., 2., look.brand)
-        .cursor(Cursor::Pointer)
-        .help(label.clone())
-        .label(label)
-        .child(icon(glyph, icon_size).color(look.ink))
-}
-
-/// A button over a picture with its words written out.
-pub fn frosted(look: Look, key: String, glyph: &'static Icon, label: String) -> El {
-    row()
-        .key(key)
-        .h(44.)
-        .px(16.)
-        .gap(10.)
-        .items_center()
-        .radius(theme::RADIUS)
-        .fill(look.frost())
-        .border(1., look.surface_border)
-        .hover_fill(look.surface)
-        .hover_border(look.ink_muted)
-        .press_scale(0.96)
-        .role("button")
-        .label(label.clone())
-        .focusable(true)
-        .press_on_return()
-        .focus_ring(2., 2., look.brand)
-        .cursor(Cursor::Pointer)
-        .child(icon(glyph, 20.).color(look.ink))
-        .child(text(label).font(look.text(theme::BASE)).color(look.ink))
-}
-
 /// An item's year, runtime, ratings and `tail` in a muted line, the star in its own colour.
 pub fn meta_line(look: Look, item: &BaseItemDto, runtime: bool, tail: Option<String>) -> El {
     let font = look.text(theme::SM);
@@ -446,7 +340,7 @@ pub fn meta_line(look: Look, item: &BaseItemDto, runtime: bool, tail: Option<Str
         }
         started = true;
         line = line
-            .child(icon(&STAR, 14.).color(look.warning))
+            .child(icon(&icons::STAR, 14.).color(look.warning))
             .child(words(tabbyfin_i18n::decimal(format!("{score:.1}"))));
     }
     if let Some(tail) = tail.filter(|tail| !tail.is_empty()) {
@@ -488,36 +382,6 @@ pub fn hero_name(scene: Scene, item: &BaseItemDto, size: f32, name: String) -> E
         .color(scene.look.ink)
         .max_lines(2)
         .max_w((scene.width - 2. * SIDE).max(1.))
-}
-
-/// A page still loading, failed with a retry, or with nothing in it.
-pub fn message(look: Look, key: &'static str, words: String, retry: bool) -> El {
-    let mut page = col().w_full().h_full().center().gap(12.).child(
-        text(words)
-            .key(key)
-            .font(look.text(theme::BASE))
-            .color(look.ink_muted)
-            .max_w(520.),
-    );
-    if retry {
-        page = page.child(
-            el().key("page-retry")
-                .px(16.)
-                .h(36.)
-                .center()
-                .radius(theme::RADIUS)
-                .fill(look.surface)
-                .border(1., look.surface_border)
-                .hover_fill(look.inset_hover)
-                .focusable(true)
-                .press_on_return()
-                .focus_ring(2., 2., look.brand)
-                .cursor(Cursor::Pointer)
-                .on_press(|state: &mut State| state.retry_page())
-                .child(text(tr!("widget-retry")).font(look.text(theme::SM)).color(look.ink)),
-        );
-    }
-    page
 }
 
 /// The grey cards a page shows while its first data loads.

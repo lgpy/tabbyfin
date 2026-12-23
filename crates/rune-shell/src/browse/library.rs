@@ -6,9 +6,9 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashSet;
 
+use jellyfin::ItemsQuery;
 use jellyfin::models::{BaseItemDto, CollectionType, QueryResult};
-use jellyfin::{Error, ItemsQuery};
-use rune::{Align, Cursor, El, Side, col, el, icon, row, text};
+use rune::{El, Tx, col, el, row, text};
 use tabbyfin_core::CoreError;
 use tabbyfin_core::browse::{Position, Section};
 use tabbyfin_core::config::{Config, LibraryView};
@@ -17,12 +17,12 @@ use tabbyfin_core::library_query::{self as query, FilterScope, PAGE_SIZE, PROGRE
 use tabbyfin_core::runtime::Task;
 use tabbyfin_i18n::tr;
 
-use super::{Page, Requests, count_text, failed, failure};
+use super::{Browser, Page, Requests, Work, count_text, failure};
+use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme::{self, Look};
-use crate::widgets::{
-    ASCENDING, CHECK, DESCENDING, DOWN, POSTER_H, POSTER_W, SIDE, Scene, Shape, card_height, item_card, message,
-    picture,
+use crate::ui::{
+    Entry, Item, POSTER_H, POSTER_W, Round, SIDE, Shape, card_height, empty, icons, item_card, picture, pill, place_key,
 };
 
 const CARD_W: f32 = 112.;
@@ -45,16 +45,8 @@ pub struct LibraryPage {
     asked: HashSet<usize>,
     /// Pages the grid's rows on screen are missing, noted as they're built.
     wanted: RefCell<HashSet<usize>>,
-    menu: Option<Menu>,
     /// The columns of the last layout, for the cursor.
     columns: std::cell::Cell<usize>,
-}
-
-/// The open menu of the two over the grid.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Menu {
-    Sort,
-    Progress,
 }
 
 impl LibraryPage {
@@ -82,23 +74,140 @@ impl LibraryPage {
             loads: Vec::new(),
             asked: HashSet::new(),
             wanted: RefCell::default(),
-            menu: None,
             columns: std::cell::Cell::new(1),
         };
         page.reload(requests);
         page
     }
 
-    pub fn id(&self) -> &str {
-        &self.id
+    fn ask(&mut self, page: usize, requests: &Requests) {
+        if !self.asked.insert(page) {
+            return;
+        }
+        let client = requests.client.clone();
+        let query = ItemsQuery {
+            start_index: Some((page * PAGE_SIZE) as u32),
+            ..self.query.clone()
+        };
+        let load = requests.spawn(async move { client.items(&query).await });
+        self.loads.push((page, load));
     }
 
-    pub fn loading(&self) -> bool {
+    /// Changes the view, remembers it for both shells, and asks for the library again.
+    fn change(&mut self, requests: &Requests, change: impl FnOnce(&mut LibraryView)) {
+        change(&mut self.view);
+        let (id, view) = (self.id.clone(), self.view.clone());
+        Config::update_store(|config| {
+            config.library_views.insert(id, view);
+        });
+        self.reload(requests);
+    }
+
+    /// An item's card, or a grey one that asks for the page it's on.
+    fn cell(&self, scene: Scene, index: usize, scale: f32, requests: &Requests) -> El {
+        match self.items.get(index) {
+            Some(Some(item)) => item_card(scene, item, Shape::Poster, scale, Position { section: 0, index }),
+            _ => {
+                let page = index / PAGE_SIZE;
+                if !self.asked.contains(&page) && self.wanted.borrow_mut().insert(page) {
+                    // Asked for in the poll the waker brings: the view only reads.
+                    (requests.wake)();
+                }
+                el().key(place_key(Position { section: 0, index }))
+                    .w(POSTER_W * scale)
+                    .h(card_height(scene.look, POSTER_H * scale))
+                    .child(picture(scene, None, POSTER_W * scale, POSTER_H * scale, theme::RADIUS))
+            }
+        }
+    }
+
+    fn header(&self, state: &State, look: Look) -> El {
+        let mut title = row().items_baseline().gap(12.).child(
+            text(self.name.clone())
+                .key("library-title")
+                .font(look.text(theme::XXL))
+                .color(look.ink),
+        );
+        if self.counted {
+            title = title.child(
+                text(count_text(self.collection_type, self.items.len()))
+                    .key("library-count")
+                    .font(look.text(theme::SM))
+                    .color(look.ink_muted),
+            );
+        }
+        let sort = sort_name(&self.view.sort);
+        let descending = self.view.descending;
+        let (glyph, turn) = if descending {
+            (&icons::ARROW_DOWNWARD, tr!("library-sort-ascending"))
+        } else {
+            (&icons::ARROW_UPWARD, tr!("library-sort-descending"))
+        };
+        let menu = |key: &'static str, label: String, entries: fn(&LibraryPage) -> Vec<Entry>| {
+            pill(look, key, label, state.popup_open(key)).on_press(move |state: &mut State| {
+                state.toggle_menu(key, move |state| {
+                    state.page::<LibraryPage>().map(entries).unwrap_or_default()
+                });
+            })
+        };
+        let controls = row()
+            .gap(8.)
+            .items_center()
+            .child(menu(
+                "progress",
+                progress_name(&self.view.filter),
+                Self::progress_choices,
+            ))
+            .child(menu("sort", tr!("library-sort-pill", name = sort), Self::sort_choices))
+            .child(
+                Round::new("sort-direction", glyph, turn)
+                    .size(36., 18.)
+                    .frosted()
+                    .build(look)
+                    .on_press(|state: &mut State| change(state, |view| view.descending = !view.descending)),
+            );
+        row()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .child(title)
+            .child(controls)
+    }
+
+    fn sort_choices(&self) -> Vec<Entry> {
+        let choice = |sort: &'static query::Sort| {
+            let pick = move |state: &mut State, _: &mut Tx| {
+                change(state, |view| {
+                    view.sort = sort.key.into();
+                    view.descending = sort.descending;
+                });
+            };
+            Entry::Item(
+                Item::new(format!("sort-{}", sort.key), sort_name(sort.key), pick).checked(sort.key == self.view.sort),
+            )
+        };
+        SORTS.iter().map(choice).collect()
+    }
+
+    fn progress_choices(&self) -> Vec<Entry> {
+        let choice = |&(key, _): &'static (&'static str, _)| {
+            let pick = move |state: &mut State, _: &mut Tx| change(state, |view| view.filter = key.into());
+            Entry::Item(Item::new(format!("progress-{key}"), progress_name(key), pick).checked(key == self.view.filter))
+        };
+        PROGRESS.iter().map(choice).collect()
+    }
+}
+
+impl Page for LibraryPage {
+    fn tab(&self) -> Option<&str> {
+        Some(&self.id)
+    }
+
+    fn loading(&self) -> bool {
         !self.loads.is_empty()
     }
 
-    /// Asks for everything again, in the view as it is now.
-    pub fn reload(&mut self, requests: &Requests) {
+    fn reload(&mut self, requests: &Requests) {
         // The genre, tag, rating, year and resolution filters the egui app may have saved have no
         // controls here, so the grid doesn't apply what it couldn't show; they stay saved.
         let shown = LibraryView {
@@ -118,20 +227,7 @@ impl LibraryPage {
         self.ask(0, requests);
     }
 
-    fn ask(&mut self, page: usize, requests: &Requests) {
-        if !self.asked.insert(page) {
-            return;
-        }
-        let client = requests.client.clone();
-        let query = ItemsQuery {
-            start_index: Some((page * PAGE_SIZE) as u32),
-            ..self.query.clone()
-        };
-        let load = requests.spawn(async move { client.items(&query).await });
-        self.loads.push((page, load));
-    }
-
-    pub fn poll(&mut self, requests: &Requests, expired: &mut Option<Error>) -> bool {
+    fn poll(&mut self, work: &mut Work) -> bool {
         let mut changed = false;
         let mut finished = Vec::new();
         self.loads.retain_mut(|(page, load)| match load.poll() {
@@ -155,38 +251,22 @@ impl LibraryPage {
                         *slot = Some(item);
                     }
                 }
-                Err(error) => self.error = Some(failed(error, expired)),
+                Err(error) => self.error = Some(work.failed(error)),
             }
         }
         // A page that fails stays asked for: Retry asks for everything again.
         let wanted = std::mem::take(&mut *self.wanted.borrow_mut());
         for page in wanted {
-            self.ask(page, requests);
+            self.ask(page, work.requests);
         }
         changed
     }
 
-    pub fn sections(&self) -> Vec<Section> {
+    fn sections(&self) -> Vec<Section> {
         vec![Section::grid(self.items.len(), self.columns.get())]
     }
 
-    /// Closes the open menu. Returns whether one was open.
-    pub fn close_menu(&mut self) -> bool {
-        self.menu.take().is_some()
-    }
-
-    /// Changes the view, remembers it for both shells, and asks for the library again.
-    fn change(&mut self, requests: &Requests, change: impl FnOnce(&mut LibraryView)) {
-        self.menu = None;
-        change(&mut self.view);
-        let (id, view) = (self.id.clone(), self.view.clone());
-        Config::update_store(|config| {
-            config.library_views.insert(id, view);
-        });
-        self.reload(requests);
-    }
-
-    pub fn view(&self, scene: Scene) -> El {
+    fn view(&self, state: &State, scene: Scene) -> El {
         let look = scene.look;
         let page = col()
             .w_full()
@@ -198,7 +278,7 @@ impl LibraryPage {
         if let Some(error) = &self.error {
             return failure(look, scene.height, error);
         }
-        let page = page.child(self.header(look));
+        let page = page.child(self.header(state, look));
         let (columns, scale) = columns(scene.width - 2. * SIDE, scene.width);
         self.columns.set(columns);
         if !self.counted {
@@ -221,7 +301,11 @@ impl LibraryPage {
             } else {
                 tr!("library-nothing-matches")
             };
-            return page.child(el().w_full().h(240.).child(message(look, "page-empty", words, false)));
+            return page.child(
+                el().w_full()
+                    .h(240.)
+                    .child(empty(look, "page-empty", &icons::MOVIE, words)),
+            );
         }
         let size = (POSTER_W * scale, card_height(look, POSTER_H * scale));
         page.child(
@@ -233,210 +317,23 @@ impl LibraryPage {
                 .virtual_grid(
                     self.items.len(),
                     size,
-                    |_: &State, index| Cow::Owned(crate::widgets::place_key(Position { section: 0, index })),
+                    |_: &State, index| Cow::Owned(place_key(Position { section: 0, index })),
                     move |state: &State, index| {
-                        let cell = |browser: &super::Browser| {
-                            let Some((Page::Library(page), _)) = browser.pages.last() else {
-                                return None;
-                            };
-                            let scene = Scene {
-                                look,
-                                pictures: &browser.pictures,
-                                hide_spoilers: browser.hide_spoilers,
-                                width: 0.,
-                                height: 0.,
-                            };
-                            Some(page.cell(scene, index, scale, &browser.requests))
+                        let cell = |browser: &Browser| {
+                            let page = browser.page::<LibraryPage>()?;
+                            Some(page.cell(browser.scene(look), index, scale, browser.requests()))
                         };
                         state.browser().and_then(cell).unwrap_or_else(el)
                     },
                 ),
         )
     }
-
-    /// An item's card, or a grey one that asks for the page it's on.
-    fn cell(&self, scene: Scene, index: usize, scale: f32, requests: &Requests) -> El {
-        match self.items.get(index) {
-            Some(Some(item)) => item_card(scene, item, Shape::Poster, scale, Position { section: 0, index }),
-            _ => {
-                let page = index / PAGE_SIZE;
-                if !self.asked.contains(&page) && self.wanted.borrow_mut().insert(page) {
-                    // Asked for in the poll the waker brings: the view only reads.
-                    (requests.wake)();
-                }
-                el().key(crate::widgets::place_key(Position { section: 0, index }))
-                    .w(POSTER_W * scale)
-                    .h(card_height(scene.look, POSTER_H * scale))
-                    .child(picture(scene, None, POSTER_W * scale, POSTER_H * scale, theme::RADIUS))
-            }
-        }
-    }
-
-    fn header(&self, look: Look) -> El {
-        let mut title = row().items_baseline().gap(12.).child(
-            text(self.name.clone())
-                .key("library-title")
-                .font(look.text(theme::XXL))
-                .color(look.ink),
-        );
-        if self.counted {
-            title = title.child(
-                text(count_text(self.collection_type, self.items.len()))
-                    .key("library-count")
-                    .font(look.text(theme::SM))
-                    .color(look.ink_muted),
-            );
-        }
-        let sort = sort_name(&self.view.sort);
-        let descending = self.view.descending;
-        let (glyph, turn) = if descending {
-            (&DESCENDING, tr!("library-sort-ascending"))
-        } else {
-            (&ASCENDING, tr!("library-sort-descending"))
-        };
-        let direction = el()
-            .key("sort-direction")
-            .size(36., 36.)
-            .center()
-            .radius(18.)
-            .fill(look.surface)
-            .border(1., look.surface_border)
-            .hover_fill(look.inset_hover)
-            .focusable(true)
-            .press_on_return()
-            .focus_ring(2., 2., look.brand)
-            .cursor(Cursor::Pointer)
-            .label(turn.clone())
-            .help(turn)
-            .on_press(|state: &mut State| change(state, |view| view.descending = !view.descending))
-            .child(icon(glyph, 18.).color(look.ink));
-        let sorts = SORTS.iter().map(|sort| {
-            let on = sort.key == self.view.sort;
-            choice(
-                look,
-                format!("sort-{}", sort.key),
-                sort_name(sort.key),
-                on,
-                move |view| {
-                    view.sort = sort.key.into();
-                    view.descending = sort.descending;
-                },
-            )
-        });
-        let progress = PROGRESS.iter().map(|(key, _)| {
-            let on = *key == self.view.filter;
-            choice(look, format!("progress-{key}"), progress_name(key), on, move |view| {
-                view.filter = (*key).into();
-            })
-        });
-        let mut header = row().w_full().items_center().justify_between().child(title).child(
-            row()
-                .gap(8.)
-                .items_center()
-                .child(pill(
-                    look,
-                    "progress",
-                    progress_name(&self.view.filter),
-                    Menu::Progress,
-                    self.menu,
-                ))
-                .child(pill(
-                    look,
-                    "sort",
-                    tr!("library-sort-pill", name = sort),
-                    Menu::Sort,
-                    self.menu,
-                ))
-                .child(direction),
-        );
-        match self.menu {
-            Some(Menu::Sort) => header = header.child(panel(look, "sort", sorts)),
-            Some(Menu::Progress) => header = header.child(panel(look, "progress", progress)),
-            None => {}
-        }
-        header
-    }
 }
 
 fn change(state: &mut State, change: impl FnOnce(&mut LibraryView)) {
-    if let Some((page, requests)) = state.browser_mut().and_then(super::Browser::open_library_page) {
+    if let Some((page, requests, _)) = state.page_mut::<LibraryPage>() {
         page.change(requests, change);
     }
-}
-
-/// A pill over the grid that opens a menu.
-fn pill(look: Look, key: &'static str, label: String, menu: Menu, open: Option<Menu>) -> El {
-    let on = open == Some(menu);
-    row()
-        .key(key)
-        .h(36.)
-        .px(14.)
-        .gap(6.)
-        .items_center()
-        .radius(18.)
-        .fill(if on { look.inset_hover } else { look.surface })
-        .border(1., look.surface_border)
-        .hover_fill(look.inset_hover)
-        .role("button")
-        .label(label.clone())
-        .focusable(true)
-        .press_on_return()
-        .focus_ring(2., 2., look.brand)
-        .cursor(Cursor::Pointer)
-        .on_press(move |state: &mut State| {
-            if let Some((page, _)) = state.browser_mut().and_then(super::Browser::open_library_page) {
-                page.menu = if page.menu == Some(menu) { None } else { Some(menu) };
-            }
-        })
-        .child(text(label).font(look.text(theme::SM)).color(look.ink).nowrap())
-        .child(icon(&DOWN, 16.).color(look.ink_muted))
-}
-
-/// The menu under `anchor`: a click outside or Escape closes it, and focus goes back to the pill.
-fn panel(look: Look, anchor: &'static str, choices: impl Iterator<Item = El>) -> El {
-    col()
-        .key(format!("{anchor}-menu"))
-        .anchored(anchor, Side::Bottom, Align::End, 6.)
-        .w(220.)
-        .padding(6.)
-        .gap(2.)
-        .radius(theme::RADIUS)
-        .fill(look.surface)
-        .border(1., look.surface_border)
-        .shadow(6., 20., rune::Color::BLACK.alpha(0.35))
-        .role("menu")
-        .focus_group()
-        .focus_return(anchor)
-        .modal(true, |state: &mut State| {
-            if let Some((page, _)) = state.browser_mut().and_then(super::Browser::open_library_page) {
-                page.close_menu();
-            }
-        })
-        .children(choices)
-}
-
-fn choice(look: Look, key: String, label: String, on: bool, set: impl Fn(&mut LibraryView) + 'static) -> El {
-    let mut item = row()
-        .key(key)
-        .h(36.)
-        .px(10.)
-        .gap(8.)
-        .items_center()
-        .justify_between()
-        .radius(8.)
-        .role("menuitemradio")
-        .label(label.clone())
-        .focusable(true)
-        .press_on_return()
-        .focus_fill(look.inset_hover)
-        .hover(look.inset_hover)
-        .cursor(Cursor::Pointer)
-        .on_press(move |state: &mut State| change(state, &set))
-        .child(text(label).font(look.text(theme::SM)).color(look.ink));
-    if on {
-        item = item.child(icon(&CHECK, 16.).color(look.brand));
-    }
-    item
 }
 
 /// A sort's name; one this version doesn't know sorts by name.

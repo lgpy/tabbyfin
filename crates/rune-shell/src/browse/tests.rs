@@ -121,7 +121,7 @@ async fn browsing(name: &str, broken: u16, start_broken: bool) -> Browsing {
     let auth = fixture(include_str!("../../../jellyfin/tests/fixtures/12.2/authenticate.json"));
     let info = fixture(include_str!("../../../jellyfin/tests/fixtures/12.2/public_info.json"));
     rt.state.signed_in(Session {
-        client: jellyfin::Client::new(&server.uri(), crate::session::client_info("test-device"))
+        client: jellyfin::Client::new(&server.uri(), tabbyfin_engine::session::client_info("test-device"))
             .expect("the fixture address")
             .with_token("token"),
         user: serde_json::from_value(auth["User"].clone()).expect("the fixture user"),

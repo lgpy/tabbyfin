@@ -37,10 +37,15 @@
 mod browse;
 pub mod credentials;
 mod pictures;
+mod scene;
 mod screens;
-mod session;
 mod theme;
-mod widgets;
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "the pages still to come use the rest of the components"
+)]
+mod ui;
 
 use tabbyfin_core::config::{PlatformCaps, set_platform_caps};
 use tabbyfin_i18n::Language;

@@ -2,7 +2,7 @@
 //! collection's or a playlist's items), its cast, and more like it.
 
 use jellyfin::models::{BaseItemDto, BaseItemKind, BaseItemPerson, ImageType, ItemField};
-use jellyfin::{Client, Error, ImageRequest, ItemsQuery};
+use jellyfin::{Client, ImageRequest, ItemsQuery};
 use rune::{Cursor, El, Tx, col, el, icon, row, text};
 use tabbyfin_core::browse::{Position, Section};
 use tabbyfin_core::item_menu;
@@ -10,12 +10,13 @@ use tabbyfin_core::runtime::Task;
 use tabbyfin_i18n::item_text::{episode_label, kind_label, landscape_image, poster_image, runtime_text};
 use tabbyfin_i18n::tr;
 
-use super::{Load, Requests, failed, failure};
+use super::{Load, Page, Requests, Work, failure};
+use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme::{self, Look};
-use crate::widgets::{
-    CHECK, POSTER_W, SIDE, Scene, Shape, Shelf, ShelfScroll, genres, hero_name, hero_picture, item_card, loading,
-    meta_line, picture, place_key, progress_bar, shelf,
+use crate::ui::{
+    POSTER_W, SIDE, Shape, Shelf, ShelfScroll, genres, hero_name, hero_picture, icons, item_card, loading, meta_line,
+    picture, place_key, progress_bar, shelf,
 };
 
 const HERO_H: f32 = 520.;
@@ -139,22 +140,24 @@ impl ItemPage {
             similar: ShelfScroll::default(),
         }
     }
+}
 
-    pub fn id(&self) -> &str {
-        &self.id
-    }
-
-    pub fn loading(&self) -> bool {
+impl Page for ItemPage {
+    fn loading(&self) -> bool {
         self.loading.is_some() || self.season.is_some()
     }
 
-    pub fn poll(&mut self, expired: &mut Option<Error>) -> bool {
+    fn reload(&mut self, requests: &Requests) {
+        *self = Self::new(self.id.clone(), requests);
+    }
+
+    fn poll(&mut self, work: &mut Work) -> bool {
         let mut changed = false;
         if let Some(result) = self.loading.as_mut().and_then(Task::poll) {
             self.loading = None;
             self.data = match result {
                 Ok(details) => Load::Loaded(details),
-                Err(error) => Load::Failed(failed(error, expired)),
+                Err(error) => Load::Failed(work.failed(error)),
             };
             changed = true;
         }
@@ -169,31 +172,14 @@ impl ItemPage {
                     details.episodes = episodes;
                 }
                 (Ok(_), _) => {}
-                (Err(error), data) => *data = Load::Failed(failed(error, expired)),
+                (Err(error), data) => *data = Load::Failed(work.failed(error)),
             }
             changed = true;
         }
         changed
     }
 
-    /// Shows another season's episodes; the open one's stay until they arrive.
-    fn open_season(&mut self, index: usize, requests: &Requests) {
-        let Load::Loaded(details) = &self.data else {
-            return;
-        };
-        let Some(season) = details.seasons.get(index) else {
-            return;
-        };
-        if index == details.open {
-            self.season = None;
-            return;
-        }
-        let (client, series, season) = (requests.client.clone(), self.id.clone(), season.id.clone());
-        let task = requests.spawn(async move { episodes(&client, &series, &season).await });
-        self.season = Some((index, task));
-    }
-
-    pub fn sections(&self) -> Vec<Section> {
+    fn sections(&self) -> Vec<Section> {
         let Load::Loaded(details) = &self.data else {
             return Vec::new();
         };
@@ -205,7 +191,7 @@ impl ItemPage {
         ]
     }
 
-    pub fn view(&self, scene: Scene) -> El {
+    fn view(&self, _state: &State, scene: Scene) -> El {
         let details = match &self.data {
             Load::Loading => return el().w_full().h(scene.height).child(loading(scene.look)),
             Load::Failed(error) => return failure(scene.look, scene.height, error),
@@ -305,6 +291,25 @@ impl ItemPage {
         }
         page
     }
+}
+
+impl ItemPage {
+    /// Shows another season's episodes; the open one's stay until they arrive.
+    fn open_season(&mut self, index: usize, requests: &Requests) {
+        let Load::Loaded(details) = &self.data else {
+            return;
+        };
+        let Some(season) = details.seasons.get(index) else {
+            return;
+        };
+        if index == details.open {
+            self.season = None;
+            return;
+        }
+        let (client, series, season) = (requests.client.clone(), self.id.clone(), season.id.clone());
+        let task = requests.spawn(async move { episodes(&client, &series, &season).await });
+        self.season = Some((index, task));
+    }
 
     fn season_line(&self, scene: Scene, details: &Details) -> El {
         let look = scene.look;
@@ -341,7 +346,7 @@ impl ItemPage {
                 .press_on_return()
                 .cursor(Cursor::Pointer)
                 .on_press(move |state: &mut State| {
-                    if let Some((page, requests)) = state.browser_mut().and_then(super::Browser::open_item_page) {
+                    if let Some((page, requests, _)) = state.page_mut::<ItemPage>() {
                         page.open_season(index, requests);
                     }
                 })
@@ -511,7 +516,7 @@ fn episode_row(scene: Scene, episode: &BaseItemDto, index: usize) -> El {
         .child(still)
         .child(words);
     if item_menu::is_played(episode) {
-        line = line.child(icon(&CHECK, 20.).color(look.brand));
+        line = line.child(icon(&icons::CHECK, 20.).color(look.brand));
     }
     line
 }

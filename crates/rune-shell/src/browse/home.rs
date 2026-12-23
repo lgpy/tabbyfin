@@ -1,7 +1,6 @@
 //! Home: the hero, *Continue Watching* rising into its bottom edge, then Latest Movies and
 //! Latest TV Shows side by side.
 
-use jellyfin::Error;
 use jellyfin::models::BaseItemDto;
 use rune::{Color, Cursor, El, Tx, col, el, row, text};
 use tabbyfin_core::browse::{Position, Section};
@@ -11,12 +10,13 @@ use tabbyfin_core::home::{Home, Latest};
 use tabbyfin_core::runtime::Task;
 use tabbyfin_i18n::tr;
 
-use super::{Load, Requests, failed, failure};
+use super::{Load, Page, Requests, Work, failure};
+use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme;
-use crate::widgets::{
-    BACKDROP_W, INFO, LANDSCAPE_W, Link, SIDE, Scene, Shape, Shelf, ShelfScroll, frosted, genres, hero_name,
-    hero_picture, item_card, loading, message, meta_line, place_key, shelf,
+use crate::ui::{
+    BACKDROP_W, Button, LANDSCAPE_W, Link, SIDE, Shape, Shelf, ShelfScroll, empty, genres, hero_name, hero_picture,
+    icons, item_card, loading, meta_line, place_key, place_of, shelf,
 };
 
 const CONTINUE_SCALE: f32 = 214. / LANDSCAPE_W;
@@ -49,15 +49,17 @@ struct Loaded {
     hero: Vec<BaseItemDto>,
 }
 
+fn request(settings: &HomeSettings, requests: &Requests) -> Task<jellyfin::Result<Home>> {
+    let (client, wanted) = (requests.client.clone(), settings.clone());
+    requests.spawn(async move { tabbyfin_core::home::load(&client, &wanted).await })
+}
+
 impl HomePage {
     pub fn new(settings: HomeSettings, requests: &Requests) -> Self {
-        let client = requests.client.clone();
-        let wanted = settings.clone();
-        let work = async move { tabbyfin_core::home::load(&client, &wanted).await };
         Self {
-            settings,
             data: Load::Loading,
-            loading: Some(requests.spawn(work)),
+            loading: Some(request(&settings, requests)),
+            settings,
             turn: Turn::default(),
             hovered: false,
             watching: ShelfScroll::default(),
@@ -70,18 +72,28 @@ impl HomePage {
         &self.settings
     }
 
-    pub fn loading(&self) -> bool {
-        self.loading.is_some()
-    }
-
     pub fn libraries(&self) -> &[BaseItemDto] {
         match &self.data {
             Load::Loaded(data) => &data.home.libraries,
             Load::Loading | Load::Failed(_) => &[],
         }
     }
+}
 
-    pub fn poll(&mut self, expired: &mut Option<Error>) -> bool {
+impl Page for HomePage {
+    fn loading(&self) -> bool {
+        self.loading.is_some()
+    }
+
+    fn reload(&mut self, requests: &Requests) {
+        *self = Self::new(self.settings.clone(), requests);
+    }
+
+    fn refresh(&mut self, requests: &Requests) {
+        self.loading = Some(request(&self.settings, requests));
+    }
+
+    fn poll(&mut self, work: &mut Work) -> bool {
         let Some(result) = self.loading.as_mut().and_then(Task::poll) else {
             return false;
         };
@@ -94,30 +106,37 @@ impl HomePage {
                     .collect();
                 Load::Loaded(Loaded { home, hero })
             }
-            Err(error) => Load::Failed(failed(error, expired)),
+            // What's shown stays when asking again for it failed.
+            Err(error) => match (work.failed(error), &self.data) {
+                (_, Load::Loaded(_)) => return false,
+                (error, _) => Load::Failed(error),
+            },
         };
         true
     }
 
     /// Moves the hero on when its turn is up. Returns whether it changed.
-    pub fn tick(&mut self, clock: f64, tx: &mut Tx) -> bool {
+    fn tick(&mut self, work: &mut Work) -> bool {
         let Load::Loaded(data) = &self.data else {
             return false;
         };
-        let on_hero = tx
+        let on_hero = work
+            .tx
             .focused()
-            .and_then(crate::widgets::place_of)
+            .and_then(place_of)
             .is_some_and(|at| at.section == HERO);
         let before = self.turn.index();
         // No pixels: the shown bar is drawn full, so the hero only wakes the app once a turn.
-        let tick = self.turn.tick(clock, data.hero.len(), self.hovered || on_hero, None);
+        let tick = self
+            .turn
+            .tick(work.clock, data.hero.len(), self.hovered || on_hero, None);
         if let TurnTick::Running { next_frame, .. } = tick {
-            tx.wake_after(std::time::Duration::from_secs_f64(next_frame));
+            work.tx.wake_after(std::time::Duration::from_secs_f64(next_frame));
         }
         tick.index() != before
     }
 
-    pub fn sections(&self) -> Vec<Section> {
+    fn sections(&self) -> Vec<Section> {
         let Load::Loaded(data) = &self.data else {
             return Vec::new();
         };
@@ -129,7 +148,7 @@ impl HomePage {
         ]
     }
 
-    pub fn view(&self, scene: Scene) -> El {
+    fn view(&self, _state: &State, scene: Scene) -> El {
         let data = match &self.data {
             Load::Loading => return el().w_full().h(scene.height).child(loading(scene.look)),
             Load::Failed(error) => return failure(scene.look, scene.height, error),
@@ -141,10 +160,12 @@ impl HomePage {
             && home.movies.items.is_empty()
             && home.shows.items.is_empty()
         {
-            return el()
-                .w_full()
-                .h(scene.height)
-                .child(message(scene.look, "page-empty", tr!("library-empty"), false));
+            return el().w_full().h(scene.height).child(empty(
+                scene.look,
+                "page-empty",
+                &icons::MOVIE,
+                tr!("library-empty"),
+            ));
         }
         let mut page = col().w_full().shrink_by(0.).pb(24.).gap(SHELF_GAP);
         // The hero's flow ends where Continue Watching starts, with no gap between.
@@ -211,7 +232,9 @@ impl HomePage {
         }
         page
     }
+}
 
+impl HomePage {
     fn hero(&self, scene: Scene, data: &Loaded) -> El {
         let look = scene.look;
         let size = HeroSize::for_window(scene.height);
@@ -252,15 +275,15 @@ impl HomePage {
                     })),
             )
             .child(
-                frosted(
-                    look,
+                Button::frosted(
                     place_key(Position {
                         section: HERO,
                         index: 0,
                     }),
-                    &INFO,
                     tr!("home-details"),
                 )
+                .icon(&icons::INFO)
+                .build(look)
                 .pin(Some(SIDE), Some(size.actions), None, None)
                 .on_press(move |state: &mut State, tx: &mut Tx| state.open_item(&opened, tx)),
             );

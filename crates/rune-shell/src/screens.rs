@@ -35,11 +35,13 @@ use tabbyfin_core::session::{
     RestoreFailure, Session, classify_restore_failure, persist_account, persist_sign_in, restore_session,
     sign_in_with_password,
 };
+use tabbyfin_engine::services::AppEvent;
+use tabbyfin_engine::session::{client_info, describe_core_error};
 use tabbyfin_i18n::tr;
 
 use crate::browse::Browser;
 use crate::credentials::KeyringFileStore;
-use crate::session::{client_info, describe_core_error};
+use crate::ui::Layers;
 
 /// Which screen the shell shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,9 +82,12 @@ pub struct State {
     pub(crate) error: Option<CoreError>,
     wake: Option<Waker>,
     task: Option<Task<Outcome>>,
-    /// The signed-in session, and its pages.
-    session: Option<Session>,
+    /// The signed-in session and its pages.
     browser: Option<Browser>,
+    /// What floats over the page.
+    pub(crate) layers: Layers,
+    /// Pages opened outside a handler, which the next poll has to draw.
+    fresh: bool,
     /// The saved account a restore is trying, for the expired-token policy and prefill.
     restoring: Option<SavedServer>,
     /// The saved account whose restore found the server unreachable: its token was kept, and
@@ -112,8 +117,9 @@ impl State {
             error: None,
             wake: None,
             task: None,
-            session: None,
             browser: None,
+            layers: Layers::default(),
+            fresh: false,
             restoring: None,
             retry: None,
         }
@@ -202,6 +208,11 @@ impl State {
         self.screen = Screen::Address;
     }
 
+    #[cfg(test)]
+    fn session(&self) -> Option<&Session> {
+        self.browser.as_ref().map(|browser| &browser.services.session)
+    }
+
     pub(crate) fn browser(&self) -> Option<&Browser> {
         self.browser.as_ref()
     }
@@ -231,9 +242,60 @@ impl State {
     /// Opens Home for a session that was just signed in or restored.
     pub(crate) fn signed_in(&mut self, session: Session) {
         let wake = self.wake.clone().expect("Rune setup supplies a waker");
-        self.browser = Some(Browser::new(&session, &self.config, wake));
-        self.session = Some(session);
+        self.browser = Some(Browser::new(session, &self.config, wake));
         self.screen = Screen::SignedIn;
+        self.fresh = true;
+    }
+
+    /// The component gallery, on a session with a server that isn't there.
+    #[cfg(any(test, feature = "snap"))]
+    pub(crate) fn open_gallery(&mut self) {
+        let client = Client::new("http://127.0.0.1:1", client_info("gallery")).expect("a plain address");
+        self.signed_in(Session {
+            client: client.with_token("gallery"),
+            user: serde_json::from_value(serde_json::json!({ "Id": "gallery", "Name": "Ana" })).expect("a user"),
+            server: serde_json::from_value(serde_json::json!({ "Id": "gallery" })).expect("a server"),
+        });
+        if let Some(browser) = &mut self.browser {
+            browser.open_gallery();
+        }
+    }
+
+    /// The server ended the session: the same policy as at launch, the token goes and the sign-in
+    /// form is filled in.
+    fn expire(&mut self, error: Error) {
+        self.restoring = self.leave().map(|session| session.saved_server());
+        finish(self, Outcome::Restore(Err(Some(error))));
+    }
+
+    /// Ends the open session's work and closes its pages. The account itself stays saved.
+    fn leave(&mut self) -> Option<Session> {
+        self.layers.clear();
+        let mut browser = self.browser.take()?;
+        browser.services.end();
+        Some(browser.services.session)
+    }
+
+    /// What the session asked the shell to do.
+    fn on_event(&mut self, event: AppEvent, tx: &mut Tx) {
+        match event {
+            AppEvent::Toast(toast) => self.toast(toast),
+            AppEvent::SessionExpired => self.expire(Error::Unauthorized),
+            AppEvent::ToggleFullscreen => tx.toggle_full_screen(),
+            AppEvent::AppearanceChanged => {
+                self.config = Config::load();
+                if let Some(browser) = &mut self.browser {
+                    browser.restyle(&self.config);
+                }
+            }
+            // Accounts and the player have no pages here yet.
+            AppEvent::SignOut
+            | AppEvent::AddAccount
+            | AppEvent::SwitchAccount(_)
+            | AppEvent::PlaybackStarted
+            | AppEvent::PlaybackEnded
+            | AppEvent::LeavePlayer => {}
+        }
     }
 
     /// Whether nothing the screen shows is still on its way, for a snapshot to wait on.
@@ -258,6 +320,11 @@ fn production() -> State {
 
 fn setup(state: &mut State, wake: Waker) {
     state.wake = Some(wake);
+    #[cfg(feature = "snap")]
+    if std::env::var_os("TABBYFIN_GALLERY").is_some() {
+        state.open_gallery();
+        return;
+    }
     // The launch path: a current account from the last sign-in — whichever shell made it — is
     // restored with its stored token, so an existing egui sign-in is recognized. With no current
     // account, `State::new` opened the picker over the saved accounts instead.
@@ -268,24 +335,25 @@ fn setup(state: &mut State, wake: Waker) {
 
 /// Delivers a completed core result through Rune's ordinary poll hook.
 fn poll(state: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    let mut changed = false;
+    let mut changed = std::mem::take(&mut state.fresh);
     if let Some(outcome) = state.task.as_mut().and_then(Task::poll) {
         state.task = None;
         finish(state, outcome);
         changed = true;
     }
     if let Some(browser) = &mut state.browser {
-        let (moved, expired) = browser.poll(clock, tx);
-        changed |= moved;
-        if let Some(error) = expired {
-            // The server ended the session while browsing: the same policy as at launch, the
-            // token goes and the sign-in form is filled in.
-            state.browser = None;
-            state.restoring = state.session.take().map(|session| session.saved_server());
-            finish(state, Outcome::Restore(Err(Some(error))));
-            changed = true;
+        let (moved, expired, events) = browser.poll(clock, tx, &mut state.layers);
+        changed |= moved || !events.is_empty();
+        match expired {
+            Some(error) => state.expire(error),
+            None => {
+                for event in events {
+                    state.on_event(event, tx);
+                }
+            }
         }
     }
+    changed |= state.layers.tick(clock, tx);
     changed
 }
 
@@ -345,7 +413,19 @@ fn finish(state: &mut State, outcome: Outcome) {
 }
 
 fn on_key(state: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
-    state.browser.as_mut().is_some_and(|browser| browser.on_key(event, tx))
+    // An open menu or dialog has the keyboard to itself.
+    if state.layers.modal() {
+        return false;
+    }
+    let clock = tx.clock();
+    let Some(browser) = &mut state.browser else {
+        return false;
+    };
+    let (taken, expired) = browser.on_key(event, clock, tx);
+    if let Some(error) = expired {
+        state.expire(error);
+    }
+    taken
 }
 
 /// A push button: a keyed element whose press runs the screen action.
@@ -358,7 +438,7 @@ fn button(label: String, key: &'static str, action: fn(&mut State)) -> El {
 
 fn view(state: &State, cx: &mut Cx<State>) -> El {
     if let Some(browser) = &state.browser {
-        return browser.view(cx);
+        return browser.view(state, cx);
     }
     let mut page = col().padding(24.0).gap(12.0).w_full();
     match state.screen {
@@ -874,7 +954,7 @@ mod tests {
         let expected = tr!("shell-account-on", name = name, server = server_name);
         assert_eq!(element_label(&rt, "account").as_deref(), Some(expected.as_str()));
         assert_eq!(element_label(&rt, "account").as_deref(), Some("dev on tabbyfin dev"));
-        let session = rt.state.session.as_ref().expect("the session");
+        let session = rt.state.session().expect("the session");
         assert_eq!(session.client.token(), Some(TOKEN));
         assert_eq!(session.user.name, "dev");
         assert!(rt.state.password.is_empty(), "the plaintext is not kept after submit");
@@ -998,10 +1078,7 @@ mod tests {
         let server_name = "tabbyfin dev".to_string();
         let expected = tr!("shell-account-on", name = name, server = server_name);
         assert_eq!(element_label(&rt, "account").as_deref(), Some(expected.as_str()));
-        assert_eq!(
-            rt.state.session.as_ref().expect("the restored session").user.name,
-            "dev"
-        );
+        assert_eq!(rt.state.session().expect("the restored session").user.name, "dev");
         server.verify().await;
     }
 
@@ -1193,10 +1270,7 @@ mod tests {
             element_label(&rt, "account").as_deref(),
             Some(tr!("shell-account-on", name = name, server = server_name).as_str())
         );
-        assert_eq!(
-            rt.state.session.as_ref().expect("the restored session").user.name,
-            "dev"
-        );
+        assert_eq!(rt.state.session().expect("the restored session").user.name, "dev");
         assert_no_token(&rt, &["saved-token"]);
         server.verify().await;
     }
@@ -1296,10 +1370,7 @@ mod tests {
             2,
             "the retry re-ran the restore"
         );
-        assert_eq!(
-            rt.state.session.as_ref().expect("the restored session").user.name,
-            "dev"
-        );
+        assert_eq!(rt.state.session().expect("the restored session").user.name, "dev");
         assert!(rt.state.error.is_none(), "the retry cleared the failure");
         assert_no_token(&rt, &["saved-token"]);
         server.verify().await;
@@ -1376,7 +1447,7 @@ mod tests {
         Config::flush_stores();
 
         // The restored account is current, as core's own load reads it back.
-        let session = rt.state.session.as_ref().expect("the restored session");
+        let session = rt.state.session().expect("the restored session");
         let restored = session.saved_server();
         assert_eq!(restored.credential_account(), saved.credential_account());
         let loaded = Config::load();
@@ -1450,7 +1521,7 @@ mod tests {
         Config::flush_stores();
 
         // The restore made the picked account current, where launch found none.
-        let session = rt.state.session.as_ref().expect("the restored session");
+        let session = rt.state.session().expect("the restored session");
         let restored = session.saved_server();
         assert_eq!(restored.credential_account(), saved.credential_account());
         let loaded = Config::load();

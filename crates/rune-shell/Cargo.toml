@@ -17,19 +17,22 @@ path = "src/main.rs"
 
 [features]
 # Headless pictures of the real app: `--snap out.png --settle`, with `--script` to drive it.
-snap = ["rune/tooling", "rune/png"]
+# `TABBYFIN_GALLERY=1` opens the component gallery instead of an account.
+snap = ["rune/tooling", "rune/png", "dep:serde_json"]
 
 [dependencies]
 jellyfin.workspace = true
 rune.workspace = true
 tabbyfin-core.workspace = true
+# Playback, downloads, SyncPlay, casting and remote control: what the pages drive.
+tabbyfin-engine.workspace = true
 # The shared Fluent loader, catalogs and `tr!` macro. This crate's own `i18n.toml` points the
 # compile-time `fl!` check at the same catalogs, so every string renders as the egui app renders it.
 tabbyfin-i18n.workspace = true
 
 anyhow.workspace = true
-gethostname.workspace = true
 keyring.workspace = true
+serde_json = { workspace = true, optional = true }
 # The system's languages, which the interface follows (`system` in lib.rs); the loader and
 # catalogs themselves are `tabbyfin-i18n`'s.
 sys-locale = "0.3"
@@ -38,6 +41,8 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# The engine without LAN discovery and with short waits.
+tabbyfin-engine = { workspace = true, features = ["test-support"] }
 serde_json.workspace = true
 tokio.workspace = true
 wiremock = "0.6.5"

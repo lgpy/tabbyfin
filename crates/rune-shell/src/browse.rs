@@ -1,45 +1,42 @@
-//! Browsing, once signed in: Home, a library's grid and an item's page, on a stack under the
-//! floating bar. What the pages load and how the cursor walks them is core's; this module owns
-//! the stack, the keys and where each page was left.
+//! Browsing, once signed in: a stack of pages over Home, under the floating bar. What the pages
+//! load and how the cursor walks them is core's, what a session does is the engine's
+//! ([`Services`]); this module owns the stack, the keys and where each page was left.
 //!
-//! Not here yet: playback (so no Play button), search, favorites, people, settings, the item
-//! menu, and the library's genre, tag, rating, year and resolution filters with its letter bar.
+//! A page is a type that implements [`Page`]. Its handlers get the shell's [`State`] and find
+//! their page again with [`State::page_mut`].
 
+mod bar;
+#[cfg(any(test, feature = "snap"))]
+pub mod gallery;
 mod home;
 mod item;
 mod library;
+mod page;
 
+use std::any::Any;
 use std::cell::Cell;
 use std::rc::Rc;
 
+use jellyfin::Error;
 use jellyfin::models::{BaseItemDto, BaseItemKind, CollectionType};
-use jellyfin::{Client, Error};
-use rune::{Cx, El, Key, KeyEvent, ScrollSpec, Tx, Waker, col, el, row, text};
-use tabbyfin_core::CoreError;
+use rune::{Cx, El, Key, KeyEvent, ScrollSpec, Tx, Waker, col, el};
 use tabbyfin_core::browse::{Cursor, Move, Position, Section};
 use tabbyfin_core::config::Config;
-use tabbyfin_core::layout::SPOTLIGHT_BAR_H;
-use tabbyfin_core::runtime::Task;
 use tabbyfin_core::session::Session;
+use tabbyfin_engine::services::{AppEvent, Services};
+use tabbyfin_engine::wake::Wake;
 use tabbyfin_i18n::tr;
 
 use self::home::HomePage;
 use self::item::ItemPage;
 use self::library::LibraryPage;
+use self::page::failure;
+pub use self::page::{Frame, Load, Page, Requests, Work};
 use crate::pictures::Pictures;
+use crate::scene::Scene;
 use crate::screens::State;
-use crate::session::describe_core_error;
-use crate::theme::{self, Appearance, Look};
-use crate::widgets::{BACK, Scene, frosted_round, place_key, place_of};
-
-/// A page's data: on its way, here, or failed with why.
-#[derive(Debug, Default)]
-enum Load<T> {
-    #[default]
-    Loading,
-    Loaded(T),
-    Failed(CoreError),
-}
+use crate::theme::{Appearance, Look};
+use crate::ui::{Dialog, Layers, place_key, place_of};
 
 /// Where a page sits: how far it's scrolled, and the card it was left from.
 #[derive(Debug, Default)]
@@ -48,88 +45,104 @@ struct Place {
     cursor: Cell<Position>,
 }
 
-enum Page {
-    Library(Box<LibraryPage>),
-    Item(Box<ItemPage>),
-}
-
-/// What a page's requests share.
-#[derive(Clone)]
-struct Requests {
-    client: Client,
-    wake: Waker,
-}
-
-impl Requests {
-    /// Runs `work` on core's runtime, waking the app when it's done.
-    fn spawn<T: Send + 'static>(&self, work: impl Future<Output = T> + Send + 'static) -> Task<T> {
-        let wake = self.wake.clone();
-        Task::spawn(move || wake(), work)
-    }
+/// A page on the stack, and the count of the server's changes it has seen.
+struct Slot {
+    page: Box<dyn Page>,
+    place: Place,
+    seen: u64,
 }
 
 pub struct Browser {
+    pub services: Services,
     requests: Requests,
     pictures: Pictures,
     appearance: Appearance,
     hide_spoilers: bool,
-    /// The account's name, and *name on server*.
-    user: String,
-    account: String,
     home: HomePage,
     home_place: Place,
+    home_seen: u64,
     /// The pages over Home, the open one last.
-    pages: Vec<(Page, Place)>,
+    pages: Vec<Slot>,
+    /// The window's size when it was last drawn.
+    window: Cell<(f32, f32)>,
 }
 
 impl Browser {
-    pub fn new(session: &Session, config: &Config, wake: Waker) -> Self {
+    pub fn new(session: Session, config: &Config, wake: Waker) -> Self {
         let requests = Requests {
             client: session.client.clone(),
             wake: wake.clone(),
         };
-        let saved = session.saved_server();
-        let name = saved.username.clone();
-        let server = saved.server_name.clone().unwrap_or_else(|| saved.url.clone());
+        let told = wake.clone();
+        let services = Services::new(session, &Wake::from_waker(move || told()));
         Self {
-            pictures: Pictures::new(session.client.clone(), wake),
+            pictures: Pictures::new(requests.client.clone(), wake),
             appearance: Appearance::of(config),
             hide_spoilers: config.hide_spoilers.unwrap_or(false),
-            user: saved.username,
-            account: tr!("shell-account-on", name = name, server = server),
             home: HomePage::new(config.home.clone(), &requests),
             home_place: Place::default(),
+            home_seen: services.user_data,
             pages: Vec::new(),
+            window: Cell::default(),
             requests,
+            services,
         }
+    }
+
+    /// The settings that change how things look were saved.
+    pub fn restyle(&mut self, config: &Config) {
+        self.appearance = Appearance::of(config);
+        self.hide_spoilers = config.hide_spoilers.unwrap_or(false);
+        if *self.home.settings() != config.home {
+            self.home = HomePage::new(config.home.clone(), &self.requests);
+        }
+    }
+
+    fn open(&self) -> &dyn Page {
+        self.pages.last().map_or(&self.home, |slot| slot.page.as_ref())
     }
 
     /// Whether everything the open page asked for is here, for a snapshot to wait on.
     pub fn settled(&self) -> bool {
-        let loading = match self.pages.last() {
-            None => self.home.loading(),
-            Some((Page::Library(page), _)) => page.loading(),
-            Some((Page::Item(page), _)) => page.loading(),
-        };
-        !loading && !self.pictures.busy()
+        !self.open().loading() && !self.pictures.busy()
     }
 
-    /// Takes what finished loading and moves the hero on. An error that ends the session comes
-    /// back for the shell to act on.
-    pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> (bool, Option<Error>) {
+    /// Ticks the session's services and takes what finished loading. An error that ends the
+    /// session comes back for the shell to act on, and so do the events that are the shell's.
+    pub fn poll(&mut self, clock: f64, tx: &mut Tx, layers: &mut Layers) -> (bool, Option<Error>, Vec<AppEvent>) {
+        self.services.tick();
         let mut expired = None;
         let mut changed = self.pictures.arrived();
-        changed |= self.home.poll(&mut expired);
-        for (page, _) in &mut self.pages {
-            changed |= match page {
-                Page::Library(page) => page.poll(&self.requests, &mut expired),
-                Page::Item(page) => page.poll(&mut expired),
-            };
+        let user_data = self.services.user_data;
+        let mut work = Work {
+            requests: &self.requests,
+            services: &mut self.services,
+            clock,
+            tx,
+            expired: &mut expired,
+        };
+        let home_open = self.pages.is_empty();
+        changed |= self.home.poll(&mut work);
+        if home_open && self.home_seen != user_data {
+            self.home_seen = user_data;
+            self.home.refresh(work.requests);
         }
-        if self.pages.is_empty() {
-            changed |= self.home.tick(clock, tx);
+        let last = self.pages.len().saturating_sub(1);
+        for (index, slot) in self.pages.iter_mut().enumerate() {
+            changed |= slot.page.poll(&mut work);
+            if index == last && slot.seen != user_data {
+                slot.seen = user_data;
+                slot.page.refresh(work.requests);
+            }
         }
-        (changed, expired)
+        changed |= match self.pages.last_mut() {
+            None => self.home.tick(&mut work),
+            Some(slot) => slot.page.tick(&mut work),
+        };
+        changed |= layers.poll_dialogs(&mut work);
+        // What the engine changed shows wherever it's drawn; a wake is rare enough to build for.
+        let events = std::mem::take(&mut self.services.events);
+        (changed, expired, events)
     }
 
     /// The key of the open page's scroll area.
@@ -138,15 +151,48 @@ impl Browser {
     }
 
     fn place(&self) -> &Place {
-        self.pages.last().map_or(&self.home_place, |(_, place)| place)
+        self.pages.last().map_or(&self.home_place, |slot| &slot.place)
     }
 
-    fn push(&mut self, page: Page, tx: &mut Tx) {
+    /// Opens a page over the open one.
+    pub fn push(&mut self, page: impl Page, tx: &mut Tx) {
         // The card this opened from, for the way back.
         if let Some(at) = tx.focused().and_then(place_of) {
             self.place().cursor.set(at);
         }
-        self.pages.push((page, Place::default()));
+        self.pages.push(Slot {
+            page: Box::new(page),
+            place: Place::default(),
+            seen: self.services.user_data,
+        });
+    }
+
+    /// Opens a page of the bar's: alone over Home.
+    pub fn open_tab(&mut self, page: Option<impl Page>, tx: &mut Tx) {
+        self.leave_all();
+        match page {
+            Some(page) => self.push(page, tx),
+            None => tx.scroll_to_y(self.page_key(), 0.),
+        }
+    }
+
+    #[cfg(any(test, feature = "snap"))]
+    pub fn open_gallery(&mut self) {
+        self.pages.push(Slot {
+            page: Box::new(gallery::GalleryPage::new()),
+            place: Place::default(),
+            seen: self.services.user_data,
+        });
+    }
+
+    fn leave_all(&mut self) {
+        while let Some(mut slot) = self.pages.pop() {
+            slot.page.on_leave(&mut self.services);
+        }
+    }
+
+    pub fn requests(&self) -> &Requests {
+        &self.requests
     }
 
     /// Opens an item's page, or the grid of what holds others.
@@ -159,33 +205,23 @@ impl Browser {
         }
     }
 
-    fn open_id(&mut self, id: String, tx: &mut Tx) {
+    pub fn open_id(&mut self, id: String, tx: &mut Tx) {
         let page = ItemPage::new(id, &self.requests);
-        self.push(Page::Item(Box::new(page)), tx);
+        self.push(page, tx);
     }
 
     fn open_library(&mut self, library: &BaseItemDto, newest_first: bool, tx: &mut Tx) {
         let page = LibraryPage::new(library, newest_first, &self.requests);
-        self.push(Page::Library(Box::new(page)), tx);
-    }
-
-    /// A tab of the bar: its page alone over Home.
-    fn open_tab(&mut self, library: Option<&BaseItemDto>, tx: &mut Tx) {
-        self.pages.clear();
-        if let Some(library) = library {
-            let page = LibraryPage::new(library, false, &self.requests);
-            self.pages.push((Page::Library(Box::new(page)), Place::default()));
-        } else {
-            tx.scroll_to_y(self.page_key(), 0.);
-        }
+        self.push(page, tx);
     }
 
     /// Closes the open page, returning to where the one under it was. Returns whether there was
     /// one to close.
     pub fn back(&mut self, tx: &mut Tx) -> bool {
-        if self.pages.pop().is_none() {
+        let Some(mut slot) = self.pages.pop() else {
             return false;
-        }
+        };
+        slot.page.on_leave(&mut self.services);
         let place = self.place();
         tx.scroll_to_instant(self.page_key(), 0., place.scroll.get());
         tx.focus_when_shown(place_key(place.cursor.get()), tx.focus_visible());
@@ -195,32 +231,39 @@ impl Browser {
     /// Asks again for a page that failed.
     pub fn retry(&mut self) {
         match self.pages.last_mut() {
-            None => self.home = HomePage::new(self.home.settings().clone(), &self.requests),
-            Some((Page::Library(page), _)) => page.reload(&self.requests),
-            Some((Page::Item(page), _)) => **page = ItemPage::new(page.id().to_owned(), &self.requests),
+            None => self.home.reload(&self.requests),
+            Some(slot) => slot.page.reload(&self.requests),
         }
     }
 
-    fn sections(&self) -> Vec<Section> {
-        match self.pages.last() {
-            None => self.home.sections(),
-            Some((Page::Library(page), _)) => page.sections(),
-            Some((Page::Item(page), _)) => page.sections(),
-        }
+    pub fn on_key(&mut self, event: &KeyEvent, clock: f64, tx: &mut Tx) -> (bool, Option<Error>) {
+        let mut expired = None;
+        let mut work = Work {
+            requests: &self.requests,
+            services: &mut self.services,
+            clock,
+            tx: &mut *tx,
+            expired: &mut expired,
+        };
+        let taken = match self.pages.last_mut() {
+            None => self.home.on_key(event, &mut work),
+            Some(slot) => slot.page.on_key(event, &mut work),
+        };
+        (taken || self.cursor_key(event, tx), expired)
     }
 
-    pub fn on_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+    fn cursor_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         let plain = !(event.mods.cmd || event.mods.ctrl || event.mods.alt || event.mods.logo);
         let step = match event.key {
             Key::Left if event.mods.alt => return self.back(tx),
-            Key::Escape | Key::Backspace if plain => return self.escape(tx),
+            Key::Escape | Key::Backspace if plain => return self.back(tx),
             Key::Left if plain => Move::Left,
             Key::Right if plain => Move::Right,
             Key::Up if plain => Move::Up,
             Key::Down if plain => Move::Down,
             _ => return false,
         };
-        let sections = self.sections();
+        let sections: Vec<Section> = self.open().sections();
         // Rune's focus is the cursor: it starts from the focused card, or shows where the page
         // was left.
         let mut cursor = Cursor::starting_at(self.place().cursor.get());
@@ -236,166 +279,106 @@ impl Browser {
                 tx.scroll_into_view(place_key(at));
                 tx.focus_when_shown(place_key(at), true);
             }
-            None if step == Move::Up => tx.focus(self.open_tab_key(), true),
+            None if step == Move::Up => tx.focus(bar::tab_key(self.open_tab_id()), true),
             None => {}
         }
         true
     }
 
-    /// Escape closes the library's open menu, then the page.
-    fn escape(&mut self, tx: &mut Tx) -> bool {
-        if let Some((Page::Library(page), _)) = self.pages.last_mut()
-            && page.close_menu()
-        {
-            return true;
-        }
-        self.back(tx)
-    }
-
-    fn open_library_page(&mut self) -> Option<(&mut LibraryPage, &Requests)> {
-        match self.pages.last_mut()? {
-            (Page::Library(page), _) => Some((page, &self.requests)),
-            (Page::Item(_), _) => None,
-        }
-    }
-
-    fn open_item_page(&mut self) -> Option<(&mut ItemPage, &Requests)> {
-        match self.pages.last_mut()? {
-            (Page::Item(page), _) => Some((page, &self.requests)),
-            (Page::Library(_), _) => None,
-        }
-    }
-
-    /// The tab that's open: the library of the first page over Home, or Home.
+    /// The tab that's open: the one the first page over Home is under, or Home.
     fn open_tab_id(&self) -> Option<&str> {
-        match self.pages.first() {
-            None => None,
-            Some((Page::Library(page), _)) => Some(page.id()),
-            Some((Page::Item(_), _)) => None,
-        }
+        self.pages.first().and_then(|slot| slot.page.tab())
     }
 
-    fn open_tab_key(&self) -> String {
-        tab_key(self.open_tab_id())
-    }
-
-    pub fn view(&self, cx: &mut Cx<State>) -> El {
-        let look = self.appearance.look(cx);
-        cx.foreground(look.ink);
-        let (width, height) = cx.window_size();
-        self.pictures.begin_frame();
-        let scene = Scene {
+    /// What a view draws with, also for the parts of a page built outside its `view`: the rows of a
+    /// virtual list.
+    pub fn scene(&self, look: Look) -> Scene<'_> {
+        let (width, height) = self.window.get();
+        Scene {
             look,
             pictures: &self.pictures,
+            services: &self.services,
             hide_spoilers: self.hide_spoilers,
             width,
             height,
-        };
-        let content = match self.pages.last() {
-            None => self.home.view(scene),
-            Some((Page::Library(page), _)) => page.view(scene),
-            Some((Page::Item(page), _)) => page.view(scene),
-        };
-        let scroll = self.place().scroll.clone();
-        el().w_full()
-            .h_full()
-            .gradient(look.backdrop_top, look.backdrop_bottom)
-            .child(
-                col()
-                    .key(self.page_key())
-                    .pin(Some(0.), Some(0.), Some(0.), Some(0.))
-                    .scroll(ScrollSpec::default())
-                    .scroll_margin(24.)
-                    .on_scroll_offset(move |pos| scroll.set(pos.offset[1]))
-                    .child(content),
-            )
-            .child(self.bar(scene))
+        }
     }
 
-    /// The bar over the page: Back, the tabs in the middle, the account.
-    fn bar(&self, scene: Scene) -> El {
-        let look = scene.look;
-        let open = self.open_tab_id();
-        // An item opened from Home leaves no tab open but Home's.
-        let mut tabs = row()
-            .key("tabs")
-            .h(42.)
-            .padding(4.)
-            .max_w((scene.width - 2. * 88.).max(120.))
-            .radius(21.)
-            .fill(look.frost())
-            .border(1., look.surface_border)
-            .scroll_x()
-            .focus_group()
-            .child(tab(look, None, tr!("shell-home"), open.is_none()));
-        for library in self.home.libraries() {
-            let on = open == Some(library.id.as_str());
-            tabs = tabs.child(tab(look, Some(library.clone()), library.name.clone(), on));
-        }
-        let mut bar = el()
-            .pin(Some(0.), Some(0.), Some(0.), None)
-            .h(SPOTLIGHT_BAR_H)
-            .child(row().pin(Some(0.), Some(0.), Some(0.), Some(0.)).center().child(tabs));
-        if !self.pages.is_empty() {
-            bar = bar.child(
-                frosted_round(look, "back", &BACK, 40., 22., tr!("widget-back"))
-                    .pin(Some(32.), Some(18.), None, None)
-                    .on_press(|state: &mut State, tx: &mut Tx| state.back(tx)),
-            );
-        }
-        let initial = self
-            .user
-            .trim()
-            .chars()
-            .next()
-            .map_or_else(|| "?".to_owned(), |first| first.to_uppercase().collect());
-        bar.child(
-            el().key("account")
-                .pin(None, Some(18.), Some(32.), None)
-                .size(40., 40.)
-                .center()
-                .radius(20.)
-                .fill(theme::avatar(&self.user))
-                .role("img")
-                .label(self.account.clone())
-                .help(self.account.clone())
-                .child(text(initial).font(look.text(theme::LG)).color(theme::avatar_ink())),
-        )
+    /// The open page, if it's a `P`.
+    pub fn page<P: Page>(&self) -> Option<&P> {
+        let page: &dyn Any = self.open();
+        page.downcast_ref()
     }
-}
 
-fn tab_key(library: Option<&str>) -> String {
-    format!("tab-{}", library.unwrap_or("home"))
-}
-
-fn tab(look: Look, library: Option<BaseItemDto>, name: String, on: bool) -> El {
-    let ink = if on { look.brand_foreground } else { look.ink };
-    let mut tab = el()
-        .key(tab_key(library.as_ref().map(|library| library.id.as_str())))
-        .h(34.)
-        .px(16.)
-        .shrink_by(0.)
-        .center()
-        .radius(17.)
-        .role("tab")
-        .label(name.clone())
-        .focusable(true)
-        .focus_selected(on)
-        .press_on_return()
-        .focus_ring(2., 1., look.brand)
-        .cursor(rune::Cursor::Pointer)
-        .on_press(move |state: &mut State, tx: &mut Tx| {
-            if let Some(browser) = state.browser_mut() {
-                browser.open_tab(library.as_ref(), tx);
+    pub fn view(&self, state: &State, cx: &mut Cx<State>) -> El {
+        let frame = self.open().frame();
+        let look = self.appearance.look(cx);
+        let look = if frame == Frame::Bare { look.over_video() } else { look };
+        cx.foreground(look.ink);
+        let (width, height) = cx.window_size();
+        self.pictures.begin_frame();
+        self.window.set((width, height));
+        let scene = self.scene(look);
+        let content = self.open().view(state, scene);
+        let mut root = el().w_full().h_full();
+        root = match frame {
+            Frame::Bare => root.fill(rune::Color::BLACK).child(content.key(self.page_key())),
+            Frame::Fixed => root
+                .gradient(look.backdrop_top, look.backdrop_bottom)
+                .child(
+                    el().key(self.page_key())
+                        .pin(Some(0.), Some(0.), Some(0.), Some(0.))
+                        .child(content),
+                )
+                .child(self.bar(state, scene)),
+            Frame::Scrolling => {
+                let scroll = self.place().scroll.clone();
+                root.gradient(look.backdrop_top, look.backdrop_bottom)
+                    .child(
+                        col()
+                            .key(self.page_key())
+                            .pin(Some(0.), Some(0.), Some(0.), Some(0.))
+                            .scroll(ScrollSpec::default())
+                            .scroll_margin(24.)
+                            .on_scroll_offset(move |pos| scroll.set(pos.offset[1]))
+                            .child(content),
+                    )
+                    .child(self.bar(state, scene))
             }
-        })
-        .child(text(name).font(look.text(theme::SM)).color(ink).nowrap());
-    if on {
-        tab = tab.fill(look.brand);
-    } else {
-        tab = tab.hover(look.ink.alpha(0.08));
+        };
+        root.children(state.layers.view(state, scene))
     }
-    tab
+}
+
+impl Layers {
+    /// Lets the open dialogs take what finished. Returns whether one changed or closed.
+    fn poll_dialogs(&mut self, work: &mut Work) -> bool {
+        use crate::ui::Polled;
+        let mut changed = false;
+        self.dialogs().retain_mut(|dialog| {
+            let polled = Dialog::poll(dialog.as_mut(), work);
+            changed |= polled != Polled::Same;
+            polled != Polled::Close
+        });
+        changed
+    }
+}
+
+impl State {
+    /// The open page, if it's a `P`.
+    pub(crate) fn page<P: Page>(&self) -> Option<&P> {
+        self.browser()?.page()
+    }
+
+    /// The open page, if it's a `P`, with what its handlers need beside it.
+    pub(crate) fn page_mut<P: Page>(&mut self) -> Option<(&mut P, &Requests, &mut Services)> {
+        let browser = self.browser_mut()?;
+        let page: &mut dyn Any = match browser.pages.last_mut() {
+            None => &mut browser.home,
+            Some(slot) => slot.page.as_mut(),
+        };
+        Some((page.downcast_mut()?, &browser.requests, &mut browser.services))
+    }
 }
 
 /// How many items a library's grid says it has, by what it holds.
@@ -408,26 +391,6 @@ fn count_text(collection_type: Option<CollectionType>, count: usize) -> String {
         Some(CollectionType::Playlists) => tr!("library-count-playlists", count = count, shown = shown),
         _ => tr!("library-count-items", count = count, shown = shown),
     }
-}
-
-/// Notes a request's failure: an expired session is the shell's to end, anything else the page's
-/// to show.
-fn failed(error: Error, expired: &mut Option<Error>) -> CoreError {
-    let shown = CoreError::from_jellyfin(&error);
-    if matches!(error, Error::Unauthorized) {
-        *expired = Some(error);
-    }
-    shown
-}
-
-/// A failed page's words and Retry.
-fn failure(look: Look, height: f32, error: &CoreError) -> El {
-    el().w_full().h(height).child(crate::widgets::message(
-        look,
-        "page-error",
-        describe_core_error(error),
-        true,
-    ))
 }
 
 #[cfg(test)]

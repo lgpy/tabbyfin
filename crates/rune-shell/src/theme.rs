@@ -8,6 +8,7 @@ use tabbyfin_core::config::{Config, ThemePreference};
 pub const XS: f32 = 12.;
 pub const SM: f32 = 14.;
 pub const BASE: f32 = 16.;
+#[allow(dead_code, reason = "headings of pages still to come")]
 pub const LG: f32 = 18.;
 pub const XL: f32 = 20.;
 pub const XXL: f32 = 24.;
@@ -58,7 +59,24 @@ pub struct Look {
     pub ink_muted: Color,
     pub brand: Color,
     pub brand_foreground: Color,
+    /// The main action under the pointer.
+    pub brand_hover: Color,
     pub warning: Color,
+    pub danger: Color,
+    pub info: Color,
+    pub success: Color,
+    /// A main action that deletes.
+    pub danger_action: Color,
+    pub danger_action_hover: Color,
+    pub danger_foreground: Color,
+    /// The shadow under what floats.
+    pub shadow: Color,
+    /// The page under a dialog.
+    pub scrim: Color,
+    /// The circle behind a round button under the pointer.
+    pub round_hover: Color,
+    /// What a slider hasn't filled.
+    pub track: Color,
 }
 
 /// The brand over a picture, the dark theme's in both: the light theme's would sink into a dark
@@ -101,7 +119,18 @@ impl Look {
                 ink_muted: Color::srgb(0xa89fbb),
                 brand: Color::srgb(0xc396e7),
                 brand_foreground: Color::srgb(0x1d1230),
+                brand_hover: Color::srgb(0xd2adf0),
                 warning: Color::srgb(0xfacc15),
+                danger: Color::srgb(0xf87171),
+                info: Color::srgb(0x22d3ee),
+                success: Color::srgb(0x4ade80),
+                danger_action: Color::srgb(0xf87171),
+                danger_action_hover: Color::srgb(0xfca5a5),
+                danger_foreground: Color::srgb(0x1d1230),
+                shadow: Color::BLACK.alpha(0.43),
+                scrim: Color::srgb(0x0e0b16).alpha(0.6),
+                round_hover: Color::srgb(0x221b31),
+                track: Color::srgb(0x2c2440),
             }
         } else {
             Self {
@@ -116,7 +145,18 @@ impl Look {
                 ink_muted: Color::srgb(0x605770),
                 brand: Color::srgb(0x7b4fb0),
                 brand_foreground: Color::WHITE,
+                brand_hover: Color::srgb(0x6a429e),
                 warning: Color::srgb(0xeab308),
+                danger: Color::srgb(0xef4444),
+                info: Color::srgb(0x06b6d4),
+                success: Color::srgb(0x22c55e),
+                danger_action: Color::srgb(0xdc2626),
+                danger_action_hover: Color::srgb(0xb91c1c),
+                danger_foreground: Color::WHITE,
+                shadow: Color::srgb(0x1f182b).alpha(0.1),
+                scrim: Color::srgb(0x1f182b).alpha(0.3),
+                round_hover: Color::srgb(0xf0eaf9),
+                track: Color::srgb(0xe8e0f4),
             }
         }
     }
@@ -124,6 +164,20 @@ impl Look {
     /// Body text at `size` points, scaled by the text size setting.
     pub fn text(self, size: f32) -> TextStyle {
         TextStyle::new(size * self.scale, 400.)
+    }
+
+    /// Text that belongs to something of a fixed size: an avatar's initial.
+    pub fn fixed(self, size: f32) -> TextStyle {
+        TextStyle::new(size, 400.)
+    }
+
+    /// This look over a video: dark in either theme, its controls white on the picture.
+    pub fn over_video(self) -> Self {
+        Self {
+            round_hover: Color::WHITE.alpha(0.16),
+            track: Color::WHITE.alpha(0.2),
+            ..Self::new(true, self.scale)
+        }
     }
 
     /// The height a line of [`Look::text`] at `size` takes.
