@@ -5,7 +5,7 @@
 use jellyfin::models::{BaseItemKind, CollectionType, ItemField, ItemFilter, ItemSortBy};
 use jellyfin::{ItemsQuery, SortOrder};
 
-use crate::config::LibraryView;
+use crate::config::{Config, LibraryView};
 use crate::library_menu::years_of;
 
 /// Items per request: rows show placeholders until the page holding them arrives.
@@ -158,6 +158,153 @@ pub fn filtered(view: &LibraryView) -> bool {
         || view.resolution.is_some()
 }
 
+/// The sort choice a view's key names, or the default for one this version doesn't know.
+pub fn sort_choice(view: &LibraryView) -> &'static Sort {
+    SORTS.iter().find(|sort| sort.key == view.sort).unwrap_or(&SORTS[0])
+}
+
+/// The progress choice's key, or the default for one this version doesn't know.
+pub fn progress_key(view: &LibraryView) -> &'static str {
+    PROGRESS
+        .iter()
+        .find(|(key, _)| *key == view.filter)
+        .map_or(PROGRESS[0].0, |(key, _)| *key)
+}
+
+/// The resolution choice's key (`"any"` when none or one this version doesn't know).
+pub fn resolution_key(view: &LibraryView) -> &'static str {
+    RESOLUTIONS
+        .iter()
+        .find(|(key, ..)| view.resolution.as_deref() == Some(*key))
+        .map_or(RESOLUTIONS[0].0, |(key, ..)| *key)
+}
+
+/// Picks a sort key and starts its natural order; false when it was already the sort or the
+/// key is unknown.
+pub fn set_sort(view: &mut LibraryView, key: &str) -> bool {
+    let Some(sort) = SORTS.iter().find(|sort| sort.key == key) else {
+        return false;
+    };
+    if view.sort == sort.key {
+        return false;
+    }
+    view.sort = sort.key.to_owned();
+    view.descending = sort.descending;
+    true
+}
+
+/// Picks a progress filter key; false when it was already chosen or the key is unknown.
+pub fn set_progress(view: &mut LibraryView, key: &str) -> bool {
+    if !PROGRESS.iter().any(|(known, _)| *known == key) || view.filter == key {
+        return false;
+    }
+    view.filter = key.to_owned();
+    true
+}
+
+/// Picks an official rating, or `None` for any.
+pub fn set_rating(view: &mut LibraryView, rating: Option<String>) -> bool {
+    if view.rating == rating {
+        return false;
+    }
+    view.rating = rating;
+    true
+}
+
+/// Picks a year or decade key, or `None` for any.
+pub fn set_year(view: &mut LibraryView, year: Option<String>) -> bool {
+    if view.year == year {
+        return false;
+    }
+    view.year = year;
+    true
+}
+
+/// Picks a resolution key (`"any"`, `"4k"`, `"hd"` or `"sd"`); false when it was already
+/// chosen or the key is unknown.
+pub fn set_resolution(view: &mut LibraryView, key: &str) -> bool {
+    let Some(&(key, ..)) = RESOLUTIONS.iter().find(|(known, ..)| *known == key) else {
+        return false;
+    };
+    let chosen = if key == RESOLUTIONS[0].0 {
+        None
+    } else {
+        Some(key.to_owned())
+    };
+    if view.resolution == chosen {
+        return false;
+    }
+    view.resolution = chosen;
+    true
+}
+
+/// Flips the sort order (and reshuffles a random sort the next time a page is asked for).
+pub fn toggle_order(view: &mut LibraryView) -> bool {
+    view.descending = !view.descending;
+    true
+}
+
+/// Clears every filter but keeps the sort and order; false when nothing was filtered.
+pub fn clear_filters(view: &mut LibraryView) -> bool {
+    if !filtered(view) {
+        return false;
+    }
+    view.filter = PROGRESS[0].0.into();
+    (view.year, view.rating, view.resolution) = (None, None, None);
+    view.genres.clear();
+    view.tags.clear();
+    view.exclude_genres.clear();
+    view.exclude_tags.clear();
+    true
+}
+
+/// Whether genres or tags are excluded, or several of a kind required: the server matches any
+/// of them, so the grid has to be ordered by id first.
+pub fn ordered(view: &LibraryView, scope: Option<&FilterScope>) -> bool {
+    scope.is_some()
+        && (view.genres.len() > 1
+            || view.tags.len() > 1
+            || !(view.exclude_genres.is_empty() && view.exclude_tags.is_empty()))
+}
+
+/// Whether the alphabet jump bar shows: sorted by name, where names starting with a letter
+/// are together, with something listed.
+pub fn letters_shown(view: &LibraryView, total: Option<usize>) -> bool {
+    view.sort == SORTS[0].key && total.is_some_and(|total| total > 0)
+}
+
+/// The view remembered for `key` (a library's or folder's id), upgraded, or the default.
+pub fn remembered(key: &str) -> LibraryView {
+    let mut view = Config::load()
+        .library_views
+        .get(key)
+        .cloned()
+        .unwrap_or_else(default_view);
+    view.upgrade();
+    view
+}
+
+/// Remembers `view` for `key` in the config. Written before returning, so the pages asking
+/// for the view next see it at once rather than an older file still waiting for its write.
+pub fn remember(key: &str, view: &LibraryView) {
+    if let Err(err) = Config::update(|config| {
+        config.library_views.insert(key.to_owned(), view.clone());
+    }) {
+        tracing::warn!("couldn't remember the library's view: {err:#}");
+    }
+}
+
+/// Applies `change` to the view remembered for `key`; saves it when the change moved the
+/// view and returns the new one. `None` when the change left the view as it was.
+pub fn update_remembered(key: &str, change: impl FnOnce(&mut LibraryView) -> bool) -> Option<LibraryView> {
+    let mut view = remembered(key);
+    if !change(&mut view) {
+        return None;
+    }
+    remember(key, &view);
+    Some(view)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,6 +347,71 @@ mod tests {
         assert_eq!((query.min_width, query.max_width), (Some(1200), Some(3799)));
         assert!(filtered(&view));
         assert!(!filtered(&default_view()));
+    }
+
+    #[test]
+    fn a_change_moves_the_view_and_leaves_it_alone_when_nothing_changed() {
+        let mut view = default_view();
+        assert!(!set_sort(&mut view, "name"));
+        assert!(!set_sort(&mut view, "nope"));
+        assert!(set_sort(&mut view, "added"));
+        assert_eq!((view.sort.as_str(), view.descending), ("added", true));
+        assert!(!set_sort(&mut view, "added"));
+        assert!(toggle_order(&mut view));
+        assert!(!view.descending);
+        assert!(set_progress(&mut view, "unwatched"));
+        assert!(!set_progress(&mut view, "unwatched"));
+        assert!(!set_progress(&mut view, "bogus"));
+        assert!(set_rating(&mut view, Some("PG-13".into())));
+        assert!(!set_rating(&mut view, Some("PG-13".into())));
+        assert!(set_year(&mut view, Some("1990s".into())));
+        assert!(set_resolution(&mut view, "hd"));
+        assert_eq!(view.resolution.as_deref(), Some("hd"));
+        assert!(!set_resolution(&mut view, "ulim"));
+        assert!(set_resolution(&mut view, "any"));
+        assert_eq!(view.resolution, None);
+        assert!(filtered(&view));
+        assert!(clear_filters(&mut view));
+        assert!(!filtered(&view));
+        assert_eq!(view.sort, "added");
+        assert!(!view.descending);
+        assert!(!clear_filters(&mut view));
+    }
+
+    #[test]
+    fn several_or_excluded_values_order_by_id_and_only_name_shows_letters() {
+        let (_, scope) = folder("lib", Some(CollectionType::Movies));
+        let mut view = default_view();
+        assert!(!ordered(&view, scope.as_ref()));
+        view.exclude_genres.push("Horror".into());
+        assert!(ordered(&view, scope.as_ref()));
+        assert!(!ordered(&view, None));
+        view.exclude_genres.clear();
+        view.tags = vec!["One".into(), "Two".into()];
+        assert!(ordered(&view, scope.as_ref()));
+        assert!(letters_shown(&view, Some(2)));
+        assert!(!letters_shown(&view, Some(0)));
+        assert!(!letters_shown(&view, None));
+        set_sort(&mut view, "random");
+        assert!(!letters_shown(&view, Some(2)));
+    }
+
+    #[test]
+    fn unknown_keys_read_as_the_defaults() {
+        let view = LibraryView {
+            sort: "future".into(),
+            filter: "future".into(),
+            resolution: Some("8k".into()),
+            ..LibraryView::default()
+        };
+        assert_eq!(sort_choice(&view).key, "name");
+        assert_eq!(progress_key(&view), "all");
+        assert_eq!(resolution_key(&view), "any");
+        let hd = LibraryView {
+            resolution: Some("hd".into()),
+            ..LibraryView::default()
+        };
+        assert_eq!(resolution_key(&hd), "hd");
     }
 
     #[test]

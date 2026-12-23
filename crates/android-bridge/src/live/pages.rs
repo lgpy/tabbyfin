@@ -4,7 +4,7 @@ use jellyfin::models::{BaseItemDto, BaseItemKind, ItemField};
 use jellyfin::{Client, ItemsQuery};
 use tabbyfin_core::config::{Config, LibraryView};
 use tabbyfin_core::item_menu::Mark;
-use tabbyfin_core::{hero, home, library_query};
+use tabbyfin_core::{hero, home, library as core_library, library_query};
 use tabbyfin_engine::{item_page, tracks};
 use tabbyfin_i18n::tr;
 
@@ -85,6 +85,10 @@ pub struct LibraryFilters {
     pub genres: Vec<String>,
     pub tags: Vec<String>,
     pub ratings: Vec<String>,
+    /// The year menu's keys, newest first, with decades where there's more than one year.
+    pub years: Vec<String>,
+    /// Whether the resolution filter applies (film libraries).
+    pub resolution: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -223,16 +227,30 @@ impl LiveSession {
                 genres: Vec::new(),
                 tags: Vec::new(),
                 ratings: Vec::new(),
+                years: Vec::new(),
+                resolution: false,
             });
         };
         let client = self.client.clone();
         let values = self
             .ask(async move { client.item_filter_values(&scope.parent_id, &scope.item_types).await })
             .await?;
+        let view = library_query::remembered(&folder.id);
+        let offered = core_library::offered(
+            core_library::FilterValues {
+                genres: values.genres,
+                tags: values.tags,
+                ratings: values.official_ratings,
+            },
+            &view,
+        );
+        let years = core_library::offered_years(&values.years, &view);
         Ok(LibraryFilters {
-            genres: values.genres,
-            tags: values.tags,
-            ratings: values.official_ratings,
+            genres: offered.genres,
+            tags: offered.tags,
+            ratings: offered.ratings,
+            years,
+            resolution: scope.resolution,
         })
     }
 

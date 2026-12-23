@@ -836,6 +836,20 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_restore_resume(
     ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_library_change(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_library_grid_columns(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_library_jump(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_library_letter_of(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_library_match_values(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_library_page(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_library_setup(
+    ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_clear_resume(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_enqueue(
@@ -927,6 +941,20 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_restore_resume(`ptr`: Long,`itemId`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`positionTicks`: Long,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_library_change(`ptr`: Long,`id`: RustBuffer.ByValue,`change`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_library_grid_columns(`ptr`: Long,`width`: Float,`letters`: Byte,uniffi_out_err: Pointer, 
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_library_jump(`ptr`: Long,`id`: RustBuffer.ByValue,`letter`: RustBuffer.ByValue,`total`: Int,
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_library_letter_of(`ptr`: Long,`name`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_library_match_values(`ptr`: Long,`id`: RustBuffer.ByValue,`filters`: RustBuffer.ByValue,`search`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_library_page(`ptr`: Long,`id`: RustBuffer.ByValue,`page`: Int,
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_library_setup(`ptr`: Long,`id`: RustBuffer.ByValue,
+    ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_clear_resume(`ptr`: Long,`id`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_enqueue(`ptr`: Long,`id`: RustBuffer.ByValue,`next`: Byte,
@@ -1149,6 +1177,27 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_restore_resume() and 0xFFFF) != 2805) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_library_change() and 0xFFFF) != 52247) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_library_grid_columns() and 0xFFFF) != 54975) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_library_jump() and 0xFFFF) != 53448) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_library_letter_of() and 0xFFFF) != 58292) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_library_match_values() and 0xFFFF) != 14701) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_library_page() and 0xFFFF) != 39151) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_library_setup() and 0xFFFF) != 37190) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_clear_resume() and 0xFFFF) != 6850) {
@@ -2305,6 +2354,47 @@ public interface LiveSessionInterface {
     fun `restoreResume`(`itemId`: kotlin.String, `name`: kotlin.String, `positionTicks`: kotlin.Long)
     
     /**
+     * Applies a change to the view remembered per library, saves it to the config, and returns
+     * the view now remembered.
+     */
+    fun `libraryChange`(`id`: kotlin.String, `change`: LibraryChange): LibraryViewState
+    
+    /**
+     * How many cards a phone's library grid puts across `width` points, keeping the jump bar's
+     * room while `letters` is shown.
+     */
+    fun `libraryGridColumns`(`width`: kotlin.Float, `letters`: kotlin.Boolean): kotlin.UInt
+    
+    /**
+     * Where the jump bar's `letter` lands: the index of the first item sorting at or past it,
+     * out of `total`, in the remembered sort and order.
+     */
+    suspend fun `libraryJump`(`id`: kotlin.String, `letter`: kotlin.String, `total`: kotlin.UInt): kotlin.UInt
+    
+    /**
+     * The jump bar's letter for a name: its first letter past a leading article, in capitals,
+     * or `#`.
+     */
+    fun `libraryLetterOf`(`name`: kotlin.String): kotlin.String
+    
+    /**
+     * The genres and tags of `filters` whose names contain `search`, in the core's order, with
+     * the mark the remembered view gives each.
+     */
+    fun `libraryMatchValues`(`id`: kotlin.String, `filters`: LibraryFilters, `search`: kotlin.String): List<LibraryValue>
+    
+    /**
+     * One page of a library or folder, with the remembered sort and filters applied.
+     */
+    suspend fun `libraryPage`(`id`: kotlin.String, `page`: kotlin.UInt): LibraryGrid
+    
+    /**
+     * A library's or folder's remembered view and the choices its toolbar offers, with the
+     * filter values its remembered choices already list before the server's arrive.
+     */
+    suspend fun `librarySetup`(`id`: kotlin.String): LibrarySetup
+    
+    /**
      * Takes it out of Continue Watching. The listener hears of it, with a way back.
      */
     suspend fun `clearResume`(`id`: kotlin.String)
@@ -2503,6 +2593,162 @@ open class LiveSession: Disposable, AutoCloseable, LiveSessionInterface
     }
     
     
+
+    
+    /**
+     * Applies a change to the view remembered per library, saves it to the config, and returns
+     * the view now remembered.
+     */override fun `libraryChange`(`id`: kotlin.String, `change`: LibraryChange): LibraryViewState {
+            return FfiConverterTypeLibraryViewState.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_library_change(
+        it,
+        
+        FfiConverterString.lower(`id`),
+        FfiConverterTypeLibraryChange.lower(`change`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * How many cards a phone's library grid puts across `width` points, keeping the jump bar's
+     * room while `letters` is shown.
+     */override fun `libraryGridColumns`(`width`: kotlin.Float, `letters`: kotlin.Boolean): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_library_grid_columns(
+        it,
+        
+        FfiConverterFloat.lower(`width`),
+        FfiConverterBoolean.lower(`letters`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Where the jump bar's `letter` lands: the index of the first item sorting at or past it,
+     * out of `total`, in the remembered sort and order.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `libraryJump`(`id`: kotlin.String, `letter`: kotlin.String, `total`: kotlin.UInt) : kotlin.UInt {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_library_jump(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+        FfiConverterString.lower(`letter`),
+        FfiConverterUInt.lower(`total`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_u32(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_u32(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_u32(future) },
+        // lift function
+        { FfiConverterUInt.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
+
+    
+    /**
+     * The jump bar's letter for a name: its first letter past a leading article, in capitals,
+     * or `#`.
+     */override fun `libraryLetterOf`(`name`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_library_letter_of(
+        it,
+        
+        FfiConverterString.lower(`name`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The genres and tags of `filters` whose names contain `search`, in the core's order, with
+     * the mark the remembered view gives each.
+     */override fun `libraryMatchValues`(`id`: kotlin.String, `filters`: LibraryFilters, `search`: kotlin.String): List<LibraryValue> {
+            return FfiConverterSequenceTypeLibraryValue.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_library_match_values(
+        it,
+        
+        FfiConverterString.lower(`id`),
+        FfiConverterTypeLibraryFilters.lower(`filters`),
+        FfiConverterString.lower(`search`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * One page of a library or folder, with the remembered sort and filters applied.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `libraryPage`(`id`: kotlin.String, `page`: kotlin.UInt) : LibraryGrid {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_library_page(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+        FfiConverterUInt.lower(`page`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeLibraryGrid.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
+
+    
+    /**
+     * A library's or folder's remembered view and the choices its toolbar offers, with the
+     * filter values its remembered choices already list before the server's arrive.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `librarySetup`(`id`: kotlin.String) : LibrarySetup {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_library_setup(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeLibrarySetup.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
 
     
     /**
@@ -4157,12 +4403,109 @@ public object FfiConverterTypeItemPage: FfiConverterRustBuffer<ItemPage> {
 
 
 
+/**
+ * A sort or filter choice: its config key and the words the phone shows.
+ */
+data class LibraryChoice (
+    var `key`: kotlin.String
+    , 
+    var `label`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLibraryChoice: FfiConverterRustBuffer<LibraryChoice> {
+    override fun read(buf: ByteBuffer): LibraryChoice {
+        return LibraryChoice(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LibraryChoice) = (
+            FfiConverterString.allocationSize(value.`key`) +
+            FfiConverterString.allocationSize(value.`label`)
+    )
+
+    override fun write(value: LibraryChoice, buf: ByteBuffer) {
+            FfiConverterString.write(value.`key`, buf)
+            FfiConverterString.write(value.`label`, buf)
+    }
+}
+
+
+
+/**
+ * A chosen genre or tag, as the summary's pills list them.
+ */
+data class LibraryChosenValue (
+    var `kind`: LibraryValueKind
+    , 
+    var `value`: kotlin.String
+    , 
+    var `mark`: LibraryMark
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLibraryChosenValue: FfiConverterRustBuffer<LibraryChosenValue> {
+    override fun read(buf: ByteBuffer): LibraryChosenValue {
+        return LibraryChosenValue(
+            FfiConverterTypeLibraryValueKind.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeLibraryMark.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LibraryChosenValue) = (
+            FfiConverterTypeLibraryValueKind.allocationSize(value.`kind`) +
+            FfiConverterString.allocationSize(value.`value`) +
+            FfiConverterTypeLibraryMark.allocationSize(value.`mark`)
+    )
+
+    override fun write(value: LibraryChosenValue, buf: ByteBuffer) {
+            FfiConverterTypeLibraryValueKind.write(value.`kind`, buf)
+            FfiConverterString.write(value.`value`, buf)
+            FfiConverterTypeLibraryMark.write(value.`mark`, buf)
+    }
+}
+
+
+
 data class LibraryFilters (
     var `genres`: List<kotlin.String>
     , 
     var `tags`: List<kotlin.String>
     , 
     var `ratings`: List<kotlin.String>
+    , 
+    /**
+     * The year menu's keys, newest first, with decades where there's more than one year.
+     */
+    var `years`: List<kotlin.String>
+    , 
+    /**
+     * Whether the resolution filter applies (film libraries).
+     */
+    var `resolution`: kotlin.Boolean
     
 ){
     
@@ -4182,19 +4525,74 @@ public object FfiConverterTypeLibraryFilters: FfiConverterRustBuffer<LibraryFilt
             FfiConverterSequenceString.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
     override fun allocationSize(value: LibraryFilters) = (
             FfiConverterSequenceString.allocationSize(value.`genres`) +
             FfiConverterSequenceString.allocationSize(value.`tags`) +
-            FfiConverterSequenceString.allocationSize(value.`ratings`)
+            FfiConverterSequenceString.allocationSize(value.`ratings`) +
+            FfiConverterSequenceString.allocationSize(value.`years`) +
+            FfiConverterBoolean.allocationSize(value.`resolution`)
     )
 
     override fun write(value: LibraryFilters, buf: ByteBuffer) {
             FfiConverterSequenceString.write(value.`genres`, buf)
             FfiConverterSequenceString.write(value.`tags`, buf)
             FfiConverterSequenceString.write(value.`ratings`, buf)
+            FfiConverterSequenceString.write(value.`years`, buf)
+            FfiConverterBoolean.write(value.`resolution`, buf)
+    }
+}
+
+
+
+/**
+ * One page of a library's grid. `cards` starts at the slot `page * page_size`.
+ */
+data class LibraryGrid (
+    var `total`: kotlin.UInt
+    , 
+    var `cards`: List<LibrarySlot>
+    , 
+    /**
+     * The alphabet jump bar shows while sorted by name with something listed.
+     */
+    var `letters`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLibraryGrid: FfiConverterRustBuffer<LibraryGrid> {
+    override fun read(buf: ByteBuffer): LibraryGrid {
+        return LibraryGrid(
+            FfiConverterUInt.read(buf),
+            FfiConverterSequenceTypeLibrarySlot.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LibraryGrid) = (
+            FfiConverterUInt.allocationSize(value.`total`) +
+            FfiConverterSequenceTypeLibrarySlot.allocationSize(value.`cards`) +
+            FfiConverterBoolean.allocationSize(value.`letters`)
+    )
+
+    override fun write(value: LibraryGrid, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`total`, buf)
+            FfiConverterSequenceTypeLibrarySlot.write(value.`cards`, buf)
+            FfiConverterBoolean.write(value.`letters`, buf)
     }
 }
 
@@ -4377,6 +4775,255 @@ public object FfiConverterTypeLibraryQuery: FfiConverterRustBuffer<LibraryQuery>
             FfiConverterOptionalString.write(value.`rating`, buf)
             FfiConverterOptionalString.write(value.`year`, buf)
             FfiConverterOptionalString.write(value.`resolution`, buf)
+    }
+}
+
+
+
+/**
+ * What a library page opens with: its remembered view, every choice its toolbar offers, the
+ * values its filters can list before the server's arrive, and how many items a page holds.
+ */
+data class LibrarySetup (
+    var `view`: LibraryViewState
+    , 
+    var `sorts`: List<LibraryChoice>
+    , 
+    var `progress`: List<LibraryChoice>
+    , 
+    var `resolutions`: List<LibraryChoice>
+    , 
+    var `filters`: LibraryFilters
+    , 
+    var `pageSize`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLibrarySetup: FfiConverterRustBuffer<LibrarySetup> {
+    override fun read(buf: ByteBuffer): LibrarySetup {
+        return LibrarySetup(
+            FfiConverterTypeLibraryViewState.read(buf),
+            FfiConverterSequenceTypeLibraryChoice.read(buf),
+            FfiConverterSequenceTypeLibraryChoice.read(buf),
+            FfiConverterSequenceTypeLibraryChoice.read(buf),
+            FfiConverterTypeLibraryFilters.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LibrarySetup) = (
+            FfiConverterTypeLibraryViewState.allocationSize(value.`view`) +
+            FfiConverterSequenceTypeLibraryChoice.allocationSize(value.`sorts`) +
+            FfiConverterSequenceTypeLibraryChoice.allocationSize(value.`progress`) +
+            FfiConverterSequenceTypeLibraryChoice.allocationSize(value.`resolutions`) +
+            FfiConverterTypeLibraryFilters.allocationSize(value.`filters`) +
+            FfiConverterUInt.allocationSize(value.`pageSize`)
+    )
+
+    override fun write(value: LibrarySetup, buf: ByteBuffer) {
+            FfiConverterTypeLibraryViewState.write(value.`view`, buf)
+            FfiConverterSequenceTypeLibraryChoice.write(value.`sorts`, buf)
+            FfiConverterSequenceTypeLibraryChoice.write(value.`progress`, buf)
+            FfiConverterSequenceTypeLibraryChoice.write(value.`resolutions`, buf)
+            FfiConverterTypeLibraryFilters.write(value.`filters`, buf)
+            FfiConverterUInt.write(value.`pageSize`, buf)
+    }
+}
+
+
+
+/**
+ * One slot of a library grid page: its card, or `None` while the item hasn't come.
+ */
+data class LibrarySlot (
+    var `card`: Card?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLibrarySlot: FfiConverterRustBuffer<LibrarySlot> {
+    override fun read(buf: ByteBuffer): LibrarySlot {
+        return LibrarySlot(
+            FfiConverterOptionalTypeCard.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LibrarySlot) = (
+            FfiConverterOptionalTypeCard.allocationSize(value.`card`)
+    )
+
+    override fun write(value: LibrarySlot, buf: ByteBuffer) {
+            FfiConverterOptionalTypeCard.write(value.`card`, buf)
+    }
+}
+
+
+
+/**
+ * A genre or tag offered by the value filter, with the mark the remembered view gives it.
+ */
+data class LibraryValue (
+    var `kind`: LibraryValueKind
+    , 
+    var `value`: kotlin.String
+    , 
+    var `mark`: LibraryMark
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLibraryValue: FfiConverterRustBuffer<LibraryValue> {
+    override fun read(buf: ByteBuffer): LibraryValue {
+        return LibraryValue(
+            FfiConverterTypeLibraryValueKind.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeLibraryMark.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LibraryValue) = (
+            FfiConverterTypeLibraryValueKind.allocationSize(value.`kind`) +
+            FfiConverterString.allocationSize(value.`value`) +
+            FfiConverterTypeLibraryMark.allocationSize(value.`mark`)
+    )
+
+    override fun write(value: LibraryValue, buf: ByteBuffer) {
+            FfiConverterTypeLibraryValueKind.write(value.`kind`, buf)
+            FfiConverterString.write(value.`value`, buf)
+            FfiConverterTypeLibraryMark.write(value.`mark`, buf)
+    }
+}
+
+
+
+/**
+ * A library's sort and filter, as the config remembers it and the toolbar shows it.
+ */
+data class LibraryViewState (
+    var `sort`: kotlin.String
+    , 
+    var `descending`: kotlin.Boolean
+    , 
+    var `progress`: kotlin.String
+    , 
+    var `genres`: List<kotlin.String>
+    , 
+    var `tags`: List<kotlin.String>
+    , 
+    var `excludeGenres`: List<kotlin.String>
+    , 
+    var `excludeTags`: List<kotlin.String>
+    , 
+    var `rating`: kotlin.String?
+    , 
+    var `year`: kotlin.String?
+    , 
+    var `resolution`: kotlin.String?
+    , 
+    /**
+     * Something is filtered out (the sort aside).
+     */
+    var `filtered`: kotlin.Boolean
+    , 
+    /**
+     * What the genres and tags filter says, finished: "Genres and tags", "Comedy", "Not 4K"…
+     */
+    var `valuesSummary`: kotlin.String
+    , 
+    /**
+     * The chosen values in the core's order: included before excluded, genres before tags.
+     */
+    var `valuesChosen`: List<LibraryChosenValue>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLibraryViewState: FfiConverterRustBuffer<LibraryViewState> {
+    override fun read(buf: ByteBuffer): LibraryViewState {
+        return LibraryViewState(
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceTypeLibraryChosenValue.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LibraryViewState) = (
+            FfiConverterString.allocationSize(value.`sort`) +
+            FfiConverterBoolean.allocationSize(value.`descending`) +
+            FfiConverterString.allocationSize(value.`progress`) +
+            FfiConverterSequenceString.allocationSize(value.`genres`) +
+            FfiConverterSequenceString.allocationSize(value.`tags`) +
+            FfiConverterSequenceString.allocationSize(value.`excludeGenres`) +
+            FfiConverterSequenceString.allocationSize(value.`excludeTags`) +
+            FfiConverterOptionalString.allocationSize(value.`rating`) +
+            FfiConverterOptionalString.allocationSize(value.`year`) +
+            FfiConverterOptionalString.allocationSize(value.`resolution`) +
+            FfiConverterBoolean.allocationSize(value.`filtered`) +
+            FfiConverterString.allocationSize(value.`valuesSummary`) +
+            FfiConverterSequenceTypeLibraryChosenValue.allocationSize(value.`valuesChosen`)
+    )
+
+    override fun write(value: LibraryViewState, buf: ByteBuffer) {
+            FfiConverterString.write(value.`sort`, buf)
+            FfiConverterBoolean.write(value.`descending`, buf)
+            FfiConverterString.write(value.`progress`, buf)
+            FfiConverterSequenceString.write(value.`genres`, buf)
+            FfiConverterSequenceString.write(value.`tags`, buf)
+            FfiConverterSequenceString.write(value.`excludeGenres`, buf)
+            FfiConverterSequenceString.write(value.`excludeTags`, buf)
+            FfiConverterOptionalString.write(value.`rating`, buf)
+            FfiConverterOptionalString.write(value.`year`, buf)
+            FfiConverterOptionalString.write(value.`resolution`, buf)
+            FfiConverterBoolean.write(value.`filtered`, buf)
+            FfiConverterString.write(value.`valuesSummary`, buf)
+            FfiConverterSequenceTypeLibraryChosenValue.write(value.`valuesChosen`, buf)
     }
 }
 
@@ -5497,6 +6144,299 @@ public object FfiConverterTypeCardKind: FfiConverterRustBuffer<CardKind> {
     override fun allocationSize(value: CardKind) = 4UL
 
     override fun write(value: CardKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * A change to a library's sort or filter.
+ */
+sealed class LibraryChange {
+    
+    data class Sort(
+        val `key`: kotlin.String) : LibraryChange()
+        
+    {
+        
+
+        companion object
+    }
+    
+    object Order : LibraryChange()
+    
+    
+    data class Progress(
+        val `key`: kotlin.String) : LibraryChange()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Rating(
+        val `value`: kotlin.String?) : LibraryChange()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Year(
+        val `value`: kotlin.String?) : LibraryChange()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Resolution(
+        val `key`: kotlin.String) : LibraryChange()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Value(
+        val `kind`: io.github.lgpy.tabbyfin.bridge.LibraryValueKind, 
+        val `value`: kotlin.String, 
+        val `release`: kotlin.Boolean) : LibraryChange()
+        
+    {
+        
+
+        companion object
+    }
+    
+    object Clear : LibraryChange()
+    
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLibraryChange : FfiConverterRustBuffer<LibraryChange>{
+    override fun read(buf: ByteBuffer): LibraryChange {
+        return when(buf.getInt()) {
+            1 -> LibraryChange.Sort(
+                FfiConverterString.read(buf),
+                )
+            2 -> LibraryChange.Order
+            3 -> LibraryChange.Progress(
+                FfiConverterString.read(buf),
+                )
+            4 -> LibraryChange.Rating(
+                FfiConverterOptionalString.read(buf),
+                )
+            5 -> LibraryChange.Year(
+                FfiConverterOptionalString.read(buf),
+                )
+            6 -> LibraryChange.Resolution(
+                FfiConverterString.read(buf),
+                )
+            7 -> LibraryChange.Value(
+                FfiConverterTypeLibraryValueKind.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterBoolean.read(buf),
+                )
+            8 -> LibraryChange.Clear
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: LibraryChange): ULong = when(value) {
+        is LibraryChange.Sort -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`key`)
+            )
+        }
+        is LibraryChange.Order -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is LibraryChange.Progress -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`key`)
+            )
+        }
+        is LibraryChange.Rating -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalString.allocationSize(value.`value`)
+            )
+        }
+        is LibraryChange.Year -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalString.allocationSize(value.`value`)
+            )
+        }
+        is LibraryChange.Resolution -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`key`)
+            )
+        }
+        is LibraryChange.Value -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeLibraryValueKind.allocationSize(value.`kind`)
+                + FfiConverterString.allocationSize(value.`value`)
+                + FfiConverterBoolean.allocationSize(value.`release`)
+            )
+        }
+        is LibraryChange.Clear -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: LibraryChange, buf: ByteBuffer) {
+        when(value) {
+            is LibraryChange.Sort -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`key`, buf)
+                Unit
+            }
+            is LibraryChange.Order -> {
+                buf.putInt(2)
+                Unit
+            }
+            is LibraryChange.Progress -> {
+                buf.putInt(3)
+                FfiConverterString.write(value.`key`, buf)
+                Unit
+            }
+            is LibraryChange.Rating -> {
+                buf.putInt(4)
+                FfiConverterOptionalString.write(value.`value`, buf)
+                Unit
+            }
+            is LibraryChange.Year -> {
+                buf.putInt(5)
+                FfiConverterOptionalString.write(value.`value`, buf)
+                Unit
+            }
+            is LibraryChange.Resolution -> {
+                buf.putInt(6)
+                FfiConverterString.write(value.`key`, buf)
+                Unit
+            }
+            is LibraryChange.Value -> {
+                buf.putInt(7)
+                FfiConverterTypeLibraryValueKind.write(value.`kind`, buf)
+                FfiConverterString.write(value.`value`, buf)
+                FfiConverterBoolean.write(value.`release`, buf)
+                Unit
+            }
+            is LibraryChange.Clear -> {
+                buf.putInt(8)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
+ * Where a value stands in the genres and tags filter.
+ */
+
+enum class LibraryMark {
+    
+    OFF,
+    INCLUDED,
+    EXCLUDED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLibraryMark: FfiConverterRustBuffer<LibraryMark> {
+    override fun read(buf: ByteBuffer) = try {
+        LibraryMark.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: LibraryMark) = 4UL
+
+    override fun write(value: LibraryMark, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * The kind of a value filter.
+ */
+
+enum class LibraryValueKind {
+    
+    GENRE,
+    TAG;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLibraryValueKind: FfiConverterRustBuffer<LibraryValueKind> {
+    override fun read(buf: ByteBuffer) = try {
+        LibraryValueKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: LibraryValueKind) = 4UL
+
+    override fun write(value: LibraryValueKind, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -7331,6 +8271,62 @@ public object FfiConverterSequenceTypeChapterMark: FfiConverterRustBuffer<List<C
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeLibraryChoice: FfiConverterRustBuffer<List<LibraryChoice>> {
+    override fun read(buf: ByteBuffer): List<LibraryChoice> {
+        val len = buf.getInt()
+        return List<LibraryChoice>(len) {
+            FfiConverterTypeLibraryChoice.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<LibraryChoice>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeLibraryChoice.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<LibraryChoice>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeLibraryChoice.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeLibraryChosenValue: FfiConverterRustBuffer<List<LibraryChosenValue>> {
+    override fun read(buf: ByteBuffer): List<LibraryChosenValue> {
+        val len = buf.getInt()
+        return List<LibraryChosenValue>(len) {
+            FfiConverterTypeLibraryChosenValue.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<LibraryChosenValue>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeLibraryChosenValue.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<LibraryChosenValue>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeLibraryChosenValue.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeLibraryInfo: FfiConverterRustBuffer<List<LibraryInfo>> {
     override fun read(buf: ByteBuffer): List<LibraryInfo> {
         val len = buf.getInt()
@@ -7349,6 +8345,62 @@ public object FfiConverterSequenceTypeLibraryInfo: FfiConverterRustBuffer<List<L
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeLibraryInfo.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeLibrarySlot: FfiConverterRustBuffer<List<LibrarySlot>> {
+    override fun read(buf: ByteBuffer): List<LibrarySlot> {
+        val len = buf.getInt()
+        return List<LibrarySlot>(len) {
+            FfiConverterTypeLibrarySlot.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<LibrarySlot>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeLibrarySlot.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<LibrarySlot>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeLibrarySlot.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeLibraryValue: FfiConverterRustBuffer<List<LibraryValue>> {
+    override fun read(buf: ByteBuffer): List<LibraryValue> {
+        val len = buf.getInt()
+        return List<LibraryValue>(len) {
+            FfiConverterTypeLibraryValue.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<LibraryValue>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeLibraryValue.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<LibraryValue>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeLibraryValue.write(it, buf)
         }
     }
 }
