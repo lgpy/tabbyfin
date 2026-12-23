@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use jellyfin::models::{BaseItemDto, BaseItemKind};
-use rune::{El, Icon, PointerEvent, Tx, col, el, row};
+use rune::{El, Icon, Pixels, PointerEvent, Tx, col, el, row};
 use tabbyfin_core::markers;
 use tabbyfin_core::playback::Aspect;
 use tabbyfin_engine::playback::{NowPlaying, UiCommand};
@@ -17,9 +17,9 @@ use crate::theme;
 use crate::ui::{Round, Slider, icons, phrase, tag};
 
 /// The edge of the bars, and the space between their buttons.
-const PADDING: f32 = 16.;
+pub(super) const PADDING: f32 = 16.;
 const GAP: f32 = 12.;
-const TOP_H: f32 = 72.;
+pub(super) const TOP_H: f32 = 72.;
 const BOTTOM_H: f32 = 128.;
 const SEEK_H: f32 = 24.;
 
@@ -47,6 +47,26 @@ fn command(
 }
 
 impl PlayerPage {
+    /// The bar while no session is running (a reconnect, or the next item still loading): Back
+    /// stops playback, cancelling the reconnect, as Esc does.
+    pub(super) fn reconnecting_bar(&self, scene: Scene) -> El {
+        let look = scene.look;
+        row()
+            .key("player-reconnecting")
+            .pin(Some(0.), Some(0.), Some(0.), None)
+            .h(TOP_H)
+            .px(PADDING)
+            .gap(GAP)
+            .items_center()
+            .gradient(look.backdrop_top.alpha(0.7), look.backdrop_top.alpha(0.))
+            .hit()
+            .child(
+                control(scene, "player-back", &icons::ARROW_BACK, tr!("player-back"), None)
+                    .on_press(with(|page, services, tx| page.exit(services, tx))),
+            )
+            .child(phrase(look, theme::BASE, look.ink, tr!("player-starting")))
+    }
+
     pub(super) fn top_bar(&self, scene: Scene, playing: Option<&NowPlaying>) -> El {
         let look = scene.look;
         let mut names = row().grow(1.).min_w(0.).gap(10.).items_center();
@@ -281,33 +301,55 @@ impl PlayerPage {
             });
         let mut seek = el().key("seek-row").w_full().h(SEEK_H).shrink_by(0.).child(bar);
         if let Some(at) = self.hover {
-            seek = seek.child(self.seek_preview(scene, duration.mul_f32(at), at * width, width));
+            let time = duration.mul_f32(at);
+            let preview = self.trickplay.as_ref().and_then(|trickplay| trickplay.thumbnail(time));
+            seek = seek.child(self.seek_preview(scene, time, at * width, width, preview));
         }
         Some(seek)
     }
 
-    /// The time under the pointer, over the bar and kept inside it.
-    fn seek_preview(&self, scene: Scene, time: Duration, x: f32, width: f32) -> El {
+    /// The time under the pointer, over the bar and kept inside it, with its trickplay thumbnail
+    /// above it when one is ready.
+    fn seek_preview(&self, scene: Scene, time: Duration, x: f32, width: f32, preview: Option<Pixels>) -> El {
         const HALF: f32 = 32.;
+        const PREVIEW_W: f32 = 192.;
         let look = scene.look;
-        row()
+        let half = if preview.is_some() { PREVIEW_W / 2. } else { HALF };
+        let mut column = col()
             .key("seek-preview")
             .pin(
-                Some(x.clamp(HALF, (width - HALF).max(HALF)) - HALF),
+                Some(x.clamp(half, (width - half).max(half)) - half),
                 None,
                 None,
                 Some(SEEK_H),
             )
-            .w(2. * HALF)
-            .center()
-            .inert()
-            .child(
-                phrase(look, theme::XS, look.ink, timestamp(time))
-                    .px(6.)
-                    .py(2.)
-                    .radius(6.)
-                    .fill(look.surface),
-            )
+            .w(2. * half)
+            .items_center()
+            .gap(2.)
+            .inert();
+        if let Some(pixels) = preview {
+            let aspect = self
+                .trickplay
+                .as_ref()
+                .map_or(16. / 9., |trickplay| trickplay.aspect_ratio())
+                .max(0.01);
+            let height = PREVIEW_W / aspect;
+            column = column.child(
+                el().key("seek-preview-picture")
+                    .size(PREVIEW_W, height)
+                    .radius(4.)
+                    .clip_rounded(4.)
+                    .pixels(&pixels)
+                    .border(1., look.ink_muted.alpha(0.5)),
+            );
+        }
+        column.child(
+            phrase(look, theme::XS, look.ink, timestamp(time))
+                .px(6.)
+                .py(2.)
+                .radius(6.)
+                .fill(look.surface),
+        )
     }
 
     fn volume_slider(&self, scene: Scene, playing: &NowPlaying) -> El {
@@ -345,7 +387,7 @@ fn aside(item: &BaseItemDto) -> Option<String> {
 }
 
 pub(super) fn speed_text(speed: f64) -> String {
-    format!("{}x", tabbyfin_i18n::decimal(speed.to_string()))
+    format!("{}×", tabbyfin_i18n::decimal(speed.to_string()))
 }
 
 pub(super) fn aspect_text(aspect: Aspect) -> String {

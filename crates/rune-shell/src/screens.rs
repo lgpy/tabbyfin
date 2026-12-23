@@ -621,7 +621,7 @@ fn on_key(state: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(browser) = &mut state.browser else {
         return false;
     };
-    let (taken, expired) = browser.on_key(event, clock, tx);
+    let (taken, expired) = browser.on_key(event, clock, tx, &mut state.layers);
     if let Some(error) = expired {
         state.expire(error);
     }

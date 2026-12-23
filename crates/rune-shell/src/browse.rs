@@ -198,6 +198,8 @@ impl Browser {
             clock,
             tx,
             menu_open: layers.modal(),
+            layers: None,
+            pending_close: false,
             expired: &mut expired,
         };
         let home_open = self.pages.is_empty();
@@ -219,6 +221,10 @@ impl Browser {
             Some(slot) => slot.page.tick(&mut work),
         };
         changed |= layers.poll_dialogs(&mut work);
+        if work.pending_close {
+            layers.close_popup();
+            changed = true;
+        }
         let events = std::mem::take(&mut self.services.events);
         (changed, expired, events)
     }
@@ -398,14 +404,16 @@ impl Browser {
         }
     }
 
-    pub fn on_key(&mut self, event: &KeyEvent, clock: f64, tx: &mut Tx) -> (bool, Option<Error>) {
+    pub fn on_key(&mut self, event: &KeyEvent, clock: f64, tx: &mut Tx, layers: &mut Layers) -> (bool, Option<Error>) {
         let mut expired = None;
         let mut work = Work {
             requests: &self.requests,
             services: &mut self.services,
             clock,
             tx: &mut *tx,
-            menu_open: false,
+            menu_open: layers.modal(),
+            layers: Some(layers),
+            pending_close: false,
             expired: &mut expired,
         };
         let taken = match self.pages.last_mut() {

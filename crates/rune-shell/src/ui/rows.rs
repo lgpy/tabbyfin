@@ -125,6 +125,7 @@ pub fn handles(
             .size(30., 18.)
             .disabled(!enabled)
             .build(look)
+            .focusable(false)
             .on_press(move |state: &mut State, tx: &mut Tx| act(state, by, tx))
     };
     row()
