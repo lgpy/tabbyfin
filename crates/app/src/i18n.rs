@@ -2,7 +2,7 @@
 //! macro and number formatting, re-exported so every `crate::i18n::…` path keeps working, plus
 //! the operating-system locale discovery, which stays in each shell.
 
-pub(crate) use tabbyfin_i18n::{Language, apply, current, decimal, decimal_in, grouped, tr};
+pub(crate) use tabbyfin_i18n::{Language, apply, current, decimal, grouped, tr};
 
 /// The first of the system's preferred languages the app has, else English. Tests always get
 /// English, whatever the machine running them speaks. The OS locale list stays in this shell.

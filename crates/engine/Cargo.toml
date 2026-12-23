@@ -1,0 +1,43 @@
+[package]
+name = "tabbyfin-engine"
+description = "What a signed-in session does whatever draws it: playback, downloads, SyncPlay, casting, remote control"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+jellyfin.workspace = true
+tabbyfin-core.workspace = true
+# Toasts and labels in the interface's language; this crate's `i18n.toml` points `tr!`'s
+# compile-time check at the shared catalogs.
+tabbyfin-i18n.workspace = true
+player.workspace = true
+# Casting to a Chromecast (`cast.rs`, docs/chromecast.md).
+cast.workspace = true
+
+anyhow.workspace = true
+# Checking the free space before a download starts (`downloads.rs`).
+fs4.workspace = true
+gethostname.workspace = true
+# The update check (`update.rs`).
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util", "sync", "time"] }
+futures-util.workspace = true
+url.workspace = true
+tracing.workspace = true
+# The fixture server of `testing.rs`.
+wiremock = { version = "0.6.5", optional = true }
+
+[features]
+# `testing.rs` and the test-only helpers on the services, for the shells' own tests.
+test-support = ["dep:wiremock"]
+
+[dev-dependencies]
+wiremock = "0.6.5"
+# The scripted Chromecast the casting tests cast to, on loopback.
+cast = { workspace = true, features = ["fake-device"] }
+tokio = { workspace = true, features = ["io-util", "net"] }

@@ -65,31 +65,16 @@ use crate::views::subtitle_search::{Finished, SubtitleSearch};
 use crate::views::subtitle_sync::{self, SubtitleSync};
 use crate::views::{Page, PageCx};
 use crate::widgets::episode_card;
-use crate::widgets::menu::{MenuAction, RefusedMarks};
+use crate::widgets::menu::MenuAction;
 use crate::widgets::popup::{Entry, Opened, PopupMenu};
 use crate::widgets::text::{Load, POSTER_W, episode_label, runtime_text};
 use crate::widgets::{backdrop, button, media_row, state, surface};
 use crate::{motion, theme};
 use children::{band_reveal, with_gap_above};
 use header::version_label;
+use tabbyfin_engine::item_actions::RefusedMarks;
 
 pub use tabbyfin_core::shuffle;
-
-/// A collection's movies (and shows) by release date, as its page lists them. Playback's
-/// previous and next movie follow the same order.
-pub async fn collection_items(
-    client: &Client,
-    collection_id: &str,
-    fields: &[ItemField],
-) -> jellyfin::Result<Vec<BaseItemDto>> {
-    let query = ItemsQuery {
-        parent_id: Some(collection_id.to_owned()),
-        sort_by: vec![ItemSortBy::PremiereDate, ItemSortBy::SortName],
-        fields: fields.to_vec(),
-        ..Default::default()
-    };
-    Ok(client.items(&query).await?.items)
-}
 
 /// How many of a collection's or a playlist's children one page of the item page fetches: the
 /// library grid's page size.
@@ -1452,7 +1437,7 @@ impl ItemPage {
         let moved = self.cursor.take_reveal();
         let selected = self.cursor.selected();
         let images = &mut cx.services.images;
-        let downloads = &cx.services.downloads;
+        let downloads = &cx.services.engine.downloads;
         let download = header::download_look(downloads, &data.item);
         let cursor = &mut self.cursor;
         let fills = &self.fills;
@@ -2674,8 +2659,8 @@ mod tests {
     use crate::browse::{self, Position, Section};
     use crate::item_menu::{Mark, PlaylistEdit, is_favorite, is_played};
     use crate::keys::Action;
-    use crate::widgets::menu::{REFUSED_MARKS_KEPT, RefusedMarks};
     use crate::widgets::text::Load;
+    use tabbyfin_engine::item_actions::{REFUSED_MARKS_KEPT, RefusedMarks};
 
     fn movie(resume: bool, local_trailers: u32) -> BaseItemDto {
         serde_json::from_value(serde_json::json!({

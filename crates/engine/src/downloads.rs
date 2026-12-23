@@ -61,7 +61,8 @@ use crate::playback;
 use crate::services::Services;
 use crate::session::describe_error;
 use crate::task;
-use crate::toasts::Toast;
+use crate::toast::Toast;
+use crate::wake::Wake;
 
 /// How many files download at once. More would crowd out playback's stream and the websocket's
 /// keep-alive on a slow line without making the queue finish sooner.
@@ -156,7 +157,7 @@ pub struct Downloads {
     client: Client,
     /// The account's folder name, from [`crate::config::account_key`], sanitised.
     account: String,
-    ctx: egui::Context,
+    wake: Wake,
     /// The queue in the order it was asked for, finished items included, so a page can draw it
     /// without a server call.
     entries: Vec<Entry>,
@@ -402,10 +403,7 @@ impl Queue {
 /// The platform's notice: Android's notification and foreground service. Nothing elsewhere,
 /// where a process isn't stopped for being in the background.
 fn notice(activity: Option<&Activity>) {
-    #[cfg(target_os = "android")]
-    crate::android::downloads_notice(activity);
-    #[cfg(not(target_os = "android"))]
-    let _ = activity;
+    crate::platform::get().downloads_notice(activity);
 }
 
 /// The size the item's own sources give, until `PlaybackInfo` says more precisely.
@@ -513,12 +511,12 @@ enum Update {
 impl Downloads {
     /// `wifi_only` is the *Download over Wi-Fi only* setting as it is now
     /// ([`Downloads::set_wifi_only`] follows its changes).
-    pub fn new(client: Client, account_key: &str, ctx: &egui::Context, wifi_only: bool) -> Self {
-        let (updates_from, updates) = task::channel(ctx);
+    pub fn new(client: Client, account_key: &str, wake: &Wake, wifi_only: bool) -> Self {
+        let (updates_from, updates) = task::channel(wake);
         let mut downloads = Self {
             client,
             account: account_key.to_owned(),
-            ctx: ctx.clone(),
+            wake: wake.clone(),
             entries: Vec::new(),
             queue: Arc::default(),
             expanding: Vec::new(),
@@ -668,7 +666,7 @@ impl Downloads {
     /// long, so the UI doesn't wait for it.
     fn expand(&mut self, item: &BaseItemDto) {
         let (client, item, updates) = (self.client.clone(), item.clone(), self.updates_from.clone());
-        let task = task::Task::spawn(&self.ctx, async move {
+        let task = task::Task::spawn(&self.wake, async move {
             match crate::item_menu::episodes_of(&client, &item).await {
                 Ok(episodes) => {
                     let _ = updates.send(Update::Expanded(episodes));
@@ -874,8 +872,8 @@ impl Downloads {
     }
 
     /// An entry in `state`, as if it had been queued and got there: the Downloads page's tests.
-    #[cfg(test)]
-    pub(crate) fn seed(&mut self, item: BaseItemDto, state: DownloadState) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn seed(&mut self, item: BaseItemDto, state: DownloadState) {
         self.entries.push(Entry {
             item,
             state,
@@ -1225,7 +1223,7 @@ impl Drop for Downloads {
 
 /// Toasts for what the downloads did, as `Services::tick` runs each frame.
 impl Services {
-    pub(crate) fn tick_downloads(&mut self) {
+    pub fn tick_downloads(&mut self) {
         for notice in self.downloads.tick() {
             let (toast, unauthorized) = match notice {
                 Notice::Downloaded { title } => {
@@ -1943,7 +1941,7 @@ mod tests {
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
-    use crate::ui_tests::ConfigDir;
+    use crate::testing::ConfigDir;
     use tabbyfin_core::downloads::safe_name;
 
     const ACCOUNT: &str = "server/user";
@@ -2086,8 +2084,8 @@ mod tests {
                 .respond_with(ResponseTemplate::new(200).set_body_bytes(b"hello"))
                 .expect(1),
         );
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, false);
         downloads.request(&item(ITEM)).expect("queued");
 
         let notices = tick_until(&mut downloads, |downloads| {
@@ -2173,8 +2171,8 @@ mod tests {
                 .and(path(format!("/Items/{ITEM}/Images/Primary")))
                 .respond_with(ResponseTemplate::new(200).set_body_bytes(b"\x89PNG\r\n\x1a\nposter")),
         );
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, false);
         let episode: BaseItemDto = serde_json::from_value(episode).expect("the episode parses");
         downloads.request(&episode).expect("queued");
         tick_until(&mut downloads, |downloads| {
@@ -2210,8 +2208,8 @@ mod tests {
                 )
                 .expect(1),
         );
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, false);
         downloads.request(&item(ITEM)).expect("queued");
         tick_until(&mut downloads, |downloads| {
             matches!(downloads.state(ITEM), Some(DownloadState::Done { .. }))
@@ -2253,8 +2251,8 @@ mod tests {
                 )
                 .expect(1),
         );
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, false);
         downloads.request(&item(ITEM)).expect("queued");
         tick_until(&mut downloads, |downloads| {
             matches!(downloads.state(ITEM), Some(DownloadState::Done { .. }))
@@ -2288,8 +2286,8 @@ mod tests {
                 )
                 .expect(1),
         );
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, false);
         downloads.request(&item(ITEM)).expect("queued");
         tick_until(&mut downloads, |downloads| {
             matches!(downloads.state(ITEM), Some(DownloadState::Done { .. }))
@@ -2357,8 +2355,8 @@ mod tests {
     fn a_download_keeps_the_validator_of_its_first_response() {
         let _config = ConfigDir::new("downloads-validator");
         let url = dying_server("\"v1\"");
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client_at(&url), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client_at(&url), ACCOUNT, &wake, false);
         downloads.request(&item(ITEM)).expect("queued");
         tick_until(&mut downloads, |downloads| {
             matches!(downloads.state(ITEM), Some(DownloadState::Failed(_)))
@@ -2398,8 +2396,8 @@ mod tests {
                 .respond_with(ResponseTemplate::new(200).set_body_bytes(b"hello"))
                 .expect(1),
         );
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, false);
         downloads.request(&item(ITEM)).expect("queued");
         let notices = tick_until(&mut downloads, |downloads| {
             matches!(
@@ -2428,8 +2426,8 @@ mod tests {
                 .and(path(format!("/Items/{ITEM}/Download")))
                 .respond_with(ResponseTemplate::new(200).set_body_bytes(b"hello!!")),
         );
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, false);
         downloads.request(&item(ITEM)).expect("queued");
         tick_until(&mut downloads, |downloads| {
             matches!(downloads.state(ITEM), Some(DownloadState::Done { size: 7 }))
@@ -2454,8 +2452,8 @@ mod tests {
                 .respond_with(ResponseTemplate::new(200).set_body_bytes(b"hello"))
                 .expect(1),
         );
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, false);
         downloads.request(&item(ITEM)).expect("queued");
         tick_until(&mut downloads, |downloads| {
             matches!(downloads.state(ITEM), Some(DownloadState::Done { .. }))
@@ -2492,8 +2490,8 @@ mod tests {
                 .respond_with(ResponseTemplate::new(200).set_body_bytes(b"hello"))
                 .expect(1),
         );
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, false);
         downloads.request(&item(ITEM)).expect("queued");
         let notices = tick_until(&mut downloads, |downloads| {
             matches!(
@@ -2532,8 +2530,8 @@ mod tests {
                 .respond_with(ResponseTemplate::new(200).set_body_bytes(b"hello"))
                 .expect(1),
         );
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, false);
         downloads.request(&item(ITEM)).expect("queued");
         tick_until(&mut downloads, |downloads| {
             matches!(downloads.state(ITEM), Some(DownloadState::Done { .. }))
@@ -2561,8 +2559,8 @@ mod tests {
                         .set_delay(Duration::from_millis(500)),
                 ),
         );
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, false);
         downloads.request(&item(ITEM)).expect("queued");
         tick_until(&mut downloads, |downloads| {
             matches!(downloads.state(ITEM), Some(DownloadState::Downloading { .. }))
@@ -2575,7 +2573,7 @@ mod tests {
         drop(downloads);
 
         // The next sign-in finds the queue and carries on with it.
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, false);
         assert_eq!(downloads.state(ITEM), Some(DownloadState::Queued));
         tick_until(&mut downloads, |downloads| {
             matches!(downloads.state(ITEM), Some(DownloadState::Done { .. }))
@@ -2595,8 +2593,8 @@ mod tests {
                 .and(path("/Shows/series/Episodes"))
                 .respond_with(ResponseTemplate::new(500)),
         );
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, false);
         let mut series = item("series");
         series.kind = BaseItemKind::Series;
         series.name = "Show".into();
@@ -2630,10 +2628,10 @@ mod tests {
     #[test]
     fn a_refused_expansion_queues_the_toast_then_ends_the_session() {
         let _config = ConfigDir::new("downloads-expand-401");
-        let server = crate::ui_tests::FixtureServer::start();
+        let server = crate::testing::FixtureServer::start();
         server.status("GET", "/Shows/series/Episodes", 401);
-        let ctx = egui::Context::default();
-        let mut services = Services::new(crate::ui_tests::session(&server), &ctx);
+        let wake = Wake::default();
+        let mut services = Services::new(crate::testing::session(&server), &wake);
         let mut series = item("series");
         series.kind = BaseItemKind::Series;
         services.downloads.request(&series).expect("the series is asked for");
@@ -2644,7 +2642,7 @@ mod tests {
             .any(|event| matches!(event, crate::services::AppEvent::SessionExpired))
         {
             assert!(start.elapsed() < Duration::from_secs(10), "the session never ended");
-            services.tick(&ctx);
+            services.tick();
             std::thread::sleep(Duration::from_millis(10));
         }
         let kinds: Vec<_> = services
@@ -2669,10 +2667,10 @@ mod tests {
     #[test]
     fn a_refused_download_queues_the_toast_then_ends_the_session() {
         let _config = ConfigDir::new("downloads-start-401");
-        let server = crate::ui_tests::FixtureServer::start();
+        let server = crate::testing::FixtureServer::start();
         server.status("POST", "/Items/0123456789abcdef0123456789abcdef/PlaybackInfo", 401);
-        let ctx = egui::Context::default();
-        let mut services = Services::new(crate::ui_tests::session(&server), &ctx);
+        let wake = Wake::default();
+        let mut services = Services::new(crate::testing::session(&server), &wake);
         services.downloads.request(&item(ITEM)).expect("queued");
         let start = Instant::now();
         while !services
@@ -2681,7 +2679,7 @@ mod tests {
             .any(|event| matches!(event, crate::services::AppEvent::SessionExpired))
         {
             assert!(start.elapsed() < Duration::from_secs(10), "the session never ended");
-            services.tick(&ctx);
+            services.tick();
             std::thread::sleep(Duration::from_millis(10));
         }
         let kinds: Vec<_> = services
@@ -2719,8 +2717,8 @@ mod tests {
                 .and(path(format!("/Items/{ITEM}")))
                 .respond_with(ResponseTemplate::new(401)),
         );
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, false);
         downloads.request(&item(ITEM)).expect("queued");
         let notices = tick_until(&mut downloads, |downloads| {
             matches!(downloads.state(ITEM), Some(DownloadState::Failed(_)))
@@ -2751,8 +2749,8 @@ mod tests {
     fn an_item_the_server_doesnt_let_this_account_download_is_refused() {
         let _config = ConfigDir::new("downloads-refused");
         let server = start();
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, false);
         let mut movie = item(ITEM);
         movie.can_download = false;
         let refused = downloads.request(&movie);
@@ -2774,8 +2772,8 @@ mod tests {
     fn a_pause_after_the_rename_settles_as_done() {
         let _config = ConfigDir::new("downloads-pause-after-rename");
         finished_download(item_json(ITEM));
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &wake, false);
         // The index says it was still running when the pause came.
         downloads.seed(
             item(ITEM),
@@ -2843,8 +2841,8 @@ mod tests {
     #[test]
     fn a_paused_download_ignores_its_transfers_last_words() {
         let _config = ConfigDir::new("downloads-pause-late");
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &wake, false);
         downloads.seed(
             item(ITEM),
             DownloadState::Downloading {
@@ -2884,8 +2882,8 @@ mod tests {
     #[test]
     fn a_stopped_transfers_reports_are_ignored_after_a_resume() {
         let _config = ConfigDir::new("downloads-resume-reports");
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &wake, false);
         downloads.seed(
             item(ITEM),
             DownloadState::Downloading {
@@ -2951,8 +2949,8 @@ mod tests {
     #[test]
     fn a_queued_workers_report_is_ignored_after_a_stop_and_requeue() {
         let _config = ConfigDir::new("downloads-stale-report");
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &wake, false);
         downloads.seed(
             item(ITEM),
             DownloadState::Downloading {
@@ -3019,8 +3017,8 @@ mod tests {
     #[test]
     fn empty_item_ids_never_touch_the_account_folder() {
         let _config = ConfigDir::new("downloads-empty-id");
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &wake, false);
         let root = account_dir(ACCOUNT);
         std::fs::create_dir_all(&root).expect("the account folder");
         let sentinel = root.join("keep.txt");
@@ -3058,8 +3056,8 @@ mod tests {
         assert!(find_local(ACCOUNT, ITEM).is_none());
         assert!(!has_downloads(ACCOUNT));
 
-        let ctx = egui::Context::default();
-        let downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &wake, false);
         assert_eq!(downloads.state(ITEM), Some(DownloadState::Queued));
         assert_eq!(lock(&downloads.queue).waiting.len(), 1);
         drop(downloads);
@@ -3100,8 +3098,8 @@ mod tests {
         let local = find_local(ACCOUNT, ITEM).expect("it plays");
         assert_eq!(std::fs::read(local.path).expect("the file"), b"hello");
         assert!(has_downloads(ACCOUNT));
-        let ctx = egui::Context::default();
-        let downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &wake, false);
         assert_eq!(downloads.state(ITEM), Some(DownloadState::Done { size: 5 }));
         assert!(lock(&downloads.queue).waiting.is_empty(), "not queued again");
 
@@ -3135,8 +3133,8 @@ mod tests {
                 )
                 .expect(1),
         );
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, false);
         downloads.request(&item(ITEM)).expect("queued");
         let notices = tick_until(&mut downloads, |downloads| {
             matches!(
@@ -3157,8 +3155,8 @@ mod tests {
     /// without a total, not a bar past full.
     #[test]
     fn progress_past_the_total_has_no_total() {
-        let ctx = egui::Context::default();
-        let (updates, mut reports) = task::channel(&ctx);
+        let wake = Wake::default();
+        let (updates, mut reports) = task::channel(&wake);
         let mut queue = Queue::default();
         queue.workers.push(Worker {
             id: 0,
@@ -3205,8 +3203,8 @@ mod tests {
                 .and(path(format!("/Items/{ITEM}/Download")))
                 .respond_with(Stalls::times(1)),
         );
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, false);
         lock(&downloads.queue).patience = quick();
         downloads.request(&item(ITEM)).expect("queued");
         let notices = tick_until(&mut downloads, |downloads| {
@@ -3232,8 +3230,8 @@ mod tests {
                 .and(path(format!("/Items/{ITEM}/Download")))
                 .respond_with(Stalls::times(usize::MAX)),
         );
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, false);
         lock(&downloads.queue).patience = quick();
         downloads.request(&item(ITEM)).expect("queued");
         let notices = tick_until(&mut downloads, |downloads| {
@@ -3292,10 +3290,10 @@ mod tests {
     #[test]
     fn the_last_queue_change_is_written_when_the_session_ends() {
         let _config = ConfigDir::new("downloads-index-last");
-        let ctx = egui::Context::default();
+        let wake = Wake::default();
         let (_network, unmetered) = watch::channel(false);
         let mut downloads =
-            Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &ctx, true).with_network(unmetered);
+            Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &wake, true).with_network(unmetered);
         downloads.queue(vec![item(ITEM)]);
         downloads.queue(vec![item(OTHERS[0])]);
         downloads.cancel(ITEM);
@@ -3330,9 +3328,9 @@ mod tests {
         let mut value = item_json(ITEM);
         value["RunTimeTicks"] = json!(10_000_000_000_i64); // 1000 s
         finished_download(value);
-        let ctx = egui::Context::default();
+        let wake = Wake::default();
         // Nothing asks this server anything: the test only plays with the item's files.
-        let mut downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &ctx, false);
+        let mut downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &wake, false);
         assert!(downloads.primary_image_path(ITEM).is_none(), "no poster was saved");
 
         record_progress(ACCOUNT, ITEM, Ticks(2_000_000_000), false); // 200 s of 1000: partway
@@ -3377,8 +3375,8 @@ mod tests {
         write_json(&account_dir(ACCOUNT).join(INDEX_FILE), &index).expect("index.json");
         record_progress(ACCOUNT, ITEM, Ticks(2_000_000_000), false);
 
-        let ctx = egui::Context::default();
-        let downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &wake, false);
         let (entry, state) = downloads.entries().next().expect("the entry");
         assert_eq!(state, &DownloadState::Done { size: 5 });
         assert_eq!(
@@ -3407,10 +3405,10 @@ mod tests {
                 .respond_with(ResponseTemplate::new(200))
                 .expect(0),
         );
-        let ctx = egui::Context::default();
+        let wake = Wake::default();
         // Offline on a phone with no network at all: it's the server it waits for, not Wi-Fi.
         let (_network, unmetered) = watch::channel(false);
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, true).with_network(unmetered);
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, true).with_network(unmetered);
         downloads.hold();
         downloads.request(&item(ITEM)).expect("queued");
         for _ in 0..5 {
@@ -3429,15 +3427,15 @@ mod tests {
     #[test]
     fn offline_services_ask_the_server_nothing() {
         let _config = ConfigDir::new("services-offline");
-        let server = crate::ui_tests::FixtureServer::start();
-        let ctx = egui::Context::default();
-        let session = crate::ui_tests::session(&server);
+        let server = crate::testing::FixtureServer::start();
+        let wake = Wake::default();
+        let session = crate::testing::session(&server);
         let account = session.account_key();
-        let mut services = Services::offline(session, &ctx);
+        let mut services = Services::offline(session, &wake);
         assert!(!services.online);
         services.downloads.request(&item(ITEM)).expect("queued");
         for _ in 0..5 {
-            services.tick(&ctx);
+            services.tick();
             std::thread::sleep(Duration::from_millis(20));
         }
         // A transfer would start with `PlaybackInfo`, and the websocket with `/socket`.
@@ -3446,7 +3444,7 @@ mod tests {
         assert_eq!(services.downloads.state(ITEM), Some(DownloadState::Queued));
         // The queue stays for the account's next online sign-in.
         drop(services);
-        let downloads = Downloads::new(client_at("http://127.0.0.1:1/"), &account, &ctx, false);
+        let downloads = Downloads::new(client_at("http://127.0.0.1:1/"), &account, &wake, false);
         assert_eq!(downloads.state(ITEM), Some(DownloadState::Queued));
     }
 
@@ -3474,8 +3472,8 @@ mod tests {
             serve_item(&server, id);
             serve_download(&server, id, Duration::ZERO);
         }
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, false);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, false);
         for id in ids {
             downloads.request(&item(id)).expect("queued");
         }
@@ -3510,8 +3508,8 @@ mod tests {
         serve_item(&server, ITEM);
         serve_download(&server, ITEM, Duration::ZERO);
         let (network, unmetered) = watch::channel(false);
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, true).with_network(unmetered);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, true).with_network(unmetered);
         downloads.request(&item(ITEM)).expect("queued");
         for _ in 0..10 {
             assert!(downloads.tick().is_empty(), "nothing failed");
@@ -3540,8 +3538,8 @@ mod tests {
         serve_item(&server, ITEM);
         serve_download(&server, ITEM, Duration::ZERO);
         let (_network, unmetered) = watch::channel(false);
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, true).with_network(unmetered);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, true).with_network(unmetered);
         downloads.request(&item(ITEM)).expect("queued");
         downloads.tick();
         assert!(downloads.waiting_for_wifi());
@@ -3560,8 +3558,8 @@ mod tests {
         serve_item(&server, ITEM);
         serve_download(&server, ITEM, Duration::from_millis(500));
         let (network, unmetered) = watch::channel(true);
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, true).with_network(unmetered);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, true).with_network(unmetered);
         downloads.request(&item(ITEM)).expect("queued");
         tick_until(&mut downloads, |downloads| {
             matches!(downloads.state(ITEM), Some(DownloadState::Downloading { .. }))
@@ -3601,8 +3599,8 @@ mod tests {
                 .respond_with(ResponseTemplate::new(503)),
         );
         let (network, unmetered) = watch::channel(true);
-        let ctx = egui::Context::default();
-        let mut downloads = Downloads::new(client(&server), ACCOUNT, &ctx, true).with_network(unmetered);
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client(&server), ACCOUNT, &wake, true).with_network(unmetered);
         downloads.request(&item(ITEM)).expect("queued");
         tick_until(&mut downloads, |downloads| {
             matches!(downloads.state(ITEM), Some(DownloadState::Downloading { .. }))

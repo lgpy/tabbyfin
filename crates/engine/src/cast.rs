@@ -17,7 +17,7 @@ use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use cast::jellyfin::{self as receiver_app, Command, Credentials, ItemStub, MediaStatus, PlayRequest, ReceiverEvent};
-use cast::{Channel, ChannelConfig, Device, DiscoveryEvent, NS_MEDIA, NS_RECEIVER, ReceiverStatus, receiver};
+use cast::{Channel, ChannelConfig, DiscoveryEvent, NS_MEDIA, NS_RECEIVER, ReceiverStatus, receiver};
 use jellyfin::models::{BaseItemDto, ItemField};
 use jellyfin::{Client, Ticks};
 use serde_json::Value;
@@ -26,6 +26,8 @@ use tabbyfin_core::cast::{position_now, server_address, subtitle_from_index};
 use tabbyfin_core::playback::subtitle_index;
 use tokio::sync::mpsc;
 
+pub use ::cast::Device;
+
 use crate::config::Config;
 use crate::i18n::tr;
 use crate::playback::{PlayOptions, SubtitleChoice, UiCommand, step_volume};
@@ -33,7 +35,8 @@ use crate::runtime;
 use crate::services::{AppEvent, Services};
 use crate::session::{Session, describe_error};
 use crate::task::{self, Deadline, Task};
-use crate::toasts::Toast;
+use crate::toast::Toast;
+use crate::wake::Wake;
 
 /// How long after a `playbackstop` with nothing new playing the player closes. The receiver
 /// stops one item before it starts the next, so the gap between episodes mustn't close it.
@@ -58,7 +61,7 @@ struct Reload {
 /// [`HANDOVER_WAIT`]; tests use a short one, so a wedged stop can be watched without waiting
 /// seconds.
 fn handover_wait() -> Duration {
-    if cfg!(test) {
+    if cfg!(any(test, feature = "test-support")) {
         Duration::from_millis(300)
     } else {
         HANDOVER_WAIT
@@ -68,7 +71,7 @@ fn handover_wait() -> Duration {
 /// sender cast to the TV, and the receiver now answers that one only. Tests use a short one, so
 /// they needn't wait seconds for the switch.
 fn follow_media_after() -> Duration {
-    if cfg!(test) {
+    if cfg!(any(test, feature = "test-support")) {
         Duration::from_millis(300)
     } else {
         const FOLLOW_MEDIA_AFTER: Duration = Duration::from_secs(3);
@@ -81,7 +84,7 @@ const EXIT_WAIT: Duration = Duration::from_secs(2);
 /// The policy the app runs with. Tests retry in milliseconds, so giving up is quick enough to
 /// watch.
 fn reconnect_policy() -> Reconnect {
-    if cfg!(test) {
+    if cfg!(any(test, feature = "test-support")) {
         Reconnect {
             initial: Duration::from_millis(250),
             max: Duration::from_millis(500),
@@ -94,7 +97,7 @@ fn reconnect_policy() -> Reconnect {
 
 /// The cast part of [`Services`]: the devices on the network and the cast in progress.
 pub struct Cast {
-    ctx: egui::Context,
+    wake: Wake,
     client: Client,
     /// Whether the session is online (`Services::online`): an offline one can't discover or
     /// cast, since the receiver would need the server.
@@ -134,7 +137,7 @@ pub struct CastSession {
     pub casting: Casting,
     /// What was playing here, and its request, handed over once the local session has
     /// reported its stop. A play made meanwhile replaces it.
-    pub(crate) handover: Option<(BaseItemDto, PlayRequest)>,
+    pub handover: Option<(BaseItemDto, PlayRequest)>,
     /// When the handover gives up waiting for the local session's stop ([`HANDOVER_WAIT`]),
     /// after which the cast stops rather than the TV waiting on a playback that never ends.
     handover_due: Deadline,
@@ -147,18 +150,18 @@ pub struct CastSession {
     /// Something was played from here and hasn't started on the TV yet. The receiver stops
     /// what it played first, and loading the new one (a reload for other tracks, a transcode)
     /// can take longer than [`STOPPED_FOR`]: that stop mustn't close the player.
-    pub(crate) starting: bool,
+    pub starting: bool,
     /// A reload waiting for the receiver to finish stopping (see `Services::cast_reload`).
     reload: Option<Reload>,
     /// A play made while the connection is being retried, sent once it's back: the connection's
     /// task drops what's sent during an outage.
-    pub(crate) replay: Option<PlayRequest>,
+    pub replay: Option<PlayRequest>,
     /// A stop made while the connection is being retried: the connection's task drops it, and
     /// the TV may still play what it played before, so it goes out with the rejoin.
     stop_on_rejoin: bool,
     /// *Play next* and *Add to queue* made while a play hasn't gone out yet (a handover, a play
     /// kept for the rejoin, a reload): the TV's queue is that play's, so they follow it.
-    pub(crate) queued: Vec<Command>,
+    pub queued: Vec<Command>,
     /// The connection dropped while something was starting, which may never have reached the
     /// TV. If the `Identify` after the rejoin finds it idle, the player opened for that play
     /// closes, rather than waiting for a start that isn't coming.
@@ -168,7 +171,7 @@ pub struct CastSession {
     pub reconnecting: Option<u32>,
     /// When the receiver's own messages last came, or ours last went out (a command makes it
     /// answer us again), to tell when another sender took over.
-    pub(crate) last_event: Option<Instant>,
+    pub last_event: Option<Instant>,
     /// The last standard `MEDIA_STATUS`, and when it came: kept so the switch to following
     /// another sender happens even if no newer one arrives after the custom messages go quiet.
     media: Option<(Instant, MediaStatus)>,
@@ -374,8 +377,8 @@ impl Casting {
 impl Cast {
     /// The cast part of `session`'s services. `online` decides whether devices are looked for:
     /// offline there's no server for the receiver to play from.
-    pub fn new(session: &Session, ctx: &egui::Context, online: bool) -> Self {
-        let (found_from, found) = task::channel(ctx);
+    pub fn new(session: &Session, wake: &Wake, online: bool) -> Self {
+        let (found_from, found) = task::channel(wake);
         let config = Config::load();
         let client = session.client.clone();
         let app_id = session
@@ -397,7 +400,7 @@ impl Cast {
             subtitle_appearance: None,
         };
         let mut cast = Self {
-            ctx: ctx.clone(),
+            wake: wake.clone(),
             client,
             online,
             devices: Vec::new(),
@@ -412,7 +415,7 @@ impl Cast {
             reconnect: reconnect_policy(),
         };
         // The UI tests have no network beyond loopback; they add their devices by hand.
-        if online && !cfg!(test) {
+        if online && !cfg!(any(test, feature = "test-support")) {
             cast.discover();
         }
         cast
@@ -449,8 +452,8 @@ impl Cast {
     }
 
     /// Adds a device as if it had been found, for tests against the fake device.
-    #[cfg(test)]
-    pub(crate) fn add_device(&mut self, device: Device) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn add_device(&mut self, device: Device) {
         let _ = self.found_from.send(DiscoveryEvent::Found(device));
     }
 
@@ -507,7 +510,7 @@ impl Cast {
     /// Connects to `device` and launches the receiver; `handover` is played once it's up.
     fn connect(&mut self, device: Device, handover: Option<(BaseItemDto, PlayRequest)>) {
         let (commands, commands_rx) = mpsc::unbounded_channel();
-        let (updates_tx, updates) = task::channel(&self.ctx);
+        let (updates_tx, updates) = task::channel(&self.wake);
         let (done_tx, done) = std::sync::mpsc::channel();
         let target = Target {
             addr: device.socket_addr(),
@@ -611,7 +614,7 @@ impl Cast {
 
     /// Quitting the app: leaves the receiver playing, as the web client does. Returns what to
     /// wait on for the TV to hear it.
-    pub(crate) fn disconnect_for_exit(&mut self) -> Option<std::sync::mpsc::Receiver<()>> {
+    pub fn disconnect_for_exit(&mut self) -> Option<std::sync::mpsc::Receiver<()>> {
         let session = self.session.take()?;
         let _ = session.commands.send(Outgoing::Disconnect);
         Some(session.done)
@@ -663,16 +666,13 @@ impl Drop for MulticastLock {
 /// Holds or lets go of the multicast lock through `android.rs` on Android, where the system drops
 /// the multicast packets mDNS is made of without one. Other platforms find devices anyway.
 fn lock_multicast(held: bool) {
-    #[cfg(target_os = "android")]
-    crate::android::multicast_lock(held);
-    #[cfg(not(target_os = "android"))]
-    let _ = held;
+    crate::platform::get().multicast_lock(held);
 }
 
 /// The volume `steps` presses of the phone's volume keys move from `volume`, kept within 0 to
 /// 100: the same step the player's own volume keys take.
 fn stepped_volume(volume: f64, steps: i32) -> f64 {
-    step_volume(volume, f64::from(steps) * crate::views::player::VOLUME_STEP, 100.)
+    step_volume(volume, f64::from(steps) * crate::playback::VOLUME_STEP, 100.)
 }
 
 /// An item as the receiver gets it: it fetches the rest itself.
@@ -894,7 +894,7 @@ impl Services {
     }
 
     /// Plays `items` on the TV, the first with `options`, and opens the player.
-    pub(crate) fn cast_play(&mut self, items: &[BaseItemDto], options: &PlayOptions) {
+    pub fn cast_play(&mut self, items: &[BaseItemDto], options: &PlayOptions) {
         // A play replaces the TV's queue, so what waited to be added to the old one is stale.
         if let Some(session) = &mut self.cast.session {
             session.queued.clear();
@@ -949,7 +949,7 @@ impl Services {
     /// way (the handover of what played here, a play kept for the rejoin, a reload) isn't replaced
     /// by them: the queue request waits and goes out right after that play. One made once the play
     /// has gone out, but the TV hasn't reported it yet, follows it at once.
-    pub(crate) fn cast_enqueue(&mut self, items: &[BaseItemDto], next: bool) {
+    pub fn cast_enqueue(&mut self, items: &[BaseItemDto], next: bool) {
         let Some(session) = &mut self.cast.session else {
             return;
         };
@@ -1000,7 +1000,7 @@ impl Services {
     }
 
     /// A player control (or remote control) while casting.
-    pub(crate) fn cast_control(&mut self, command: UiCommand) {
+    pub fn cast_control(&mut self, command: UiCommand) {
         if matches!(command, UiCommand::Stop) && self.cancel_pending_play() {
             return;
         }
@@ -1046,7 +1046,7 @@ impl Services {
     }
 
     /// The TV's next or previous item.
-    pub(crate) fn cast_skip(&mut self, next: bool) {
+    pub fn cast_skip(&mut self, next: bool) {
         self.cast.send(if next {
             Command::NextTrack
         } else {
@@ -1058,7 +1058,7 @@ impl Services {
     /// Java takes the keys before the app's next frame and hands the steps over (`android.rs`),
     /// so they're applied here with the same control the player's own volume keys send.
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-    pub(crate) fn cast_volume_step(&mut self, steps: i32) {
+    pub fn cast_volume_step(&mut self, steps: i32) {
         let Some(casting) = self.cast.casting() else {
             return;
         };
@@ -1078,7 +1078,7 @@ impl Services {
     /// for good, while it plays on underneath (seen on a Chromecast, with Jellyfin's Android app
     /// too). So it's a `Stop`, then once the receiver has reported that stop and had
     /// [`RELOAD_GAP`] to settle, the `PlayNow`: the same path as casting from idle.
-    pub(crate) fn cast_reload(&mut self, mut options: PlayOptions) {
+    pub fn cast_reload(&mut self, mut options: PlayOptions) {
         // Nothing plays on the TV yet: the item is still on its way as the handover. Change the
         // pending handover's request instead of reloading what the TV hasn't started: its
         // position stays where the local playback left off, and another version or track choice
@@ -1179,7 +1179,7 @@ impl Services {
     }
 
     /// Takes in what the devices and the cast reported. From [`Services::tick`].
-    pub(crate) fn tick_cast(&mut self) {
+    pub fn tick_cast(&mut self) {
         self.cast.tick_discovery();
         let Some(session) = &mut self.cast.session else {
             return;
@@ -1201,7 +1201,7 @@ impl Services {
                     session.casting.item = Some(item);
                     self.events.push(AppEvent::PlaybackStarted);
                 }
-            } else if session.handover_due.fire(&self.cast.ctx) {
+            } else if session.handover_due.fire(&self.cast.wake) {
                 handover_failed = Some(session.device.name.clone());
             }
         }
@@ -1368,7 +1368,7 @@ impl Services {
         }
         if let Some(id) = fetch {
             let client = self.cast.client.clone();
-            let task = Task::spawn(&self.cast.ctx, {
+            let task = Task::spawn(&self.cast.wake, {
                 let id = id.clone();
                 async move { client.item(&id, &[ItemField::MediaSources, ItemField::Chapters]).await }
             });
@@ -1399,7 +1399,7 @@ impl Services {
             && session
                 .reload
                 .as_mut()
-                .is_some_and(|reload| reload.due.fire(&self.cast.ctx))
+                .is_some_and(|reload| reload.due.fire(&self.cast.wake))
             && let Some(reload) = session.reload.take()
         {
             session.play_now(reload.request);
@@ -1408,7 +1408,7 @@ impl Services {
             .cast
             .session
             .as_mut()
-            .is_some_and(|session| session.stopped.fire(&self.cast.ctx));
+            .is_some_and(|session| session.stopped.fire(&self.cast.wake));
         if stopped {
             if let Some(session) = &mut self.cast.session {
                 session.casting.item_id = None;

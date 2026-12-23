@@ -11,10 +11,11 @@ use tabbyfin_core::live::{Refresh, RefreshDecision};
 
 use crate::services::Services;
 use crate::task::{self, Task};
+use crate::wake::Wake;
 
 /// The open session websocket. Dropping it (with the services, on sign-out) disconnects.
 pub struct Live {
-    ctx: egui::Context,
+    wake: Wake,
     client: Client,
     events: task::Receiver<SocketEvent>,
     /// The last connect's capabilities report, while it runs: a reconnect replaces it, and
@@ -29,10 +30,10 @@ pub struct Live {
 impl Live {
     /// Connects, and keeps reconnecting with backoff (`Client::socket`). What the server sends
     /// waits in a channel that wakes the UI, for [`Services::tick_live`].
-    pub fn connect(client: Client, ctx: &egui::Context) -> Self {
-        let (sender, events) = task::channel(ctx);
+    pub fn connect(client: Client, wake: &Wake) -> Self {
+        let (sender, events) = task::channel(wake);
         let socket_client = client.clone();
-        let socket = Task::spawn(ctx, async move {
+        let socket = Task::spawn(wake, async move {
             let mut socket = socket_client.socket();
             while let Some(event) = socket.recv().await {
                 if sender.send(event).is_err() {
@@ -41,7 +42,7 @@ impl Live {
             }
         });
         Self {
-            ctx: ctx.clone(),
+            wake: wake.clone(),
             client,
             events,
             capabilities: None,
@@ -52,12 +53,12 @@ impl Live {
 
     /// A session signed in without the server: no websocket, so nothing arrives and nothing is
     /// pushed. [`Services::tick_live`] finds an empty stream and no capabilities to report.
-    pub fn disconnected(client: Client, ctx: &egui::Context) -> Self {
-        let (sender, events) = task::channel(ctx);
+    pub fn disconnected(client: Client, wake: &Wake) -> Self {
+        let (sender, events) = task::channel(wake);
         // With no sender left, the stream is over: `drain` returns nothing, `recv` never waits.
         drop(sender);
         Self {
-            ctx: ctx.clone(),
+            wake: wake.clone(),
             client,
             events,
             capabilities: None,
@@ -70,7 +71,7 @@ impl Live {
     /// get a remote control for this one.
     fn report_capabilities(&mut self) {
         let client = self.client.clone();
-        self.capabilities = Some(Task::spawn(&self.ctx, async move {
+        self.capabilities = Some(Task::spawn(&self.wake, async move {
             let capabilities = Capabilities {
                 supports_media_control: true,
                 supported_commands: GeneralCommand::SUPPORTED.to_vec(),
@@ -101,7 +102,7 @@ impl Live {
         match self.refresh.due(Instant::now(), playing) {
             RefreshDecision::Idle => false,
             RefreshDecision::Wait(remaining) => {
-                self.ctx.request_repaint_after(remaining);
+                self.wake.after(remaining);
                 false
             }
             RefreshDecision::Refresh => true,
@@ -112,7 +113,7 @@ impl Live {
 impl Services {
     /// Hands what the server pushed since the last frame to whoever handles it. From
     /// [`Services::tick`], so it goes on while the window is hidden.
-    pub(crate) fn tick_live(&mut self) {
+    pub fn tick_live(&mut self) {
         let events: Vec<SocketEvent> = self.live.events.drain().collect();
         for event in events {
             match event {

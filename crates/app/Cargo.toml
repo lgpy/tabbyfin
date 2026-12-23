@@ -15,11 +15,11 @@ name = "tabbyfin"
 [dependencies]
 jellyfin.workspace = true
 tabbyfin-core.workspace = true
+# Playback, downloads, SyncPlay, casting and remote control, whatever draws them.
+tabbyfin-engine.workspace = true
 # The shared Fluent loader, catalogs and `tr!` macro (`src/i18n.rs` re-exports them).
 tabbyfin-i18n.workspace = true
 player.workspace = true
-# Casting to a Chromecast (`cast.rs`, docs/chromecast.md).
-cast.workspace = true
 eframe.workspace = true
 egui.workspace = true
 # The renderer under eframe: pages reach its device and texture registry (`RenderState`) for
@@ -30,8 +30,6 @@ egui_material_icons.workspace = true
 lyon_tessellation.workspace = true
 
 anyhow.workspace = true
-# Checking the free space before a download starts (`downloads.rs`).
-fs4.workspace = true
 gethostname.workspace = true
 keyring.workspace = true
 # The system's languages, which the interface follows unless Settings picks one
@@ -113,6 +111,7 @@ mockup = ["egui_kittest/wgpu", "egui_kittest/snapshot"]
 gallery = []
 
 [dev-dependencies]
+tabbyfin-engine = { workspace = true, features = ["test-support"] }
 # Settings-view serialization regressions (`views/settings.rs`).
 toml.workspace = true
 # The UI tests (`src/ui_tests/`): egui driven headless through AccessKit, no GPU and no

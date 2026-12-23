@@ -464,7 +464,7 @@ fn show_page(
                 if hero_section {
                     show_hero(ui, &hero, size, spotlight, turn, moved, cursor, cx);
                 }
-                let downloads = &cx.services.downloads;
+                let downloads = &cx.services.engine.downloads;
                 // A phone's shelves sit closer to its edges, their cards closer together.
                 let compact = crate::layout::compact(ui.ctx());
                 let padding = if compact {

@@ -8,10 +8,11 @@ use jellyfin::ClientInfo;
 use crate::i18n::tr;
 
 pub fn client_info(device_id: &str) -> ClientInfo {
-    #[cfg(not(target_os = "android"))]
-    let device = gethostname::gethostname().to_string_lossy().into_owned();
-    #[cfg(target_os = "android")]
-    let device = crate::android::device_name().unwrap_or_default();
+    let device = if cfg!(target_os = "android") {
+        crate::platform::get().device_name().unwrap_or_default()
+    } else {
+        gethostname::gethostname().to_string_lossy().into_owned()
+    };
     ClientInfo {
         client: "Tabbyfin".into(),
         device: if device.is_empty() {

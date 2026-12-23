@@ -213,7 +213,11 @@ fn stop_casting_stops_the_receiver() {
     });
     harness.get_by_label("Stop casting").click();
     super::step_until(&mut harness, "the cast to stop", |harness| {
-        !harness.state().services.as_ref().is_some_and(Services::is_casting)
+        !harness
+            .state()
+            .services
+            .as_ref()
+            .is_some_and(|services| services.is_casting())
     });
     super::step_until(&mut harness, "the receiver to stop", |harness| {
         harness

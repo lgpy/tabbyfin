@@ -18,6 +18,8 @@ use egui::{
 use egui_material_icons::MaterialIcon;
 use egui_material_icons::icons::{ICON_CHECK_CIRCLE, ICON_CLOSE, ICON_ERROR, ICON_INFO};
 
+pub use tabbyfin_engine::toast::{Kind, Toast, ToastAction};
+
 use crate::i18n::tr;
 use crate::motion;
 use crate::theme::{self, SPACE, text};
@@ -35,78 +37,10 @@ const WIDTH: f32 = 340.0;
 /// From the window's corner.
 const MARGIN: f32 = 16.0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Info,
-    Success,
-    Error,
-}
-
-/// What a toast's button does. The app carries it out when [`Toasts::show`] returns it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ToastAction {
-    OpenUrl(String),
-    /// Puts a resume position back, for the undo of *Remove from Continue Watching*.
-    RestoreResume {
-        item_id: String,
-        name: String,
-        position: jellyfin::Ticks,
-    },
-}
-
-#[derive(Clone, Debug)]
-pub struct Toast {
-    kind: Kind,
-    title: Option<String>,
-    text: String,
-    action: Option<(String, ToastAction)>,
-}
-
-impl Toast {
-    pub fn info(text: impl Into<String>) -> Self {
-        Self::new(Kind::Info, text.into())
-    }
-
-    pub fn success(text: impl Into<String>) -> Self {
-        Self::new(Kind::Success, text.into())
-    }
-
-    pub fn error(text: impl Into<String>) -> Self {
-        Self::new(Kind::Error, text.into())
-    }
-
-    fn new(kind: Kind, text: String) -> Self {
-        Self {
-            kind,
-            title: None,
-            text,
-            action: None,
-        }
-    }
-
-    /// A bold line above the text.
-    pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = Some(title.into());
-        self
-    }
-
-    /// A compact button at the toast's right end. Clicking it closes the toast.
-    pub fn action(mut self, label: impl Into<String>, action: ToastAction) -> Self {
-        self.action = Some((label.into(), action));
-        self
-    }
-
-    /// The button's action, for tests to read.
-    #[cfg(test)]
-    pub(crate) fn attached_action(&self) -> Option<&ToastAction> {
-        self.action.as_ref().map(|(_, action)| action)
-    }
-
-    fn shown_for(&self) -> Duration {
-        match self.kind {
-            Kind::Error => ERROR_SHOWN_FOR,
-            Kind::Info | Kind::Success => SHOWN_FOR,
-        }
+fn shown_for(kind: Kind) -> Duration {
+    match kind {
+        Kind::Error => ERROR_SHOWN_FOR,
+        Kind::Info | Kind::Success => SHOWN_FOR,
     }
 }
 
@@ -146,7 +80,7 @@ impl Toasts {
             Kind::Error => tracing::warn!("toast: {}", toast.text),
             Kind::Info | Kind::Success => tracing::info!("toast: {}", toast.text),
         }
-        let until = now + toast.shown_for();
+        let until = now + shown_for(toast.kind);
         self.shown.push(Shown {
             id: self.next_id,
             toast,

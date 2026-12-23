@@ -13,7 +13,10 @@ use jellyfin::models::{BaseItemDto, BaseItemKind, ItemField};
 use crate::i18n::tr;
 use crate::services::Services;
 use crate::task;
-use crate::toasts::Toast;
+use crate::toast::Toast;
+use crate::wake::Wake;
+
+pub use tabbyfin_core::shuffle;
 
 pub use tabbyfin_core::item_menu::{
     Mark, can_add_to_playlist, can_mark, can_queue, can_search_subtitles, first_unwatched, is_favorite, is_playable,
@@ -34,13 +37,32 @@ pub async fn episodes_of(client: &Client, item: &BaseItemDto) -> jellyfin::Resul
     })
 }
 
+/// A collection's movies (and shows) by release date, as its page lists them. Playback's
+/// previous and next movie follow the same order.
+pub async fn collection_items(
+    client: &Client,
+    collection_id: &str,
+    fields: &[ItemField],
+) -> jellyfin::Result<Vec<BaseItemDto>> {
+    let query = jellyfin::ItemsQuery {
+        parent_id: Some(collection_id.to_owned()),
+        sort_by: vec![
+            jellyfin::models::ItemSortBy::PremiereDate,
+            jellyfin::models::ItemSortBy::SortName,
+        ],
+        fields: fields.to_vec(),
+        ..Default::default()
+    };
+    Ok(client.items(&query).await?.items)
+}
+
 /// The items `item` queues, in the order they play: itself, or a series' or season's episodes, a
 /// collection's movies by release date, a playlist's entries. Only what plays is kept (a
 /// collection may hold shows).
 pub async fn items_to_queue(client: &Client, item: &BaseItemDto) -> jellyfin::Result<Vec<BaseItemDto>> {
     let mut items = match item.kind {
         BaseItemKind::Series | BaseItemKind::Season => episodes_of(client, item).await?,
-        BaseItemKind::BoxSet => crate::views::item::collection_items(client, &item.id, &[]).await?,
+        BaseItemKind::BoxSet => collection_items(client, &item.id, &[]).await?,
         BaseItemKind::Playlist => client.playlist_items(&item.id, &[]).await?.items,
         _ => vec![item.clone()],
     };
@@ -50,20 +72,20 @@ pub async fn items_to_queue(client: &Client, item: &BaseItemDto) -> jellyfin::Re
 
 /// A change to a playlist's entries, by entry id.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum PlaylistEdit {
+pub enum PlaylistEdit {
     Move { entry_id: String, to: usize },
     Remove { entry_id: String },
 }
 
 /// One playlist edit's outcome, as its request finishes: the playlist it was for, and how it
 /// went.
-pub(crate) type EditDone = (String, jellyfin::Result<()>);
+pub type EditDone = (String, jellyfin::Result<()>);
 
 /// The playlist changes on their way to the server: in the order they were made, one request at
 /// a time, from `Services::tick` whatever page is on top. The item page shows its edits at once
 /// and asks [`Services::playlist_edits_pending`] whether its playlist still has any, instead of
 /// holding the requests itself.
-pub(crate) struct PlaylistEdits {
+pub struct PlaylistEdits {
     /// Edits waiting, oldest first, with the playlist each is for.
     queue: VecDeque<(String, PlaylistEdit)>,
     /// The playlist whose edit is out now, if one is.
@@ -74,8 +96,8 @@ pub(crate) struct PlaylistEdits {
 }
 
 impl PlaylistEdits {
-    pub(crate) fn new(ctx: &egui::Context) -> Self {
-        let (done_from, done) = task::channel(ctx);
+    pub fn new(wake: &Wake) -> Self {
+        let (done_from, done) = task::channel(wake);
         Self {
             queue: VecDeque::new(),
             sending: None,
@@ -85,18 +107,18 @@ impl PlaylistEdits {
     }
 
     /// Queues an edit; the page has shown it already.
-    pub(crate) fn push(&mut self, playlist_id: String, edit: PlaylistEdit) {
+    pub fn push(&mut self, playlist_id: String, edit: PlaylistEdit) {
         self.queue.push_back((playlist_id, edit));
     }
 
     /// Whether `playlist_id` still has an edit out or waiting.
-    pub(crate) fn pending(&self, playlist_id: &str) -> bool {
+    pub fn pending(&self, playlist_id: &str) -> bool {
         self.sending.as_deref() == Some(playlist_id) || self.queue.iter().any(|(id, _)| id == playlist_id)
     }
 
     /// Drops what hasn't gone for `playlist_id`: the server refused one of its edits, and the
     /// page shows the server's order again.
-    pub(crate) fn clear(&mut self, playlist_id: &str) {
+    pub fn clear(&mut self, playlist_id: &str) {
         self.queue.retain(|(id, _)| id != playlist_id);
     }
 }
@@ -140,7 +162,7 @@ impl Services {
     /// A finished edit: the next queued one goes, and a playlist whose edits ran dry loads
     /// again, for its new runtime and to match what the server ended up with. A refusal drops
     /// the rest of that playlist's edits, says why, and loads it too.
-    pub(crate) fn tick_playlist_edits(&mut self) {
+    pub fn tick_playlist_edits(&mut self) {
         let done: Vec<EditDone> = self.playlist_edits.done.drain().collect();
         for (playlist_id, result) in done {
             self.playlist_edits.sending = None;
@@ -165,6 +187,7 @@ impl Services {
 #[cfg(test)]
 mod tests {
     use super::{PlaylistEdit, PlaylistEdits};
+    use crate::wake::Wake;
 
     fn move_edit(entry_id: &str, to: usize) -> PlaylistEdit {
         PlaylistEdit::Move {
@@ -181,7 +204,7 @@ mod tests {
 
     #[test]
     fn queued_edits_keep_the_order_they_were_made_in() {
-        let mut edits = PlaylistEdits::new(&egui::Context::default());
+        let mut edits = PlaylistEdits::new(&Wake::default());
         edits.push("one".into(), move_edit("a", 1));
         edits.push("two".into(), remove("b"));
         edits.push("one".into(), move_edit("c", 0));
@@ -203,7 +226,7 @@ mod tests {
 
     #[test]
     fn a_refusal_drops_only_that_playlists_edits() {
-        let mut edits = PlaylistEdits::new(&egui::Context::default());
+        let mut edits = PlaylistEdits::new(&Wake::default());
         edits.push("one".into(), move_edit("a", 1));
         edits.push("two".into(), remove("b"));
         edits.push("one".into(), move_edit("c", 0));

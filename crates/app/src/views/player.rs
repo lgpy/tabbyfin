@@ -998,12 +998,15 @@ impl PlayerPage {
                 self.show_controls();
             }
             Action::SeekForward => {
-                cx.services.control(UiCommand::SeekBy(cx.services.playback.seek_step()));
+                cx.services
+                    .engine
+                    .control(UiCommand::SeekBy(cx.services.engine.playback.seek_step()));
                 self.show_controls();
             }
             Action::SeekBackward => {
                 cx.services
-                    .control(UiCommand::SeekBy(-cx.services.playback.seek_step()));
+                    .engine
+                    .control(UiCommand::SeekBy(-cx.services.engine.playback.seek_step()));
                 self.show_controls();
             }
             Action::VolumeUp => self.change_volume(VOLUME_STEP, cx),
@@ -1076,10 +1079,14 @@ impl PlayerPage {
     fn casting_key(&mut self, action: Action, keys: Keys, cx: &mut PageCx) -> bool {
         match action {
             Action::TogglePause => cx.services.control(UiCommand::TogglePause),
-            Action::SeekForward => cx.services.control(UiCommand::SeekBy(cx.services.playback.seek_step())),
+            Action::SeekForward => cx
+                .services
+                .engine
+                .control(UiCommand::SeekBy(cx.services.engine.playback.seek_step())),
             Action::SeekBackward => cx
                 .services
-                .control(UiCommand::SeekBy(-cx.services.playback.seek_step())),
+                .engine
+                .control(UiCommand::SeekBy(-cx.services.engine.playback.seek_step())),
             Action::VolumeUp => self.change_volume(VOLUME_STEP, cx),
             Action::VolumeDown => self.change_volume(-VOLUME_STEP, cx),
             Action::ToggleMute => cx.services.control(UiCommand::ToggleMute),
@@ -1199,12 +1206,15 @@ impl PlayerPage {
                 let back = tr!("player-back-seconds", seconds = seconds);
                 if control(ICON_FAST_REWIND, CONTROL, &back).show(ui).clicked() {
                     cx.services
-                        .control(UiCommand::SeekBy(-cx.services.playback.seek_step()));
+                        .engine
+                        .control(UiCommand::SeekBy(-cx.services.engine.playback.seek_step()));
                     self.show_controls();
                 }
                 let forward = tr!("player-forward-seconds", seconds = seconds);
                 if control(ICON_FAST_FORWARD, CONTROL, &forward).show(ui).clicked() {
-                    cx.services.control(UiCommand::SeekBy(cx.services.playback.seek_step()));
+                    cx.services
+                        .engine
+                        .control(UiCommand::SeekBy(cx.services.engine.playback.seek_step()));
                     self.show_controls();
                 }
                 let muted = view.muted || view.volume == 0.;
@@ -2399,7 +2409,13 @@ impl View {
 
     /// The view of a cast: what the TV reported, with the item's versions, tracks and chapters
     /// once it's fetched from the server.
-    fn read_cast(casting: &Casting, device: &cast::Device, reconnecting: bool, menus: Menus, seek_step: f64) -> Self {
+    fn read_cast(
+        casting: &Casting,
+        device: &crate::cast::Device,
+        reconnecting: bool,
+        menus: Menus,
+        seek_step: f64,
+    ) -> Self {
         let item = casting.item.as_ref();
         let position = casting.position();
         let title = item.map_or_else(|| casting.name.clone(), |item| item.name.clone());

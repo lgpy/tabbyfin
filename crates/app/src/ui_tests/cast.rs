@@ -445,12 +445,12 @@ fn assert_stopped_while_connecting(name: &str, leave: impl FnOnce(&mut Services)
 
 #[test]
 fn stopping_while_connecting_stops_the_receiver() {
-    assert_stopped_while_connecting("cast-stop-connecting", Services::stop_cast);
+    assert_stopped_while_connecting("cast-stop-connecting", |services| services.stop_cast());
 }
 
 #[test]
 fn signing_out_while_connecting_stops_the_receiver() {
-    assert_stopped_while_connecting("cast-signout-connecting", Services::end);
+    assert_stopped_while_connecting("cast-signout-connecting", |services| services.end());
 }
 
 #[test]
@@ -1413,7 +1413,11 @@ fn the_cast_panel_lists_the_tv_and_casts_to_it() {
     );
     harness.get_by_label("Stop casting").click();
     super::step_until(&mut harness, "the cast to stop", |harness| {
-        !harness.state().services.as_ref().is_some_and(Services::is_casting)
+        !harness
+            .state()
+            .services
+            .as_ref()
+            .is_some_and(|services| services.is_casting())
     });
 }
 
@@ -1503,7 +1507,11 @@ fn enter_on_the_cards_now_playing_opens_the_player() {
         harness.query_by_label("Back").is_some() && harness.query_by_label("Disconnect, and leave it playing").is_none()
     });
     assert!(
-        harness.state().services.as_ref().is_some_and(Services::is_casting),
+        harness
+            .state()
+            .services
+            .as_ref()
+            .is_some_and(|services| services.is_casting()),
         "the cast goes on"
     );
 }
@@ -1569,7 +1577,13 @@ fn the_player_draws_the_cast_and_back_leaves_it_for_the_now_casting_bar() {
     super::step_until(&mut harness, "the now-casting bar", |harness| {
         harness.query_by_label(&bar).is_some()
     });
-    assert!(harness.state().services.as_ref().is_some_and(Services::is_casting));
+    assert!(
+        harness
+            .state()
+            .services
+            .as_ref()
+            .is_some_and(|services| services.is_casting())
+    );
     harness.get_by_label(&bar).click();
     super::step_until(&mut harness, "the player again", |harness| {
         harness.query_by_label(&bar).is_none() && harness.query_by_label("Back").is_some()

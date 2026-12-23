@@ -31,14 +31,16 @@ use crate::i18n::tr;
 use crate::info::{self, Stats};
 use crate::local_queue::LocalQueue;
 use crate::markers::{self, Chapter, Segment};
+use crate::platform;
 use crate::runtime;
 use crate::services::{AppEvent, Services};
 use crate::session::{describe_core_error, describe_error};
 use crate::syncplay::GroupRequest;
 use crate::task::{self, Deadline};
-use crate::toasts::Toast;
+use crate::toast::Toast;
 use crate::track_languages::MediaLanguage;
 use crate::tracks;
+use crate::wake::Wake;
 use tabbyfin_core::playback::{
     FencedSender, FencedSubscription, FinishedDisposition, LanguageTracks, LostDisposition, NegotiatedStream, OpenGate,
     OpenResource, Outgoing, PlayCommand, PlayOffer, PlaySpec, PlaybackEvent, PlaybackEventQueue, PlaybackSession,
@@ -59,24 +61,15 @@ const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
 /// The remembered player volume when there isn't one; system-owned volume comes from the shell.
 const DEFAULT_VOLUME: f64 = 100.;
 
-#[cfg(target_os = "android")]
+/// How far a volume key moves the volume, in percent.
+pub const VOLUME_STEP: f64 = 5.;
+
 fn system_volume() -> f64 {
-    crate::android::system_volume()
+    platform::get().system_volume().unwrap_or(DEFAULT_VOLUME)
 }
 
-#[cfg(not(target_os = "android"))]
-fn system_volume() -> f64 {
-    DEFAULT_VOLUME
-}
-
-#[cfg(target_os = "android")]
 fn set_system_volume(percent: f64) {
-    crate::android::set_system_volume(percent);
-}
-
-#[cfg(not(target_os = "android"))]
-fn set_system_volume(_percent: f64) {
-    // Desktop capabilities select Player ownership, so this branch is not used.
+    platform::get().set_system_volume(percent);
 }
 
 /// How long quitting the app waits for a running session to report its stop. The next launch
@@ -298,7 +291,7 @@ impl NowPlaying {
     /// Where [`NowPlaying::send`] sends, for code that sends later from tokio: SyncPlay's
     /// scheduled commands, which mustn't wait for the UI's next frame. Sends to a session that
     /// has ended or been replaced go nowhere.
-    pub(crate) fn commands(&self) -> PlayerCommands {
+    pub fn commands(&self) -> PlayerCommands {
         self.commands.clone()
     }
 
@@ -476,7 +469,7 @@ impl NowPlaying {
 /// from one item to the next (volume, speed, subtitle size).
 pub struct PlaybackManager {
     /// Wakes the UI when a session sends something, and for a reconnect that's due.
-    ctx: egui::Context,
+    wake: Wake,
     client: Client,
     /// The signed-in account ([`crate::config::SavedServer::credential_account`]).
     account: String,
@@ -543,10 +536,10 @@ struct Running {
 /// A player command handle whose generation is checked again on every send, including clones
 /// held by SyncPlay's tokio tasks.
 #[derive(Clone)]
-pub(crate) struct PlayerCommands(FencedSender<Running, UiCommand>);
+pub struct PlayerCommands(FencedSender<Running, UiCommand>);
 
 impl PlayerCommands {
-    pub(crate) fn send(&self, command: UiCommand) -> Result<(), UiCommand> {
+    pub fn send(&self, command: UiCommand) -> Result<(), UiCommand> {
         self.0.send(command)
     }
 
@@ -570,7 +563,7 @@ impl PlaybackManager {
     }
 
     /// The manager for a signed-in session.
-    pub fn new(ctx: &egui::Context, client: Client, account: String) -> Self {
+    pub fn new(wake: &Wake, client: Client, account: String) -> Self {
         let config = Config::load();
         // Local playback follows the platform's volume owner: the phone's media stream on
         // Android, or the remembered player volume elsewhere.
@@ -586,7 +579,7 @@ impl PlaybackManager {
         }
         .clamped();
         Self {
-            ctx: ctx.clone(),
+            wake: wake.clone(),
             client,
             account,
             online: true,
@@ -689,12 +682,12 @@ impl PlaybackManager {
     }
 
     /// What plays after the current item, in order.
-    pub(crate) fn queued(&self) -> impl ExactSizeIterator<Item = &BaseItemDto> {
+    pub fn queued(&self) -> impl ExactSizeIterator<Item = &BaseItemDto> {
         self.queue.upcoming()
     }
 
     /// Forgets the queue (it went to the TV with a cast).
-    pub(crate) fn clear_queue(&mut self) {
+    pub fn clear_queue(&mut self) {
         self.queue.clear();
     }
 
@@ -733,7 +726,7 @@ impl PlaybackManager {
     /// Sets the sleep timer, or clears it with `None`.
     pub fn set_sleep(&mut self, sleep: Option<SleepTimer>) {
         self.sleep = sleep;
-        self.ctx.request_repaint();
+        self.wake.now();
     }
 
     /// Time left on a timed sleep timer.
@@ -746,14 +739,14 @@ impl PlaybackManager {
 
     /// A session as if `item` had started playing `source`, with no player behind it, for the
     /// player page's tests: 12 minutes into 48, playing. Returns what the page sends it.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn start_for_test(&mut self, item: BaseItemDto, source: MediaSourceInfo) -> mpsc::UnboundedReceiver<UiCommand> {
         self.playthrough += 1;
         self.start_continuing_for_test(item, source)
     }
 
     /// As [`PlaybackManager::start_for_test`], for a restart that continues the playthrough.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn start_continuing_for_test(
         &mut self,
         item: BaseItemDto,
@@ -856,7 +849,7 @@ impl PlaybackManager {
     }
 
     /// Whether the current session's stop was noted, for the cast tests.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn stop_noted_for_test(&self) -> bool {
         self.was_stopped(self.generation())
     }
@@ -864,10 +857,10 @@ impl PlaybackManager {
     /// The running half of a session, with nothing behind it, for the cast tests: it ends when
     /// [`Services::end_loading_for_test`] says so. After [`Self::start_for_test`] it belongs to
     /// that session; alone it's a new one, still loading.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn start_loading_for_test(&mut self, item: BaseItemDto) {
-        let (_updates_tx, updates) = task::channel(&self.ctx);
-        let (_semantic_tx, semantic) = task::channel(&self.ctx);
+        let (_updates_tx, updates) = task::channel(&self.wake);
+        let (_semantic_tx, semantic) = task::channel(&self.wake);
         let (commands, _received) = mpsc::unbounded_channel();
         if self.now_playing.is_none() {
             self.book.start();
@@ -911,7 +904,7 @@ impl PlaybackManager {
     }
 
     /// Repeat, and whether the queue is shuffled.
-    pub(crate) fn modes(&self) -> (RepeatMode, bool) {
+    pub fn modes(&self) -> (RepeatMode, bool) {
         (self.queue.repeat, self.queue.is_shuffled())
     }
 
@@ -971,9 +964,9 @@ impl PlaybackManager {
                 let mpv = !cfg!(target_os = "android")
                     || config.android_player.unwrap_or_default().engine() == player::Engine::Mpv;
                 let resumed_from = options.start.filter(|_| options.resumed);
-                let (updates_tx, updates) = task::channel(&self.ctx);
+                let (updates_tx, updates) = task::channel(&self.wake);
                 let updates = book.fenced_subscription(generation, updates);
-                let (semantic_tx, semantic) = task::channel(&self.ctx);
+                let (semantic_tx, semantic) = task::channel(&self.wake);
                 let semantic = book.fenced_subscription(generation, semantic);
                 let (commands_tx, commands_rx) = mpsc::unbounded_channel();
                 let fence = book.fenced_sender(generation, commands_tx.clone());
@@ -1057,7 +1050,7 @@ impl PlaybackManager {
     /// The reconnect to start now, once its delay is over.
     fn reconnect_due(&mut self) -> Option<Reconnect> {
         let reconnect = self.reconnect.as_mut()?;
-        if reconnect.due.fire(&self.ctx) {
+        if reconnect.due.fire(&self.wake) {
             self.reconnect.take()
         } else {
             None
@@ -1262,7 +1255,7 @@ impl Services {
 
     /// [`Self::play_all_with`] without the fence: what a remote play places once its items
     /// arrived, so the requests sent right behind it still follow it.
-    pub(crate) fn place_all(&mut self, items: Vec<BaseItemDto>, options: PlayOptions) {
+    pub fn place_all(&mut self, items: Vec<BaseItemDto>, options: PlayOptions) {
         if self.is_casting() {
             self.cast_play(&items, &options);
             return;
@@ -1287,7 +1280,7 @@ impl Services {
     }
 
     /// [`Self::enqueue`] without the fence, for a remote play's `PlayNext`/`PlayLast`.
-    pub(crate) fn enqueue_placed(&mut self, items: Vec<BaseItemDto>, next: bool) {
+    pub fn enqueue_placed(&mut self, items: Vec<BaseItemDto>, next: bool) {
         if self.is_casting() {
             self.cast_enqueue(&items, next);
             return;
@@ -1325,7 +1318,7 @@ impl Services {
     }
 
     /// [`PlaybackManager::refresh_next`] for the state of the group and the cast now.
-    pub(crate) fn refresh_next(&mut self) {
+    pub fn refresh_next(&mut self) {
         let solo = self.solo_playback();
         self.playback.refresh_next(solo);
     }
@@ -1399,24 +1392,24 @@ impl Services {
 
     /// The running session playing to its end, as the session reports it, for tests of what
     /// follows. Returns the item a new session was started for, if one was.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn end_for_test(&mut self) -> Option<String> {
         self.end_with_for_test(PlayOptions::default())
     }
 
     /// As [`Services::end_for_test`], for a session that was started with `options`.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn end_with_for_test(&mut self, options: PlayOptions) -> Option<String> {
         self.end_session_for_test(Ok(Ended::Finished), options)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fn end_session_for_test(&mut self, result: Result<Ended, PlaybackError>, options: PlayOptions) -> Option<String> {
         let state = self.playback.now_playing()?;
         let generation = self.playback.generation();
         let (commands, _) = mpsc::unbounded_channel();
-        let (_, updates) = task::channel(&self.playback.ctx);
-        let (_, semantic) = task::channel(&self.playback.ctx);
+        let (_, updates) = task::channel(&self.playback.wake);
+        let (_, semantic) = task::channel(&self.playback.wake);
         let updates = self.playback.book.fenced_subscription(generation, updates);
         let semantic = self.playback.book.fenced_subscription(generation, semantic);
         let running = Running {
@@ -1445,7 +1438,7 @@ impl Services {
     }
 
     /// The running session's stream dropping, which waits to reconnect.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn lose_for_test(&mut self) {
         let lost = Ended::Lost {
             position: Ticks::from(Duration::from_secs(60)),
@@ -1458,7 +1451,7 @@ impl Services {
     /// An event from the running session's player, as the session forwards it: the raw update,
     /// plus the core-typed semantic event for the transport-state subset the app now consumes on
     /// the semantic channel (mirroring `run_session`'s two sends; volume and cues stay raw).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn player_event_for_test(&mut self, event: PlayerEvent) {
         let generation = self.playback.generation();
         self.on_session_update(generation, SessionUpdate::Player(event.clone()));
@@ -1477,13 +1470,13 @@ impl Services {
     }
 
     /// A reconnect is waiting to start.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn reconnect_pending_for_test(&self) -> bool {
         self.playback.reconnect.is_some()
     }
 
     /// What the waiting reconnect starts with.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn reconnect_options_for_test(&self) -> Option<PlayOptions> {
         self.playback
             .reconnect
@@ -1492,7 +1485,7 @@ impl Services {
     }
 
     /// The item the last session was started for, and what it was started with.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn last_started_for_test(&self) -> (Option<String>, Option<PlayOptions>) {
         let options = self
             .playback
@@ -1523,7 +1516,7 @@ impl Services {
 
     /// Starts a session for `item` without touching the local queue (`play` moves that first).
     /// What loads the playing item again comes through here.
-    pub(crate) fn play_now(&mut self, item: &BaseItemDto, options: PlayOptions) {
+    pub fn play_now(&mut self, item: &BaseItemDto, options: PlayOptions) {
         if self.is_casting() {
             self.cast_play(std::slice::from_ref(item), &options);
             return;
@@ -1546,7 +1539,7 @@ impl Services {
 
     /// Remote control's Next: it belongs to the same client's pending PlayNow, so it mustn't
     /// fence that request while its items are still arriving.
-    pub(crate) fn play_next_unfenced(&mut self) {
+    pub fn play_next_unfenced(&mut self) {
         self.play_next_fenced(false);
     }
 
@@ -1582,7 +1575,7 @@ impl Services {
     }
 
     /// Remote control's Previous, unfenced for the same reason as [`Self::play_next_unfenced`].
-    pub(crate) fn play_previous_unfenced(&mut self) {
+    pub fn play_previous_unfenced(&mut self) {
         self.play_previous_fenced(false);
     }
 
@@ -2023,9 +2016,8 @@ impl Services {
 
     /// Takes in what the sessions sent, and starts a reconnect that's due. From
     /// [`Services::tick`], so it goes on while the window is hidden.
-    pub(crate) fn tick_playback(&mut self) {
-        #[cfg(target_os = "android")]
-        if let Some(volume) = crate::android::take_system_volume() {
+    pub fn tick_playback(&mut self) {
+        if let Some(volume) = platform::get().take_system_volume() {
             self.playback.system_volume_changed(volume);
         }
         for (generation, update) in self.playback.drain() {
@@ -2069,7 +2061,7 @@ impl Services {
         };
         let now = Instant::now();
         if now < due {
-            self.playback.ctx.request_repaint_after(due - now);
+            self.playback.wake.after(due - now);
             return;
         }
         // The pause goes to a live session, or to the TV; with neither it would be dropped.
@@ -2236,7 +2228,7 @@ impl Services {
     }
 
     /// The end of the session [`PlaybackManager::start_loading_for_test`] started, as a stop.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn end_loading_for_test(&mut self) {
         let current = self.playback.generation();
         self.session_ended(current, Ok(Ended::Stopped));
@@ -2569,7 +2561,7 @@ struct Channels {
 pub fn title(item: &BaseItemDto) -> String {
     match (item.kind, &item.series_name) {
         (BaseItemKind::Episode, Some(series)) => {
-            let label = crate::widgets::text::episode_label(item);
+            let label = tabbyfin_i18n::item_text::episode_label(item);
             format!("{series} {label} - {}", item.name)
         }
         _ => item.name.clone(),
@@ -2795,7 +2787,7 @@ async fn neighbours(client: &Client, item: &BaseItemDto) -> jellyfin::Result<Nei
             let Some(collection) = client.item_collections(&item.id).await?.into_iter().next() else {
                 return Ok(Neighbours::default());
             };
-            let mut movies = crate::views::item::collection_items(client, &collection.id, &[]).await?;
+            let mut movies = crate::item_menu::collection_items(client, &collection.id, &[]).await?;
             movies.retain(|movie| matches!(movie.kind, BaseItemKind::Movie | BaseItemKind::Video));
             let (previous, next) = adjacent(movies, &item.id);
             Ok(Neighbours {
@@ -3557,7 +3549,7 @@ fn into_play_command(command: UiCommand) -> Result<PlayCommand, UiCommand> {
 }
 
 /// The same transport subset back to the app's command, for core-originated remote requests.
-pub(crate) fn from_play_command(command: PlayCommand) -> UiCommand {
+pub fn from_play_command(command: PlayCommand) -> UiCommand {
     match command {
         PlayCommand::TogglePause => UiCommand::TogglePause,
         PlayCommand::SetPaused(paused) => UiCommand::SetPause(paused),
@@ -3745,6 +3737,7 @@ mod tests {
         from_play_command, into_play_command, open_resource, playback_error, playback_start_position,
         reconnect_options, run_session, settle, step_quiet_command, step_volume, unstarted_finished, volume_level,
     };
+    use crate::wake::Wake;
 
     fn semantic_volume(percent: f64) -> SemanticEvent {
         SemanticEvent::Volume(VolumeEvent {
@@ -4199,7 +4192,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_stop_during_negotiation_returns_stopped_before_started_or_reports() {
-        let _config = crate::ui_tests::ConfigDir::new("playback-cancel-during-open");
+        let _config = crate::testing::ConfigDir::new("playback-cancel-during-open");
         use wiremock::matchers::{method, path};
         use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -4223,10 +4216,10 @@ mod tests {
             .mount(&server)
             .await;
         let client = Client::new(&server.uri(), crate::session::client_info("open-cancel-during")).unwrap();
-        let ctx = egui::Context::default();
+        let wake = Wake::default();
         let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
-        let (updates_tx, mut updates) = crate::task::channel(&ctx);
-        let (semantic_tx, _semantic) = crate::task::channel(&ctx);
+        let (updates_tx, mut updates) = crate::task::channel(&wake);
+        let (semantic_tx, _semantic) = crate::task::channel(&wake);
         let mut book = SessionBook::<Running>::new();
         let generation = book.start();
         let (commands_tx, commands_rx) = tokio::sync::mpsc::unbounded_channel();
@@ -4809,7 +4802,7 @@ mod tests {
 
     fn manager() -> PlaybackManager {
         let client = jellyfin::Client::new("http://localhost:1/", crate::session::client_info("test")).expect("client");
-        PlaybackManager::new(&egui::Context::default(), client, "account".into())
+        PlaybackManager::new(&Wake::default(), client, "account".into())
     }
 
     fn running(manager: &PlaybackManager, generation: u64, id: &str) -> Running {
@@ -4835,8 +4828,8 @@ mod tests {
         crate::task::Sender<SemanticEvent>,
     ) {
         let (commands, _) = tokio::sync::mpsc::unbounded_channel();
-        let (updates_tx, updates) = crate::task::channel(&manager.ctx);
-        let (semantic_tx, semantic) = crate::task::channel(&manager.ctx);
+        let (updates_tx, updates) = crate::task::channel(&manager.wake);
+        let (semantic_tx, semantic) = crate::task::channel(&manager.wake);
         let updates = manager.book.fenced_subscription(generation, updates);
         let semantic = manager.book.fenced_subscription(generation, semantic);
         (
@@ -4878,7 +4871,7 @@ mod tests {
         // A version switch, a transcode's audio change, a burned-in subtitle and the fall back
         // to software frames all play the same item again, from `Services::reload`, which starts
         // the session without asking the queue to advance.
-        let _config = crate::ui_tests::ConfigDir::new("playback-reload-keeps-queue");
+        let _config = crate::testing::ConfigDir::new("playback-reload-keeps-queue");
         let mut manager = playing_a_season();
         manager.start_session(&item("a"), PlayOptions::default(), 0);
         assert_eq!(queued(&manager), ["b", "c", "d"]);
@@ -5055,15 +5048,15 @@ mod tests {
     /// A 401 from `PlaybackInfo` on start ends the signed-in session after the toast saying why.
     #[test]
     fn a_refused_playback_start_queues_the_toast_then_ends_the_session() {
-        let _config = crate::ui_tests::ConfigDir::new("playback-start-401");
-        let server = crate::ui_tests::FixtureServer::start();
+        let _config = crate::testing::ConfigDir::new("playback-start-401");
+        let server = crate::testing::FixtureServer::start();
         server.status("POST", "/Items/movie/PlaybackInfo", 401);
-        let ctx = egui::Context::default();
-        let mut services = crate::services::Services::offline(crate::ui_tests::session(&server), &ctx);
+        let wake = Wake::default();
+        let mut services = crate::services::Services::offline(crate::testing::session(&server), &wake);
         services.play(&item("movie"), PlayOptions::default());
         let start = std::time::Instant::now();
         loop {
-            services.tick(&ctx);
+            services.tick();
             if services
                 .events
                 .iter()
@@ -5093,10 +5086,10 @@ mod tests {
 
     #[test]
     fn a_superseded_pending_start_has_no_registration_or_end_side_effects() {
-        let _config = crate::ui_tests::ConfigDir::new("playback-stale-pending-start");
-        let server = crate::ui_tests::FixtureServer::start();
-        let ctx = egui::Context::default();
-        let mut services = crate::services::Services::offline(crate::ui_tests::session(&server), &ctx);
+        let _config = crate::testing::ConfigDir::new("playback-stale-pending-start");
+        let server = crate::testing::FixtureServer::start();
+        let wake = Wake::default();
+        let mut services = crate::services::Services::offline(crate::testing::session(&server), &wake);
         services.playback.start_for_test(item("a"), source());
         let first = services.playback.generation();
         // B claims the slot while A is still pending; A's late registration must not install it.
@@ -5122,10 +5115,10 @@ mod tests {
 
     #[test]
     fn started_commits_only_the_current_session_and_its_side_effects() {
-        let _config = crate::ui_tests::ConfigDir::new("playback-started-commit");
-        let server = crate::ui_tests::FixtureServer::start();
-        let ctx = egui::Context::default();
-        let mut services = crate::services::Services::offline(crate::ui_tests::session(&server), &ctx);
+        let _config = crate::testing::ConfigDir::new("playback-started-commit");
+        let server = crate::testing::FixtureServer::start();
+        let wake = Wake::default();
+        let mut services = crate::services::Services::offline(crate::testing::session(&server), &wake);
         let started = |id: &str| {
             let mut source = source();
             source.id = id.to_owned();
@@ -5183,10 +5176,10 @@ mod tests {
 
     #[test]
     fn a_cloned_player_command_handle_fences_stale_mutations() {
-        let _config = crate::ui_tests::ConfigDir::new("playback-fenced-commands");
-        let server = crate::ui_tests::FixtureServer::start();
-        let ctx = egui::Context::default();
-        let mut services = crate::services::Services::offline(crate::ui_tests::session(&server), &ctx);
+        let _config = crate::testing::ConfigDir::new("playback-fenced-commands");
+        let server = crate::testing::FixtureServer::start();
+        let wake = Wake::default();
+        let mut services = crate::services::Services::offline(crate::testing::session(&server), &wake);
         let mut first_received = services.playback.start_for_test(item("a"), source());
         let stale = services.playback.now_playing().expect("A is shown").commands();
         let mut second_received = services.playback.start_for_test(item("b"), source());
@@ -5208,10 +5201,10 @@ mod tests {
 
     #[test]
     fn late_updates_cannot_mutate_retiring_now_playing_during_handover() {
-        let _config = crate::ui_tests::ConfigDir::new("playback-retiring-now-playing");
-        let server = crate::ui_tests::FixtureServer::start();
-        let ctx = egui::Context::default();
-        let mut services = crate::services::Services::offline(crate::ui_tests::session(&server), &ctx);
+        let _config = crate::testing::ConfigDir::new("playback-retiring-now-playing");
+        let server = crate::testing::FixtureServer::start();
+        let wake = Wake::default();
+        let mut services = crate::services::Services::offline(crate::testing::session(&server), &wake);
         services.playback.start_for_test(item("a"), source());
         let first = services.playback.generation();
         let second = services.playback.book.start();
@@ -5246,10 +5239,10 @@ mod tests {
 
     #[test]
     fn a_retiring_sessions_event_cannot_mutate_the_successors_state() {
-        let _config = crate::ui_tests::ConfigDir::new("playback-retiring-event");
-        let server = crate::ui_tests::FixtureServer::start();
-        let ctx = egui::Context::default();
-        let mut services = crate::services::Services::offline(crate::ui_tests::session(&server), &ctx);
+        let _config = crate::testing::ConfigDir::new("playback-retiring-event");
+        let server = crate::testing::FixtureServer::start();
+        let wake = Wake::default();
+        let mut services = crate::services::Services::offline(crate::testing::session(&server), &wake);
         services.playback.start_for_test(item("a"), source());
         let first = services.playback.generation();
         services.playback.start_for_test(item("b"), source());
@@ -5264,10 +5257,10 @@ mod tests {
 
     #[test]
     fn a_retiring_end_preserves_the_successors_slot_and_state() {
-        let _config = crate::ui_tests::ConfigDir::new("playback-retiring-end");
-        let server = crate::ui_tests::FixtureServer::start();
-        let ctx = egui::Context::default();
-        let mut services = crate::services::Services::offline(crate::ui_tests::session(&server), &ctx);
+        let _config = crate::testing::ConfigDir::new("playback-retiring-end");
+        let server = crate::testing::FixtureServer::start();
+        let wake = Wake::default();
+        let mut services = crate::services::Services::offline(crate::testing::session(&server), &wake);
         services.playback.start_for_test(item("a"), source());
         let first = services.playback.generation();
         assert!(
@@ -5291,10 +5284,10 @@ mod tests {
 
     #[test]
     fn duplicate_completion_retires_side_effects_only_once() {
-        let _config = crate::ui_tests::ConfigDir::new("playback-duplicate-completion");
-        let server = crate::ui_tests::FixtureServer::start();
-        let ctx = egui::Context::default();
-        let mut services = crate::services::Services::offline(crate::ui_tests::session(&server), &ctx);
+        let _config = crate::testing::ConfigDir::new("playback-duplicate-completion");
+        let server = crate::testing::FixtureServer::start();
+        let wake = Wake::default();
+        let mut services = crate::services::Services::offline(crate::testing::session(&server), &wake);
         services.playback.start_for_test(item("a"), source());
         let generation = services.playback.generation();
         let initial_user_data = services.user_data;
@@ -5331,7 +5324,7 @@ mod tests {
 
     #[test]
     fn quit_drain_applies_updates_sent_after_retirement() {
-        let _config = crate::ui_tests::ConfigDir::new("playback-subscription-quit-drain");
+        let _config = crate::testing::ConfigDir::new("playback-subscription-quit-drain");
         let mut manager = manager();
         let generation = manager.book.start();
         let (running, updates) = running_with_updates(&manager, generation, "a");
@@ -5363,7 +5356,7 @@ mod tests {
         // `finish()` drains only the raw updates, so this pins the semantic subscription's
         // post-retirement tail directly — retirement neither closes nor filters delivery, and
         // the drain still tags the session's generation.
-        let _config = crate::ui_tests::ConfigDir::new("playback-semantic-quit-drain");
+        let _config = crate::testing::ConfigDir::new("playback-semantic-quit-drain");
         let mut manager = manager();
         let generation = manager.book.start();
         let (running, _updates, semantic_tx) = running_with_semantic(&manager, generation, "a");
@@ -5414,8 +5407,8 @@ mod tests {
             error: Some("the stream ended early".into()),
         };
 
-        let ctx = egui::Context::default();
-        let (tx, mut rx) = crate::task::channel(&ctx);
+        let wake = Wake::default();
+        let (tx, mut rx) = crate::task::channel(&wake);
         assert!(
             tx.send(SessionUpdate::Finished(Ok(Ok(finished)))).is_ok(),
             "the receiver is alive"

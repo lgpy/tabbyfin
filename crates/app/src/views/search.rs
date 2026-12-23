@@ -805,7 +805,12 @@ impl SearchPage {
                     if on && moved {
                         response.scroll_to_me(None);
                     }
-                    asked.card(&response, item, &cx.services.downloads, &mut cx.services.prefetch);
+                    asked.card(
+                        &response,
+                        item,
+                        &cx.services.engine.downloads,
+                        &mut cx.services.prefetch,
+                    );
                 }
             });
             ui.add_space(gap.min(CARD_GAP));
@@ -1045,7 +1050,12 @@ impl SearchPage {
                     if on && moved {
                         response.scroll_to_me(None);
                     }
-                    asked.card(&response, item, &cx.services.downloads, &mut cx.services.prefetch);
+                    asked.card(
+                        &response,
+                        item,
+                        &cx.services.engine.downloads,
+                        &mut cx.services.prefetch,
+                    );
                 }
             });
             ui.add_space(PHONE_GAP);
@@ -1080,7 +1090,12 @@ fn phone_people(
             if on && moved {
                 response.scroll_to_me(None);
             }
-            asked.card(&response, item, &cx.services.downloads, &mut cx.services.prefetch);
+            asked.card(
+                &response,
+                item,
+                &cx.services.engine.downloads,
+                &mut cx.services.prefetch,
+            );
         }
     });
 }
@@ -1104,7 +1119,12 @@ fn phone_episodes(
             if on && moved {
                 response.scroll_to_me(None);
             }
-            asked.card(&response, item, &cx.services.downloads, &mut cx.services.prefetch);
+            asked.card(
+                &response,
+                item,
+                &cx.services.engine.downloads,
+                &mut cx.services.prefetch,
+            );
         }
     });
 }

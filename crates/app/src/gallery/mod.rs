@@ -118,7 +118,7 @@ impl Gallery {
             .expect("a loopback server URL");
         let download_client = jellyfin::Client::new("http://127.0.0.1:9", crate::session::client_info("gallery"))
             .expect("a loopback server URL");
-        let downloads = Downloads::new(download_client, "gallery", ctx, false);
+        let downloads = Downloads::new(download_client, "gallery", &crate::services::wake(ctx), false);
         menu::set_queueing(ctx, true);
         Self {
             search: String::new(),

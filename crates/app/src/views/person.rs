@@ -282,7 +282,7 @@ impl PersonPage {
         let mut notice_retry = false;
         let services = &mut *cx.services;
         let images = &mut services.images;
-        let downloads = &services.downloads;
+        let downloads = &services.engine.downloads;
         let compact = layout::compact(ui.ctx());
         let (margin, poster_gap) = match compact {
             true => (layout::side(ui.ctx()), PHONE_POSTER_GAP),

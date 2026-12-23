@@ -17,12 +17,13 @@ use tabbyfin_core::remote::{
     GeneralPlan, Placement, PlayPlan, PlaystatePlan, general_plan, in_order, play_plan, playstate_plan,
 };
 
+use crate::item_menu::shuffle;
+use crate::playback::VOLUME_STEP;
 use crate::playback::{PlayOptions, from_play_command};
 use crate::services::{AppEvent, Services};
 use crate::task::Task;
-use crate::toasts::Toast;
-use crate::views::item::shuffle;
-use crate::views::player::VOLUME_STEP;
+use crate::toast::Toast;
+use crate::wake::Wake;
 
 /// What a play request asks for, with the items it names once they arrive.
 struct Placing {
@@ -35,7 +36,7 @@ struct Placing {
 
 /// Remote control's own part: the play requests waiting for their items, oldest first.
 pub struct Remote {
-    ctx: egui::Context,
+    wake: Wake,
     client: Client,
     /// Play requests whose items are arriving, in the order they were made. They're placed one
     /// at a time, oldest first, so a play next sent right after a play now still adds to the
@@ -44,9 +45,9 @@ pub struct Remote {
 }
 
 impl Remote {
-    pub fn new(client: Client, ctx: &egui::Context) -> Self {
+    pub fn new(client: Client, wake: &Wake) -> Self {
         Self {
-            ctx: ctx.clone(),
+            wake: wake.clone(),
             client,
             placing: VecDeque::new(),
         }
@@ -61,7 +62,7 @@ impl Remote {
     /// Drops every play request still on its way, cancelling its fetch. Playback here changed
     /// hands (a local play or stop, or a remote stop): a request made before that would place
     /// stale items over the newer action.
-    pub(crate) fn cancel_pending(&mut self) {
+    pub fn cancel_pending(&mut self) {
         self.placing.clear();
     }
 }
@@ -90,7 +91,7 @@ impl Services {
             ids: ids.clone(),
             ..Default::default()
         };
-        let items = Task::spawn(&self.remote.ctx, async move {
+        let items = Task::spawn(&self.remote.wake, async move {
             client.items(&query).await.map(|result| result.items)
         });
         self.remote.placing.push_back(Placing {
@@ -105,7 +106,7 @@ impl Services {
     /// made, from [`Services::tick`]. Their fetches all run at once: one still in flight only
     /// keeps its own turn (the client's request timeout bounds it), and requests behind it wait
     /// so a play next still lands in the queue its play now made.
-    pub(crate) fn tick_remote(&mut self) {
+    pub fn tick_remote(&mut self) {
         while let Some((placing, result)) = self.remote.next_finished() {
             let mut items = match result {
                 Ok(items) => in_order(&placing.ids, items),
@@ -236,17 +237,18 @@ mod tests {
     use crate::playback::{PlayOptions, UiCommand};
     use crate::services::Services;
     use crate::task::Task;
+    use crate::wake::Wake;
 
     fn source() -> jellyfin::models::MediaSourceInfo {
         serde_json::from_value(serde_json::json!({ "Id": "s" })).expect("source")
     }
 
-    fn services(name: &str) -> (crate::ui_tests::ConfigDir, Services) {
-        let config = crate::ui_tests::ConfigDir::new(name);
-        let server = crate::ui_tests::FixtureServer::start();
-        let session = crate::ui_tests::session(&server);
-        let ctx = egui::Context::default();
-        let services = Services::offline(session, &ctx);
+    fn services(name: &str) -> (crate::testing::ConfigDir, Services) {
+        let config = crate::testing::ConfigDir::new(name);
+        let server = crate::testing::FixtureServer::start();
+        let session = crate::testing::session(&server);
+        let wake = Wake::default();
+        let services = Services::offline(session, &wake);
         (config, services)
     }
 
@@ -256,9 +258,9 @@ mod tests {
     fn pending_play_now(services: &mut Services) {
         let ids = vec!["remote".to_owned()];
         let items = vec![item("remote")];
-        let ctx = egui::Context::default();
+        let wake = Wake::default();
         let (done, finished) = std::sync::mpsc::channel();
-        let task = Task::spawn(&ctx, async move {
+        let task = Task::spawn(&wake, async move {
             let _ = done.send(());
             Ok(items)
         });

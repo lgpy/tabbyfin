@@ -88,6 +88,7 @@ struct Keyboard {
 
 pub fn init(app: AndroidApp) {
     let _ = APP.set(app);
+    tabbyfin_engine::platform::install(Phone);
 }
 
 pub fn set_context(ctx: egui::Context) {
@@ -499,6 +500,35 @@ fn byte_range(text: &str, span: TextSpan) -> std::ops::Range<usize> {
         units += ch.len_utf16();
     }
     start.min(end)..end
+}
+
+/// What the engine asks of a phone.
+struct Phone;
+
+impl tabbyfin_engine::platform::Platform for Phone {
+    fn system_volume(&self) -> Option<f64> {
+        Some(system_volume())
+    }
+
+    fn take_system_volume(&self) -> Option<f64> {
+        take_system_volume()
+    }
+
+    fn set_system_volume(&self, percent: f64) {
+        set_system_volume(percent);
+    }
+
+    fn downloads_notice(&self, activity: Option<&crate::downloads::Activity>) {
+        downloads_notice(activity);
+    }
+
+    fn multicast_lock(&self, held: bool) {
+        multicast_lock(held);
+    }
+
+    fn device_name(&self) -> Option<String> {
+        device_name()
+    }
 }
 
 fn repaint() {

@@ -44,8 +44,9 @@ use crate::playback::{NowPlaying, PlayOptions, PlayerCommands, UiCommand};
 use crate::runtime;
 use crate::services::{AppEvent, Services};
 use crate::task::{self, Deadline, Task};
-use crate::toasts::Toast;
-use crate::widgets::text::card_text;
+use crate::toast::Toast;
+use crate::wake::Wake;
+use tabbyfin_i18n::item_text::card_text;
 
 /// How often the clock is re-sampled (and the ping reported) while in a group.
 const CLOCK_INTERVAL: Duration = Duration::from_secs(60);
@@ -98,7 +99,7 @@ struct Loading {
 /// The SyncPlay part of [`Services`]: the group, its queue, and what keeps the local player in
 /// step with it.
 pub struct SyncPlay {
-    ctx: egui::Context,
+    wake: Wake,
     client: Client,
     /// The group this session is in.
     pub group: Option<GroupInfo>,
@@ -156,10 +157,10 @@ pub struct SyncPlay {
 }
 
 impl SyncPlay {
-    pub fn new(client: Client, ctx: &egui::Context) -> Self {
-        let (inbox_sender, inbox) = task::channel(ctx);
+    pub fn new(client: Client, wake: &Wake) -> Self {
+        let (inbox_sender, inbox) = task::channel(wake);
         Self {
-            ctx: ctx.clone(),
+            wake: wake.clone(),
             requests: request_queue(client.clone(), inbox_sender.clone()),
             client,
             group: None,
@@ -193,7 +194,7 @@ impl SyncPlay {
     /// if there's none. Called once the session websocket is connected, since the server
     /// confirms over it.
     #[cfg(debug_assertions)]
-    pub(crate) fn debug_join(&mut self) {
+    pub fn debug_join(&mut self) {
         let Some(name) = self.debug_join.take() else {
             return;
         };
@@ -211,7 +212,7 @@ impl SyncPlay {
     pub fn refresh_groups(&mut self) {
         self.groups_error = None;
         let client = self.client.clone();
-        self.listing = Some(Task::spawn(&self.ctx, async move { client.syncplay_groups().await }));
+        self.listing = Some(Task::spawn(&self.wake, async move { client.syncplay_groups().await }));
     }
 
     pub fn create(&self, name: String) {
@@ -229,7 +230,7 @@ impl SyncPlay {
     /// Quitting the app: leaves the group, if in one, so the others don't wait for this
     /// member. Returns what to wait on for the request to finish, since the process ends right
     /// after.
-    pub(crate) fn leave_for_exit(&self) -> Option<std::sync::mpsc::Receiver<()>> {
+    pub fn leave_for_exit(&self) -> Option<std::sync::mpsc::Receiver<()>> {
         self.group.as_ref()?;
         let (done, finished) = std::sync::mpsc::channel();
         let request: Request = Box::new(|client| async move { client.syncplay_leave().await }.boxed());
@@ -309,8 +310,8 @@ impl SyncPlay {
 
     /// Puts a test's session in a group whose queue is `queue`, with `loaded` as the entry the
     /// local player has loaded.
-    #[cfg(test)]
-    pub(crate) fn join_for_test(&mut self, queue: PlayQueue, loaded: &str) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn join_for_test(&mut self, queue: PlayQueue, loaded: &str) {
         self.group = Some(GroupInfo {
             group_id: "group".into(),
             group_name: "Movie night".into(),
@@ -437,7 +438,7 @@ impl SyncPlay {
         self.loading = Some(Loading {
             playlist_item_id: entry.playlist_item_id,
             start,
-            item: Task::spawn(&self.ctx, async move { client.item(&item_id, &[]).await }),
+            item: Task::spawn(&self.wake, async move { client.item(&item_id, &[]).await }),
         });
     }
 
@@ -482,7 +483,7 @@ impl SyncPlay {
             return;
         }
         let client = self.client.clone();
-        self.naming = Some(Task::spawn(&self.ctx, async move {
+        self.naming = Some(Task::spawn(&self.wake, async move {
             let query = ItemsQuery {
                 ids,
                 ..Default::default()
@@ -494,7 +495,7 @@ impl SyncPlay {
     /// Samples the server clock now and every minute while in the group, reporting the ping.
     fn start_clock(&mut self) {
         let (client, inbox) = (self.client.clone(), self.inbox_sender.clone());
-        self.clock_task = Some(Task::spawn(&self.ctx, async move {
+        self.clock_task = Some(Task::spawn(&self.wake, async move {
             // The task's own copy, for the ping; the UI's gets the same samples.
             let mut clock = ServerClock::default();
             let mut samples = FIRST_SAMPLES;
@@ -534,7 +535,7 @@ impl SyncPlay {
             }
             return;
         }
-        self.scheduled = Some(Task::spawn(&self.ctx, async move {
+        self.scheduled = Some(Task::spawn(&self.wake, async move {
             tokio::time::sleep_until(at.into()).await;
             let late = at.elapsed();
             for command in commands {
@@ -574,35 +575,35 @@ impl Services {
     }
 
     /// A pause, seek or stop from a group session's controls.
-    pub(crate) fn group_request(&mut self, request: GroupRequest) {
+    pub fn group_request(&mut self, request: GroupRequest) {
         self.syncplay.request(request);
     }
 
     /// Plays `items` in order for the whole group.
-    pub(crate) fn group_start_items(&mut self, items: &[BaseItemDto]) {
+    pub fn group_start_items(&mut self, items: &[BaseItemDto]) {
         self.syncplay.start_items(items);
     }
 
     /// Plays `item` for the whole group from `start`, with the next episode queued after it.
-    pub(crate) fn group_start_queue(&mut self, item: &BaseItemDto, start: Ticks) {
+    pub fn group_start_queue(&mut self, item: &BaseItemDto, start: Ticks) {
         self.syncplay.start_queue(item, start);
     }
 
     /// A next (`forward`) or previous from a group session's controls or a remote: the group's
     /// own queue moves, not the series' next episode, which would replace everyone's queue.
-    pub(crate) fn group_skip(&mut self, forward: bool) {
+    pub fn group_skip(&mut self, forward: bool) {
         self.syncplay.skip(forward);
     }
 
     /// Whether the group's queue has an entry for [`Self::group_skip`] to go to.
-    pub(crate) fn group_can_skip(&self, forward: bool) -> bool {
+    pub fn group_can_skip(&self, forward: bool) -> bool {
         self.syncplay.can_skip(forward)
     }
 
     /// Applies core's terminal-end disposition with this member's loaded group entry and cast
     /// ownership. KeepPlayer emits nothing; Ended and GroupFailed emit PlaybackEnded first, and
     /// GroupFailed then uses the existing guarded group-leave path.
-    pub(crate) fn terminal_end(&mut self, kind: TerminalKind, group_item: Option<&str>) {
+    pub fn terminal_end(&mut self, kind: TerminalKind, group_item: Option<&str>) {
         let disposition = terminal_disposition(kind, group_item, self.syncplay.loaded.as_deref(), || {
             self.cast.owns_player()
         });
@@ -621,7 +622,7 @@ impl Services {
     /// "buffering" holds everyone up; leaving is the honest outcome, and the usual "left" notice
     /// follows when the server confirms. Nothing happens when the group has moved on from that
     /// entry meanwhile.
-    pub(crate) fn group_item_failed(&mut self, playlist_item_id: &str) {
+    pub fn group_item_failed(&mut self, playlist_item_id: &str) {
         if !failure_holds_group_up(self.syncplay.loaded.as_deref(), playlist_item_id) {
             return;
         }
@@ -632,7 +633,7 @@ impl Services {
     }
 
     /// Adds `items` to the group's queue.
-    pub(crate) fn group_enqueue(&mut self, items: &[BaseItemDto], next: bool) {
+    pub fn group_enqueue(&mut self, items: &[BaseItemDto], next: bool) {
         self.syncplay.enqueue(items, next);
     }
 
@@ -640,7 +641,7 @@ impl Services {
     /// restarted for other tracks). Reports `Buffering`, so the server pauses the others and
     /// remembers the group's position; loads paused; and reports `Ready` once loaded, so the
     /// server resumes everyone (or has this member seek first, if it landed elsewhere).
-    pub(crate) fn group_reload(&mut self, item: &BaseItemDto, mut options: PlayOptions) {
+    pub fn group_reload(&mut self, item: &BaseItemDto, mut options: PlayOptions) {
         let syncplay = &mut self.syncplay;
         let Some(group_item) = syncplay.loaded.clone() else {
             return;
@@ -659,13 +660,13 @@ impl Services {
 
     /// The group's item ended here: move the group on to the next one (the server ignores
     /// the duplicate reports from other members).
-    pub(crate) fn group_item_ended(&mut self, playlist_item_id: &str) {
+    pub fn group_item_ended(&mut self, playlist_item_id: &str) {
         self.syncplay.item_ended(playlist_item_id);
     }
 
     /// A session started (`self.playback.now_playing()` is its state). The group session's
     /// player is watched for restarts, to report `Ready`, and kept on the group's timeline.
-    pub(crate) fn group_playback_started(&mut self) {
+    pub fn group_playback_started(&mut self) {
         let Some(state) = self.playback.now_playing() else {
             return;
         };
@@ -828,7 +829,7 @@ impl Services {
     /// SyncPlay's background work, from [`Services::tick`] after playback's (so a session that
     /// just started is known): what the requests and the clock sent back, the fetches, the
     /// scheduled command finishing, `Ready` after a restart, and the drift check.
-    pub(crate) fn tick_syncplay(&mut self) {
+    pub fn tick_syncplay(&mut self) {
         let inbound: Vec<Inbound> = self.syncplay.inbox.drain().collect();
         for message in inbound {
             match message {
@@ -893,7 +894,7 @@ impl Services {
         }
         self.check_ready();
         let syncplay = &mut self.syncplay;
-        if syncplay.drift.fire(&syncplay.ctx) {
+        if syncplay.drift.fire(&syncplay.wake) {
             syncplay.drift.set(DRIFT_INTERVAL);
             self.correct_drift();
         }
@@ -1135,6 +1136,7 @@ mod tests {
     use tabbyfin_core::playback::TerminalKind;
 
     use super::{Services, SyncPlay};
+    use crate::wake::Wake;
 
     fn queue_of(entries: &[&str], repeat: RepeatMode) -> PlayQueue {
         PlayQueue {
@@ -1156,7 +1158,7 @@ mod tests {
 
     fn syncplay() -> SyncPlay {
         let client = jellyfin::Client::new("http://localhost:1/", crate::session::client_info("test")).expect("client");
-        SyncPlay::new(client, &egui::Context::default())
+        SyncPlay::new(client, &Wake::default())
     }
 
     fn command(kind: CommandKind, entry: &str) -> Command {
@@ -1190,12 +1192,12 @@ mod tests {
         assert!(!syncplay.can_skip(true));
     }
 
-    fn services(name: &str) -> (crate::ui_tests::ConfigDir, Services) {
-        let config = crate::ui_tests::ConfigDir::new(name);
-        let server = crate::ui_tests::FixtureServer::start();
-        let session = crate::ui_tests::session(&server);
-        let ctx = egui::Context::default();
-        let services = Services::offline(session, &ctx);
+    fn services(name: &str) -> (crate::testing::ConfigDir, Services) {
+        let config = crate::testing::ConfigDir::new(name);
+        let server = crate::testing::FixtureServer::start();
+        let session = crate::testing::session(&server);
+        let wake = Wake::default();
+        let services = Services::offline(session, &wake);
         (config, services)
     }
 
@@ -1210,11 +1212,11 @@ mod tests {
 
     #[test]
     fn terminal_end_maps_normal_end_and_loaded_group_failure() {
-        let _config = crate::ui_tests::ConfigDir::new("syncplay-terminal-end");
-        let server = crate::ui_tests::FixtureServer::start();
+        let _config = crate::testing::ConfigDir::new("syncplay-terminal-end");
+        let server = crate::testing::FixtureServer::start();
         server.status("POST", "/SyncPlay/Leave", 204);
-        let ctx = egui::Context::default();
-        let mut services = Services::offline(crate::ui_tests::session(&server), &ctx);
+        let wake = Wake::default();
+        let mut services = Services::offline(crate::testing::session(&server), &wake);
         services
             .syncplay
             .join_for_test(queue_of(&["a"], RepeatMode::RepeatNone), "a");
@@ -1257,11 +1259,11 @@ mod tests {
     /// instead of silently showing an empty or stale list.
     #[test]
     fn a_failed_group_list_surfaces_its_error_and_retries() {
-        let _config = crate::ui_tests::ConfigDir::new("syncplay-list-failed");
-        let server = crate::ui_tests::FixtureServer::start();
+        let _config = crate::testing::ConfigDir::new("syncplay-list-failed");
+        let server = crate::testing::FixtureServer::start();
         server.status("GET", "/SyncPlay/List", 500);
-        let ctx = egui::Context::default();
-        let mut services = Services::offline(crate::ui_tests::session(&server), &ctx);
+        let wake = Wake::default();
+        let mut services = Services::offline(crate::testing::session(&server), &wake);
         services.syncplay.refresh_groups();
         let start = Instant::now();
         while services.syncplay.groups_error.is_none() {

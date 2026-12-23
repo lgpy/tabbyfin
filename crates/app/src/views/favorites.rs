@@ -244,7 +244,7 @@ fn show_shelves(
                     });
                 });
                 ui.add_space(20.);
-                let downloads = &cx.services.downloads;
+                let downloads = &cx.services.engine.downloads;
                 for (section, (kind, of_kind)) in favorites.shelves().into_iter().enumerate() {
                     if section > 0 {
                         ui.add_space(SHELF_GAP);

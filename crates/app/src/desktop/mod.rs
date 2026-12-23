@@ -672,7 +672,11 @@ mod tests {
         let client = Client::new("http://tv.example", crate::session::client_info("tests"))
             .unwrap()
             .with_token(TOKEN);
-        let mut playback = PlaybackManager::new(&egui::Context::default(), client.clone(), "account".into());
+        let mut playback = PlaybackManager::new(
+            &tabbyfin_engine::wake::Wake::default(),
+            client.clone(),
+            "account".into(),
+        );
         let episodes: serde_json::Value = fixture_json("episodes");
         let item: jellyfin::models::BaseItemDto = serde_json::from_value(episodes["Items"][1].clone()).unwrap();
         let movie: jellyfin::models::BaseItemDto = fixture_json("item_movie");

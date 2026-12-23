@@ -5772,7 +5772,6 @@ dependencies = [
  "egui-wgpu",
  "egui_kittest",
  "egui_material_icons",
- "fs4",
  "futures-util",
  "gethostname",
  "image",
@@ -5790,6 +5789,7 @@ dependencies = [
  "souvlaki",
  "sys-locale",
  "tabbyfin-core",
+ "tabbyfin-engine",
  "tabbyfin-i18n",
  "tokio",
  "tokio-rustls",
@@ -5840,6 +5840,28 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+ "wiremock",
+]
+
+[[package]]
+name = "tabbyfin-engine"
+version = "0.4.0"
+dependencies = [
+ "anyhow",
+ "cast",
+ "fs4",
+ "futures-util",
+ "gethostname",
+ "jellyfin",
+ "player",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tabbyfin-core",
+ "tabbyfin-i18n",
+ "tokio",
+ "tracing",
+ "url",
  "wiremock",
 ]
 
