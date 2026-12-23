@@ -16,6 +16,9 @@ name = "tabbyfin-rune-shell"
 path = "src/main.rs"
 
 [features]
+# Gives this worktree's test executable its own name while workers share one target directory.
+default = ["port-swarm-worktree"]
+port-swarm-worktree = []
 # Headless pictures of the real app: `--snap out.png --settle`, with `--script` to drive it.
 # `TABBYFIN_GALLERY=1` opens the component gallery instead of an account.
 snap = ["rune/tooling", "rune/png", "dep:serde_json"]
