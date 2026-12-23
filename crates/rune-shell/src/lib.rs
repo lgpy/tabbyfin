@@ -34,6 +34,10 @@
 //! pointing at the shared `crates/i18n/i18n` catalogs, so the compile-time `fl!` check reads the
 //! same files. Discovering the operating system's locales stays in this shell (`system` below).
 
+#[allow(
+    dead_code,
+    reason = "Settings and Downloads open from the account menu, which isn't here yet"
+)]
 mod browse;
 pub mod credentials;
 mod pictures;

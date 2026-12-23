@@ -85,7 +85,7 @@ impl PlayerPage {
             .children(badges.into_iter().map(|words| tag(look, None, words)))
     }
 
-    pub(super) fn controls(&self, _state: &State, scene: Scene, playing: &NowPlaying) -> El {
+    pub(super) fn controls(&self, state: &State, scene: Scene, playing: &NowPlaying) -> El {
         let look = scene.look;
         let paused = playing.paused;
         let (icon, tip) = if paused {
@@ -159,11 +159,11 @@ impl PlayerPage {
                     .items_center()
                     .justify_between()
                     .child(left)
-                    .child(self.right_buttons(scene, playing)),
+                    .child(self.right_buttons(state, scene, playing)),
             )
     }
 
-    fn right_buttons(&self, scene: Scene, playing: &NowPlaying) -> El {
+    fn right_buttons(&self, state: &State, scene: Scene, playing: &NowPlaying) -> El {
         let mut right = row().gap(GAP).items_center();
         let services = scene.services;
         let alone = playing.group_item.is_none();
@@ -201,6 +201,7 @@ impl PlayerPage {
             (&icons::FULLSCREEN, tr!("player-fullscreen"))
         };
         right
+            .children(self.menu_buttons(state, scene, playing))
             .child(
                 control(scene, "full-screen", full, full_tip, None).on_press(|_: &mut State, tx: &mut Tx| {
                     tx.toggle_full_screen();

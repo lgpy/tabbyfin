@@ -1,19 +1,19 @@
 //! The bar floating over the pages: Back, the tabs in the middle, the account.
 
 use jellyfin::models::BaseItemDto;
-use rune::{El, Tx, el, row, text};
+use rune::{El, Tx, el, row};
 use tabbyfin_core::layout::SPOTLIGHT_BAR_H;
 use tabbyfin_i18n::tr;
 
-use super::Browser;
 use super::library::LibraryPage;
+use super::{Browser, account, cast, syncplay};
 use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme::{self, Look};
-use crate::ui::{Round, avatar, icons};
+use crate::ui::{Round, icons, phrase};
 
 impl Browser {
-    pub(super) fn bar(&self, _state: &State, scene: Scene) -> El {
+    pub(super) fn bar(&self, state: &State, scene: Scene) -> El {
         let look = scene.look;
         let open = self.open_tab_id();
         // An item opened from Home leaves no tab open but Home's.
@@ -21,7 +21,7 @@ impl Browser {
             .key("tabs")
             .h(42.)
             .padding(4.)
-            .max_w((scene.width - 2. * 88.).max(120.))
+            .max_w((scene.width - 2. * 232.).max(120.))
             .radius(21.)
             .fill(look.frost())
             .border(1., look.surface_border)
@@ -32,6 +32,15 @@ impl Browser {
             let on = open == Some(library.id.as_str());
             tabs = tabs.child(tab(look, Some(library.clone()), library.name.clone(), on));
         }
+        tabs = tabs.child(
+            tab_pill(look, Some(FAVORITES), tr!("home-favorites"), open == Some(FAVORITES)).on_press(
+                |state: &mut State, tx: &mut Tx| {
+                    if let Some(browser) = state.browser_mut() {
+                        browser.open_favorites(tx);
+                    }
+                },
+            ),
+        );
         let mut bar = el()
             .pin(Some(0.), Some(0.), Some(0.), None)
             .h(SPOTLIGHT_BAR_H)
@@ -45,28 +54,52 @@ impl Browser {
                     .on_press(|state: &mut State, tx: &mut Tx| state.back(tx)),
             );
         }
-        let saved = self.services.session.saved_server();
-        let (name, server) = (saved.username.clone(), saved.server_name.unwrap_or(saved.url));
-        let account = tr!("shell-account-on", name = name, server = server);
         bar.child(
-            avatar(look, &saved.username, 40.)
-                .key("account")
+            row()
                 .pin(None, Some(18.), Some(32.), None)
-                .role("img")
-                .label(account.clone())
-                .help(account),
+                .gap(10.)
+                .items_center()
+                .child(
+                    Round::new("search", &icons::SEARCH, tr!("shell-search"))
+                        .frosted()
+                        .build(look)
+                        .on_press(|state: &mut State, tx: &mut Tx| {
+                            if let Some(browser) = state.browser_mut() {
+                                browser.open_search(tx);
+                            }
+                        }),
+                )
+                .children(syncplay::button(state, scene))
+                .children(cast::button(state, scene))
+                .child(account::button(state, scene)),
         )
     }
 }
+
+/// What the Favorites page calls its tab, where a library's has its id.
+pub(super) const FAVORITES: &str = "favorites";
 
 pub(super) fn tab_key(tab: Option<&str>) -> String {
     format!("tab-{}", tab.unwrap_or("home"))
 }
 
+/// Home's tab, or a library's.
 fn tab(look: Look, library: Option<BaseItemDto>, name: String, on: bool) -> El {
+    let id = library.as_ref().map(|library| library.id.as_str());
+    tab_pill(look, id, name, on).on_press(move |state: &mut State, tx: &mut Tx| {
+        if let Some(browser) = state.browser_mut() {
+            let page = library
+                .as_ref()
+                .map(|library| LibraryPage::new(library, false, browser.requests()));
+            browser.open_tab(page, tx);
+        }
+    })
+}
+
+fn tab_pill(look: Look, id: Option<&str>, name: String, on: bool) -> El {
     let ink = if on { look.brand_foreground } else { look.ink };
     let tab = el()
-        .key(tab_key(library.as_ref().map(|library| library.id.as_str())))
+        .key(tab_key(id))
         .h(34.)
         .px(16.)
         .shrink_by(0.)
@@ -79,15 +112,7 @@ fn tab(look: Look, library: Option<BaseItemDto>, name: String, on: bool) -> El {
         .press_on_return()
         .focus_ring(2., 1., look.brand)
         .cursor(rune::Cursor::Pointer)
-        .on_press(move |state: &mut State, tx: &mut Tx| {
-            if let Some(browser) = state.browser_mut() {
-                let page = library
-                    .as_ref()
-                    .map(|library| LibraryPage::new(library, false, browser.requests()));
-                browser.open_tab(page, tx);
-            }
-        })
-        .child(text(name).font(look.text(theme::SM)).color(ink).nowrap());
+        .child(phrase(look, theme::SM, ink, name).nowrap());
     if on {
         tab.fill(look.brand)
     } else {

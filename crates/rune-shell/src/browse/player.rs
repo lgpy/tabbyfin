@@ -4,7 +4,9 @@
 //!
 //! Its buttons and sliders never take the keyboard, so the player's keys always reach the page.
 
+mod cast;
 mod controls;
+mod menus;
 mod prompt;
 
 use std::cell::Cell;
@@ -358,6 +360,9 @@ impl Page for PlayerPage {
 
     fn view(&self, state: &State, scene: Scene) -> El {
         self.full_screen.set(scene.full_screen);
+        if let Some(controller) = self.controller(state, scene) {
+            return controller;
+        }
         let look = scene.look.over_video();
         let scene = Scene { look, ..scene };
         let playing = scene.services.playback.now_playing();

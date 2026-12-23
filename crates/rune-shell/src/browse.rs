@@ -5,15 +5,24 @@
 //! A page is a type that implements [`Page`]. Its handlers get the shell's [`State`] and find
 //! their page again with [`State::page_mut`].
 
+mod account;
 mod bar;
+mod cast;
+mod downloads;
+mod favorites;
 #[cfg(any(test, feature = "snap"))]
 pub mod gallery;
 mod home;
 mod item;
+mod item_menu;
 mod library;
 mod page;
+mod person;
 mod play;
 mod player;
+mod search;
+mod settings;
+mod syncplay;
 
 use std::any::Any;
 use std::cell::Cell;
@@ -31,12 +40,17 @@ use tabbyfin_engine::services::{AppEvent, Services};
 use tabbyfin_engine::wake::Wake;
 use tabbyfin_i18n::tr;
 
+use self::downloads::DownloadsPage;
+use self::favorites::FavoritesPage;
 use self::home::HomePage;
 use self::item::ItemPage;
 use self::library::LibraryPage;
 use self::page::failure;
 pub use self::page::{Frame, Load, Page, Requests, Work};
+use self::person::PersonPage;
 use self::player::PlayerPage;
+use self::search::SearchPage;
+use self::settings::SettingsPage;
 use crate::pictures::Pictures;
 use crate::scene::Scene;
 use crate::screens::State;
@@ -228,6 +242,10 @@ impl Browser {
             BaseItemKind::CollectionFolder | BaseItemKind::UserView | BaseItemKind::Folder => {
                 self.open_library(item, false, tx);
             }
+            BaseItemKind::Person => {
+                let page = PersonPage::new(item.id.clone(), &self.requests);
+                self.push(page, tx);
+            }
             _ => self.open_id(item.id.clone(), tx),
         }
     }
@@ -240,6 +258,32 @@ impl Browser {
     fn open_library(&mut self, library: &BaseItemDto, newest_first: bool, tx: &mut Tx) {
         let page = LibraryPage::new(library, newest_first, &self.requests);
         self.push(page, tx);
+    }
+
+    pub fn open_search(&mut self, tx: &mut Tx) {
+        if self.page::<SearchPage>().is_none() {
+            let page = SearchPage::new(&self.requests);
+            self.push(page, tx);
+        }
+    }
+
+    pub fn open_favorites(&mut self, tx: &mut Tx) {
+        let page = FavoritesPage::new(&self.requests);
+        self.open_tab(Some(page), tx);
+    }
+
+    pub fn open_settings(&mut self, tx: &mut Tx) {
+        if self.page::<SettingsPage>().is_none() {
+            let page = SettingsPage::new(&self.requests);
+            self.push(page, tx);
+        }
+    }
+
+    pub fn open_downloads(&mut self, tx: &mut Tx) {
+        if self.page::<DownloadsPage>().is_none() {
+            let page = DownloadsPage::new(&self.requests);
+            self.push(page, tx);
+        }
     }
 
     /// A playback session started. The open player takes it over: the last session's frame stays
@@ -296,6 +340,10 @@ impl Browser {
     }
 
     fn cursor_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if event.mods.cmd && event.key == Key::Command('f') {
+            self.open_search(tx);
+            return true;
+        }
         let plain = !(event.mods.cmd || event.mods.ctrl || event.mods.alt || event.mods.logo);
         let step = match event.key {
             Key::Left if event.mods.alt => return self.back(tx),
@@ -391,6 +439,9 @@ impl Browser {
                     .child(self.bar(state, scene))
             }
         };
+        if frame != Frame::Bare {
+            root = root.children(cast::now_casting(state, scene));
+        }
         root.children(state.layers.view(state, scene))
     }
 }
