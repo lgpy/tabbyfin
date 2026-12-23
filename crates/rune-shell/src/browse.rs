@@ -192,7 +192,13 @@ impl Browser {
             self.video_ready = true;
             self.services.playback.set_video_import(import);
         }
-        let mut changed = self.woken.swap(false, Ordering::Relaxed) | self.bar.take_dirty();
+        let mut changed = self.woken.swap(false, Ordering::Relaxed);
+        if self.bar.take_dirty() {
+            changed = true;
+            // Rune lands a change that comes from a poll at once: the scroll behind this one
+            // was the user's, so the bar fades.
+            tx.animated();
+        }
         self.services.tick();
         // A cast's progress moves between the receiver's reports: redraw the bar and panel card.
         if cast::has_bar(&self.services)

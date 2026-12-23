@@ -573,3 +573,85 @@ async fn home_hero_turns_and_its_bars_pick_an_item() {
             .any(|element| element.key.as_deref() == Some("hero-name") && element.text.as_deref() == Some("Alpha"))
     });
 }
+
+/// Signs in again with a hero of two films, animated or not.
+async fn hero(name: &str, animations: bool) -> App {
+    let mut it = app(name, 1280.).await;
+    it.flags.movie_backdrops.store(true, Ordering::Relaxed);
+    let config = Config::update(|config| config.animations = Some(animations)).expect("the config is saved");
+    let browser = it.rt.state.browser_mut().expect("signed in");
+    browser.restyle(&config);
+    browser.retry();
+    it.wait_for("hero-progress");
+    it.settle();
+    it
+}
+
+#[tokio::test]
+async fn the_hero_turns_without_building_the_page_for_every_frame() {
+    let mut it = hero("hero-builds", true).await;
+    let before = it.rt.stats.rebuilds;
+    let mut faded = false;
+    for _ in 0..60 * 20 {
+        it.rt.step_headless(1. / 60.);
+        faded |= it.rt.elements().iter().any(|element| {
+            element.key.as_deref() == Some("hero-front") && element.opacity > 0.1 && element.opacity < 0.9
+        });
+    }
+    let built = it.rt.stats.rebuilds - before;
+    assert!(faded, "a turn crossfades");
+    assert!(
+        (2..=12).contains(&built),
+        "{built} builds in 20 s, for one or two turns"
+    );
+}
+
+#[tokio::test]
+async fn the_hero_does_not_crossfade_with_animations_off() {
+    let mut it = hero("hero-still", false).await;
+    let name = |rt: &Runtime| {
+        rt.elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("hero-name"))
+            .and_then(|element| element.text)
+    };
+    let first = name(&it.rt);
+    let mut turned = false;
+    for _ in 0..60 * 12 {
+        it.rt.step_headless(1. / 60.);
+        assert!(
+            it.rt.find("hero-leaving").is_none()
+                && !it
+                    .rt
+                    .elements()
+                    .iter()
+                    .any(|element| { element.key.as_deref() == Some("hero-leaving") })
+        );
+        turned |= name(&it.rt) != first;
+    }
+    assert!(turned, "it still takes turns");
+}
+
+#[tokio::test]
+async fn the_bar_fades_as_it_hides() {
+    let mut it = app("bar-fade", 1280.).await;
+    it.open_library();
+    it.settle();
+    it.rt.wheel(640., 500., -400.);
+    let mut between = 0;
+    let mut last = 1.;
+    for _ in 0..40 {
+        it.rt.step_headless(1. / 60.);
+        if let Some(tabs) = it
+            .rt
+            .elements()
+            .iter()
+            .find(|element| element.key.as_deref() == Some("tabs"))
+        {
+            last = tabs.opacity;
+            between += usize::from(last > 0.02 && last < 0.98);
+        }
+    }
+    assert!(between >= 4, "it was on its way for {between} frames");
+    assert!(last < 0.02, "and it's gone");
+}
