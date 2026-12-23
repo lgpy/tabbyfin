@@ -261,10 +261,17 @@ impl Browser {
     }
 
     pub fn open_search(&mut self, tx: &mut Tx) {
-        if self.page::<SearchPage>().is_none() {
-            let page = SearchPage::new(&self.requests);
-            self.push(page, tx);
+        if self.page::<SearchPage>().is_some() {
+            if let Some(slot) = self.pages.last_mut() {
+                let page: &mut dyn Any = slot.page.as_mut();
+                if let Some(search) = page.downcast_mut::<SearchPage>() {
+                    search.focus(tx);
+                }
+            }
+            return;
         }
+        let page = SearchPage::new(&self.requests);
+        self.push(page, tx);
     }
 
     pub fn open_favorites(&mut self, tx: &mut Tx) {
@@ -309,9 +316,29 @@ impl Browser {
         };
         slot.page.on_leave(&mut self.services);
         let place = self.place();
-        tx.scroll_to_instant(self.page_key(), 0., place.scroll.get());
-        tx.focus_when_shown(place_key(place.cursor.get()), tx.focus_visible());
+        let scroll = place.scroll.get();
+        let cursor = place.cursor.get();
+        tx.scroll_to_instant(self.page_key(), 0., scroll);
+        if let Some(slot) = self.pages.last_mut() {
+            let page: &mut dyn Any = slot.page.as_mut();
+            if let Some(search) = page.downcast_mut::<SearchPage>() {
+                search.focus(tx);
+                return true;
+            }
+        }
+        tx.focus_when_shown(place_key(cursor), tx.focus_visible());
         true
+    }
+
+    /// Updates every page of type `P` on the stack, when one kept below another needs to follow
+    /// a change made on top (a search term remembered while a result is open).
+    pub(super) fn update_page<P: Page>(&mut self, mut update: impl FnMut(&mut P)) {
+        for slot in &mut self.pages {
+            let page: &mut dyn Any = slot.page.as_mut();
+            if let Some(page) = page.downcast_mut::<P>() {
+                update(page);
+            }
+        }
     }
 
     /// Asks again for a page that failed.

@@ -71,6 +71,8 @@ pub fn picture(scene: Scene, request: Option<&ImageRequest>, w: f32, h: f32, rad
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
     Poster,
+    /// A wide still with its title and subtitle under it.
+    Landscape,
     /// A wide still, with the time left under it.
     Continue,
 }
@@ -84,12 +86,12 @@ pub fn card_height(look: Look, image_h: f32) -> f32 {
 pub fn item_card(scene: Scene, item: &BaseItemDto, shape: Shape, scale: f32, at: Position) -> El {
     let (w, h, request) = match shape {
         Shape::Poster => (POSTER_W, POSTER_H, poster_image(item)),
-        Shape::Continue => (LANDSCAPE_W, LANDSCAPE_H, landscape_image(item)),
+        Shape::Landscape | Shape::Continue => (LANDSCAPE_W, LANDSCAPE_H, landscape_image(item)),
     };
     let (w, h) = (w * scale, h * scale);
     let (title, subtitle) = match shape {
         Shape::Continue => left_text(item),
-        Shape::Poster => card_text(item),
+        Shape::Poster | Shape::Landscape => card_text(item),
     };
     let request = request.filter(|_| !scene.hides(item));
     let mut image = picture(scene, request.as_ref(), w, h, theme::RADIUS)
@@ -188,6 +190,16 @@ pub struct Shelf<'a> {
 /// A titled row of cards that scrolls sideways: dragged, or a page at a time with its arrows. The
 /// wheel keeps scrolling the page.
 pub fn shelf(scene: Scene, spec: Shelf, cards: impl IntoIterator<Item = El>) -> El {
+    shelf_inner(scene, spec, None, cards)
+}
+
+/// Like [`shelf`], with `action` at the right end of its title row before the arrows (a
+/// *See all* link).
+pub fn shelf_with_action(scene: Scene, spec: Shelf, action: Option<El>, cards: impl IntoIterator<Item = El>) -> El {
+    shelf_inner(scene, spec, action, cards)
+}
+
+fn shelf_inner(scene: Scene, spec: Shelf, action: Option<El>, cards: impl IntoIterator<Item = El>) -> El {
     let Shelf {
         key,
         title,
@@ -252,7 +264,7 @@ pub fn shelf(scene: Scene, spec: Shelf, cards: impl IntoIterator<Item = El>) -> 
                 .items_center()
                 .justify_between()
                 .child(heading)
-                .child(row().gap(4.).child(arrow(false)).child(arrow(true))),
+                .child(row().gap(4.).children(action).child(arrow(false)).child(arrow(true))),
         )
         .child(
             row()
