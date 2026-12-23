@@ -417,6 +417,35 @@ pub fn pill(look: Look, key: impl Into<String>, label: impl Into<String>, open: 
     ring(control(pill, "button", label), look).expanded(open)
 }
 
+/// A pill over a page that opens a menu and is filled `brand` while its filter is on.
+pub fn pill_on(look: Look, key: impl Into<String>, label: impl Into<String>, on: bool, open: bool) -> El {
+    let label = label.into();
+    let ink = if on { look.brand_foreground } else { look.ink };
+    let (fill, hover) = if on {
+        (look.brand, look.brand_hover)
+    } else if open {
+        (look.inset_hover, look.inset_hover)
+    } else {
+        (look.surface, look.inset_hover)
+    };
+    let pill = row()
+        .key(owned(key))
+        .h(36.)
+        .px(14.)
+        .gap(6.)
+        .shrink_by(0.)
+        .items_center()
+        .radius(18.)
+        .fill(fill)
+        .border(1., if on { look.brand } else { look.surface_border })
+        .hover_fill(hover)
+        .child(phrase(look, theme::SM, ink, label.clone()).nowrap())
+        .child(icon(&icons::EXPAND_MORE, 16.).color(if on { ink } else { look.ink_muted }));
+    ring(control(pill, "button", label), look)
+        .expanded(open)
+        .a11y_selected(on)
+}
+
 /// A field-like box showing the chosen value, which opens its list.
 pub fn select(look: Look, key: impl Into<String>, label: impl Into<String>, value: impl Into<String>) -> El {
     let value = value.into();

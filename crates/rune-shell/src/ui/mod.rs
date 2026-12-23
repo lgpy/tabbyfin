@@ -24,7 +24,9 @@ use rune::{Color, Cursor, El};
 
 pub use button::{Button, Ready, Round};
 pub use cards::*;
-pub use choice::{Mark, Slider, Step, filter_pill, pill, segmented, select, stepper, switch, tabs, tag, toggle_row};
+pub use choice::{
+    Mark, Slider, Step, filter_pill, pill, pill_on, segmented, select, stepper, switch, tabs, tag, toggle_row,
+};
 pub use dialog::{Confirm, Dialog, Polled, dialog_buttons, dialog_heading};
 pub use field::{input, input_box, labelled, search_box};
 pub use layers::{Layers, menu_anchor};
