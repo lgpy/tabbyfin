@@ -1,6 +1,6 @@
 //! The Keystore + plaintext-fallback composite store.
 //!
-//! Semantics mirror production `crates/app/src/credentials.rs`
+//! Semantics mirror production the egui app's `credentials.rs`
 //! `raw_load`/`raw_store`/`raw_delete` exactly (the app's keyring `Entry`
 //! plays the role of [`KeystoreBackend`] here):
 //!

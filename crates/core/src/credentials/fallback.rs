@@ -102,7 +102,7 @@ mod tests {
         assert!(read_fallback(&path).is_none());
     }
 
-    /// The legacy token files, captured from the app's fallback path (crates/app/src/
+    /// The legacy token files, captured from the app's fallback path (the egui app's
     /// credentials.rs): `raw_store` writes the token as the server gave it through
     /// `write_private` — no newline — and `raw_load` reads it back through `read_fallback`,
     /// which trims. The token bytes are the `AccessToken` of the jellyfin 12.2

@@ -298,17 +298,6 @@ impl VideoOutput {
         matches!(self.target, Target::External)
     }
 
-    /// Where the video goes, in window pixels, when the player draws it itself.
-    pub fn place(&self, left: i32, top: i32, width: i32, height: i32) {
-        if !self.draws_itself() {
-            return;
-        }
-        #[cfg(target_os = "android")]
-        crate::android::place_surface(left, top, width, height);
-        #[cfg(not(target_os = "android"))]
-        let _ = (left, top, width, height);
-    }
-
     /// Latest frame, updated as mpv renders.
     pub fn frames(&self) -> watch::Receiver<Option<Frame>> {
         self.frames.clone()

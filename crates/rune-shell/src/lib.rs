@@ -4,8 +4,8 @@
 //! included; `ui` is what they're built from. What a session does (playback, downloads,
 //! SyncPlay, casting) is `tabbyfin-engine`'s, and the rules under it `tabbyfin-core`'s.
 //!
-//! The egui app (`crates/app`) reads and writes the same config folder, accounts and credentials
-//! (`credentials.rs`), so going back to it loses nothing.
+//! The egui app the comments mention is the one before this (0.4.0 and older). This one still
+//! reads its config folder, accounts and credentials (`credentials.rs`), so an update keeps them.
 //!
 //! For tests on a real screen, `TABBYFIN_CONFIG_DIR` moves the config folder and
 //! `TABBYFIN_CREDENTIAL_STORE=file` keeps tokens in it, as plain text, away from the system's

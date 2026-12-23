@@ -12,22 +12,23 @@
 #   `-no-snapshot`, since after a restored snapshot the app can draw black:
 #   emulator -avd pixel -read-only -no-snapshot -no-window -no-audio -gpu swiftshader_indirect
 #
-# There's no player picture: video is black on the emulator (docs/android.md).
 set -euo pipefail
 
 cd "$(dirname -- "$0")/.."
 # Git Bash would turn the device's paths into Windows ones.
 export MSYS_NO_PATHCONV=1
 app=io.github.lgpy.tabbyfin
+# The film whose page is shown (`FEATURE` in site-shots.py).
+feature="Big Buck Bunny"
 case "$(adb shell getprop ro.hardware | tr -d '\r')" in
   ranchu | goldfish) ;;
   *) echo "adb sees no emulator, and this replaces the app's sign-in, so it won't run on a phone" >&2; exit 1 ;;
 esac
 
-read -r server user feature token < <(python -I -c "
+read -r server user token < <(python -I -c "
 import json, sys
 ids = json.load(open(sys.argv[1]))
-sys.stdout.write(' '.join(ids[key] for key in ('server', 'user', 'feature', 'token')) + '\n')
+sys.stdout.write(' '.join(ids[key] for key in ('server', 'user', 'token')) + '\n')
 " dev/.data/shots/ids.json)
 
 # Writes standard input to a file of the app's.
@@ -56,11 +57,30 @@ for command in "enter" "clock -e hhmm 2030" "battery -e level 100 -e plugged fal
   adb shell am broadcast -a com.android.systemui.demo -e command $command > /dev/null
 done
 
-# Starts the app on a page (`TABBYFIN_ROUTE`, or Home) and gives it time to load.
+# Starts the app on Home and gives it time to load.
 open() {
   adb shell am force-stop "$app"
-  adb shell "setprop debug.tabbyfin.env '${1:+TABBYFIN_ROUTE=$1}'"
-  adb shell am start -n "$app/.MainActivity" > /dev/null
+  adb shell am start -n "$app/io.github.lgpy.tabbyfin.MainActivity" > /dev/null
+  sleep "$1"
+}
+# Taps the first thing on the screen whose text or description starts with this.
+tap() {
+  local at
+  adb shell uiautomator dump /sdcard/tabbyfin-ui.xml > /dev/null
+  at=$(adb exec-out cat /sdcard/tabbyfin-ui.xml | python -I -c '
+import sys
+import xml.etree.ElementTree as ET
+from re import findall
+for node in ET.fromstring(sys.stdin.buffer.read().decode()).iter("node"):
+    if any(node.get(k, "").startswith(sys.argv[1]) for k in ("text", "content-desc")):
+        left, top, right, bottom = map(int, findall(r"\d+", node.get("bounds")))
+        sys.stdout.write(f"{(left + right) // 2} {(top + bottom) // 2}")
+        break
+else:
+    sys.exit(f"nothing on the screen says {sys.argv[1]!r}")
+' "$1")
+  # shellcheck disable=SC2086
+  adb shell input tap $at
   sleep "$2"
 }
 shoot() {
@@ -82,16 +102,16 @@ for theme in dark light; do
   printf 'theme = "%s"\nanimations = false\ncheck_for_updates = false\nlanguage = "en"\n%s\n' "$theme" "$sign_ins" | put config.toml
   # Once to fetch the pictures. Home's hero takes turns, so the shot is taken while the first
   # film is still up, too soon for an empty cache.
-  open "" 14
-  open "" 11
+  open 14
+  open 11
   shoot home
-  # The dock's second tab: a route can't know the library's name.
-  adb shell input tap 455 2237
-  sleep 7
+  tap Movies 7
   shoot library
-  open "item:$feature" 14
+  tap "$feature" 8
   shoot item
-  open settings 12
+  open 11
+  tap Account 3
+  tap Settings 5
   shoot settings
 done
 adb shell am force-stop "$app"

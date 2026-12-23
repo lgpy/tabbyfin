@@ -2,10 +2,9 @@
 
 `crates/rune-shell` is the desktop app on [Rune](https://github.com/anomalyco/rune). What a
 session does (playback, downloads, SyncPlay, casting) is `crates/engine`'s, what's pure is
-`crates/core`'s, and the words are `crates/i18n`'s. This crate only draws and routes input. The
-egui app in `crates/app/src/views` is the reference for what a page shows and does;
-`docs/DESIGN.md` (from *Spotlight*) is the reference for how it looks. The Rune shell is desktop
-only: skip egui's compact, phone and touch code.
+`crates/core`'s, and the words are `crates/i18n`'s. This crate only draws and routes input.
+`docs/DESIGN.md` (from *Spotlight*) says how it looks. Phones, tablets and televisions have their own
+app (`docs/android-shell.md`), so this one is desktop only.
 
 ## The pieces
 
@@ -44,7 +43,7 @@ finished work in `Dialog::poll`.
 ## Words
 
 `tr!("message-id")` from `tabbyfin_i18n`, checked at compile time against
-`crates/i18n/i18n/en/tabbyfin.ftl`. The egui app's messages cover nearly everything: reuse them,
+`crates/i18n/i18n/en/tabbyfin.ftl`. The messages there cover nearly everything: reuse them,
 with the same arguments, and add none unless the UI really says something new.
 
 ## Checking

@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Android APK: the Rust library for each ABI, then the Gradle project around it. That's
-# the Compose app (android/), or with TABBYFIN_SHELL=egui the one before it (packaging/android),
-# kept for a release as the way back.
+# Builds the Android APK: the Rust library for each ABI, then the Compose app (android/) around it.
 #   bash packaging/android/build.sh [--release | --sign | --unsigned | --sign-only] [--abi arm64-v8a|armeabi-v7a|x86_64]...
 # - Debug by default: one debug-signed APK with every ABI built.
 # - `--release` builds the library in release, still in a debug-signed APK, so it installs over
@@ -20,19 +18,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-case "${TABBYFIN_SHELL:-compose}" in
-    compose)
-        project="$root/android" module="$root/android/app"
-        library=(build -p tabbyfin-android-bridge)
-        ;;
-    egui)
-        # The library only, as a shared library: the crate's own `crate-type` stays rlib, so
-        # desktop builds don't link it twice.
-        project="$root/packaging/android" module="$project"
-        library=(rustc -p tabbyfin --lib --crate-type cdylib)
-        ;;
-    *) echo "TABBYFIN_SHELL is compose or egui, not $TABBYFIN_SHELL" >&2; exit 2 ;;
-esac
+module="$root/android/app"
 ndk_version=29.0.14206865
 
 profile=debug
@@ -94,12 +80,10 @@ cargo_args=(-P 26 -o "$module/src/main/jniLibs")
 for abi in "${abis[@]}"; do cargo_args+=(-t "$abi"); done
 release=()
 [ "$profile" = release ] && release=(--release)
-# Video spike: the dev aids (TABBYFIN_ROUTE and the rest) are debug-only; keep them in an optimised build.
-[ -n "${SPIKE_DEBUG_ASSERTIONS:-}" ] && export CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=true
 # A release's library without its symbol table: 12 MB less per ABI. Debug and `--release` builds
 # keep it, for stack traces in logcat.
 [ -n "$release_apk" ] && export CARGO_PROFILE_RELEASE_STRIP=symbols
-(cd "$root" && cargo ndk "${cargo_args[@]}" "${library[@]}" "${release[@]}")
+(cd "$root" && cargo ndk "${cargo_args[@]}" build -p tabbyfin-android-bridge "${release[@]}")
 
 # libmpv and its ffmpeg, from mpv-android's release (mpv-android.lock), beside our library.
 source "$root/packaging/android/mpv-android.lock"
@@ -126,10 +110,10 @@ if [ -n "$release_apk" ]; then
     rm -rf "$module/build/outputs/apk/release"
     # Without TABBYFIN_KEYSTORE in the environment, Gradle's release APKs come out unsigned.
     (unset TABBYFIN_KEYSTORE TABBYFIN_KEYSTORE_PASSWORD TABBYFIN_KEY_ALIAS TABBYFIN_KEY_PASSWORD
-     cd "$project" && gradle --no-daemon -q assembleRelease)
+     cd "$root/android" && gradle --no-daemon -q assembleRelease)
     [ -z "$sign" ] || sign_apks
     find "$module/build/outputs/apk/release" -name '*.apk'
 else
-    (cd "$project" && gradle --no-daemon -q assembleDebug)
+    (cd "$root/android" && gradle --no-daemon -q assembleDebug)
     find "$module/build/outputs/apk/debug" -name '*.apk'
 fi

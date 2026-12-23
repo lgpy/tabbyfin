@@ -976,7 +976,7 @@
     <string name="settings_licences_description">Open-source software and fonts</string>
     <string name="settings_licences_app">Tabbyfin %1$s is licensed under the GNU General Public License, version 3 or later.</string>
     <string name="settings_licences_mpv">mpv, which plays video, is licensed under GPL-2.0-or-later.</string>
-    <string name="settings_licences_ui">The interface uses egui (MIT or Apache-2.0) and Material Symbols icons (Apache-2.0).</string>
+    <string name="settings_licences_ui">The interface uses Rune (MIT) and Material Symbols icons (Apache-2.0).</string>
     <string name="settings_image_cache_size">%1$s used</string>
     <string name="settings_subtitles_preview">Subtitle preview</string>
     <string name="settings_subtitles_preview_sample">This is how subtitles look.</string>

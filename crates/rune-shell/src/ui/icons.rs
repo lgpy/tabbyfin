@@ -1,4 +1,4 @@
-//! The icons: Material Symbols Rounded (Google, Apache-2.0), as the egui app draws them.
+//! The icons: Material Symbols Rounded (Google, Apache-2.0), as the Android app draws them.
 //! Written by `dev/rune_icons.py`; add a name there, not here.
 
 #![allow(dead_code, reason = "the set is generated whole")]

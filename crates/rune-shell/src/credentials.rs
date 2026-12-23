@@ -4,7 +4,7 @@
 //! read.
 //!
 //! The service name, the account keys, and the fallback files are IDENTICAL to the egui app's
-//! (`crates/app/src/credentials.rs`): both shells read and write the same entries, which is what
+//! (the egui app's `credentials.rs`): both shells read and write the same entries, which is what
 //! lets a sign-in made in one shell be seen by the other. The account keys themselves are
 //! computed by `tabbyfin-core` (`SavedServer::credential_account`), so they cannot drift. The
 //! fallback policy mirrors the app's: a keyring hit wins; a missing entry or an unavailable store
@@ -35,7 +35,7 @@ use tabbyfin_core::CoreError;
 use tabbyfin_core::credentials::{CredentialStore, fallback_path_in, read_fallback, write_private};
 
 /// The service name the OS credential store files tokens under. Pinned to the egui app's
-/// (`crates/app/src/credentials.rs`): changing it would sign every existing install out.
+/// (`credentials.rs`): changing it would sign every existing install out.
 pub const SERVICE: &str = "tabbyfin";
 
 /// The environment variable that isolates the credential store for windowed test runs:
@@ -339,7 +339,7 @@ mod tests {
 
     #[test]
     fn the_keyring_service_name_keeps_the_egui_apps_persisted_format() {
-        // The same pin the egui app keeps in crates/app/src/credentials.rs: both shells file
+        // The same pin the egui app had in its credentials.rs: both shells file
         // tokens under this one service name.
         assert_eq!(SERVICE, "tabbyfin");
     }

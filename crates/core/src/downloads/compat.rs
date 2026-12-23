@@ -112,7 +112,7 @@ fn pin_capture<T: serde::Serialize>(name: &str, value: &T, fixture: &[u8]) {
 }
 
 /// The item JSON the app's downloads tests use inline (`item_json` in
-/// `crates/app/src/downloads.rs`), with the chapters and images a download keeps.
+/// the egui app's `downloads.rs`), with the chapters and images a download keeps.
 fn item_json(id: &str) -> Value {
     json!({
         "Id": id,
@@ -134,7 +134,7 @@ fn item(id: &str) -> BaseItemDto {
     serde_json::from_value(item_json(id)).expect("the item parses")
 }
 
-/// The queue snapshot's construction: `Downloads::index_snapshot` (crates/app/src/downloads.rs)
+/// The queue snapshot's construction: `Downloads::index_snapshot` (the egui app's `downloads.rs`)
 /// maps each entry's state and keeps the ask-order; `queue_source` sets `media_source_id`.
 fn legacy_index() -> Index {
     Index {
@@ -189,7 +189,7 @@ fn legacy_pending() -> Vec<PendingReport> {
 
 /// The old `item.json`'s construction, copied verbatim from the app test
 /// `a_download_from_before_the_length_was_recorded_is_taken_as_it_is`
-/// (crates/app/src/downloads.rs), which writes it with `old.to_string()`: compact JSON from
+/// (the egui app's `downloads.rs`), which writes it with `old.to_string()`: compact JSON from
 /// before episodes kept their `series` and before the finished length was recorded as
 /// `verified_size`. The `size` is deliberately not the file's length, as that test sets it.
 fn old_item_json() -> Value {
@@ -206,7 +206,7 @@ fn old_item_json() -> Value {
 /// The finished current-shape `item.json`'s construction: the episode, series and source inline
 /// JSON of the app test `a_downloaded_episode_keeps_its_series_for_offline_classification`,
 /// with the poster name and recorded length `a_download_writes_the_file_and_what_plays_it`
-/// asserts, written the way `start_transfer`/`save_item` write it (crates/app/src/downloads.rs).
+/// asserts, written the way `start_transfer`/`save_item` write it (the egui app's `downloads.rs`).
 /// The item id differs from the app test's only to keep the fixture folders distinct.
 fn current_finished_item() -> LocalItem {
     let source = json!({
@@ -263,7 +263,7 @@ fn interrupted_item() -> LocalItem {
 #[test]
 fn legacy_queue_index_round_trips_byte_identically() {
     let _dir = DownloadsDir::new("legacy-index");
-    // Captured from `Downloads::index_snapshot` and `queue_source` (crates/app/src/downloads.rs)
+    // Captured from `Downloads::index_snapshot` and `queue_source` (the egui app's `downloads.rs`)
     // as the app tests read them back: entry order is the ask-order (`the_last_queue_change_is_
     // written_when_the_session_ends`, and `an_older_queue_snapshot_never_replaces_a_newer_one`
     // in downloads/persist.rs), the Queued shape is what `a_paused_download_is_queued_for_the_
@@ -295,7 +295,7 @@ fn legacy_queue_index_round_trips_byte_identically() {
 #[test]
 fn legacy_session_snapshot_round_trips_byte_identically() {
     let _dir = DownloadsDir::new("legacy-session");
-    // Captured from the sign-in save path — the app's `save_session` wrapper (crates/app/src/
+    // Captured from the sign-in save path — the app's `save_session` wrapper (the egui app's
     // downloads.rs) delegates to core's — as `the_session_snapshot_round_trips` (downloads/
     // persist.rs) exercises it with these same jellyfin 12.2 fixtures.
     pin_capture("session", &legacy_session(), LEGACY_SESSION);
@@ -350,7 +350,7 @@ fn legacy_pending_reports_round_trip_byte_identically() {
 fn legacy_old_shape_item_loads_and_resaves_with_pinned_normalization() {
     let _dir = DownloadsDir::new("legacy-old-item");
     // Captured from the app test `a_download_from_before_the_length_was_recorded_is_taken_as_
-    // it_is` (crates/app/src/downloads.rs): it writes `old.to_string()` — compact JSON — for
+    // it_is` (the egui app's `downloads.rs`): it writes `old.to_string()` — compact JSON — for
     // an `item.json` from before `series` and `verified_size` existed. The construction above
     // is that test's inline JSON verbatim, so this assert is the capture.
     assert_eq!(
@@ -390,7 +390,7 @@ fn legacy_old_shape_item_loads_and_resaves_with_pinned_normalization() {
 #[test]
 fn legacy_current_shape_item_round_trips_byte_identically() {
     let _dir = DownloadsDir::new("legacy-current-item");
-    // Captured from the app's download writer (`start_transfer`/`save_item`, crates/app/src/
+    // Captured from the app's download writer (`start_transfer`/`save_item`, the egui app's
     // downloads.rs) as its tests exercise it: `a_downloaded_episode_keeps_its_series_for_
     // offline_classification` (the episode, series and source JSON) and `a_download_writes_
     // the_file_and_what_plays_it` (the poster named in item.json, `verified_size` recorded
@@ -425,7 +425,7 @@ fn legacy_current_shape_item_round_trips_byte_identically() {
 fn legacy_interrupted_download_keeps_its_part_out_of_the_store() {
     let _dir = DownloadsDir::new("legacy-interrupted");
     // Captured from the app tests `an_unfinished_download_resumes_from_its_part` and
-    // `a_resume_sends_the_validator_it_kept` (crates/app/src/downloads.rs): an interrupted
+    // `a_resume_sends_the_validator_it_kept` (the egui app's `downloads.rs`): an interrupted
     // transfer leaves the `item.json` `start_transfer` wrote before the media started (no
     // `verified_size` yet), the `.part` with its first bytes (`b"hel"`), and the first
     // response's validator beside it (`"\"v1\""`, the raw header value). The resume loop

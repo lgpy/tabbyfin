@@ -1,5 +1,9 @@
 # In-app video: how mpv's picture gets into the window
 
+> **History.** The app side below is the egui app's. It was removed in December 2026, after the Rune desktop app and the Kotlin Android app replaced it: the last commit with it is `eb9dda66`. Paths under `crates/app` and `packaging/android/src` are in that commit.
+>
+> The player side (`crates/player`) is as it says. The desktop app takes its frames in `crates/rune-shell/src/video.rs`: shared textures on Windows, software frames elsewhere.
+
 **Goal:** play video inside the Tabbyfin window, with the app's own controls on top. There's no separate mpv window and no fallback to one. Without libmpv, playback shows an install hint instead.
 
 **Decision:** **GPU texture sharing.** mpv renders on the GPU and the app imports its frames into wgpu's device, so egui draws them without a CPU copy. That keeps mpv's full quality (`gpu-next`) and 4K; HDR is tone-mapped to SDR, since frames are 8-bit RGBA. Software frames are the fallback everywhere.

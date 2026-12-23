@@ -4,9 +4,9 @@
   python -I dev/site-shots.py setup               # the :8098 server: wizard, libraries, watch state
   python -I dev/site-shots.py capture [SHOT ...]  # the app's screens as PNGs (all, or dark-home …)
 
-`setup` is safe to re-run. `capture` runs the debug build with a config of its own (yours isn't
-touched), signed in to that server, and asks each window for its picture, so nothing has to be
-in front and no input is simulated. Windows only.
+`setup` is safe to re-run. `capture` runs the debug build (with its `snap` feature) with a config
+of its own (yours isn't touched), signed in to that server. The app draws each page to a PNG
+without opening a window.
 """
 import json
 import os
@@ -41,26 +41,20 @@ WATCHED = "Charge"
 # page.
 PLAYER_AT = 275 * 10_000_000
 
-# The window: 1280 x 800 points drawn at 1.35x, the most a 1080p display fits at 16:10.
-ZOOM = 1.35
-SIZE = (1728, 1080)
-# Each page with its `TABBYFIN_ROUTE` and `TABBYFIN_KEYS`. The library is reached through the
-# bar (Up to the hero, Up to the bar, Right, Enter), since a route can't know its name.
+# The window: 1280 x 800 points drawn at 1.35x.
+SIZE, SCALE = "1280x800", "1.35"
+# Each page with the keys of what's pressed to reach it, from Home. `{movies}` is the library's id
+# and `{index}` the feature's place in it.
 PAGES = [
-    ("home", None, None),
-    ("library", None, "wait wait wait wait up up right enter"),
-    ("item", "item:{feature}", None),
-    ("settings", "settings", None),
+    ("home", []),
+    ("library", ["tab-{movies}"]),
+    ("item", ["tab-{movies}", "at-0-{index}"]),
+    ("settings", ["account", "account-settings"]),
 ]
-# Seconds from launch to the picture: sign-in, the page and its images. Home's hero stays on
-# its first film meanwhile: it only takes turns while the window has the focus, which a window
-# opened from here doesn't get.
-SETTLE = 18
-# The player pauses itself, since the controls go three seconds into playback and a pause asked
-# for over the server doesn't bring them back: Space at 3 + 17 s after launch ("wait" is a
-# second), then a moment for the pause to show. Seconds from launch to its picture.
-PLAYER_KEYS = "wait*17 space"
-PLAYER_SETTLE = 24
+# From the feature's page: Play, then Space a while later, which stops the film and keeps the
+# controls up.
+PLAYER = ["tab-{movies}", "at-0-{index}", "at-0-0"]
+PLAYER_PAUSE = 12
 
 
 def request(path, method="GET", body=None, token=None):
@@ -191,7 +185,7 @@ def setup():
 
 
 def write_config(ids, directory, theme, animations):
-    """A config signed in to the server, with its token in the file fallback `credentials.rs` reads."""
+    """A config signed in to the server, with its token in the file store (`credentials.rs`)."""
     shutil.rmtree(directory, ignore_errors=True)
     os.makedirs(os.path.join(directory, "tokens"))
     with open(os.path.join(directory, "tokens", f"{ids['server']}_{ids['user']}"), "w") as f:
@@ -206,9 +200,19 @@ def write_config(ids, directory, theme, animations):
     with open(os.path.join(directory, "config.toml"), "w") as f:
         f.write(
             f'theme = "{theme}"\nanimations = {"true" if animations else "false"}\ncheck_for_updates = false\n'
-            f'language = "en"\nui_zoom = {ZOOM}\nwindow_maximized = false\n{sign_ins}\n'
-            f"[window_bounds]\nx = 0.0\ny = 0.0\nwidth = {SIZE[0]}.0\nheight = {SIZE[1]}.0\nscale = 1.0\n"
+            f'language = "en"\n{sign_ins}'
         )
+
+
+def places(ids):
+    """The movie library's id and where the feature is in it, by name as the page sorts it."""
+    user, token = ids["user"], ids["token"]
+    views = request(f"/UserViews?userId={user}", token=token)["Items"]
+    movies = next(view["Id"] for view in views if view.get("CollectionType") == "movies")
+    films = request(
+        f"/Items?userId={user}&ParentId={movies}&Recursive=true&IncludeItemTypes=Movie&SortBy=SortName", token=token
+    )["Items"]
+    return {"movies": movies, "index": [film["Id"] for film in films].index(ids["feature"])}
 
 
 def rewind(ids):
@@ -226,51 +230,53 @@ def start_at(ids, ticks):
 def capture(only):
     with open(IDS) as f:
         ids = json.load(f)
-    exe = os.path.join(ROOT, "target", "debug", "tabbyfin-egui.exe")
+    exe = os.path.join(ROOT, "target", "debug", "tabbyfin.exe" if os.name == "nt" else "tabbyfin")
     out = os.path.join(DATA, "png")
     os.makedirs(out, exist_ok=True)
     config = os.path.join(DATA, "app-config")
+    script = os.path.join(DATA, "script.json")
+    where = places(ids)
     shots = [(theme, *page) for theme in ("dark", "light") for page in PAGES]
     # The player is dark in both themes, so it's taken once.
-    shots.append(("dark", "player", "play:{feature}", None))
+    shots.append(("dark", "player", PLAYER))
     failed = False
-    for theme, name, route, keys in shots:
+    for theme, name, presses in shots:
         shot = f"{theme}-{name}"
         if only and shot not in only:
             continue
         # Settings shows the Animations switch, so it's left on there; elsewhere a still page
         # is the same picture every time.
         write_config(ids, config, theme, animations=name == "settings")
-        env = dict(os.environ, TABBYFIN_CONFIG_DIR=config, RUST_LOG="warn")
-        for knob in ("TABBYFIN_ROUTE", "TABBYFIN_KEYS"):
-            env.pop(knob, None)
-        if route:
-            env["TABBYFIN_ROUTE"] = route.format(feature=ids["feature"])
-        if keys:
-            env["TABBYFIN_KEYS"] = keys
+        steps = [{"t": 1 + n, "key": key.format(**where), "wait_s": 30} for n, key in enumerate(presses)]
+        # The pointer goes off to the side, so nothing shows a hint.
+        steps.append({"t": 1 + len(steps), "type": "move", "x": 4, "y": 400})
+        end = 2 + len(steps)
         if name == "player":
-            # Software frames are in the window's own picture; a GPU overlay needn't be. Space
-            # stops the film and brings the controls up.
-            env.update(TABBYFIN_VIDEO="software", TABBYFIN_MPV_OPTIONS="ao=null", TABBYFIN_KEYS=PLAYER_KEYS)
+            steps.append({"t": end + PLAYER_PAUSE, "type": "key", "name": " "})
+            end += PLAYER_PAUSE + 1
             start_at(ids, PLAYER_AT)
         else:
             rewind(ids)
+        with open(script, "w") as f:
+            json.dump(steps, f)
+        picture = os.path.join(out, shot + ".png")
+        command = [exe, "--snap", picture, "--size", SIZE, "--scale", SCALE, "--script", script]
+        command += ["--settle", "--at", str(end)]
+        if name == "player":
+            # The film plays by the wall clock, so the frames keep to it too.
+            command.append("--realtime")
+        env = dict(
+            os.environ,
+            TABBYFIN_CONFIG_DIR=config,
+            TABBYFIN_CREDENTIAL_STORE="file",
+            TABBYFIN_VIDEO="software",
+            TABBYFIN_MPV_OPTIONS="ao=null",
+            RUST_LOG="warn",
+        )
         with open(os.path.join(out, shot + ".log"), "w") as log:
-            app = subprocess.Popen([exe], env=env, stdout=subprocess.DEVNULL, stderr=log)
-            try:
-                time.sleep(PLAYER_SETTLE if name == "player" else SETTLE + (6 if keys else 0))
-                script = os.path.join(ROOT, "dev", "shot-window.ps1")
-                picture = os.path.join(out, shot + ".png")
-                command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script]
-                result = subprocess.run(
-                    [*command, picture, "-AppPid", str(app.pid), "-Client"], capture_output=True, text=True
-                )
-                if result.returncode != 0:
-                    failed = True
-                print(shot, "ok" if result.returncode == 0 else result.stderr.strip()[:300], flush=True)
-            finally:
-                subprocess.run(["taskkill", "/T", "/F", "/PID", str(app.pid)], capture_output=True)
-                time.sleep(1)
+            done = subprocess.run(command, env=env, stdout=log, stderr=log, timeout=180)
+        failed |= done.returncode != 0
+        print(shot, "ok" if done.returncode == 0 else f"failed: see {shot}.log", flush=True)
     shutil.rmtree(config, ignore_errors=True)
     rewind(ids)
     if failed:

@@ -1,5 +1,7 @@
 # The cozy look
 
+> The components are named here as the first app (egui, the last commit with it is `eb9dda66`) had them. The desktop has them in `crates/rune-shell/src/ui` and Android in `android/app/src/main/java/io/github/lgpy/tabbyfin/ui`, under their own names, with the same sizes, colours and behaviour.
+
 How Tabbyfin looks: its principles, palette, type and shapes, the shared components every screen is built from, and the layout of the main screens. `theme::visuals` builds egui's colours from the same tokens, so egui's own widgets match the app's. When a screen settles something new, add it here.
 
 ## Principles
@@ -26,7 +28,7 @@ The CentralPanel holding the sign-in screen is frameless (`Frame::NONE`) so the 
 
 ## Colour tokens
 
-`theme::Tokens` (`crates/app/src/theme.rs`), one set per theme.
+`Look` in `crates/rune-shell/src/theme.rs` and in the Android app's `ui/Look.kt`, one per theme.
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
@@ -92,7 +94,7 @@ Titles are `ink`; everything secondary is `ink_muted`. Get fonts with `text::fon
 
 ## Components
 
-All in `crates/app/src/widgets/`. The standalone component gallery, `mise run gallery` (the separate `crates/gallery` executable, compiled through the app's non-default `gallery` feature), opens a real window listing every widget module with live examples in light and dark themes, with no server, session or user config. Its catalogue and examples live in `crates/app/src/gallery/`, and a registration test keeps every `widgets/*.rs` module listed; it is never linked into or reachable from the main `tabbyfin` app. The headless snapshot fixtures in `crates/app/src/ui_tests/gallery.rs` remain the smaller mockup catalogue for the `ui-mockup` skill's comparison sheets: render them with `python -I .agents/skills/ui-mockup/render.py crates/app/src/ui_tests/gallery.rs --no-open`, which builds them with the `mockup` feature.
+`mise run gallery` opens the desktop's (`crates/rune-shell/src/ui`) in a window, in both themes, with no server or account.
 
 - **`surface::frame(ui)`** — the panel (`frame_of(tokens)` where there's no `Ui` yet). **`surface::heading(ui, title, subtitle)`** — centred `2xl` title over a `base` muted line; every panel starts with one. The title names the step ("Sign in to *server*", "Approve this sign-in", "Welcome back"); the subtitle says what to do or where you are. **`surface::heading_left(ui, title, Option<subtitle>)`** — the same against the left edge, for a surface that isn't a centred form (a dialog), the subtitle only when there's something to explain.
 - **`surface::waiting(ui, line)`** — small spinner and a muted `sm` line, centred together. For a wait the user can't act on ("Waiting for approval…", "server is starting").
@@ -634,4 +636,4 @@ Positions are from the left of the page's block: the whole window until the colu
 
 ## Testing
 
-Headless UI tests of the screens are in `crates/app/src/ui_tests/` (egui_kittest); hardware checks are in `docs/TESTING.md`. The `ui-mockup` skill renders a widget or page as an egui screenshot, which is the quickest way to try a variant of the look before building it.
+The desktop's headless UI tests are beside its pages in `crates/rune-shell`; hardware checks are in `docs/TESTING.md`. To look at a page without opening a window, see *Pictures without a window* in `dev/README.md`.

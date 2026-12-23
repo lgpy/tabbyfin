@@ -1,5 +1,9 @@
 # Tabbyfin: Architecture
 
+> **History.** This is the plan of the first app, whose UI was egui. What it says about the server, the player and the engine still holds; what it says about the UI doesn't. It was removed in December 2026, after the Rune desktop app and the Kotlin Android app replaced it: the last commit with it is `eb9dda66`. Paths under `crates/app` and `packaging/android/src` are in that commit.
+>
+> The apps now: `docs/rune-shell.md` (desktop) and `docs/android-shell.md` (Android); how they look: `docs/DESIGN.md`.
+
 A native, cross-platform desktop Jellyfin client: the UI is built with [egui](https://github.com/emilk/egui) through [eframe](https://github.com/emilk/egui/tree/main/crates/eframe) and drawn with wgpu, and playback runs in mpv.
 
 **Targets:** Linux, Windows, and macOS.

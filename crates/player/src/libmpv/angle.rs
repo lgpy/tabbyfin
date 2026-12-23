@@ -2,7 +2,7 @@
 //! render API) on ANGLE's D3D11 backend, into D3D11 textures that the UI's D3D12 device opens
 //! (`d3d11.rs`). The textures are `DXGI_FORMAT_B8G8R8A8_UNORM` (BGRA8), the same format the WGL
 //! path (`wgl.rs`) produces: Rune's shared-texture import accepts only BGRA8 among 8-bit RGB
-//! formats, and the egui importer (`crates/app/src/widgets/video/dx12.rs`) maps it to
+//! formats, and the egui importer (the egui app's `widgets/video/dx12.rs`) maps it to
 //! `Bgra8Unorm`, so one producer format serves both consumers. ANGLE derives the wrapped GL
 //! texture's format from the texture's DXGI format (`GL_BGRA8_EXT`), so mpv's rendering lands in
 //! BGRA byte order and both consumers sample correct colors. Because mpv's GL context sits on a

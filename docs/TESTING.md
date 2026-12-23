@@ -1,6 +1,6 @@
 # Manual testing checklist
 
-What works in development but hasn't been tried where it matters: on real hardware, real servers, release builds, with a real mouse and keyboard, or with a second person. Development happens on Windows, against the local dev servers in `dev/` (see [`dev/README.md`](../dev/README.md)), with keys pressed from inside the app (`TABBYFIN_KEYS`) and the headless UI tests in `crates/app/src/ui_tests/`.
+What works in development but hasn't been tried where it matters: on real hardware, real servers, release builds, with a real mouse and keyboard, or with a second person. Development happens on Windows, against the local dev servers in `dev/` (see [`dev/README.md`](../dev/README.md)), with the headless UI tests in `crates/rune-shell` and pictures drawn without a window (`docs/rune-shell.md`).
 
 When a check has been done, delete it, noting the hardware, OS and server version in the commit message, and file anything that fails. Roadmap numbers refer to [`ROADMAP.md`](ROADMAP.md).
 
@@ -181,6 +181,7 @@ Everything so far ran against the fake device in `crates/cast/tests/` and the ap
 
 Built with `mise run android:install`, and tried on the emulator and one phone (Android 16; `docs/android.md`).
 
+- A video pauses when the phone is locked, when the app is left with picture-in-picture off, and when the picture is closed; it stays paused after a phone call that ends with the app out of sight. Music and a cast carry on.
 - Downloads on the phone (the emulator showed the rest: the notification and the permission prompt, a download carrying on in the background and resuming with a `Range` request after the app is swiped away, *Waiting for Wi-Fi* with Wi-Fi off and resuming when it's back, and Media3 playing a download offline with its external subtitle): a feature-length film with the screen off for its whole length (the wake lock against Doze, and the phone's own battery management); downloads still going when the notification permission is refused; walking out of Wi-Fi onto mobile data mid-download; a download played on mpv with its external subtitles; the files gone after uninstalling.
 
 - Playback on Media3: external subtitles (`sub-add`), image subtitles (PGS, VobSub), subtitle and audio delay, an HLS transcode, audio focus (a call or another app's audio pauses it), and stereo TrueHD. On the phone (Android 16), Media3 direct play freezes on the first frame with the stereo TrueHD track of *Audio Codecs Test*. Its DTS track, a 5.1 TrueHD encode of the same clip, and the original stereo TrueHD track in libmpv advance normally. See [androidx/media #1843](https://github.com/androidx/media/issues/1843).

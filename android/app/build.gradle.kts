@@ -24,7 +24,8 @@ android {
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
-        // The egui app's id too (packaging/android): this one installs over it and keeps its data.
+        // The id of the app before this one (0.4.0 and older): this installs over it and keeps its
+        // data.
         applicationId = "io.github.lgpy.tabbyfin"
         minSdk = 26
         targetSdk = 36
@@ -79,8 +80,6 @@ android {
             // (tests/bindings_freshness.rs keeps them fresh): never edited here.
             java.srcDir("../../crates/android-bridge/bindings/kotlin")
             kotlin.srcDir("../../crates/android-bridge/bindings/kotlin")
-            // Media3's side of the player, shared with packaging/android until that's removed.
-            java.srcDir("../../packaging/android/src/shared/java")
         }
     }
 }

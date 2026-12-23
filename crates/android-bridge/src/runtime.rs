@@ -1,6 +1,6 @@
 //! The bridge-owned, long-lived Tokio runtime.
 //!
-//! Mirrors `crates/app/src/runtime.rs` and the UniFFI spike (`runtime.rs`): one
+//! Mirrors the egui app's `runtime.rs` and the UniFFI spike (`runtime.rs`): one
 //! multi-thread runtime for the life of the process, created lazily. All real
 //! async work — probes, sign-ins, restores — is spawned here.
 //!

@@ -68,7 +68,7 @@ Done: an integration job in CI against 12.2 and 10.11, error messages for the co
 
 | # | Item | Pri | Effort | Notes |
 |---|---|---|---|---|
-| 6.1 | **UI tests** | P2 | M | API fixtures, a mocked server and `egui_kittest` UI tests (`crates/app/src/ui_tests/`) cover the client, reporting, the browse cursor, sign-in, dialogs, Settings, Home, the library, the item page, the widgets, the top bar's keyboard, and the player's keys and pointer: its chapter, settings, queue and version menus, the seek and volume bars, and the fullscreen command. The video surface's own clicks (pause, double-click fullscreen, the wheel) have no frame headless and stay in `docs/TESTING.md`. |
+| 6.1 | **UI tests** | P2 | M | API fixtures, a mocked server and headless UI tests (`crates/rune-shell`) cover the client, reporting, the browse cursor, sign-in, dialogs, Settings, Home, the library, the item page, the widgets, the top bar's keyboard, and the player's keys and pointer: its chapter, settings, queue and version menus, the seek and volume bars, and the fullscreen command. The video surface's own clicks (pause, double-click fullscreen, the wheel) have no frame headless and stay in `docs/TESTING.md`. |
 | 6.2 | **Screen readers** | P3 | L | Keyboard reach, contrast (WCAG AA) and text size are done, and every widget names itself to AccessKit, but no screen reader has been tried. |
 
 ## Suggested order

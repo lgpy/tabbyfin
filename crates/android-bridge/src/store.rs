@@ -14,7 +14,7 @@
 //!   built on `android::AndroidKeystoreBackend` — raw JNI against the
 //!   `AndroidKeyStore` provider (AES/GCM, per-account key), ciphertext in
 //!   SharedPreferences, and the plaintext file fallback under
-//!   `{filesDir}/tokens/` mirroring `crates/app/src/credentials.rs`'s
+//!   `{filesDir}/tokens/` mirroring the egui app's `credentials.rs`'s
 //!   `raw_load`/`raw_store`/`raw_delete` semantics exactly (see `hybrid`).
 //!   Kotlin must call the one-time ndk-context init export
 //!   (`android`, `NdkContext.initOnce(applicationContext)`) BEFORE
@@ -37,7 +37,7 @@ mod codec;
 mod hybrid;
 
 /// The credential service name, mirroring the pinned `SERVICE = "tabbyfin"`
-/// of `crates/app/src/credentials.rs`. It names the SharedPreferences file
+/// of the egui app's `credentials.rs`. It names the SharedPreferences file
 /// and prefixes every Keystore key alias (`codec::keystore_alias`), so it
 /// is part of the persisted format and stays pinned by a test.
 #[cfg(any(target_os = "android", test))]
@@ -98,7 +98,7 @@ mod tests {
 
     #[test]
     fn the_keyring_service_name_keeps_its_persisted_format() {
-        // Mirrors the pin in crates/app/src/credentials.rs: the service name
+        // Mirrors the pin in the egui app's credentials.rs: the service name
         // is part of the persisted format (SharedPreferences file + Keystore
         // alias prefix) and must not drift.
         assert_eq!(SERVICE, "tabbyfin");

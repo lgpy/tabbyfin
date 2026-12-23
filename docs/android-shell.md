@@ -1,8 +1,7 @@
 # The Android app
 
 The Kotlin app in `android/`: Compose over the Rust core, which it reaches through
-`crates/android-bridge` (UniFFI). It replaces `packaging/android` (the egui app), which
-stays for a release as the way back. Building it is in `android/README.md`; how
+`crates/android-bridge` (UniFFI). Building it is in `android/README.md`; how
 it looks is in `docs/DESIGN.md` (the phone's parts, and Spotlight for a tablet); this is how it's put together.
 
 ## Who does what

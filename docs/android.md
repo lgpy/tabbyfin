@@ -1,6 +1,8 @@
 # Android: plan for phones and tablets
 
-> This is the egui app's plan and record (`packaging/android`). The Kotlin app that replaces it is in `docs/android-shell.md` and `android/README.md`; the parts below on the players, the signing key and the emulator still hold.
+> **History.** This is the plan and record of the egui app on Android. It was removed in December 2026, after the Rune desktop app and the Kotlin Android app replaced it: the last commit with it is `eb9dda66`. Paths under `crates/app` and `packaging/android/src` are in that commit.
+>
+> The Kotlin app is in `docs/android-shell.md` and `android/README.md`; the parts below on the players, the signing key and the emulator still hold.
 
 **Goal:** Tabbyfin on Android phones and tablets, driven by touch. It's the same Rust and egui app as on the desktop, started through eframe's Android backend, so the API client, the pages, the cozy look (`DESIGN.md`), SyncPlay and remote control come along. There's no separate Kotlin UI.
 
@@ -93,7 +95,7 @@ The cozy look stays. What changes is everything that assumes a mouse, a keyboard
 
 ## Video spike
 
-About a week, on a throwaway branch: both players playing the dev server's media and a real 4K HEVC HDR file on a phone. The branch is kept as the `spike/android-video` tag. Everything in this section was measured there: the run knobs it names (`TABBYFIN_PLAYER=media3`, `media3sw`, `mpvsv`, `media3sv`, `media3gpu`), `SpikeLog.java`, `files/spike.log` and `player::stats` are that tag's and are not in the code now. Of the aids, only `SPIKE_DEBUG_ASSERTIONS` is left, in `packaging/android/build.sh`. The app's player is chosen by *Settings* (`config.android_player`, Media3 unless set to mpv).
+About a week, on a throwaway branch: both players playing the dev server's media and a real 4K HEVC HDR file on a phone. The branch is kept as the `spike/android-video` tag. Everything in this section was measured there: the run knobs it names (`TABBYFIN_PLAYER=media3`, `media3sw`, `mpvsv`, `media3sv`, `media3gpu`), `SpikeLog.java`, `files/spike.log` and `player::stats` are that tag's and are not in the code now. The app's player is chosen by *Settings* (`config.android_player`, Media3 unless set to mpv).
 
 **libmpv.** mpv-android's prebuilt `libmpv.so` (with its ffmpeg), loaded by the existing `dlopen` loader in `crates/player/src/libmpv/`. Hardware decoding with `hwdec=mediacodec-copy` first. Zero-copy would render mpv's GL output into an AHardwareBuffer-backed EGLImage and import that buffer into wgpu's Vulkan device (`VK_ANDROID_external_memory_android_hardware_buffer`): a backend beside `egl.rs` and an importer beside `widgets/video/vulkan.rs`, the same shape as the Linux path. Keeps one player, the `Player` API as it is, ASS subtitles and the track handling.
 

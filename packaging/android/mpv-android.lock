@@ -1,5 +1,5 @@
 # libmpv for Android, with its ffmpeg: mpv-android's release APKs, from which build.sh takes the
-# native libraries (all but libplayer.so, mpv-android's own JNI glue). Video spike (docs/android.md).
+# native libraries (all but libplayer.so, mpv-android's own JNI glue).
 # Each line: ABI, APK file, its SHA256. Update the tag and the checksums together.
 MPV_ANDROID_BASE_URL=https://github.com/mpv-android/mpv-android/releases/download/2026-09-17
 MPV_ANDROID_APKS=(

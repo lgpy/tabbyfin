@@ -1,9 +1,7 @@
 //! Android glue: the app's JavaVM and activity, and the SurfaceView the player draws into.
 //!
 //! The video doesn't go through the UI on Android: the player draws into a SurfaceView under the
-//! app's own surface (`VideoSurface.java`), and the UI leaves that part of its surface transparent
-//! (docs/android.md, *Decision*). The UI says where the video goes ([`place_surface`]); the
-//! player is told when the surface comes and goes.
+//! app's own (`VideoSurface.kt`), which places it. The player is told when the surface comes and goes.
 //!
 //! JNI goes through raw `jni-sys`. App classes are loaded through the activity's class loader,
 //! since a native thread's `FindClass` only sees the system's.
@@ -183,121 +181,6 @@ fn call_video_surface(method: &CStr, signature: &CStr, args: &[jvalue]) -> Resul
     })
 }
 
-/// Calls a static `void` method of one of the app's Java classes (`packaging/android/`), through
-/// the activity's class loader as the surface's calls are. The method posts to the UI thread
-/// itself, since this runs on the Rust app's thread.
-fn call_app_static(class: &CStr, method: &CStr, signature: &CStr, args: &[jvalue]) -> Result<()> {
-    with_env(|env, activity| unsafe {
-        let class = load_class(env, activity, class)?;
-        let f = &**env;
-        let id = (f.v1_1.GetStaticMethodID)(env, class, method.as_ptr(), signature.as_ptr());
-        // Before calling it: a name or signature the class doesn't have leaves it null, and
-        // calling through null takes the process with it.
-        let result = if id.is_null() {
-            let _ = check(env, "the app's Java method lookup");
-            Err(Error::Host(format!(
-                "the app's Java has no {}",
-                method.to_string_lossy()
-            )))
-        } else {
-            check(env, "the app's Java").and_then(|()| {
-                (f.v1_1.CallStaticVoidMethodA)(env, class, id, args.as_ptr());
-                check(env, "the app's Java")
-            })
-        };
-        (f.v1_1.DeleteLocalRef)(env, class);
-        result
-    })
-}
-
-/// Calls a static `void` method of one of the app's Java classes with the activity (as its
-/// `Context`), then `strings`, then `ints`, in that order: for the app's own Java outside the
-/// player (the downloads' notification, `DownloadService.java`), so JNI stays in this module.
-/// Callable from any thread.
-pub fn call_with_context(class: &CStr, method: &CStr, signature: &CStr, strings: &[&str], ints: &[i32]) -> Result<()> {
-    with_env(|env, activity| unsafe {
-        let f = &**env;
-        // UTF-16 rather than `NewStringUTF`, whose modified UTF-8 doesn't take what's outside
-        // the BMP (an emoji in a title) the way Rust writes it.
-        let mut locals = Vec::with_capacity(strings.len());
-        for text in strings {
-            let units: Vec<u16> = text.encode_utf16().collect();
-            locals.push((f.v1_1.NewString)(env, units.as_ptr(), units.len() as jint));
-        }
-        let mut args = vec![jvalue { l: activity }];
-        args.extend(locals.iter().map(|&l| jvalue { l }));
-        args.extend(ints.iter().map(|&i| jvalue { i }));
-        let result = call_app_static(class, method, signature, &args);
-        for local in locals {
-            (f.v1_1.DeleteLocalRef)(env, local);
-        }
-        result
-    })
-}
-
-/// The status and navigation bar icons: dark over the app's light theme, light over the dark one.
-/// `MainActivity` sets them on the UI thread, and keeps them while the player hides the bars.
-pub fn light_system_bars(light: bool) {
-    let result = context().and_then(|(_, activity)| {
-        let args = [jvalue { l: activity }, jvalue { z: light }];
-        call_app_static(
-            c"io.github.lgpy.tabbyfin.MainActivity",
-            c"setLightSystemBars",
-            c"(Landroid/app/Activity;Z)V",
-            &args,
-        )
-    });
-    if let Err(err) = result {
-        tracing::warn!("couldn't set the system bars' icons: {err}");
-    }
-}
-
-/// The window while the player page is open (`on`): the screen kept on, landscape and the
-/// system bars hidden. Closing it undoes that and gives the brightness back to the system.
-pub fn watching(on: bool) {
-    let result = context().and_then(|(_, activity)| {
-        let args = [jvalue { l: activity }, jvalue { z: on }];
-        call_video_surface(c"watching", c"(Landroid/app/Activity;Z)V", &args)
-    });
-    if let Err(err) = result {
-        tracing::warn!("couldn't set up the window for the player: {err}");
-    }
-}
-
-/// The screen's brightness from 0 to 1: the window's own, or the system's.
-pub fn brightness() -> Option<f32> {
-    let result = with_video_surface(|env, class, activity| unsafe {
-        let f = &**env;
-        let id = (f.v1_1.GetStaticMethodID)(
-            env,
-            class,
-            c"brightness".as_ptr(),
-            c"(Landroid/app/Activity;)F".as_ptr(),
-        );
-        if id.is_null() {
-            let _ = check(env, "VideoSurface.brightness lookup");
-            return Err(Error::Host("VideoSurface has no brightness".into()));
-        }
-        let value = (f.v1_1.CallStaticFloatMethodA)(env, class, id, [jvalue { l: activity }].as_ptr());
-        check(env, "VideoSurface.brightness")?;
-        Ok(value)
-    });
-    result
-        .inspect_err(|err| tracing::warn!("couldn't read the brightness: {err}"))
-        .ok()
-}
-
-/// Sets the window's brightness, from 0 to 1, until the player closes ([`watching`]).
-pub fn set_brightness(value: f32) {
-    let result = context().and_then(|(_, activity)| {
-        let args = [jvalue { l: activity }, jvalue { f: value.clamp(0., 1.) }];
-        call_video_surface(c"setBrightness", c"(Landroid/app/Activity;F)V", &args)
-    });
-    if let Err(err) = result {
-        tracing::warn!("couldn't set the brightness: {err}");
-    }
-}
-
 /// A JNI global reference to an `android.view.Surface`, as an address: what mpv takes as `wid`.
 pub(crate) type SurfaceRef = i64;
 
@@ -358,14 +241,6 @@ pub(crate) fn hide_surface(owner: u64) {
     *current = 0;
     if let Err(err) = call_video_surface(c"hide", c"()V", &[]) {
         tracing::warn!("couldn't hide the video surface: {err}");
-    }
-}
-
-/// Puts the video surface at this rectangle of the window, in pixels.
-pub fn place_surface(left: i32, top: i32, width: i32, height: i32) {
-    let args = [left, top, width, height].map(|i| jvalue { i });
-    if let Err(err) = call_video_surface(c"place", c"(IIII)V", &args) {
-        tracing::warn!("couldn't place the video surface: {err}");
     }
 }
 

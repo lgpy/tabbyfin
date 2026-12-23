@@ -35,7 +35,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
-        # eframe/winit build with the runner's C toolchain and pkg-config: the X11, Wayland and
+        # The window builds with the runner's C toolchain and pkg-config: the X11, Wayland and
         # xkbcommon libraries are loaded at runtime (the .deb depends on them), as are libmpv
         # and Vulkan, so no -dev packages are needed.
         run: |
@@ -72,15 +72,8 @@ jobs:
         run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
-      - name: Compile the component gallery and mockups
-        if: runner.os == 'Linux'
-        # Behind the off-by-default `mockup` feature, so nothing above builds them: a widget
-        # signature change would break them unnoticed. Compiled, not run.
-        env:
-          RUSTFLAGS: -D warnings
-        run: cargo check --locked -p tabbyfin --tests --features mockup
 
-  # The Android APK (docs/android.md): the app's library in release for arm64 and x86_64. On a
+  # The Android APK (docs/android.md): the app's library in release for each ABI. On a
   # `v*` tag, a release-signed APK per ABI for the GitHub release, with the key from the
   # repository's secrets; otherwise one debug-signed APK, which installs over a debug build.
   android:
@@ -312,4 +305,11 @@ jobs:
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           draft: false
+          # Drop a line here once someone has tried it (docs/TESTING.md).
+          body: |
+            The desktop and Android apps are new underneath, and update over the old ones.
+
+            **Not tried yet:** macOS, the Linux packages, and casting to a Chromecast. They build and pass
+            the automatic tests, but nobody has used them. On Linux, video is drawn by the CPU for now, so
+            4K may stutter. Please open an issue if something doesn't work.
           files: dist/*

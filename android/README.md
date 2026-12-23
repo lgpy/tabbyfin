@@ -6,7 +6,7 @@ written: `docs/android-shell.md`. This is how it's built.
 ## The APK
 
 ```sh
-bash packaging/android/build.sh                  # a debug APK with both ABIs
+bash packaging/android/build.sh                  # a debug APK with every ABI
 bash packaging/android/build.sh --abi x86_64     # only the emulator's
 bash packaging/android/install.sh                # the connected device's ABI, installed and started
 bash packaging/android/build.sh --unsigned       # release APKs, one per ABI, for --sign-only to sign
@@ -17,11 +17,9 @@ downloaded once, pinned in `packaging/android/mpv-android.lock`) and runs Gradle
 `android/app/build/outputs/apk/`. Its header has the rest, signing included. It needs `ANDROID_HOME`
 with NDK 29.0.14206865, and the tools `mise install` sets up.
 
-`TABBYFIN_SHELL=egui` builds the app before this one (`packaging/android`), which stays for a
-release as the way back. Both are `io.github.lgpy.tabbyfin` and read the same files, so either
-installs over the other and keeps the settings, downloads and accounts. Only an account signed in to
-here has to sign in again there: its token is in the Android Keystore, which that app can't read. The
-APKs have to be signed with the same key, and Android refuses a lower version code.
+It has the id of the app before it (0.4.0 and older), and reads the same files, so it installs over that
+one and keeps the settings, downloads and accounts. The APKs have to be signed with the same key, and
+Android refuses a lower version code.
 
 A phone with a release on it refuses a debug build over it. `ORG_GRADLE_PROJECT_idSuffix=.next` in the
 environment gives the debug build an id of its own, so it installs beside the release with its own data.
@@ -63,5 +61,6 @@ JNA has to be the `@aar`: the plain jar has no Android library in it.
 
 ## Not tried yet
 
-- A physical phone or tablet: only the `pixel` emulator (API 36, x86_64) has run it.
+- A tablet or a television: the `pixel` emulator (API 36, x86_64) has stood in for both.
+- `armeabi-v7a`, the 32-bit build many televisions need, on anything.
 - API 26 to 33, where the bindings clean up through JNA instead of `SystemCleaner`.

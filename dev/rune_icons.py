@@ -1,15 +1,19 @@
-"""Writes the shells' icons: the Material Symbols the egui app draws, as SVG paths, for the Rune
-shell (Rust) and the Android app (Kotlin).
+"""Writes the shells' icons: Material Symbols as SVG paths, for the desktop shell (Rust) and the
+Android app (Kotlin).
 
     python dev/rune_icons.py
 
-Reads the rounded fonts inside the `egui_material_icons` crate Cargo already downloaded, so both
+Takes the rounded fonts from the pinned `egui_material_icons` crate, which carries them, so both
 shells draw the same shapes, and keeps only the glyphs named below. Needs `fonttools`.
 Material Symbols is Google's, under Apache-2.0.
 """
 
+import hashlib
+import io
 import re
 import sys
+import tarfile
+import urllib.request
 from pathlib import Path
 
 from fontTools.pens.svgPathPen import SVGPathPen
@@ -20,6 +24,8 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "crates/rune-shell/src/ui/icons.rs"
 KOTLIN = ROOT / "android/app/src/main/java/io/github/lgpy/tabbyfin/ui/Icons.kt"
 CRATE = "egui_material_icons-0.9.0"
+CRATE_URL = f"https://static.crates.io/crates/egui_material_icons/{CRATE}.crate"
+CRATE_SHA256 = "a49b8d9217d02f0344160bff2f04fdc598f3244f65dc04ea7bf6ab74196d419c"
 
 FILLED = """
 account_circle add add_to_queue arrow_back arrow_downward arrow_drop_down arrow_upward
@@ -79,16 +85,21 @@ def kotlin(symbols):
 
 
 def main():
-    found = sorted(Path.home().glob(f".cargo/registry/src/*/{CRATE}"))
-    if not found:
-        sys.exit(f"{CRATE} isn't downloaded: run `cargo fetch` first")
-    crate = found[0]
+    data = urllib.request.urlopen(CRATE_URL).read()
+    if hashlib.sha256(data).hexdigest() != CRATE_SHA256:
+        sys.exit(f"{CRATE_URL} isn't the pinned file")
+    crate = tarfile.open(fileobj=io.BytesIO(data))
+
+    def held(name):
+        path = next(n for n in crate.getnames() if n.endswith("/" + name))
+        return io.BytesIO(crate.extractfile(path).read())
+
     codepoints = {}
-    for line in (crate / "MaterialSymbolsRounded-Regular.codepoints").read_text().splitlines():
+    for line in held("MaterialSymbolsRounded-Regular.codepoints").read().decode().splitlines():
         name, code = line.split()
         codepoints[name] = int(code, 16)
     out = [
-        "//! The icons: Material Symbols Rounded (Google, Apache-2.0), as the egui app draws them.",
+        "//! The icons: Material Symbols Rounded (Google, Apache-2.0), as the Android app draws them.",
         "//! Written by `dev/rune_icons.py`; add a name there, not here.",
         "",
         "#![allow(dead_code, reason = \"the set is generated whole\")]",
@@ -99,8 +110,8 @@ def main():
         "    Icon { name, view: 24., body }",
         "}",
     ]
-    filled = paths(crate / "MaterialSymbolsRounded_Filled-Regular.ttf", FILLED, codepoints)
-    outline = paths(crate / "MaterialSymbolsRounded-Regular.ttf", OUTLINE, codepoints)
+    filled = paths(held("MaterialSymbolsRounded_Filled-Regular.ttf"), FILLED, codepoints)
+    outline = paths(held("MaterialSymbolsRounded-Regular.ttf"), OUTLINE, codepoints)
     symbols = [(name + suffix, path) for suffix, found in (("", filled), ("_outline", outline)) for name, path in found]
     for name, path in symbols:
         const = re.sub(r"\W", "_", name).upper()

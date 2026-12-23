@@ -28,18 +28,14 @@ description = "Run the app (debug build)"
 depends = ["dev:assets"]
 run = "cargo run -p tabbyfin-rune-shell"
 
-[tasks."run:egui"]
-description = "Run the egui app, kept for one release as the way back"
-depends = ["dev:assets"]
-run = "cargo run -p tabbyfin"
-
 [tasks.build]
 description = "Build the workspace"
 run = "cargo build --workspace"
 
 [tasks.gallery]
-description = "Build and launch the standalone component gallery executable"
-run = "cargo run -p gallery"
+description = "Open the component gallery: every component of the desktop shell, with no server or account"
+env = { TABBYFIN_GALLERY = "1" }
+run = "cargo run -p tabbyfin-rune-shell --features snap"
 
 [tasks.check]
 description = "Lint like CI: clippy with warnings as errors"
@@ -72,7 +68,7 @@ run = "cargo run -p cast --example cast --"
 # Android (docs/android.md)
 
 [tasks."android:build"]
-description = "Build the Android debug APK (arm64 and x86_64)"
+description = "Build the Android debug APK (every ABI)"
 run = "bash packaging/android/build.sh"
 
 [tasks."android:install"]
@@ -160,5 +156,5 @@ description = "Regenerate the website's images from docs/screenshots and the app
 run = "bash dev/site-assets.sh"
 
 [tasks."site:shots"]
-description = "Retake the website's screenshots from the real app, and the social card (Windows; dev/site-shots.sh)"
+description = "Retake the website's screenshots from the real app, and the social card (dev/site-shots.sh)"
 run = "bash dev/site-shots.sh"
