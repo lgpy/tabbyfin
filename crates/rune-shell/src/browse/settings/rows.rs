@@ -191,7 +191,7 @@ pub(super) fn note(look: Look, setting: &Setting) -> El {
     let el = row()
         .w_full()
         .py(12.)
-        .child(phrase(look, theme::SM, look.ink_muted, setting.description.clone()))
+        .child(phrase(look, theme::SM, look.ink_muted, setting.description.clone()).shrink())
         .border_sides([0., 0., 1., 0.], look.surface_border);
     match setting.tooltip() {
         Some(tip) => el.help(tip),
@@ -214,7 +214,7 @@ pub(super) fn note_link(
         .flex_wrap()
         .gap(6.)
         .items_center()
-        .child(phrase(look, theme::SM, look.ink_muted, setting.description.clone()))
+        .child(phrase(look, theme::SM, look.ink_muted, setting.description.clone()).w_full())
         .child(link)
         .border_sides([0., 0., 1., 0.], look.surface_border)
 }

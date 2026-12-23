@@ -21,7 +21,7 @@ use super::{PlayerPage, with};
 use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme::{self, Look};
-use crate::ui::{Step, icons, phrase, select, setting_row, stepper, toggle_row};
+use crate::ui::{Step, icons, phrase, select, setting_row, stepper, switch};
 
 /// The key the settings panel hangs from (the gear button), and its open list.
 pub(super) const SETTINGS_KEY: &str = "settings";
@@ -448,25 +448,24 @@ fn general_tab(
     let services = scene.services;
     let mut rows = Vec::new();
     let info_key = "settings-info";
-    let info = toggle_row(look, info_key, tr!("player-info-title"), info_shown);
-    rows.push(info.on_press(move |state: &mut State, tx: &mut Tx| {
-        let shown = !info_shown;
-        if let Some((page, _, _)) = state.page_mut::<PlayerPage>() {
-            page.set_info(shown);
-            page.show_controls(tx);
-        }
-    }));
+    let info =
+        switch(look, info_key, tr!("player-info-title"), info_shown).on_press(move |state: &mut State, tx: &mut Tx| {
+            let shown = !info_shown;
+            if let Some((page, _, _)) = state.page_mut::<PlayerPage>() {
+                page.set_info(shown);
+                page.show_controls(tx);
+            }
+        });
+    rows.push(setting_row(look, info_key, tr!("player-info-title"), None, info));
     if playing.mpv {
         rows.push(divider(look));
         let on = playing.deinterlace;
-        rows.push(
-            toggle_row(look, "settings-deinterlace", tr!("player-deinterlace"), on).on_press(with(
-                move |page, services, tx| {
-                    services.set_deinterlace(!on);
-                    page.show_controls(tx);
-                },
-            )),
-        );
+        let key = "settings-deinterlace";
+        let deinterlace = switch(look, key, tr!("player-deinterlace"), on).on_press(with(move |page, services, tx| {
+            services.set_deinterlace(!on);
+            page.show_controls(tx);
+        }));
+        rows.push(setting_row(look, key, tr!("player-deinterlace"), None, deinterlace));
     }
     if playing.mpv {
         rows.push(divider(look));

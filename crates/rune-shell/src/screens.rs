@@ -1296,8 +1296,8 @@ fn heading(look: Look, title_key: &str, title: String, line_key: &str, line: Str
     col()
         .key("form-heading")
         .w_full()
-        .gap(2.)
-        .pb(4.)
+        .gap(4.)
+        .pb(12.)
         .items_center()
         .child(phrase(look, theme::XXL, look.ink, title).key(title_key).role("heading"))
         .child(
@@ -1312,8 +1312,8 @@ fn notice_bar(look: Look, tint: rune::Color, glyph: &'static rune::Icon, kind: S
     row()
         .key(format!("{key}-box"))
         .w_full()
-        .px(10.)
-        .py(6.)
+        .px(12.)
+        .py(9.)
         .gap(10.)
         .items_center()
         .radius(theme::RADIUS)
@@ -1468,9 +1468,8 @@ fn screen_view(state: &State, look: Look, watch: Watch, height: f32) -> El {
         .key("screen-content")
         .w_full()
         .items_center()
-        .gap(6.)
+        .gap(MASCOT_GAP)
         .child(mascot)
-        .child(el().h(MASCOT_GAP - 6.).shrink_by(0.))
         .child(panel);
     if state.quick_connect_code.is_some() {
         content = content.child(
@@ -1529,7 +1528,7 @@ fn screen_view(state: &State, look: Look, watch: Watch, height: f32) -> El {
 
 /// The panel's heading, error, status and step, with the shared surface frame.
 fn form_panel(state: &State, look: Look, heading: El, inner: El) -> El {
-    let mut panel = col().key("form-panel").w_full().gap(6.).child(heading);
+    let mut panel = col().key("form-panel").w_full().gap(12.).child(heading);
     if let Some(error) = &state.error {
         panel = panel.child(notice_bar(
             look,
@@ -1548,7 +1547,6 @@ fn form_panel(state: &State, look: Look, heading: El, inner: El) -> El {
         .key("form-surface")
         .w_full()
         .max_w(400.)
-        .padding(10.)
         .child(panel)
 }
 
@@ -1560,10 +1558,18 @@ fn address_step(state: &State, look: Look) -> El {
         (tr!("login-welcome-back"), tr!("login-welcome-back-subtitle"))
     };
     let heading = heading(look, "heading", title, "heading-line", subtitle);
-    let mut inner = col().key("address-step").w_full().gap(4.);
+    let mut inner = col().key("address-step").w_full().gap(8.);
     for (index, account) in accounts.iter().enumerate() {
         inner = inner.child(saved_account_row(look, index, account));
     }
+    if !accounts.is_empty() {
+        inner = inner.child(el().h(8.));
+    }
+    let label = if accounts.is_empty() {
+        tr!("login-server-address")
+    } else {
+        tr!("login-other-server")
+    };
     let address = placeholder(look, "address", &state.address, tr!("login-address-hint"))
         .labelled_by("label-address")
         .on_edit(|state: &mut State| &mut state.address)
@@ -1572,9 +1578,10 @@ fn address_step(state: &State, look: Look) -> El {
         .child(labelled(
             look,
             "label-address",
-            tr!("login-server-address"),
+            label,
             input_box(look, None, address, None),
         ))
+        .child(el().h(0.))
         .child(
             Button::brand("connect", tr!("login-connect"))
                 .wide()
@@ -1733,7 +1740,7 @@ fn unencrypted_step(state: &State, look: Look) -> El {
     col()
         .key("unencrypted-step")
         .w_full()
-        .gap(6.)
+        .gap(8.)
         .child(notice_bar(
             look,
             look.warning,
@@ -1742,6 +1749,7 @@ fn unencrypted_step(state: &State, look: Look) -> El {
             "unencrypted-notice",
             tr!("login-unencrypted-notice"),
         ))
+        .child(el().h(0.))
         .child(
             Button::brand("connect-anyway", tr!("login-connect-anyway"))
                 .wide()
@@ -1752,7 +1760,6 @@ fn unencrypted_step(state: &State, look: Look) -> El {
         .child(
             Button::quiet("change-server", tr!("widget-back"))
                 .wide()
-                .compact()
                 .build(look)
                 .on_press(|state: &mut State, _: &mut Tx| state.change_server()),
         )
@@ -1782,7 +1789,7 @@ fn credentials_step(state: &State, look: Look) -> El {
     col()
         .key("credentials-step")
         .w_full()
-        .gap(4.)
+        .gap(8.)
         .child(labelled(
             look,
             "label-username",
@@ -1795,6 +1802,7 @@ fn credentials_step(state: &State, look: Look) -> El {
             tr!("login-password"),
             input_box(look, None, password, Some(toggle)),
         ))
+        .child(el().h(0.))
         .child(
             Button::brand("sign-in", tr!("login-sign-in"))
                 .wide()
@@ -1805,7 +1813,6 @@ fn credentials_step(state: &State, look: Look) -> El {
         .child(
             Button::quiet("quick-connect", tr!("login-quick-connect"))
                 .wide()
-                .compact()
                 .ready(state.button_ready(Busy::QuickConnect))
                 .build(look)
                 .on_press(|state: &mut State, _: &mut Tx| state.start_quick_connect()),
@@ -1820,7 +1827,7 @@ fn accounts_step(state: &State, look: Look) -> El {
         "accounts-subtitle",
         tr!("login-welcome-back-subtitle"),
     );
-    let mut inner = col().key("accounts-step").w_full().gap(4.);
+    let mut inner = col().key("accounts-step").w_full().gap(8.);
     for (index, account) in state.config.accounts.iter().enumerate() {
         inner = inner.child(picker_row(look, index, account));
     }

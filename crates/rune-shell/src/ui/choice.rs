@@ -101,7 +101,7 @@ pub fn stepper(
         .min_h(36.)
         .gap(6.)
         .items_center()
-        .child(phrase(look, theme::SM, look.ink, label.clone()).grow(1.));
+        .child(phrase(look, theme::BASE, look.ink, label.clone()).grow(1.));
     if moved {
         line = line.child(button(
             "reset",

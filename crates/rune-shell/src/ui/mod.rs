@@ -38,9 +38,10 @@ pub use surface::{heading, popover, surface};
 
 use crate::theme::Look;
 
-/// Words at `size` (`theme::XS` to `theme::XXL`) in `ink`.
+/// Words at `size` (`theme::XS` to `theme::XXL`) in `ink`. They wrap where there's no more room;
+/// a control's label is [`rune::El::nowrap`] or [`rune::El::truncate`]d.
 pub fn phrase(look: Look, size: f32, ink: Color, words: impl Into<String>) -> El {
-    rune::text(owned(words)).font(look.text(size)).color(ink)
+    rune::text(owned(words)).font(look.text(size)).color(ink).wrap()
 }
 
 /// Over the whole of its parent.

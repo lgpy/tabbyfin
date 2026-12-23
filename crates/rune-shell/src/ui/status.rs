@@ -110,7 +110,8 @@ pub fn icon_message(look: Look, key: &str, glyph: &'static Icon, words: impl Int
         .child(
             phrase(look, theme::BASE, look.ink_muted, words)
                 .key(owned(key))
-                .max_w(460.),
+                .max_w(460.)
+                .align(rune::Align::Center),
         )
 }
 

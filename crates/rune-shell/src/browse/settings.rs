@@ -17,9 +17,11 @@ mod storage;
 mod subtitles;
 mod track_languages;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
 
-use rune::{Cursor, El, Key, KeyEvent, TextEdit, Tx, col, el, icon, row};
+use rune::{Cursor, El, Key, KeyEvent, TextEdit, Tx, Waker, col, el, icon, row};
 use tabbyfin_core::browse::Section;
 use tabbyfin_core::config::Config;
 use tabbyfin_core::layout::SPOTLIGHT_BAR_H;
@@ -46,6 +48,9 @@ const BLOCK_W: f32 = 1116.;
 /// The menu's width, and the width of the column of rows.
 const MENU_W: f32 = 232.;
 const COLUMN_MAX_W: f32 = 760.;
+/// Where the menu stays, and where a section's heading goes when it's chosen there.
+const MENU_TOP: f32 = SPOTLIGHT_BAR_H + 16.;
+const HEADING_TOP: f32 = MENU_TOP + 4.;
 
 pub struct SettingsPage {
     /// The config as the page last read or wrote it, for the controls' values.
@@ -65,12 +70,53 @@ pub struct SettingsPage {
     section: Pane,
     /// A section to scroll to once the next layout is drawn: (pane, ready to scroll).
     pending_scroll: Option<(Pane, bool)>,
+    /// When the scroll a menu entry started is over: its section is marked already, and the last
+    /// ones can't reach the page's top.
+    settles: f64,
+    /// Where the headings are in the window.
+    headings: Headings,
     /// The device's config couldn't be written: a toast on the next frame.
     unsaved: bool,
     /// A save failed and no save has worked since, so the next failure stays quiet.
     save_failed: bool,
     /// How many walkable rows the last frame drew in each visible section.
     places: RefCell<Vec<(Pane, usize)>>,
+}
+
+/// Where each section's heading was last drawn, to mark in the menu the one being read.
+#[derive(Clone)]
+struct Headings {
+    tops: Rc<RefCell<HashMap<Pane, f32>>>,
+    moved: Rc<Cell<bool>>,
+    wake: Waker,
+}
+
+impl Headings {
+    fn new(wake: Waker) -> Self {
+        Self {
+            tops: Rc::default(),
+            moved: Rc::default(),
+            wake,
+        }
+    }
+
+    fn put(&self, pane: Pane, top: f32) {
+        self.tops.borrow_mut().insert(pane, top);
+        if !self.moved.replace(true) {
+            (self.wake)();
+        }
+    }
+
+    /// The section whose rows are at the page's top, once the headings moved.
+    fn reading(&self) -> Option<Pane> {
+        if !self.moved.replace(false) {
+            return None;
+        }
+        let tops = self.tops.borrow();
+        Pane::shown()
+            .take_while(|pane| tops.get(pane).is_none_or(|top| *top <= HEADING_TOP + 40.))
+            .last()
+    }
 }
 
 /// Writes a change through the config file: loaded fresh, changed, saved, and kept for the
@@ -176,6 +222,8 @@ impl SettingsPage {
             libraries: Libraries::start(requests),
             section: Pane::Appearance,
             pending_scroll: None,
+            settles: 0.,
+            headings: Headings::new(requests.wake.clone()),
             unsaved: false,
             save_failed: false,
             places: RefCell::default(),
@@ -267,6 +315,10 @@ impl SettingsPage {
         }
         row()
             .key(rows::heading_key(pane))
+            .on_layout_any({
+                let headings = self.headings.clone();
+                move |[_, top, _, _], _| headings.put(pane, top)
+            })
             .w_full()
             .items_start()
             .gap(12.)
@@ -341,10 +393,18 @@ impl Page for SettingsPage {
         }
         if let Some((pane, ready)) = self.pending_scroll.take() {
             if ready {
-                work.tx.scroll_into_view(rows::heading_key(pane));
+                work.tx.scroll_key_to(rows::heading_key(pane), HEADING_TOP);
+                self.settles = work.clock + 1.;
             } else {
                 self.pending_scroll = Some((pane, true));
             }
+            changed = true;
+        }
+        if let Some(pane) = self.headings.reading()
+            && work.clock >= self.settles
+            && pane != self.section
+        {
+            self.section = pane;
             changed = true;
         }
         changed
@@ -386,18 +446,11 @@ impl Page for SettingsPage {
         let no_sections = visible.is_empty();
 
         let block_w = BLOCK_W.min((scene.width - 48.).max(320.));
-        let header = row()
-            .w_full()
-            .gap(28.)
-            .items_start()
-            .child(col().w(MENU_W).shrink_by(0.).child(self.search_field(look, &title)))
-            .child(
-                col()
-                    .grow(1.)
-                    .shrink()
-                    .pt(4.)
-                    .child(phrase(look, 38., look.ink, title).key("settings-title").role("heading")),
-            );
+        let field = self.search_field(look, &title);
+        let heading = phrase(look, 38., look.ink, title)
+            .key("settings-title")
+            .role("heading")
+            .pt(4.);
 
         let mut counts = Vec::with_capacity(visible.len());
         let mut sections = col().w_full().gap(36.);
@@ -449,18 +502,30 @@ impl Page for SettingsPage {
 
         let menu = self.menu(look, &search, filter_rows.as_deref());
         let body = row()
-            .w_full()
+            .w(block_w)
+            .shrink_by(0.)
             .gap(28.)
             .items_start()
-            .child(col().w(MENU_W).shrink_by(0.).child(menu))
-            .child(col().grow(1.).shrink().max_w(COLUMN_MAX_W).child(content));
-        row()
-            .w_full()
-            .justify_center()
-            .pt(SPOTLIGHT_BAR_H + 16.)
-            .pb(32.)
-            .px(24.)
-            .child(col().w(block_w).shrink_by(0.).gap(24.).child(header).child(body))
+            .child(
+                col()
+                    .key("settings-menu")
+                    .w(MENU_W)
+                    .shrink_by(0.)
+                    .gap(24.)
+                    .sticky_top(MENU_TOP)
+                    .child(field)
+                    .child(menu),
+            )
+            .child(
+                col()
+                    .grow(1.)
+                    .shrink()
+                    .max_w(COLUMN_MAX_W)
+                    .gap(24.)
+                    .child(heading)
+                    .child(content),
+            );
+        row().w_full().justify_center().pt(MENU_TOP).pb(32.).px(24.).child(body)
     }
 }
 

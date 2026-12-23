@@ -164,11 +164,11 @@ fn heading(look: Look, status: Option<(String, Color)>) -> El {
             )
             .child(status_dot(dot));
     }
-    col()
-        .w_full()
-        .gap(4.)
-        .child(top)
-        .child(phrase(look, theme::SM, look.ink_muted, tr!("cast-panel-note")).key("cast-panel-note"))
+    col().w_full().gap(4.).child(top).child(
+        phrase(look, theme::SM, look.ink_muted, tr!("cast-panel-note"))
+            .key("cast-panel-note")
+            .w_full(),
+    )
 }
 
 /// A TV on the network: its icon, name and model or state; pressing it casts to it.

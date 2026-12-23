@@ -881,7 +881,7 @@ async fn use_another_server_leaves_the_picker_for_the_address_screen() {
     assert!(rt.find("account-0").is_none(), "the picker is gone");
     assert_eq!(
         element_text(&rt, "label-address").as_deref(),
-        Some(tr!("login-server-address").as_str())
+        Some(tr!("login-other-server").as_str())
     );
 }
 
