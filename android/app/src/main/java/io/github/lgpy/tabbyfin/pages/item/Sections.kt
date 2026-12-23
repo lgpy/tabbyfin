@@ -278,7 +278,8 @@ fun CastShelf(cast: List<Person>) {
     Column {
         Heading(stringResource(R.string.item_cast_and_crew))
         LazyRow(contentPadding = PaddingValues(horizontal = Side, vertical = if (tv) 12.dp else 0.dp)) {
-            items(cast, key = { it.id }) { person ->
+            // Someone who acts and writes is listed once for each, so an id alone isn't unique.
+            itemsIndexed(cast, key = { index, person -> "$index-${person.id}" }) { _, person ->
                 val label = listOfNotNull(person.name, person.role).joinToString(" · ")
                 Column(
                     Modifier
