@@ -106,7 +106,7 @@ fun RoundButton(
     modifier: Modifier = Modifier,
     size: Dp = 40.dp,
     iconSize: Dp = 22.dp,
-    /** On its own see-through ground, for over a picture. */
+    /** On a ground of its own, for over a picture. */
     frosted: Boolean = true,
     enabled: Boolean = true,
     /** Lit, for a toggle that's on; `null` for what isn't a toggle. */
@@ -120,7 +120,7 @@ fun RoundButton(
             .alpha(if (enabled) 1f else 0.4f)
             .focusRing(CircleShape)
             .clip(CircleShape)
-            .then(if (frosted) Modifier.background(look.frost).border(1.dp, look.surfaceBorder, CircleShape) else Modifier)
+            .then(if (frosted) Modifier.background(look.surface).border(1.dp, look.surfaceBorder, CircleShape) else Modifier)
             .clickable(enabled, role = Role.Button, onClick = onClick)
             .semantics {
                 contentDescription = label

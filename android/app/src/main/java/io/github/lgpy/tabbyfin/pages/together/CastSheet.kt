@@ -28,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -86,7 +85,7 @@ fun CastSheet(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp)
+                    .padding(horizontal = 16.dp)
                     .clip(Shapes.card)
                     .background(look.inset)
                     .border(1.dp, look.surfaceBorder, Shapes.card)
@@ -104,7 +103,7 @@ fun CastSheet(
         }
         if (cast.casting) {
             Spacer(Modifier.height(16.dp))
-            Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 QuietDangerButton(
                     stringResource(R.string.cast_stop),
                     {
@@ -161,13 +160,16 @@ private fun DeviceRow(device: CastDevice, onClick: () -> Unit) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(
-            device.detail,
-            color = look.inkMuted,
-            style = Type.sm,
-            maxLines = 1,
-            textAlign = TextAlign.End,
-        )
+        // A TV is often named after its model.
+        if (!device.name.contains(device.detail, ignoreCase = true)) {
+            Text(
+                device.detail,
+                color = look.inkMuted,
+                style = Type.sm,
+                maxLines = 1,
+                textAlign = TextAlign.End,
+            )
+        }
     }
 }
 
@@ -192,7 +194,7 @@ private fun CastNowCard(
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp)
+            .padding(horizontal = 16.dp)
             .focusRing(Shapes.card)
             .clip(Shapes.card)
             .background(look.inset)

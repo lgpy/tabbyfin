@@ -1,29 +1,28 @@
 package io.github.lgpy.tabbyfin.pages.item
 
-import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import io.github.lgpy.tabbyfin.ui.focusRing
+import io.github.lgpy.tabbyfin.ui.Shapes
+import io.github.lgpy.tabbyfin.ui.CutText
+import io.github.lgpy.tabbyfin.Route
+import io.github.lgpy.tabbyfin.LocalNavigator
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -33,19 +32,16 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.github.lgpy.tabbyfin.R
 import io.github.lgpy.tabbyfin.ui.Side
-import io.github.lgpy.tabbyfin.bridge.Card
 import io.github.lgpy.tabbyfin.bridge.CardKind
 import io.github.lgpy.tabbyfin.bridge.ItemPage as ItemPageData
 import io.github.lgpy.tabbyfin.bridge.Note
 import io.github.lgpy.tabbyfin.bridge.Source
 import io.github.lgpy.tabbyfin.ui.Button
-import io.github.lgpy.tabbyfin.ui.Heading
 import io.github.lgpy.tabbyfin.ui.HeroFrame
 import io.github.lgpy.tabbyfin.ui.HeroTitle
 import io.github.lgpy.tabbyfin.ui.heroAction
@@ -72,8 +68,33 @@ fun ItemHero(page: ItemPageData, source: Source?, isShow: Boolean, onPrimary: ()
     val hasMore = actions.fromStart || actions.shuffle || actions.trailer || actions.togglePlayed ||
         actions.toggleFavorite || actions.addToPlaylist || actions.editPlaylist || actions.deletePlaylist ||
         actions.download || actions.searchSubtitles || actions.syncSubtitles || actions.mediaInfo || actions.versions
+    val navigator = LocalNavigator.current
     HeroFrame({ Picture(page.heroPicture, it, page.heroBlurHash) }) {
         if (card.kind == CardKind.EPISODE) {
+            val seriesId = card.seriesId
+            Row(
+                Modifier
+                    .focusRing(Shapes.card)
+                    .clip(Shapes.card)
+                    .then(
+                        if (seriesId != null) {
+                            Modifier.clickable(role = Role.Button) { navigator.open(Route.Item(seriesId)) }
+                        } else {
+                            Modifier
+                        },
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    card.title,
+                    Modifier.weight(1f, fill = false),
+                    style = Type.xl,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (seriesId != null) Icon(Icons.ChevronRight, null, Modifier.size(24.dp))
+            }
             Text(
                 page.nameText,
                 Modifier.semantics { heading() },
@@ -150,7 +171,6 @@ fun Summary(page: ItemPageData, isShow: Boolean, open: Boolean, onToggle: () -> 
     val look = look
     val card = page.card
     val rows = if (isShow) 3 else 4
-    var overflowed by remember(card.id) { mutableStateOf(false) }
     val tagline = page.tagline?.takeIf { it.isNotEmpty() }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = Side),
@@ -160,29 +180,7 @@ fun Summary(page: ItemPageData, isShow: Boolean, open: Boolean, onToggle: () -> 
             Text(tagline, color = look.inkMuted, style = Type.base, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val overview = card.overview?.takeIf { it.isNotEmpty() }
-        if (overview != null) {
-            Text(
-                overview,
-                color = look.ink,
-                style = Type.base,
-                maxLines = if (open) Int.MAX_VALUE else rows,
-                overflow = TextOverflow.Ellipsis,
-                onTextLayout = { if (!open) overflowed = it.hasVisualOverflow },
-            )
-            if (open || overflowed) {
-                val words = stringResource(if (open) R.string.item_less else R.string.item_more)
-                val name = stringResource(if (open) R.string.item_show_less else R.string.item_show_more)
-                Box(
-                    Modifier
-                        .heightIn(min = 48.dp)
-                        .clickable(role = Role.Button, onClick = onToggle)
-                        .semantics { contentDescription = name },
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    Text(words, color = look.brand, style = Type.sm, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
+        if (overview != null) CutText(overview, rows, open, onToggle)
     }
 }
 

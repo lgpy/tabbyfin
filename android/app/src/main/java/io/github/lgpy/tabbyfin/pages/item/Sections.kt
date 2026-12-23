@@ -1,5 +1,8 @@
 package io.github.lgpy.tabbyfin.pages.item
 
+import androidx.compose.runtime.remember
+import io.github.lgpy.tabbyfin.ui.inOneParagraph
+import io.github.lgpy.tabbyfin.ui.WatchedMark
 import io.github.lgpy.tabbyfin.ui.tv
 import io.github.lgpy.tabbyfin.remembersFocus
 import androidx.compose.foundation.background
@@ -37,7 +40,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -133,14 +135,17 @@ fun SeasonFacts(name: String, facts: String?, loading: Boolean, problem: String?
     }
 }
 
-/** The open season's episodes as one sideways shelf, started on the next one. */
+/** The open season's episodes as one sideways shelf, started on the next one, or on the one whose
+ * page this is ([hereId]). */
 @Composable
 fun EpisodeShelf(
     seasonKey: String,
     episodes: List<Episode>,
     nextId: String?,
     onOpen: (String) -> Unit,
+    onMenu: (Card) -> Unit,
     onPlay: (Episode) -> Unit,
+    hereId: String? = null,
 ) {
     val look = look
     if (episodes.isEmpty()) {
@@ -153,7 +158,7 @@ fun EpisodeShelf(
         return
     }
     key(seasonKey, episodes.size) {
-        val initial = episodes.indexOfFirst { it.card.id == nextId }.coerceAtLeast(0)
+        val initial = episodes.indexOfFirst { it.card.id == (hereId ?: nextId) }.coerceAtLeast(0)
         val state = rememberLazyListState(initialFirstVisibleItemIndex = initial)
         LazyRow(
             state = state,
@@ -161,14 +166,21 @@ fun EpisodeShelf(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(episodes, key = { it.card.id }) { episode ->
-                EpisodeItem(episode, episode.card.id == nextId, onOpen, onPlay)
+                EpisodeItem(episode, episode.card.id == nextId, episode.card.id == hereId, onOpen, onMenu, onPlay)
             }
         }
     }
 }
 
 @Composable
-private fun EpisodeItem(episode: Episode, next: Boolean, onOpen: (String) -> Unit, onPlay: (Episode) -> Unit) {
+private fun EpisodeItem(
+    episode: Episode,
+    next: Boolean,
+    here: Boolean,
+    onOpen: (String) -> Unit,
+    onMenu: (Card) -> Unit,
+    onPlay: (Episode) -> Unit,
+) {
     val look = look
     val card = episode.card
     val title = episode.title
@@ -180,18 +192,16 @@ private fun EpisodeItem(episode: Episode, next: Boolean, onOpen: (String) -> Uni
                 .remembersFocus(card.id)
                 .focusRing(Shapes.card)
                 .clip(Shapes.card)
-                .clickable(role = Role.Button) { onOpen(card.id) }
+                .combinedClickable(role = Role.Button, onLongClick = { onMenu(card) }) { onOpen(card.id) }
                 .semantics { contentDescription = title },
         ) {
             Picture(card.landscape ?: card.backdrop ?: card.poster, Modifier.fillMaxSize(), card.blurHash)
+            if (card.watched) WatchedMark(Modifier.align(Alignment.TopEnd).padding(8.dp))
+            card.progress?.let { ProgressLine(it, Modifier.align(Alignment.BottomCenter).padding(10.dp)) }
+            if (here && !tv) Box(Modifier.fillMaxSize().border(2.dp, look.brand, Shapes.card))
             // A television plays the next one from the page's main button.
-            if (next && tv) {
-                card.progress?.let { ProgressLine(it, Modifier.align(Alignment.BottomCenter).padding(10.dp)) }
-            } else if (next) {
+            if (next && !tv) {
                 Box(Modifier.fillMaxSize().border(2.dp, look.brand, Shapes.card))
-                card.progress?.let { fraction ->
-                    ProgressLine(fraction, Modifier.align(Alignment.BottomCenter).padding(horizontal = 10.dp, vertical = 10.dp))
-                }
                 val playLabel = stringResource(R.string.item_play_episode, title)
                 Box(
                     Modifier
@@ -216,7 +226,7 @@ private fun EpisodeItem(episode: Episode, next: Boolean, onOpen: (String) -> Uni
         }
         card.overview?.takeIf { it.isNotEmpty() }?.let {
             Text(
-                it,
+                remember(it) { it.inOneParagraph() },
                 Modifier.padding(top = 2.dp),
                 color = look.inkMuted,
                 style = Type.sm,
@@ -270,16 +280,18 @@ fun ChaptersShelf(chapters: List<Chapter>, onPlay: (ULong) -> Unit) {
     }
 }
 
-/** Cast and crew: round faces 64 in 84-wide cells, opening their person page. */
+/** Cast and crew: round faces over their name and part, opening their person page. */
 @Composable
 fun CastShelf(cast: List<Person>) {
     val look = look
     val navigator = LocalNavigator.current
     Column {
         Heading(stringResource(R.string.item_cast_and_crew))
-        LazyRow(contentPadding = PaddingValues(horizontal = Side, vertical = if (tv) 12.dp else 0.dp)) {
-            // Someone who acts and writes is listed once for each, so an id alone isn't unique.
-            itemsIndexed(cast, key = { index, person -> "$index-${person.id}" }) { _, person ->
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = Side, vertical = if (tv) 12.dp else 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(cast, key = { it.id }) { person ->
                 val label = listOfNotNull(person.name, person.role).joinToString(" · ")
                 Column(
                     Modifier
@@ -288,16 +300,14 @@ fun CastShelf(cast: List<Person>) {
                         .semantics { contentDescription = label },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Box(Modifier.width(84.dp), contentAlignment = Alignment.CenterStart) {
-                        if (person.picture != null) {
-                            Picture(
-                                person.picture,
-                                Modifier.size(64.dp).clip(CircleShape),
-                                scale = ContentScale.Crop,
-                            )
-                        } else {
-                            Avatar(person.name, size = 64.dp)
-                        }
+                    if (person.picture != null) {
+                        Picture(
+                            person.picture,
+                            Modifier.size(64.dp).clip(CircleShape),
+                            scale = ContentScale.Crop,
+                        )
+                    } else {
+                        Avatar(person.name, size = 64.dp)
                     }
                     Text(
                         person.name,
@@ -305,7 +315,7 @@ fun CastShelf(cast: List<Person>) {
                         color = look.ink,
                         style = Type.sm,
                         textAlign = TextAlign.Center,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     person.role?.takeIf { it.isNotEmpty() }?.let {
@@ -315,7 +325,7 @@ fun CastShelf(cast: List<Person>) {
                             color = look.inkMuted,
                             style = Type.xs,
                             textAlign = TextAlign.Center,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }

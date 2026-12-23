@@ -1,5 +1,7 @@
 package io.github.lgpy.tabbyfin.pages.player
 
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.displayCutout
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -15,7 +17,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -23,7 +24,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -53,7 +53,11 @@ data class PlayerSafeArea(
 fun rememberPlayerSafeArea(): PlayerSafeArea {
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
-    val insets = WindowInsets.safeDrawing
+    // The bars are hidden while it plays, and a menu that brings them back for a moment doesn't
+    // move the controls. A window that shares the screen can't hide them.
+    val context = LocalContext.current
+    val shares = remember(context, LocalConfiguration.current) { context.findActivity()?.isInMultiWindowMode == true }
+    val insets = if (shares) WindowInsets.safeDrawing else WindowInsets.displayCutout
     val left = insets.getLeft(density, direction)
     val right = insets.getRight(density, direction)
     val top = insets.getTop(density)

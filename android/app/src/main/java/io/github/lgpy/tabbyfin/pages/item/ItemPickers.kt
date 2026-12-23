@@ -1,128 +1,35 @@
 package io.github.lgpy.tabbyfin.pages.item
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import io.github.lgpy.tabbyfin.R
-import io.github.lgpy.tabbyfin.ui.Side
-import io.github.lgpy.tabbyfin.bridge.ItemPage as ItemPageData
 import io.github.lgpy.tabbyfin.bridge.Source
-import io.github.lgpy.tabbyfin.ui.Icons
 import io.github.lgpy.tabbyfin.ui.ListRow
-import io.github.lgpy.tabbyfin.ui.Pill
 import io.github.lgpy.tabbyfin.ui.Sheet
-import io.github.lgpy.tabbyfin.ui.Type
-import io.github.lgpy.tabbyfin.ui.look
 
-private enum class Picker { VERSION, AUDIO, SUBTITLES }
+/** Which of a version's tracks are being picked. */
+enum class TrackPicker { AUDIO, SUBTITLES }
 
-/** The version, audio and subtitle pickers the page plays with. */
-@OptIn(ExperimentalLayoutApi::class)
+/** The audio track it plays with: the one picked, or the one it would start with. */
+fun Source.audioLabel(picked: Int?): String? = audio.firstOrNull { it.index == (picked ?: defaultAudio) }?.label
+
+fun Source.subtitleLabel(picked: Int?): String? = subtitles.firstOrNull { it.index == (picked ?: defaultSubtitle) }?.label
+
+/** The audio or subtitle tracks of [source], to play it with another than it would start with. */
 @Composable
-fun ItemPickers(
-    page: ItemPageData,
-    selectedIndex: Int,
-    source: Source,
-    audio: Int?,
-    subtitle: Int?,
-    onVersion: (Int) -> Unit,
-    onAudio: (Int?) -> Unit,
-    onSubtitle: (Int?) -> Unit,
-) {
-    val defaultLabel = stringResource(R.string.media_info_default)
-    var open by remember { mutableStateOf<Picker?>(null) }
-    val audioLabel = source.audio.firstOrNull { it.index == audio }?.label ?: defaultLabel
-    val subtitleLabel = source.subtitles.firstOrNull { it.index == subtitle }?.label ?: defaultLabel
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val limit = (maxWidth - Side * 2).coerceAtLeast(120.dp)
-        FlowRow(
-            Modifier.fillMaxWidth().padding(horizontal = Side),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (page.sources.size > 1) {
-                PickerCell(R.string.item_version, source.name, limit) { open = Picker.VERSION }
-            }
-            if (source.audio.isNotEmpty()) {
-                PickerCell(R.string.player_audio, audioLabel, limit) { open = Picker.AUDIO }
-            }
-            if (source.subtitles.isNotEmpty()) {
-                PickerCell(R.string.player_subtitles, subtitleLabel, limit) { open = Picker.SUBTITLES }
-            }
+fun TrackSheet(picker: TrackPicker, source: Source, picked: Int?, onPick: (Int?) -> Unit, onClose: () -> Unit) {
+    val audio = picker == TrackPicker.AUDIO
+    val tracks = if (audio) source.audio else source.subtitles
+    val default = if (audio) source.defaultAudio else source.defaultSubtitle
+    Sheet(stringResource(if (audio) R.string.player_audio else R.string.player_subtitles), onClose) {
+        for (track in tracks) {
+            ListRow(
+                track.label,
+                // The one it starts with anyway isn't a choice to hold it to.
+                { onPick(track.index.takeUnless { it == default }) },
+                line = track.detail,
+                chosen = track.index == (picked ?: default),
+            )
         }
-    }
-    val picker = open
-    if (picker != null) {
-        val title = stringResource(
-            when (picker) {
-                Picker.VERSION -> R.string.item_version
-                Picker.AUDIO -> R.string.player_audio
-                Picker.SUBTITLES -> R.string.player_subtitles
-            },
-        )
-        Sheet(title, { open = null }) {
-            when (picker) {
-                Picker.VERSION -> page.sources.forEachIndexed { index, choice ->
-                    ListRow(
-                        choice.name,
-                        { onVersion(index); open = null },
-                        chosen = index == selectedIndex,
-                    )
-                }
-                Picker.AUDIO -> {
-                    ListRow(defaultLabel, { onAudio(null); open = null }, chosen = audio == null)
-                    for (track in source.audio) {
-                        ListRow(
-                            track.label,
-                            { onAudio(track.index); open = null },
-                            chosen = audio == track.index,
-                        )
-                    }
-                }
-                Picker.SUBTITLES -> {
-                    ListRow(defaultLabel, { onSubtitle(null); open = null }, chosen = subtitle == null)
-                    for (track in source.subtitles) {
-                        ListRow(
-                            track.label,
-                            { onSubtitle(track.index); open = null },
-                            chosen = subtitle == track.index,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PickerCell(label: Int, value: String, limit: Dp, onClick: () -> Unit) {
-    val look = look
-    Column(
-        Modifier.widthIn(max = limit),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(stringResource(label), color = look.inkMuted, style = Type.xs)
-        Pill(
-            value,
-            chosen = false,
-            onClick = onClick,
-            modifier = Modifier.widthIn(max = limit),
-            trailing = Icons.ArrowDropDown,
-        )
     }
 }

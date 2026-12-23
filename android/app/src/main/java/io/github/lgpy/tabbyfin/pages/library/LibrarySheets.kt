@@ -97,12 +97,14 @@ internal fun LibraryFiltersSheet(
         ListRow(
             progressText,
             { onOpen(FilterRow.Progress) },
+            icon = Icons.Visibility,
             value = progressLabel(setup, view.progress),
         )
         if (filters.ratings.isNotEmpty()) {
             ListRow(
                 ratingText,
                 { onOpen(FilterRow.Rating) },
+                icon = Icons.Person,
                 value = view.rating ?: anyRating,
             )
         }
@@ -110,13 +112,16 @@ internal fun LibraryFiltersSheet(
             ListRow(
                 valuesText,
                 { onOpen(FilterRow.Values) },
-                value = view.valuesSummary,
+                icon = Icons.Layers,
+                // With none picked it's the row's own name.
+                value = view.valuesSummary.takeIf { it != valuesText },
             )
         }
         if (filters.years.isNotEmpty()) {
             ListRow(
                 yearText,
                 { onOpen(FilterRow.Year) },
+                icon = Icons.WatchLater,
                 value = view.year ?: anyYear,
             )
         }
@@ -124,6 +129,7 @@ internal fun LibraryFiltersSheet(
             ListRow(
                 resolutionText,
                 { onOpen(FilterRow.Resolution) },
+                icon = Icons.HighQuality,
                 value = resolutionLabel(setup, view.resolution),
             )
         }
@@ -136,6 +142,7 @@ internal fun LibraryFiltersSheet(
                     onClose()
                 }
             },
+            icon = Icons.Close,
             enabled = view.filtered,
         )
     }
@@ -243,7 +250,7 @@ internal fun LibraryValueFiltersSheet(
         signed.live.libraryMatchValues(id, filters, search)
     }
     Sheet(stringResource(R.string.library_filter_values), onClose) {
-        Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val find = stringResource(R.string.library_values_find)
             Field(
                 search,

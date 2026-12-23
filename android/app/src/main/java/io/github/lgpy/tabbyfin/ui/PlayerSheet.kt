@@ -1,5 +1,12 @@
 package io.github.lgpy.tabbyfin.ui
 
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,6 +28,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+
+/** What plays is under the sheet, with the system's bars hidden. */
+val LocalWatching = staticCompositionLocalOf { false }
 
 /**
  * The player's sheet over the video: the app's sheet look, at most 480 dp wide so it stays usable
@@ -50,6 +60,19 @@ fun PlayerSheet(title: String, onClose: () -> Unit, content: LazyListScope.() ->
             )
         },
     ) {
+        val view = LocalView.current
+        val watching = LocalWatching.current
+        DisposableEffect(view, watching) {
+            // It's a window of its own, and would bring the bars back.
+            val window = (view.parent as? DialogWindowProvider)?.window
+            if (watching && window != null) {
+                WindowCompat.getInsetsController(window, view).apply {
+                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    hide(WindowInsetsCompat.Type.systemBars())
+                }
+            }
+            onDispose {}
+        }
         // The sheet is a window of its own, which has the look again.
         Themed(look) {
             LazyColumn(

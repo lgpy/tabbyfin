@@ -90,7 +90,7 @@ fun SaveQueueSheet(onClose: () -> Unit) {
 
     Sheet(stringResource(R.string.dialog_save_queue), onClose) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val current = snapshot

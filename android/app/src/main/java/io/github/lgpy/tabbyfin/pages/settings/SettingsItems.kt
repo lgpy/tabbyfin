@@ -1,20 +1,19 @@
 package io.github.lgpy.tabbyfin.pages.settings
 
+import java.io.File
+import androidx.core.content.FileProvider
+import android.content.Intent
+import android.content.ClipData
 import android.content.Context
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,28 +25,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil3.SingletonImageLoader
 import androidx.compose.ui.unit.sp
-import io.github.lgpy.tabbyfin.LocalNavigator
-import io.github.lgpy.tabbyfin.LocalSigned
 import io.github.lgpy.tabbyfin.R
-import io.github.lgpy.tabbyfin.Route
 import io.github.lgpy.tabbyfin.bridge.DeviceChange
 import io.github.lgpy.tabbyfin.bridge.DeviceSettings
-import io.github.lgpy.tabbyfin.bridge.HomeLibrary
-import io.github.lgpy.tabbyfin.bridge.IntroSkipperStatus
-import io.github.lgpy.tabbyfin.bridge.ServerChange
-import io.github.lgpy.tabbyfin.bridge.ServerLanguageChoice
-import io.github.lgpy.tabbyfin.bridge.ServerLanguageSettings
 import io.github.lgpy.tabbyfin.bridge.SettingsLanguage
 import io.github.lgpy.tabbyfin.bridge.SettingsPlayer
 import io.github.lgpy.tabbyfin.bridge.SettingsSegmentKind
@@ -56,18 +40,9 @@ import io.github.lgpy.tabbyfin.bridge.SettingsSubtitleColor
 import io.github.lgpy.tabbyfin.bridge.SettingsSubtitleMode
 import io.github.lgpy.tabbyfin.bridge.SettingsSubtitleStyle
 import io.github.lgpy.tabbyfin.bridge.SettingsTheme
-import io.github.lgpy.tabbyfin.bridge.SubtitleSyncStatus
 import io.github.lgpy.tabbyfin.bridge.appVersion
-import io.github.lgpy.tabbyfin.bridge.downloadsFolder
-import io.github.lgpy.tabbyfin.bridge.openLogsFolder
-import io.github.lgpy.tabbyfin.ui.Button
 import io.github.lgpy.tabbyfin.ui.Hairline
-import io.github.lgpy.tabbyfin.ui.Icons
-import io.github.lgpy.tabbyfin.ui.Kind
-import io.github.lgpy.tabbyfin.ui.ListRow
 import io.github.lgpy.tabbyfin.ui.ListSheet
-import io.github.lgpy.tabbyfin.ui.RoundButton
-import io.github.lgpy.tabbyfin.ui.Spinner
 import io.github.lgpy.tabbyfin.ui.Themed
 import io.github.lgpy.tabbyfin.ui.Type
 import io.github.lgpy.tabbyfin.ui.Look
@@ -219,7 +194,7 @@ internal fun LazyListScope.appearanceItems(
             add(SettingsChoice<Int?>(null, systemLabel))
             settings.textSizes.forEach { add(SettingsChoice<Int?>(it.toInt(), "${it.toInt()}%")) }
         }
-        val value = settings.textSize?.let { "${it.toInt()}%" } ?: systemLabel
+        val value = settings.textSize?.let { "${it.toInt()}%" } ?: themeLabel(context, SettingsTheme.SYSTEM)
         PickerSetting(
             SettingsSection.Appearance,
             R.string.settings_text_size,
@@ -426,12 +401,12 @@ internal fun LazyListScope.subtitlesItems(
     }
     rowItem(SettingsSection.Subtitles, R.string.settings_subtitle_size, context, query) {
         val choices = settings.subtitleScales.map { scale ->
-            SettingsChoice(scale, "${(scale * 100).roundToInt()} %")
+            SettingsChoice(scale, "${(scale * 100).roundToInt()}%")
         }
         PickerSetting(
             SettingsSection.Subtitles,
             R.string.settings_subtitle_size,
-            "${(settings.subtitleScale * 100).roundToInt()} %",
+            "${(settings.subtitleScale * 100).roundToInt()}%",
             settings.subtitleScale,
             choices,
             reset = settings.subtitleScaleReset,
@@ -530,13 +505,10 @@ internal fun LazyListScope.downloadsItems(
         )
     }
     rowItem(SettingsSection.Downloads, R.string.settings_downloads_folder, context, query) {
-        val folder = remember { downloadsFolder() }
-        SettingFolderRow(
+        SettingRow(
             stringResource(R.string.settings_downloads_folder),
-            stringResource(R.string.settings_downloads_folder_description),
-            stringResource(R.string.settings_downloads_folder_detail),
-            folder,
-        ) {}
+            words = stringResource(R.string.settings_downloads_folder_description),
+        )
     }
 }
 
@@ -551,11 +523,9 @@ internal fun LazyListScope.storageItems(
         val scope = rememberCoroutineScope()
         val info = storage.info
         val size = info?.imageCacheSize
-        SettingFolderRow(
+        SettingRow(
             stringResource(R.string.settings_image_cache),
-            stringResource(R.string.settings_image_cache_description),
-            stringResource(R.string.settings_image_cache_detail),
-            info?.imageCacheDir.orEmpty(),
+            words = stringResource(R.string.settings_image_cache_description),
             note = size?.let { stringResource(R.string.settings_image_cache_size, it) },
         ) {
             RowButton(
@@ -582,31 +552,30 @@ internal fun LazyListScope.storageItems(
         }
     }
     rowItem(SettingsSection.Storage, R.string.settings_logs, context, query) {
-        val scope = rememberCoroutineScope()
-        SettingFolderRow(
+        val folder = storage.info?.logsDir
+        SettingRow(
             stringResource(R.string.settings_logs),
-            stringResource(R.string.settings_logs_description),
-            stringResource(R.string.settings_logs_detail),
-            storage.info?.logsDir.orEmpty(),
+            words = stringResource(R.string.settings_logs_detail),
         ) {
             RowButton(
-                stringResource(R.string.settings_open_folder),
-                onClick = {
-                    scope.launch {
-                        storage.busy = true
-                        try {
-                            withContext(Dispatchers.IO) { openLogsFolder() }
-                        } catch (problem: io.github.lgpy.tabbyfin.bridge.BridgeException) {
-                            signed.say(problem.words(context))
-                        } finally {
-                            storage.busy = false
-                        }
-                    }
-                },
-                enabled = !storage.busy,
+                stringResource(R.string.settings_share_logs),
+                onClick = { folder?.let { shareLogs(context, File(it)) } },
+                enabled = folder != null,
             )
         }
     }
+}
+
+/** Hands the newest log to the app picked: they're where no other app can open them. */
+private fun shareLogs(context: Context, folder: File) {
+    val newest = folder.listFiles { file -> file.extension == "log" }?.maxByOrNull { it.lastModified() } ?: return
+    val address = FileProvider.getUriForFile(context, context.packageName + ".logs", newest)
+    val send = Intent(Intent.ACTION_SEND)
+        .setType("text/plain")
+        .putExtra(Intent.EXTRA_STREAM, address)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    send.clipData = ClipData.newRawUri(newest.name, address)
+    context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 internal fun LazyListScope.aboutItems(

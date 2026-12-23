@@ -7675,7 +7675,7 @@ data class Card (
     var `resumeMs`: kotlin.ULong?
     , 
     /**
-     * "12m left", while it's under way.
+     * "12m left" while it's under way, else how long it is.
      */
     var `left`: kotlin.String?
     , 
@@ -10582,6 +10582,11 @@ data class LibraryInfo (
      */
     var `filters`: kotlin.Boolean
     , 
+    /**
+     * It holds shows, rather than films or folders.
+     */
+    var `shows`: kotlin.Boolean
+    , 
     var `picture`: kotlin.String?
     
 ){
@@ -10602,6 +10607,7 @@ public object FfiConverterTypeLibraryInfo: FfiConverterRustBuffer<LibraryInfo> {
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
         )
     }
@@ -10610,6 +10616,7 @@ public object FfiConverterTypeLibraryInfo: FfiConverterRustBuffer<LibraryInfo> {
             FfiConverterString.allocationSize(value.`id`) +
             FfiConverterString.allocationSize(value.`name`) +
             FfiConverterBoolean.allocationSize(value.`filters`) +
+            FfiConverterBoolean.allocationSize(value.`shows`) +
             FfiConverterOptionalString.allocationSize(value.`picture`)
     )
 
@@ -10617,6 +10624,7 @@ public object FfiConverterTypeLibraryInfo: FfiConverterRustBuffer<LibraryInfo> {
             FfiConverterString.write(value.`id`, buf)
             FfiConverterString.write(value.`name`, buf)
             FfiConverterBoolean.write(value.`filters`, buf)
+            FfiConverterBoolean.write(value.`shows`, buf)
             FfiConverterOptionalString.write(value.`picture`, buf)
     }
 }
@@ -11548,6 +11556,11 @@ data class PlayerMenuData (
      * What plays now: its version and how the server streams it.
      */
     var `quality`: List<InfoRow>
+    , 
+    /**
+     * The same in a word: `1080p`, or that it's transcoded.
+     */
+    var `qualityText`: kotlin.String?
     
 ){
     
@@ -11587,6 +11600,7 @@ public object FfiConverterTypePlayerMenuData: FfiConverterRustBuffer<PlayerMenuD
             FfiConverterBoolean.read(buf),
             FfiConverterSequenceTypePlayerChapter.read(buf),
             FfiConverterSequenceTypeInfoRow.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -11613,7 +11627,8 @@ public object FfiConverterTypePlayerMenuData: FfiConverterRustBuffer<PlayerMenuD
             FfiConverterString.allocationSize(value.`subtitlePositionText`) +
             FfiConverterBoolean.allocationSize(value.`subtitlePositionMoved`) +
             FfiConverterSequenceTypePlayerChapter.allocationSize(value.`chapters`) +
-            FfiConverterSequenceTypeInfoRow.allocationSize(value.`quality`)
+            FfiConverterSequenceTypeInfoRow.allocationSize(value.`quality`) +
+            FfiConverterOptionalString.allocationSize(value.`qualityText`)
     )
 
     override fun write(value: PlayerMenuData, buf: ByteBuffer) {
@@ -11640,6 +11655,7 @@ public object FfiConverterTypePlayerMenuData: FfiConverterRustBuffer<PlayerMenuD
             FfiConverterBoolean.write(value.`subtitlePositionMoved`, buf)
             FfiConverterSequenceTypePlayerChapter.write(value.`chapters`, buf)
             FfiConverterSequenceTypeInfoRow.write(value.`quality`, buf)
+            FfiConverterOptionalString.write(value.`qualityText`, buf)
     }
 }
 
@@ -13379,6 +13395,13 @@ data class Source (
     var `subtitles`: List<Track>
     , 
     /**
+     * The tracks it plays with until others are picked; -1 is no subtitles.
+     */
+    var `defaultAudio`: kotlin.Int?
+    , 
+    var `defaultSubtitle`: kotlin.Int
+    , 
+    /**
      * What the main button says at its right on this version.
      */
     var `note`: Note
@@ -13422,6 +13445,8 @@ public object FfiConverterTypeSource: FfiConverterRustBuffer<Source> {
             FfiConverterString.read(buf),
             FfiConverterSequenceTypeTrack.read(buf),
             FfiConverterSequenceTypeTrack.read(buf),
+            FfiConverterOptionalInt.read(buf),
+            FfiConverterInt.read(buf),
             FfiConverterTypeNote.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterString.read(buf),
@@ -13435,6 +13460,8 @@ public object FfiConverterTypeSource: FfiConverterRustBuffer<Source> {
             FfiConverterString.allocationSize(value.`name`) +
             FfiConverterSequenceTypeTrack.allocationSize(value.`audio`) +
             FfiConverterSequenceTypeTrack.allocationSize(value.`subtitles`) +
+            FfiConverterOptionalInt.allocationSize(value.`defaultAudio`) +
+            FfiConverterInt.allocationSize(value.`defaultSubtitle`) +
             FfiConverterTypeNote.allocationSize(value.`note`) +
             FfiConverterSequenceString.allocationSize(value.`metaParts`) +
             FfiConverterString.allocationSize(value.`sheetDetail`) +
@@ -13447,6 +13474,8 @@ public object FfiConverterTypeSource: FfiConverterRustBuffer<Source> {
             FfiConverterString.write(value.`name`, buf)
             FfiConverterSequenceTypeTrack.write(value.`audio`, buf)
             FfiConverterSequenceTypeTrack.write(value.`subtitles`, buf)
+            FfiConverterOptionalInt.write(value.`defaultAudio`, buf)
+            FfiConverterInt.write(value.`defaultSubtitle`, buf)
             FfiConverterTypeNote.write(value.`note`, buf)
             FfiConverterSequenceString.write(value.`metaParts`, buf)
             FfiConverterString.write(value.`sheetDetail`, buf)
@@ -14068,7 +14097,15 @@ public object FfiConverterTypeTogether: FfiConverterRustBuffer<Together> {
 data class Track (
     var `index`: kotlin.Int
     , 
+    /**
+     * Its language, or its name.
+     */
     var `label`: kotlin.String
+    , 
+    /**
+     * The rest the server says of it, `Dolby Digital+ · 5.1`, for a quieter line.
+     */
+    var `detail`: kotlin.String?
     
 ){
     
@@ -14087,17 +14124,20 @@ public object FfiConverterTypeTrack: FfiConverterRustBuffer<Track> {
         return Track(
             FfiConverterInt.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
     override fun allocationSize(value: Track) = (
             FfiConverterInt.allocationSize(value.`index`) +
-            FfiConverterString.allocationSize(value.`label`)
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterOptionalString.allocationSize(value.`detail`)
     )
 
     override fun write(value: Track, buf: ByteBuffer) {
             FfiConverterInt.write(value.`index`, buf)
             FfiConverterString.write(value.`label`, buf)
+            FfiConverterOptionalString.write(value.`detail`, buf)
     }
 }
 
@@ -16161,6 +16201,12 @@ sealed class NoticeDoes {
     }
     
     /**
+     * Shows the downloads: the shell's own, for the notice that one has started.
+     */
+    object OpenDownloads : NoticeDoes()
+    
+    
+    /**
      * Hand it back to [`LiveSession::restore_resume`].
      */
     data class RestoreResume(
@@ -16193,7 +16239,8 @@ public object FfiConverterTypeNoticeDoes : FfiConverterRustBuffer<NoticeDoes>{
             1 -> NoticeDoes.OpenUrl(
                 FfiConverterString.read(buf),
                 )
-            2 -> NoticeDoes.RestoreResume(
+            2 -> NoticeDoes.OpenDownloads
+            3 -> NoticeDoes.RestoreResume(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterLong.read(buf),
@@ -16208,6 +16255,12 @@ public object FfiConverterTypeNoticeDoes : FfiConverterRustBuffer<NoticeDoes>{
             (
                 4UL
                 + FfiConverterString.allocationSize(value.`url`)
+            )
+        }
+        is NoticeDoes.OpenDownloads -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
             )
         }
         is NoticeDoes.RestoreResume -> {
@@ -16228,8 +16281,12 @@ public object FfiConverterTypeNoticeDoes : FfiConverterRustBuffer<NoticeDoes>{
                 FfiConverterString.write(value.`url`, buf)
                 Unit
             }
-            is NoticeDoes.RestoreResume -> {
+            is NoticeDoes.OpenDownloads -> {
                 buf.putInt(2)
+                Unit
+            }
+            is NoticeDoes.RestoreResume -> {
+                buf.putInt(3)
                 FfiConverterString.write(value.`itemId`, buf)
                 FfiConverterString.write(value.`name`, buf)
                 FfiConverterLong.write(value.`positionTicks`, buf)

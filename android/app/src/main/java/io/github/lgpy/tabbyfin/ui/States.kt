@@ -1,5 +1,6 @@
 package io.github.lgpy.tabbyfin.ui
 
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,13 +62,17 @@ fun Empty(words: String, modifier: Modifier = Modifier) = Message(words, modifie
 /** The confused mascot over a few [words], and what to do about it. */
 @Composable
 fun Message(words: String, modifier: Modifier = Modifier, action: @Composable () -> Unit) {
-    Column(
-        modifier.fillMaxSize().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-    ) {
+    // The mascot is in the middle, where [Loading] has it: it doesn't move when the words come.
+    Column(modifier.fillMaxSize().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.weight(1f))
         Mascot(Face.Confused)
-        Text(words, color = look.inkMuted, style = Type.base, textAlign = TextAlign.Center)
-        action()
+        Column(
+            Modifier.weight(1f).padding(top = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(words, color = look.inkMuted, style = Type.base, textAlign = TextAlign.Center)
+            action()
+        }
     }
 }

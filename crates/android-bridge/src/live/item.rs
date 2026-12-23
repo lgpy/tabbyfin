@@ -7,6 +7,8 @@ use jellyfin::models::{BaseItemDto, BaseItemKind, ImageType};
 use jellyfin::{Client, ImageRequest};
 use tabbyfin_core::config::Config;
 use tabbyfin_core::item_menu::{first_unwatched, is_playable};
+use tabbyfin_core::playback::{LanguageTracks, PlayOptions};
+use tabbyfin_core::track_languages::MediaLanguage;
 use tabbyfin_engine::downloads::bytes;
 use tabbyfin_engine::item_menu::PlaylistEdit;
 use tabbyfin_engine::item_page::{self, CompactNote, MediaInfo as EngineMediaInfo, PrimaryAction};
@@ -204,7 +206,9 @@ fn entries_of(client: &Client, items: &[BaseItemDto], hide_spoilers: bool) -> Ve
 /// The item page's record from what `item_page::load` fetched.
 pub(super) fn page(client: &Client, data: &item_page::ItemData, can_search_subtitles: bool) -> ItemPage {
     let item = &data.item;
-    let hide_spoilers = Config::load().hide_spoilers.unwrap_or(false);
+    let config = Config::load();
+    let hide_spoilers = config.hide_spoilers.unwrap_or(false);
+    let languages = MediaLanguage::from_items(item, data.series.as_ref());
     let now = SystemTime::now();
     let shown = data.series_item();
     let up_next = data.up_next.as_ref();
@@ -263,13 +267,29 @@ pub(super) fn page(client: &Client, data: &item_page::ItemData, can_search_subti
         .enumerate()
         .map(|(index, source)| {
             let (audio, subtitles) = tracks::track_choices(source);
+            // What playing it without a choice would pick: this device's languages, then the server's.
+            let picked = LanguageTracks::select(
+                &config.track_languages,
+                languages.as_ref(),
+                source,
+                &PlayOptions::default(),
+                |_| true,
+            );
             let meta_runtime = source.run_time_ticks.or(default_runtime);
             let sheet_runtime = source.run_time_ticks.or(item.run_time_ticks);
             Source {
                 id: source.id.clone(),
                 name: item_page::version_label(source, index),
-                audio: Track::all(audio),
-                subtitles: Track::all(subtitles),
+                default_audio: picked
+                    .audio
+                    .or(source.default_audio_stream_index)
+                    .or_else(|| audio.first().map(|choice| choice.value)),
+                default_subtitle: picked
+                    .subtitle
+                    .or(source.default_subtitle_stream_index)
+                    .unwrap_or(tracks::SUBTITLES_OFF),
+                audio: Track::all(source, audio),
+                subtitles: Track::all(source, subtitles),
                 note: note_of(item_page::compact_note(
                     item,
                     up_next,
@@ -289,8 +309,9 @@ pub(super) fn page(client: &Client, data: &item_page::ItemData, can_search_subti
     let tail = match item.kind {
         BaseItemKind::BoxSet => item_page::collection_meta(&loaded, data.children_total()),
         BaseItemKind::Playlist => item_page::playlist_meta(&loaded, data.children_total()),
-        BaseItemKind::Series | BaseItemKind::Season => item_page::series_tail(shown, seasons.len()),
-        _ => item_page::genres_text(item, 2),
+        BaseItemKind::Series | BaseItemKind::Season => item_page::series_tail(seasons.len()),
+        // The genres are under the synopsis.
+        _ => String::new(),
     };
 
     let (child_items, children_total): (Vec<&BaseItemDto>, usize) = match (&data.children_paged, &data.preloaded) {
@@ -383,7 +404,7 @@ pub(super) fn page(client: &Client, data: &item_page::ItemData, can_search_subti
         genres: item.genres.clone(),
         studios: item.studios.iter().map(|studio| studio.name.clone()).collect(),
         tags: item.tags.clone(),
-        cast: item.people.iter().map(|person| Person::of(client, person)).collect(),
+        cast: Person::all(client, &item.people),
         sources,
         up_next: data
             .up_next
@@ -616,7 +637,8 @@ mod tests {
 
         assert_eq!(page.card.title, "A Film");
         assert_eq!(page.meta_parts, ["2001", "2h", "PG-13"]);
-        assert_eq!(page.tail, "Drama, Romance");
+        assert_eq!(page.tail, "");
+        assert_eq!(page.genres, ["Drama", "Romance", "Extra"]);
         assert_eq!(page.score, Some(7.8));
         assert_eq!(page.tags, ["indie"]);
         assert_eq!(page.studios, ["A Studio"]);
@@ -632,6 +654,8 @@ mod tests {
         assert_eq!(page.sources.len(), 2);
         assert_eq!(page.sources[0].name, "1080p");
         assert_eq!(page.sources[0].audio[0].label, "English");
+        assert_eq!(page.sources[0].default_audio, Some(1));
+        assert_eq!(page.sources[0].default_subtitle, -1);
         assert_eq!(page.sources[0].subtitles[0].label, "Off");
         assert_eq!(page.sources[0].subtitles[0].index, -1);
         assert_eq!(page.sources[0].size_text.as_deref(), Some("6.1 GB"));
@@ -651,7 +675,7 @@ mod tests {
             "{}",
             sections[0].lines[0]
         );
-        assert_eq!(page.sources[0].media.subtitle, "A Film · 1080p");
+        assert_eq!(page.sources[0].media.subtitle, "1080p");
 
         assert!(page.actions.from_start && page.actions.download && page.actions.versions);
         assert!(page.actions.trailer && page.actions.media_info);
@@ -671,6 +695,43 @@ mod tests {
             Some("trailer")
         );
         assert_eq!(page.trailer_url.as_deref(), Some("https://example.test/trailer"));
+        live.end();
+    }
+
+    #[test]
+    fn someone_with_two_parts_is_in_the_cast_once() {
+        let _config = ConfigDir::new("bridge-item-page-cast");
+        let server = FixtureServer::start();
+        let mut film = movie();
+        film["People"] = json!([
+            { "Id": "a", "Name": "Ada", "Type": "Writer" },
+            { "Id": "b", "Name": "Bo", "Type": "Actor", "Role": "The Cat" },
+            { "Id": "a", "Name": "Ada", "Type": "Unknown" },
+            { "Id": "a", "Name": "Ada", "Type": "Actor", "Role": "Herself" },
+            { "Id": "c", "Name": "Cy", "Type": "Unknown" },
+        ]);
+        server.json_value("GET", "/Items/film", &film);
+        server.json_value("GET", "/Items/film/LocalTrailers", &json!([]));
+        server.json_value(
+            "GET",
+            "/Items/film/Similar",
+            &json!({ "Items": [], "TotalRecordCount": 0 }),
+        );
+        let live = open(&server);
+        let page = {
+            let live = Arc::clone(&live);
+            block_on(async move { live.item_page("film".into()).await })
+        }
+        .unwrap();
+        let cast: Vec<(&str, Option<&str>)> = page
+            .cast
+            .iter()
+            .map(|person| (person.name.as_str(), person.role.as_deref()))
+            .collect();
+        assert_eq!(
+            cast,
+            [("Ada", Some("Writer, Herself")), ("Bo", Some("The Cat")), ("Cy", None)]
+        );
         live.end();
     }
 
@@ -725,7 +786,7 @@ mod tests {
         assert_eq!(episode.card.landscape, None);
         assert_eq!(episode.card.backdrop, None);
         assert!(episode.card.blur_hash.is_some(), "its blurhash stands in");
-        assert_eq!(episode.length.as_deref(), Some("1h left"));
+        assert_eq!(episode.length.as_deref(), Some("1h"), "it isn't under way");
         assert_eq!(page.up_next.as_ref().map(|card| card.overview.is_none()), Some(true));
         assert!(
             page.season_facts.as_deref().unwrap().contains("1 to watch"),

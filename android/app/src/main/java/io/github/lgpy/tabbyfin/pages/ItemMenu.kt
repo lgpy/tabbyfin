@@ -1,5 +1,11 @@
 package io.github.lgpy.tabbyfin.pages
 
+import io.github.lgpy.tabbyfin.ui.Type
+import io.github.lgpy.tabbyfin.bridge.CardKind
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Modifier
+import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.padding
 import io.github.lgpy.tabbyfin.ui.tv
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -67,6 +73,9 @@ fun ItemMenu(card: Card, onClose: () -> Unit) {
         does()
     }
     Sheet(card.title, onClose) {
+        if (card.kind == CardKind.EPISODE && card.line.isNotEmpty()) {
+            Text(card.line, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), style = Type.base)
+        }
         if (card.playable) {
             val words = if (card.resumeMs != null) R.string.item_resume else R.string.item_play
             ListRow(stringResource(words), act { play(card) }, icon = Icons.PlayArrow, value = card.left)

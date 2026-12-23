@@ -32,7 +32,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -130,7 +129,10 @@ private fun StateLine(row: DownloadRow) {
     val look = look
     when (row.phase) {
         DownloadPhase.DONE -> Marked(Icons.CheckCircle, row.status, look.success)
-        DownloadPhase.FAILED -> Marked(Icons.ErrorOutline, row.status, look.danger)
+        DownloadPhase.FAILED -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Marked(Icons.ErrorOutline, row.status, look.danger)
+            row.message?.let { Text(it, color = look.inkMuted, style = Type.xs, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+        }
         DownloadPhase.DOWNLOADING -> Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.weight(1f).height(4.dp).clip(CircleShape).background(look.surfaceBorder),

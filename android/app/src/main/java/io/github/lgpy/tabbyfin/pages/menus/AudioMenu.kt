@@ -37,6 +37,7 @@ fun AudioMenu(
                         signed.live.player(PlayerCommand.SetAudio(track.index))
                         onClose()
                     },
+                    line = track.detail,
                     chosen = track.index == info.audioShown,
                 )
             }

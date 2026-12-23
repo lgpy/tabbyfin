@@ -2,10 +2,7 @@ package io.github.lgpy.tabbyfin.pages.player
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -19,6 +16,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -41,7 +39,8 @@ import io.github.lgpy.tabbyfin.ui.VideoCorners
 
 /**
  * The player's subtitles over the picture, in the user's colour and frame, at the chosen size
- * and height, clear of the bottom controls while they show.
+ * and height. While the bottom controls show they keep [clearBottomPx] over the window's end, or
+ * [clearWidePx] when they're wide enough to reach what's beside them there.
  */
 @Composable
 fun PlayerSubtitles(
@@ -52,6 +51,7 @@ fun PlayerSubtitles(
     position: Int,
     clearBottomPx: Int,
     modifier: Modifier = Modifier,
+    clearWidePx: Int = clearBottomPx,
 ) {
     val pictures by produceState<List<ImageBitmap?>>(emptyList(), subtitles.shown) {
         value = withContext(Dispatchers.Default) {
@@ -60,16 +60,14 @@ fun PlayerSubtitles(
     }
     val measurer = rememberTextMeasurer()
     val ink = if (color == SubtitleColor.YELLOW) OverVideo.SubtitleYellow else OverVideo.SubtitleWhite
-    Box(
-        modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing),
-    ) {
+    // Over the whole window, as the picture is: a cutout on one side doesn't move them off its middle.
+    Box(modifier.fillMaxSize()) {
         Canvas(Modifier.fillMaxSize()) {
             val video = fitRect(size.width, size.height, subtitles.aspect)
             if (video.width <= 0f || video.height <= 0f) return@Canvas
             val lift = video.height * (100f - position.coerceIn(0, 100)) / 100f
-            val base = video.bottom - video.height * (22f / 720f) - lift - clearBottomPx.coerceAtLeast(0)
+            val base = video.bottom - video.height * (22f / 720f) - lift
+            fun clearOf(px: Int) = if (px > 0) size.height - px - 4.dp.toPx() else size.height
             val text = subtitles.shown.filterIsInstance<Subtitle.Text>().joinToString("\n") { it.text }
             if (text.isNotEmpty()) {
                 val fontSizePx = (video.height * (55f / 720f) * scale).coerceAtLeast(14.dp.toPx())
@@ -88,7 +86,8 @@ fun PlayerSubtitles(
                 val textWidth = layout.size.width.toFloat()
                 val textHeight = layout.size.height.toFloat()
                 val left = video.left + (video.width - textWidth) / 2f
-                val top = base - textHeight
+                val clear = clearOf(if (textWidth > video.width * 0.55f) clearWidePx else clearBottomPx)
+                val top = minOf(base, clear) - textHeight
                 val origin = Offset(left, top)
                 when (frame) {
                     SubtitleFrame.BOX -> {
@@ -108,6 +107,7 @@ fun PlayerSubtitles(
                             layout,
                             color = OverVideo.SubtitleShadow,
                             topLeft = origin + Offset(outline * 1.5f, outline * 1.5f),
+                            drawStyle = Fill,
                         )
                         drawText(
                             layout,
@@ -119,7 +119,8 @@ fun PlayerSubtitles(
                                 join = StrokeJoin.Round,
                             ),
                         )
-                        drawText(layout, color = ink, topLeft = origin)
+                        // Without it the text keeps the outline's stroke, and hides the outline.
+                        drawText(layout, color = ink, topLeft = origin, drawStyle = Fill)
                     }
                 }
             }
@@ -135,7 +136,7 @@ fun PlayerSubtitles(
                 }
                 if (height <= 0f) return@forEachIndexed
                 val x = video.left + cue.left * video.width
-                val y = video.top + cue.top * video.height - lift - clearBottomPx.coerceAtLeast(0)
+                val y = minOf(video.top + cue.top * video.height - lift, clearOf(clearWidePx) - height)
                 drawImage(
                     image = image,
                     srcOffset = IntOffset.Zero,

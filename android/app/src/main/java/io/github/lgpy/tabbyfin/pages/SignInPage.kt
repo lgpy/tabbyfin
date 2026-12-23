@@ -1,5 +1,8 @@
 package io.github.lgpy.tabbyfin.pages
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.imePadding
 import io.github.lgpy.tabbyfin.ui.tv
 import io.github.lgpy.tabbyfin.ui.holdsFocus
 import androidx.activity.compose.BackHandler
@@ -79,6 +82,7 @@ import kotlinx.coroutines.launch
 private enum class Busy { Connecting, SigningIn, QuickConnect }
 
 /** Finding a server, then signing in on it; saved accounts first, to carry on with. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SignInPage(accounts: Accounts, from: Standing.SignedOut) {
     val context = LocalContext.current
@@ -497,13 +501,15 @@ fun SignInPage(accounts: Accounts, from: Standing.SignedOut) {
         Column(
             Modifier
                 .fillMaxSize()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = 16.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            mascot()
+            // With the keyboard up its room goes to the form, down to the button that signs in.
+            if (!WindowInsets.isImeVisible) mascot()
             form()
         }
     }

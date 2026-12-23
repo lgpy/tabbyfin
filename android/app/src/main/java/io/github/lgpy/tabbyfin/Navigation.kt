@@ -59,6 +59,9 @@ class Entry(val route: Route) {
     internal var focused: String? = null
     internal var returns = false
 
+    /** The top row and the dock have slid away: the page was scrolled down. */
+    internal var away by mutableStateOf(false)
+
     private companion object {
         val ids = AtomicInteger()
     }
@@ -114,6 +117,13 @@ class Navigator(val offline: Boolean = false) {
 val LocalSigned = staticCompositionLocalOf<Signed> { error("nobody is signed in here") }
 val LocalNavigator = staticCompositionLocalOf<Navigator> { error("no navigator here") }
 private val LocalEntry = staticCompositionLocalOf<Entry> { error("not on a page") }
+
+/** For a page that moves by itself, as the letter bar has it: slides the frame's bars away, or back. */
+@Composable
+fun rememberHideBars(): (Boolean) -> Unit {
+    val entry = LocalEntry.current
+    return remember(entry) { { away -> entry.away = away } }
+}
 
 /** On a television, Back puts the remote on what a page was left from: each of those has a [key]. */
 @Composable

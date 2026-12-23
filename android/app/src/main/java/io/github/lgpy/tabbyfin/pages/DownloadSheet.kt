@@ -1,5 +1,8 @@
 package io.github.lgpy.tabbyfin.pages
 
+import io.github.lgpy.tabbyfin.ui.Type
+import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -50,12 +53,15 @@ fun DownloadSheet(card: Card, onClose: () -> Unit) {
             problem = failure.words(context)
         }
     }
-    fun act(work: suspend LiveSession.() -> Unit, close: Boolean = true) {
+    val underWay = stringResource(R.string.downloads_activity_downloading)
+    val downloads = stringResource(R.string.shell_downloads)
+    fun act(work: suspend LiveSession.() -> Unit, close: Boolean = true, starts: Boolean = false) {
         if (busy) return
         busy = true
         scope.launch {
             try {
                 work(signed.live)
+                if (starts) signed.downloading(card.title, underWay, downloads)
                 if (close) onClose()
             } catch (failure: BridgeException) {
                 signed.say(failure.words(context))
@@ -65,12 +71,16 @@ fun DownloadSheet(card: Card, onClose: () -> Unit) {
         }
     }
     Sheet(card.title, onClose) {
+        if (card.kind == CardKind.EPISODE && card.line.isNotEmpty()) {
+            Text(card.line, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), style = Type.base)
+        }
         val loaded = options
         when {
             loaded != null -> DownloadOptionsView(
                 loaded,
                 busy,
                 onAction = { work -> act(work) },
+                onStart = { work -> act(work, starts = true) },
                 onRemove = { confirming = true },
             )
             problem != null -> Failed(

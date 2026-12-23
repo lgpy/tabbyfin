@@ -45,7 +45,7 @@ pub struct Card {
     pub facts: Vec<String>,
     /// Where it resumes from, while it's under way.
     pub resume_ms: Option<u64>,
-    /// "12m left", while it's under way.
+    /// "12m left" while it's under way, else how long it is.
     pub left: Option<String>,
     /// How far it's been watched, 0 to 1, while it's under way.
     pub progress: Option<f32>,
@@ -85,7 +85,13 @@ impl Card {
                 .map(str::to_owned),
             facts: facts(item),
             resume_ms: item_menu::resume_point(item).map(|ticks| super::millis(ticks.into())),
-            left: item_text::time_left(item, item.run_time_ticks),
+            left: match item_menu::resume_point(item) {
+                Some(_) => item_text::time_left(item, item.run_time_ticks),
+                None => item
+                    .run_time_ticks
+                    .filter(|ticks| ticks.0 > 0)
+                    .map(item_text::runtime_text),
+            },
             progress: item_menu::progress(item),
             watched: item_menu::is_played(item),
             favorite: item_menu::is_favorite(item),
@@ -149,11 +155,32 @@ impl Person {
             client.image_url(&image).to_string()
         });
         let role = person.role.clone().filter(|role| !role.is_empty());
+        // The server says `Unknown` of someone it has no part for.
+        let kind = person.kind.as_deref().filter(|kind| *kind != "Unknown");
         Self {
             id: person.id.clone(),
             name: person.name.clone(),
-            role: role.or_else(|| person.kind.as_deref().map(item_text::kind_label)),
+            role: role.or_else(|| kind.map(item_text::kind_label)),
             picture,
         }
+    }
+
+    /// An item's people in its order, each once: whoever acts in it and wrote it has both parts.
+    pub fn all(client: &Client, people: &[BaseItemPerson]) -> Vec<Self> {
+        let mut cast: Vec<Self> = Vec::new();
+        for person in people.iter().map(|person| Self::of(client, person)) {
+            let Some(known) = cast.iter_mut().find(|known| known.id == person.id) else {
+                cast.push(person);
+                continue;
+            };
+            known.picture = known.picture.take().or(person.picture);
+            known.role = match (known.role.take(), person.role) {
+                (Some(role), Some(other)) if !role.split(", ").any(|part| part == other) => {
+                    Some(format!("{role}, {other}"))
+                }
+                (role, other) => role.or(other),
+            };
+        }
+        cast
     }
 }

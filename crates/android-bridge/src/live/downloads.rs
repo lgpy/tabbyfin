@@ -250,7 +250,18 @@ fn build_downloads(services: &Services) -> Downloads {
     prune_seen(&entries);
     let wifi = services.downloads.waiting_for_wifi();
     let free = services.downloads.free_space();
-    let taken = downloads::taken(entries.iter().map(|(_, state)| state));
+    // One that stopped keeps what came, to carry on from.
+    let stopped: u64 = entries
+        .iter()
+        .filter(|(_, state)| {
+            matches!(
+                state,
+                DownloadState::Queued | DownloadState::Paused | DownloadState::Failed(_)
+            )
+        })
+        .map(|(item, _)| services.downloads.partial_size(&item.id))
+        .sum();
+    let taken = downloads::taken(entries.iter().map(|(_, state)| state)) + stopped;
     let summary = if entries.is_empty() {
         String::new()
     } else {

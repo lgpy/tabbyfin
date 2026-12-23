@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,7 +48,8 @@ fun HomePage(onLibraries: (List<LibraryInfo>) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             if (page.hero.isNotEmpty()) item("hero") { TurningHero(page.hero, play, navigator::open) }
-            items(page.shelves, key = { it.title }) { shelf ->
+            // Two libraries can share a name.
+            itemsIndexed(page.shelves, key = { index, shelf -> "$index ${shelf.title}" }) { _, shelf ->
                 CardShelf(
                     shelf.title,
                     shelf.cards,

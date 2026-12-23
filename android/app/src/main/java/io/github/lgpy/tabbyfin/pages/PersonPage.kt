@@ -1,5 +1,7 @@
 package io.github.lgpy.tabbyfin.pages
 
+import io.github.lgpy.tabbyfin.ui.fadesOut
+import io.github.lgpy.tabbyfin.ui.CutText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,7 +23,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,9 +73,9 @@ import io.github.lgpy.tabbyfin.words
 import kotlinx.coroutines.launch
 
 /** A band's height, the fade into the page, and how far the portrait rises over it. */
-private val BandHeight = 220.dp
+private val BandHeight = 236.dp
 private val BandFade = 110.dp
-private val PortraitRise = 110.dp
+private val PortraitRise = 126.dp
 
 /** Someone, and what they're in. */
 @Composable
@@ -90,7 +91,6 @@ fun PersonPage(id: String) {
     var loadingMore by remember(id) { mutableStateOf(false) }
     var worksNotice by remember(id) { mutableStateOf<String?>(null) }
     var bioOpen by rememberSaveable(id) { mutableStateOf(false) }
-    var bioCut by remember(id) { mutableStateOf(false) }
     var menu by remember { mutableStateOf<Card?>(null) }
 
     LaunchedEffect(page) {
@@ -141,21 +141,16 @@ fun PersonPage(id: String) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = pageEnd())) {
         Box(Modifier.fillMaxWidth()) {
             Box(Modifier.fillMaxWidth().height(BandHeight)) {
-                page.band?.let { Picture(it, Modifier.fillMaxSize()) }
-                if (page.band != null) {
-                    Box(Modifier.fillMaxSize().background(look.backdropTop.copy(alpha = 0.55f)))
+                page.band?.let {
+                    Box(Modifier.fillMaxSize().fadesOut(BandFade)) {
+                        Picture(it, Modifier.fillMaxSize())
+                        Box(Modifier.fillMaxSize().background(look.backdropTop.copy(alpha = 0.55f)))
+                    }
                 }
                 Box(
                     Modifier.fillMaxWidth().height(BandFade).align(Alignment.TopCenter).background(
                         Brush.verticalGradient(
                             listOf(look.backdropTop.copy(alpha = 0.7f), look.backdropTop.copy(alpha = 0f)),
-                        ),
-                    ),
-                )
-                Box(
-                    Modifier.fillMaxWidth().height(BandFade).align(Alignment.BottomCenter).background(
-                        Brush.verticalGradient(
-                            listOf(look.backdropTop.copy(alpha = 0f), look.backdropTop),
                         ),
                     ),
                 )
@@ -193,39 +188,7 @@ fun PersonPage(id: String) {
                 }
                 val biography = page.biography
                 if (!biography.isNullOrEmpty()) {
-                    Text(
-                        biography,
-                        Modifier.padding(top = 20.dp),
-                        color = look.ink,
-                        style = Type.base,
-                        maxLines = if (bioOpen) Int.MAX_VALUE else 5,
-                        overflow = TextOverflow.Ellipsis,
-                        onTextLayout = { layout ->
-                            if (!bioOpen) {
-                                val cut = layout.hasVisualOverflow
-                                if (cut != bioCut) bioCut = cut
-                            }
-                        },
-                    )
-                    if (bioOpen || bioCut) {
-                        Box(
-                            Modifier
-                                .padding(top = 4.dp)
-                                .minimumInteractiveComponentSize()
-                                .focusRing(Shapes.control)
-                                .clip(Shapes.control)
-                                .clickable(role = Role.Button) { bioOpen = !bioOpen }
-                                .padding(horizontal = 4.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                stringResource(if (bioOpen) R.string.item_less else R.string.item_more),
-                                color = look.brand,
-                                style = Type.sm,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
+                    CutText(biography, 5, bioOpen, { bioOpen = !bioOpen }, Modifier.padding(top = 20.dp))
                 }
             }
         }
@@ -250,7 +213,7 @@ fun PersonPage(id: String) {
             }
         }
         if (works.isNotEmpty()) {
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(20.dp))
             val title = if (hasMore) {
                 stringResource(R.string.person_in_library_of, works.size.toString(), total.toString())
             } else {

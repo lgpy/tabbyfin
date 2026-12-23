@@ -91,6 +91,8 @@ pub struct PlayerMenuData {
     pub chapters: Vec<PlayerChapter>,
     /// What plays now: its version and how the server streams it.
     pub quality: Vec<InfoRow>,
+    /// The same in a word: `1080p`, or that it's transcoded.
+    pub quality_text: Option<String>,
 }
 
 /// One press of a stepper: down, up or back to the default.
@@ -169,16 +171,6 @@ fn adjustment_step(step: AdjustStep) -> AdjustmentStep {
     }
 }
 
-fn tracks_of(choices: Vec<tabbyfin_engine::tracks::Choice>) -> Vec<Track> {
-    choices
-        .into_iter()
-        .map(|choice| Track {
-            index: choice.value,
-            label: choice.label,
-        })
-        .collect()
-}
-
 fn info_row(row: info::Row) -> InfoRow {
     InfoRow {
         label: row.label,
@@ -235,6 +227,7 @@ fn menu_data(services: &mut Services) -> PlayerMenuData {
         subtitle_position_moved: engine_menus::position_moved(adjustments.subtitle_position),
         chapters: Vec::new(),
         quality: Vec::new(),
+        quality_text: None,
     };
     let Some(playing) = playing else {
         return data;
@@ -263,7 +256,10 @@ fn menu_data(services: &mut Services) -> PlayerMenuData {
         let files = playing
             .is_transcoding()
             .then_some(playing.stream.subtitle_files.as_slice());
-        data.second_subtitle_tracks = tracks_of(tracks::secondary_choices(&playing.source, files, chosen));
+        data.second_subtitle_tracks = Track::all(
+            &playing.source,
+            tracks::secondary_choices(&playing.source, files, chosen),
+        );
     }
     let current_subtitle = match playing.subtitle {
         SubtitleChoice::Stream(index) => Some(index),
@@ -317,6 +313,13 @@ fn menu_data(services: &mut Services) -> PlayerMenuData {
     }
     quality.extend(info::quality_rows(playing).into_iter().map(info_row));
     data.quality = quality;
+    data.quality_text = [
+        tabbyfin_engine::downloads::quality_of(&playing.source),
+        playing.is_transcoding().then(|| tr!("player-info-transcoding")),
+    ]
+    .into_iter()
+    .flatten()
+    .reduce(|quality, how| format!("{quality} · {how}"));
     data
 }
 

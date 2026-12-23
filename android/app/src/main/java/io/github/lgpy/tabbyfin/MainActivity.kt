@@ -8,7 +8,6 @@ import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
@@ -29,18 +28,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.lgpy.tabbyfin.bridge.LibraryInfo
-import io.github.lgpy.tabbyfin.bridge.NoticeDoes
-import io.github.lgpy.tabbyfin.bridge.SessionEvent
 import io.github.lgpy.tabbyfin.pages.AccountSheet
 import io.github.lgpy.tabbyfin.pages.DownloadsPage
 import io.github.lgpy.tabbyfin.pages.FavoritesPage
@@ -59,12 +52,6 @@ import io.github.lgpy.tabbyfin.system.LocalInPicture
 import io.github.lgpy.tabbyfin.system.LocalPictureInPicture
 import io.github.lgpy.tabbyfin.system.PictureInPicture
 import io.github.lgpy.tabbyfin.system.PlaybackService
-import io.github.lgpy.tabbyfin.ui.Button
-import io.github.lgpy.tabbyfin.ui.Face
-import io.github.lgpy.tabbyfin.ui.Kind
-import io.github.lgpy.tabbyfin.ui.Loading
-import io.github.lgpy.tabbyfin.ui.Mascot
-import io.github.lgpy.tabbyfin.ui.Message
 import io.github.lgpy.tabbyfin.ui.Notices
 import io.github.lgpy.tabbyfin.ui.Themed
 import io.github.lgpy.tabbyfin.ui.darkTheme
@@ -202,7 +189,7 @@ private fun SignedIn(accounts: Accounts, signed: Signed) {
         }
         if (account) AccountSheet(accounts) { account = false }
         if (navigator.player) PlayerPage()
-        Notices(signed)
+        Notices(signed) { navigator.open(Route.Downloads) }
     }
 }
 

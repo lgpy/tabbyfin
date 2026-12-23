@@ -1,5 +1,6 @@
 package io.github.lgpy.tabbyfin.ui
 
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.runtime.remember
@@ -31,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -149,8 +149,8 @@ fun ListRow(
         if (value != null) {
             Text(
                 value,
-                // A long one leaves the words their half.
-                Modifier.weight(1f, fill = false),
+                // At the row's end, whatever its length; a long one leaves the words their half.
+                Modifier.widthIn(max = 190.dp),
                 color = look.inkMuted,
                 style = Type.sm,
                 textAlign = TextAlign.End,

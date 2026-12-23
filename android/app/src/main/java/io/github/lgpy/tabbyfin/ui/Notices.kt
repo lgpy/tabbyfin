@@ -50,7 +50,7 @@ private const val SHOWN_ACTION = 8_000L
 
 /** What the session says in passing, over the page: one at a time, a new one in place of the last. */
 @Composable
-fun Notices(signed: Signed) {
+fun Notices(signed: Signed, onDownloads: () -> Unit) {
     val look = look
     val links = LocalUriHandler.current
     var notice by remember { mutableStateOf<SessionEvent.Notice?>(null) }
@@ -105,6 +105,7 @@ fun Notices(signed: Signed) {
                             shown = false
                             when (val does = action.does) {
                                 is NoticeDoes.OpenUrl -> links.openUri(does.url)
+                                NoticeDoes.OpenDownloads -> onDownloads()
                                 is NoticeDoes.RestoreResume -> signed.live.restoreResume(does.itemId, does.name, does.positionTicks)
                             }
                         }.padding(8.dp),

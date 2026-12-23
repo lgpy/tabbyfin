@@ -84,7 +84,7 @@ fun RenamePlaylistSheet(card: Card, onClose: () -> Unit) {
 
     Sheet(stringResource(R.string.dialog_edit_playlist), onClose) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Field(

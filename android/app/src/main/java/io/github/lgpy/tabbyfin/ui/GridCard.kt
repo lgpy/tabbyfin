@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.lgpy.tabbyfin.bridge.Card
@@ -32,15 +33,25 @@ fun GridItemCard(
     Column(modifier.watches(focus).remembersFocus(card.id).combinedClickable(role = Role.Button, onLongClick = onMenu, onClick = onClick)) {
         CardPicture(card, landscape = false, Modifier.fillMaxWidth().ring(focus, Shapes.card, grows = true))
         Spacer(Modifier.height(if (tv) 16.dp else 6.dp))
-        Text(card.title, style = Type.sm, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Box {
+            // Every card is as tall, and a short title's year still comes right under it.
+            GridWordsRoom()
+            Column {
+                Text(card.title, style = Type.sm, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(2.dp))
+                Text(card.line, color = look.inkMuted, style = Type.xs, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** The room a card's words take at their longest. */
+@Composable
+private fun GridWordsRoom() {
+    Column(Modifier.clearAndSetSemantics {}) {
+        Text(" ", style = Type.sm, minLines = 2, maxLines = 2)
         Spacer(Modifier.height(2.dp))
-        Text(
-            card.line.ifEmpty { " " },
-            color = look.inkMuted,
-            style = Type.xs,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Text(" ", style = Type.xs, maxLines = 1)
     }
 }
 
@@ -51,8 +62,6 @@ fun GridPlaceholder(modifier: Modifier = Modifier) {
     Column(modifier) {
         Box(Modifier.fillMaxWidth().aspectRatio(POSTER).clip(Shapes.card).background(look.insetHover))
         Spacer(Modifier.height(6.dp))
-        Text(" ", style = Type.sm, minLines = 2, maxLines = 2)
-        Spacer(Modifier.height(2.dp))
-        Text(" ", color = look.inkMuted, style = Type.xs, maxLines = 1)
+        GridWordsRoom()
     }
 }

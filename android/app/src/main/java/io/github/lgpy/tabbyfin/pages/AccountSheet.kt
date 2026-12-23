@@ -68,11 +68,13 @@ fun AccountSheet(accounts: Accounts, onClose: () -> Unit) {
 
     Sheet(null, onClose) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().padding(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+            val several = saved.takeIf { it.size > 1 }.orEmpty()
+            // With others to switch to, the list says who it is.
+            if (several.isEmpty()) Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -99,12 +101,9 @@ fun AccountSheet(accounts: Accounts, onClose: () -> Unit) {
                 Notice(
                     stringResource(R.string.dialog_authorise_done),
                     NoticeTone.Success,
-                    Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
-            // The one signed in is named above already.
-            val several = saved.takeIf { it.size > 1 }.orEmpty()
-            if (several.isNotEmpty()) Hairline(Modifier.padding(vertical = 4.dp))
             for (account in several) {
                 val current = account.accountKey == info.accountKey
                 AccountRow(
@@ -113,13 +112,14 @@ fun AccountSheet(accounts: Accounts, onClose: () -> Unit) {
                         onClose()
                         if (!current) accounts.useAccount(account)
                     },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                     chosen = current,
                     onRemove = if (current) null else {
                         { forgetting = account }
                     },
                 )
             }
-            Hairline(Modifier.padding(vertical = 4.dp))
+            Hairline(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             if (!tv) ListRow(stringResource(R.string.shell_downloads), open(Route.Downloads), icon = Icons.Download)
             if (quickConnect == true) {
                 ListRow(
@@ -137,7 +137,7 @@ fun AccountSheet(accounts: Accounts, onClose: () -> Unit) {
                 icon = Icons.Add,
             )
             ListRow(stringResource(R.string.shell_settings), open(Route.Settings()), icon = Icons.Settings)
-            Hairline(Modifier.padding(vertical = 4.dp))
+            Hairline(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             ListRow(
                 stringResource(R.string.shell_sign_out),
                 {

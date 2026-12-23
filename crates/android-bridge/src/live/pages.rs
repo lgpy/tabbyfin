@@ -1,6 +1,6 @@
 //! The pages' requests, as records to draw.
 
-use jellyfin::models::{BaseItemDto, BaseItemKind, ItemField};
+use jellyfin::models::{BaseItemDto, BaseItemKind, CollectionType, MediaSourceInfo};
 use jellyfin::{Client, ItemsQuery};
 use tabbyfin_core::config::{Config, LibraryView};
 use tabbyfin_core::item_menu::Mark;
@@ -32,6 +32,8 @@ pub struct LibraryInfo {
     pub name: String,
     /// It takes the genre, year and rating filters.
     pub filters: bool,
+    /// It holds shows, rather than films or folders.
+    pub shows: bool,
     pub picture: Option<String>,
 }
 
@@ -41,6 +43,7 @@ impl LibraryInfo {
             id: view.id.clone(),
             name: view.name.clone(),
             filters: library_query::folder(&view.id, view.collection_type).1.is_some(),
+            shows: view.collection_type == Some(CollectionType::TvShows),
             picture: Card::of(client, view).landscape,
         }
     }
@@ -94,14 +97,32 @@ pub struct LibraryFilters {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct Track {
     pub index: i32,
+    /// Its language, or its name.
     pub label: String,
+    /// The rest the server says of it, `Dolby Digital+ · 5.1`, for a quieter line.
+    pub detail: Option<String>,
 }
 
 impl Track {
-    pub(super) fn all(choices: Vec<tracks::Choice>) -> Vec<Self> {
-        let track = |choice: tracks::Choice| Self {
-            index: choice.value,
-            label: choice.label,
+    pub(super) fn all(source: &MediaSourceInfo, choices: Vec<tracks::Choice>) -> Vec<Self> {
+        let track = |choice: tracks::Choice| {
+            let words = source
+                .media_streams
+                .iter()
+                .find(|stream| stream.index == choice.value)
+                .map(tracks::words);
+            match words {
+                Some((label, detail)) => Self {
+                    index: choice.value,
+                    label,
+                    detail,
+                },
+                None => Self {
+                    index: choice.value,
+                    label: choice.label,
+                    detail: None,
+                },
+            }
         };
         choices.into_iter().map(track).collect()
     }
@@ -114,6 +135,9 @@ pub struct Source {
     pub name: String,
     pub audio: Vec<Track>,
     pub subtitles: Vec<Track>,
+    /// The tracks it plays with until others are picked; -1 is no subtitles.
+    pub default_audio: Option<i32>,
+    pub default_subtitle: i32,
     /// What the main button says at its right on this version.
     pub note: item::Note,
     /// The meta line's parts before the star and genres on this version.
@@ -198,7 +222,7 @@ impl LiveSession {
                 .chain(&home.libraries),
         );
         let hero = hero::select(&home.movies.items, &home.shows.items, &home.unwatched);
-        let hero = self.with_words(hero.iter().map(|(item, _)| *item).collect()).await;
+        let hero = hero.iter().map(|(item, _)| Card::of(&self.client, item)).collect();
         let shelf = |title: String, items: &[BaseItemDto], library: Option<&BaseItemDto>, landscape| Shelf {
             title,
             cards: Card::all(&self.client, items),
@@ -384,31 +408,6 @@ impl LiveSession {
 }
 
 impl LiveSession {
-    /// These items' cards with their overview and genres, which a row's items come without. The
-    /// rows' own cards if the server won't say.
-    async fn with_words(&self, items: Vec<&BaseItemDto>) -> Vec<Card> {
-        let cards = || items.iter().map(|item| Card::of(&self.client, item)).collect();
-        if items.is_empty() {
-            return cards();
-        }
-        let query = ItemsQuery {
-            ids: items.iter().map(|item| item.id.clone()).collect(),
-            fields: vec![ItemField::Overview, ItemField::Genres],
-            ..ItemsQuery::default()
-        };
-        let client = self.client.clone();
-        let full = self.ask(async move { client.items(&query).await }).await;
-        let Ok(full) = full else {
-            return cards();
-        };
-        // The server gives them in an order of its own.
-        let full = |item: &&BaseItemDto| full.items.iter().find(|full| full.id == item.id);
-        items
-            .iter()
-            .map(|item| Card::of(&self.client, full(item).unwrap_or(item)))
-            .collect()
-    }
-
     async fn listing(&self, name: String, query: ItemsQuery) -> Result<LibraryPage, BridgeError> {
         let client = self.client.clone();
         let result = self.ask(async move { client.items(&query).await }).await?;

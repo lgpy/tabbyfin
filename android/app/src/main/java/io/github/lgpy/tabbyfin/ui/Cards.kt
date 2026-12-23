@@ -33,7 +33,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
@@ -44,7 +43,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -95,18 +93,25 @@ fun CardPicture(card: Card, landscape: Boolean, modifier: Modifier = Modifier) {
         }
         val badge = Modifier.align(Alignment.TopEnd).padding(6.dp)
         if (card.watched) {
-            Box(badge.size(22.dp).clip(CircleShape).background(Look.PictureBrand), contentAlignment = Alignment.Center) {
-                Icon(Icons.Check, stringResource(R.string.item_watched), Modifier.size(16.dp), tint = Look.Dark.brandForeground)
-            }
+            WatchedMark(badge)
         } else if (card.unwatched > 0u) {
             Text(
                 card.unwatched.toString(),
-                badge.clip(CircleShape).background(Color.Black.copy(alpha = 0.65f)).padding(horizontal = 8.dp, vertical = 3.dp),
-                color = Color.White,
+                badge.clip(CircleShape).background(Look.PictureBrand).padding(horizontal = 8.dp, vertical = 3.dp),
+                color = Look.Dark.brandForeground,
                 style = Type.xs,
+                fontWeight = FontWeight.SemiBold,
             )
         }
         card.progress?.let { ProgressLine(it, Modifier.align(Alignment.BottomCenter).padding(8.dp)) }
+    }
+}
+
+/** The tick on the picture of something watched. */
+@Composable
+fun WatchedMark(modifier: Modifier = Modifier) {
+    Box(modifier.size(22.dp).clip(CircleShape).background(Look.PictureBrand), contentAlignment = Alignment.Center) {
+        Icon(Icons.Check, stringResource(R.string.item_watched), Modifier.size(16.dp), tint = Look.Dark.brandForeground)
     }
 }
 
@@ -192,8 +197,9 @@ fun CardShelf(
     onTitle: (() -> Unit)? = null,
     onFocus: ((Card) -> Unit)? = null,
 ) {
+    val once = remember(cards) { cards.distinctBy { it.id } }
     ShelfRow(title, modifier, onTitle) {
-        items(cards, key = { it.id }) { card ->
+        items(once, key = { it.id }) { card ->
             ItemCard(
                 card,
                 onClick = { onOpen(card) },

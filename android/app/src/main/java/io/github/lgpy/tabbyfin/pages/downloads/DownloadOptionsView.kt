@@ -36,6 +36,8 @@ fun DownloadOptionsView(
     options: DownloadOptions,
     busy: Boolean,
     onAction: (suspend LiveSession.() -> Unit) -> Unit,
+    /** The same, for what puts a download on its way. */
+    onStart: (suspend LiveSession.() -> Unit) -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -133,11 +135,11 @@ fun DownloadOptionsView(
             DownloadOffer.DOWNLOAD -> Button(
                 stringResource(if (isShow) R.string.item_download_all_episodes else R.string.item_download),
                 {
-                    onAction {
+                    onStart {
                         download(options.itemId, if (isShow) null else chosen)
                     }
                 },
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 icon = Icons.Download,
                 enabled = !busy && options.canDownload && (isShow || chosen != null),
                 busy = busy,
@@ -145,7 +147,7 @@ fun DownloadOptionsView(
             DownloadOffer.REMOVE -> Button(
                 stringResource(R.string.item_remove_download),
                 onRemove,
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 icon = Icons.DeleteOutline,
                 kind = Kind.Danger,
                 enabled = !busy,
@@ -153,8 +155,8 @@ fun DownloadOptionsView(
             )
             DownloadOffer.RETRY -> Button(
                 stringResource(R.string.item_retry_download),
-                { onAction { retryDownload(options.itemId) } },
-                Modifier.fillMaxWidth(),
+                { onStart { retryDownload(options.itemId) } },
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 icon = Icons.Refresh,
                 enabled = !busy,
                 busy = busy,
@@ -162,7 +164,7 @@ fun DownloadOptionsView(
             DownloadOffer.CANCEL -> Button(
                 stringResource(R.string.downloads_action_cancel),
                 { onAction { cancelDownload(options.itemId) } },
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 icon = Icons.Close,
                 kind = Kind.Quiet,
                 enabled = !busy,

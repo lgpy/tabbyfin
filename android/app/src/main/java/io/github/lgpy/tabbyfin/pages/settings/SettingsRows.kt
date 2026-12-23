@@ -43,15 +43,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -60,7 +57,6 @@ import androidx.compose.ui.unit.dp
 import io.github.lgpy.tabbyfin.ui.focusRing
 import io.github.lgpy.tabbyfin.R
 import io.github.lgpy.tabbyfin.TopRoom
-import io.github.lgpy.tabbyfin.bridge.ServerSaveState
 import io.github.lgpy.tabbyfin.pages.CastButton
 import io.github.lgpy.tabbyfin.pages.SyncPlayButton
 import io.github.lgpy.tabbyfin.ui.Button
@@ -76,7 +72,7 @@ import io.github.lgpy.tabbyfin.ui.look
 
 /** The solid top bar settings pages have in place of the floating top row. */
 @Composable
-fun SettingsTopBar(title: String, onBack: () -> Unit, onSearch: (() -> Unit)? = null) {
+fun SettingsTopBar(title: String, onBack: () -> Unit) {
     val look = look
     Column(Modifier.fillMaxWidth().background(look.backdropTop)) {
         Row(
@@ -98,9 +94,6 @@ fun SettingsTopBar(title: String, onBack: () -> Unit, onSearch: (() -> Unit)? = 
             )
             SyncPlayButton()
             CastButton()
-            if (onSearch != null) {
-                RoundButton(Icons.Search, stringResource(R.string.shell_search), onSearch)
-            }
         }
         Hairline()
     }
@@ -116,11 +109,6 @@ fun SettingsSectionHeading(
     modifier: Modifier = Modifier,
 ) {
     val look = look
-    val kept = when (section.store) {
-        SettingsStore.Device -> null
-        SettingsStore.Integrations -> R.string.settings_kept_in_integrations
-        SettingsStore.Server -> R.string.settings_kept_on_server
-    }
     Row(
         modifier.fillMaxWidth().padding(bottom = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -153,18 +141,31 @@ fun SettingsSectionHeading(
                     Text(stringResource(section.store.title), color = look.inkMuted, style = Type.xs, maxLines = 1)
                 }
             }
-            if (explain && kept != null) {
-                Text(stringResource(kept), color = look.inkMuted, style = Type.sm)
-            }
-            if (section.store == SettingsStore.Server && saves != null) {
-                val state = saves.value
-                if (state != null && state.busy) {
-                    Text(stringResource(R.string.settings_saving), color = look.inkMuted, style = Type.sm)
-                } else if (state != null && saves.baseSaved >= 0 && state.saved.toInt() > saves.baseSaved) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(Icons.CloudDone, null, Modifier.size(16.dp), tint = look.inkMuted)
-                        Text(stringResource(R.string.settings_saved_to_server), color = look.inkMuted, style = Type.sm)
-                    }
+            SettingsKept(section, explain, saves)
+        }
+    }
+}
+
+/** Where a section's settings are kept, when that isn't on this device, and how saving them there
+ * is going. */
+@Composable
+fun SettingsKept(section: SettingsSection, explain: Boolean, saves: ServerSavesState?, modifier: Modifier = Modifier) {
+    val look = look
+    val kept = when (section.store) {
+        SettingsStore.Device -> return
+        SettingsStore.Integrations -> R.string.settings_kept_in_integrations
+        SettingsStore.Server -> R.string.settings_kept_on_server
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (explain) Text(stringResource(kept), color = look.inkMuted, style = Type.sm)
+        if (section.store == SettingsStore.Server && saves != null) {
+            val state = saves.value
+            if (state != null && state.busy) {
+                Text(stringResource(R.string.settings_saving), color = look.inkMuted, style = Type.sm)
+            } else if (state != null && saves.baseSaved >= 0 && state.saved.toInt() > saves.baseSaved) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(Icons.CloudDone, null, Modifier.size(16.dp), tint = look.inkMuted)
+                    Text(stringResource(R.string.settings_saved_to_server), color = look.inkMuted, style = Type.sm)
                 }
             }
         }
@@ -245,7 +246,7 @@ fun SettingsSearchField(
 fun StoreOverline(store: SettingsStore, modifier: Modifier = Modifier) {
     Text(
         stringResource(store.title).uppercase(),
-        modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+        modifier.padding(vertical = 6.dp),
         color = look.inkMuted,
         style = Type.xs,
     )
@@ -295,14 +296,13 @@ fun ResetButton(onReset: () -> Unit) {
     )
 }
 
-/** A row's frame: label, the words under it and an optional folder, with a control at the right
+/** A row's frame: label and the words under it, with a control at the right
  * or, when [wide], below the text at the right. A hairline sits under it. */
 @Composable
 fun SettingRow(
     label: String?,
     modifier: Modifier = Modifier,
     words: String? = null,
-    folder: String? = null,
     note: String? = null,
     reset: (() -> Unit)? = null,
     wide: Boolean = false,
@@ -318,16 +318,6 @@ fun SettingRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (!label.isNullOrEmpty()) Text(label, color = look.ink, style = Type.base)
                 if (!words.isNullOrEmpty()) Text(words, color = look.inkMuted, style = Type.sm)
-                if (!folder.isNullOrEmpty()) {
-                    Text(
-                        folder,
-                        color = look.inkMuted,
-                        style = Type.xs,
-                        fontFamily = FontFamily.Monospace,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
                 if (!note.isNullOrEmpty()) {
                     Text(note, color = look.inkMuted, style = Type.xs)
                 }
@@ -361,7 +351,7 @@ fun LinkText(text: String, onClick: () -> Unit) {
             .focusRing(Shapes.card)
             .clip(Shapes.card)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 14.dp),
+            .padding(vertical = 14.dp),
         color = look.brand,
         style = Type.sm,
         fontWeight = FontWeight.SemiBold,
@@ -477,23 +467,6 @@ fun SettingInfoRow(label: String, value: String) {
     }
 }
 
-@Composable
-fun SettingFolderRow(
-    label: String,
-    description: String?,
-    detail: String?,
-    folder: String,
-    note: String? = null,
-    control: @Composable () -> Unit,
-) {
-    SettingRow(
-        label,
-        words = if (!description.isNullOrEmpty()) description else detail,
-        folder = folder,
-        note = note,
-    ) { control() }
-}
-
 /** A row that opens something, with a chevron instead of a control. */
 @Composable
 fun SettingActionRow(label: String, words: String? = null, onClick: () -> Unit) {
@@ -519,7 +492,7 @@ fun SettingActionRow(label: String, words: String? = null, onClick: () -> Unit) 
     }
 }
 
-/** A button on a row (Clear, Open folder), quiet and at least 48 points. */
+/** A button on a row (Clear, Share logs), quiet and at least 48 points. */
 @Composable
 fun RowButton(text: String, onClick: () -> Unit, enabled: Boolean = true, busy: Boolean = false) {
     Button(

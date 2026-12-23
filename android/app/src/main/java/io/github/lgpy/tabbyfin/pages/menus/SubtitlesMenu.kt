@@ -41,6 +41,7 @@ fun SubtitlesMenu(
                         signed.live.player(PlayerCommand.SetSubtitle(track.index))
                         onClose()
                     },
+                    line = track.detail,
                     chosen = track.index == info.subtitleShown,
                 )
             }
@@ -105,6 +106,7 @@ fun SubtitlesMenu(
                         signed.live.player(PlayerCommand.SetSecondSubtitle(track.index))
                         onClose()
                     },
+                    line = track.detail,
                     chosen = track.index == state.secondSubtitle,
                 )
             }

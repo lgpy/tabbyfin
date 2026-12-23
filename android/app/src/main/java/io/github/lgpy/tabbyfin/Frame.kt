@@ -34,12 +34,10 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -114,13 +112,13 @@ private const val TABS = 5
 fun Frame(navigator: Navigator, libraries: List<LibraryInfo>, onAccount: () -> Unit, page: @Composable () -> Unit) {
     if (tv) return TvFrame(navigator, libraries, onAccount, page)
     val entry = navigator.current
-    var away by remember(entry) { mutableStateOf(false) }
+    val away = entry.away
     val step = with(LocalDensity.current) { 4.dp.toPx() }
     val follows = remember(entry) {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (consumed.y < -step) away = true
-                if (consumed.y > step || available.y > 0) away = false
+                if (consumed.y < -step) entry.away = true
+                if (consumed.y > step || available.y > 0) entry.away = false
                 return Offset.Zero
             }
         }
@@ -133,8 +131,8 @@ fun Frame(navigator: Navigator, libraries: List<LibraryInfo>, onAccount: () -> U
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .windowInsetsTopHeight(WindowInsets.statusBars)
-                    .background(Brush.verticalGradient(0.6f to top.copy(alpha = 0.94f), 1f to top.copy(alpha = 0f))),
+                    .height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 12.dp)
+                    .background(Brush.verticalGradient(0.78f to top, 1f to top.copy(alpha = 0f))),
             )
         }
         val slide = tween<IntOffset>(200, easing = EaseOutCubic)
@@ -166,7 +164,12 @@ private fun TopRow(navigator: Navigator, onAccount: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (navigator.atRoot) {
-            Mascot(Face.Cute, Modifier.padding(start = 4.dp), 32.dp)
+            // On a ground of its own, like the buttons across from it: a picture may be under it.
+            Box(
+                Modifier.padding(start = 4.dp).size(40.dp).clip(CircleShape).background(look.surface)
+                    .border(1.dp, look.surfaceBorder, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Mascot(Face.Cute, size = 28.dp) }
         } else {
             RoundButton(Icons.ArrowBack, stringResource(R.string.shell_back), { navigator.back() })
         }
@@ -288,12 +291,20 @@ private fun FoldedTabs(navigator: Navigator, folded: List<TabChoice>, onClose: (
 
 internal data class TabChoice(val route: Route.Tab, val icon: ImageVector, val name: String)
 
+/** What a library holds, so that two of them can be told apart by it. */
+private val LibraryInfo.icon: ImageVector
+    get() = when {
+        shows -> Icons.Tv
+        filters -> Icons.Movie
+        else -> Icons.Folder
+    }
+
 /** Home, the libraries in the user's order, then Favorites. */
 @Composable
 internal fun tabsOf(libraries: List<LibraryInfo>): List<TabChoice> = buildList {
     add(TabChoice(Route.Home, Icons.Home, stringResource(R.string.home_title)))
     for (library in libraries) {
-        add(TabChoice(Route.LibraryTab(library), if (library.filters) Icons.VideoLibrary else Icons.Folder, library.name))
+        add(TabChoice(Route.LibraryTab(library), library.icon, library.name))
     }
     add(TabChoice(Route.Favorites, Icons.Favorite, stringResource(R.string.home_favorites)))
 }

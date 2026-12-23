@@ -161,9 +161,9 @@ The frame of a phone in portrait — a floating top row and dock (a desktop and 
 
 ```
 top row (floating over the page, 56 from the window's top)
-  mascot (32)              — on a tab; on a pushed page a frosted Back disc 40 takes its place
+  mascot (28 on a disc 40)  — on a tab; on a pushed page a Back disc 40 takes its place
   Search · SyncPlay · [Cast] · account
-                           — frosted round buttons 40/22, 8 apart; Settings is in the
+                           — round buttons 40/22 on `surface`, 8 apart; Settings is in the
                              account menu; Search opens the Search page, whose field takes the
                              keyboard
 SyncPlay panel (popup::panel, 340 wide)
@@ -271,7 +271,8 @@ backdrop in a 300 band at its own shape, washed under the top row (0.8 over 110)
   backdrop is missing
 words at the page's 16, overlapping the band's fade from 70 above its bottom:
   logo (260 × 84 at most; the name at 34 without one, two lines) · meta line (sm, ink_muted:
-  year · runtime · rating · ★ score · two genres; a show's year · seasons · genres)
+  year · runtime · rating · ★ score; a show's year · seasons); an episode has its show's name
+  (xl, a chevron after it) over its own, opening the show
   Resume (or Play)      — brand_wide across the width less 58, 48 tall, radius_control; its left
                           part darker as far as it's watched (black 18 % dark, 24 % light); the
                           note at its right (xs, brand_foreground 80 %) says "2h 15m left · ends
@@ -280,9 +281,11 @@ words at the page's 16, overlapping the band's fade from 70 above its bottom:
   More                  — frosted round 44 (a finger's 48) beside it, 14 after Resume
 tagline                — base, ink_muted, 1 line
 synopsis               — base, ink, 4 lines (a show's 3), then More / Less in brand (sm, strong)
+episodes               — on an episode's page: its season's shelf, started on it and it ringed
 chapters               — the shelf of today
-Cast & crew            — round faces 64 in 84-wide cells (0 apart), the name sm and role xs
-                         centred under each
+genres, studios, tags  — quiet pills, each group under its name
+Cast & crew            — round faces 64 in 84-wide cells (10 apart), the name sm and part xs
+                         centred under each on up to two lines; someone with two parts once
 More like this         — posters 112, 10 apart, three across
 extras                 — trailers and featurettes as landscape cards, last
 ```
@@ -293,19 +296,20 @@ A show's page is the same top for its series, then:
 seasons               — posters 64 × 96, 12 apart, in a sideways row; the open one ringed brand
                         (2.5) with its name in brand, the others under a 35 % veil of
                         backdrop_top, names xs centred under them
-Season n              — the open season's name (xl, ink) and its facts (sm, ink_muted):
+the season's facts     — sm, ink_muted, its name being under its poster:
                         "2026 · 19 episodes · 1 under way, 18 to watch"
 episodes              — one sideways shelf of stills 280 × 157.5 (radius 8), 14 apart, scrolled
                         so the next episode is first whatever the season; the next one ringed
-                        brand (2) with a play disc 48 and its progress; under each "2. Name"
+                        brand (2) with a play disc 48; a tick on a watched one, a bar on one
+                        under way, and a long press for its menu; under each "2. Name"
                         (base, one line) with its length (or time left, xs) at the right and
                         three lines of overview (sm, ink_muted); a tap opens it, the disc plays
-then Cast & crew and More like this, as a film's.
+then its genres and studios, Cast & crew and More like this, as a film's.
 ```
 
 Item shelves start at the page margin and scroll to the screen edges.
 
-More opens `widgets/sheet.rs`'s bottom sheet over the dimmed page: a handle, the item's name (lg, ink) with "year · runtime" (sm, ink_muted) at the right, then the actions in groups split by a 1 pt `surface_border` hairline across the sheet (8 above and below): playing it (From start, Shuffle, Trailer) | keeping track of it (Mark watched, Add to favorites, Add to playlist, a playlist's Edit and Delete) | the file (Download with its size at the right, of the version picked below, Search subtitles, Sync subtitles, Media info) | the versions, where there's more than one. Rows are 54 tall: the icon 22 in `ink_muted` (brand while a toggle is on), the label base in `ink`, a note at the right (xs/sm, ink_muted). A toggle names its state (Mark unwatched, Remove from favorites). The sheet takes the keyboard as the menu it replaced did: its first row has the focus, arrows walk the rows, Enter picks, Esc closes. Swipe down, a tap above or Back closes it, and picking a row closes it and runs the action.
+More opens `widgets/sheet.rs`'s bottom sheet over the dimmed page: a handle, the item's name (lg, ink) with "year · runtime" (sm, ink_muted) at the right, then the actions in groups split by a 1 pt `surface_border` hairline across the sheet (8 above and below): playing it (From start, Shuffle, Trailer) and what it plays with (Audio and Subtitles, each with the track it starts with at the right, opening the tracks) | keeping track of it (Mark watched, Add to favorites, Add to playlist, a playlist's Edit and Delete) | the file (Download with its size at the right, of the version picked below, or how far it has come, Search subtitles, Sync subtitles, Media info) | the versions, where there's more than one. Rows are 54 tall: the icon 22 in `ink_muted` (brand while a toggle is on), the label base in `ink`, a note at the right (xs/sm, ink_muted). A toggle names its state (Mark unwatched, Remove from favorites). The sheet takes the keyboard as the menu it replaced did: its first row has the focus, arrows walk the rows, Enter picks, Esc closes. Swipe down, a tap above or Back closes it, and picking a row closes it and runs the action.
 
 The player on a phone (touch, `views/player/phone.rs`), over the video edge to edge, the controls inside the safe area (the larger side inset on both sides, then 12), chosen over a centre cluster with the menus at the top and a labelled row under the seek bar:
 
@@ -375,8 +379,8 @@ phone toolbar (layout::Size::Compact; the top of the grid's scroll)
                              tags, Year and Resolution, then Clear filters (separated): a pick
                              opens that filter's choices as a sheet, Genres and tags its own
                              sheet, Clear filters clears them
-phone grid                - posters between the 16-point sides, 12 apart, with room for
-                             the letter bar while sorted by name, titles on two lines
+phone grid                - posters between the 16-point sides, 12 apart, as many columns
+                             in every sort (the letter bar takes the margin), titles on two lines
                              (`card::poster_scaled_wrapped`, 6 under the poster, 2 to the year)
                              and 24 under the last row; on a tab root the grid's viewport ends
                              above the dock's 68-point strip, with a 32-point fade into the
@@ -553,7 +557,7 @@ words at x 40:
 
 **Home** fits the window without scrolling where it can: the hero, *Continue Watching*, then Latest Movies and Latest TV Shows side by side. The hero's flow is the window's height less 570 (what goes under it), between 280 and 394 (330 at 900 tall), and it's 126 taller than its flow, its fade running under the row. It takes turns with up to five items, 10 s each: one just added (a film, then a show), one film or show not watched yet (a random pick of 15, `ItemFilter::IsUnplayed`), and round again; only items with a backdrop (their own or their show's), no specials (season 0) and never two of one show. Continue Watching and Next Up keep their row. No overline: it would move with the name's height (a logo's, or a name on two lines). The items waiting their turn have their backdrop and logo asked for while the first shows (`hero::preload`), so a turn never waits on a blurhash. Play (Resume with the time left when it's under way) and Details (a frosted round button 44/20, its name in the tooltip) 80 above the flow for every item, the words stacked up from them (`Hero::actions_at`), so the buttons stay put as the items change. A turn, the timer's or a bar's, crossfades the picture from the item it left and brings the new item's words in (`hero::turning`). At its bottom right, a bar per item (when there's more than one), level with the buttons' middle and their right edge 40 in from the window's: 10 × 5 each, 8 apart, the shown one 44 wide and filling with `over_video::BRAND` on the picture track as its turn runs, a frame each time the fill reaches the next physical pixel and no more (full while the turns wait, or with animations off), the others white at 59 % (92 % under the pointer). A bar is a button: a click, or Enter with the cursor on it (the bars follow Details in the cursor's first row), shows its item. The turns wait while the pointer is on the hero above its flow, the cursor is on its row, or the window is in the background. *Continue Watching* (what's under way, then the Next Up episodes) rises into its bottom edge at the flow as landscape cards 214 × 120, 18 apart (time left under each, "S4:E1 · 12m left" for an episode). 32 under it, the Latest band: Latest Movies in the left half and Latest TV Shows in the right, each a linked title over a row of posters at 0.9 (135 × 203), 18 apart, 40 in from the window's edge, a 48 gutter between the halves and no rule; each row fades into the page over its last 72 while it has more past it (`shelf::fade_end`), so the poster cut at the gutter reads as more to come rather than a crop; the cursor walks the band as one row. A shelf with nothing takes the whole band. A window too short scrolls. On a phone the rows stack. No *My Media* (the tabs are the libraries) and no Favorites (its own tab).
 
-On a phone Home leads with the hero as a 300-point backdrop band across the top, at its own shape (cropped to cover) and faded into the page over its bottom 140 (`hero::phone`). The words sit under it, left-aligned at the page's 16 and overlapping the fade's last 50: the item's logo at most 260 × 84 (or its name at 34), the meta line (sm muted, the genres two at most) and the overview (base, 3 lines). Resume (Play when not started) lies across the width less 60, 48 tall, `radius_control`, `brand`, with the time left at its right (xs, `brand_foreground` at 80 %). How far it's been watched is the button's own fill: its left part darker (black at 18 % in the dark theme, 24 % in the light), with no separate progress bar. Details is a frosted round button 48 across beside it. The hero's turn bars are centred 2 under the buttons: 10 × 5 each, 8 apart, the shown one 44 and filling with `over_video::BRAND` (the others white at 59 %, 92 % under the pointer, in the dark theme and `ink_muted` at 50 % in the light); one item has no bars. Then Continue Watching as landscape cards 220 × 124, 12 apart, and Latest Movies and Latest TV Shows stacked, each a sideways shelf of posters 112 wide, 12 apart.
+On a phone Home leads with the hero as a 300-point backdrop band across the top, at its own shape (cropped to cover) and faded into the page over its bottom 140 (`hero::phone`). The words sit under it, left-aligned at the page's 16 and overlapping the fade's last 50: the item's logo at most 260 × 84 (or its name at 34), the meta line (sm muted, the genres two at most) and the overview (base, 3 lines). Resume (Play when not started) lies across the width less 60, 48 tall, `radius_control`, `brand`, with the time left at its right (xs, `brand_foreground` at 80 %). How far it's been watched is the button's own fill: its left part darker (black at 18 % in the dark theme, 24 % in the light), with no separate progress bar. Details is a frosted round button 48 across beside it. The hero's turn bars are at the picture's end, across from the title: 10 × 5 each, 8 apart, the shown one 44 and filling with `over_video::BRAND` (the others white at 59 %, 92 % under the pointer, in the dark theme and `ink_muted` at 50 % in the light); one item has no bars. Then Continue Watching as landscape cards 220 × 124, 12 apart, and Latest Movies and Latest TV Shows stacked, each a sideways shelf of posters 112 wide, 12 apart.
 
 **An item's page** (a film, an episode, a collection, a playlist) scrolls its sections one after another, nothing behind tabs:
 

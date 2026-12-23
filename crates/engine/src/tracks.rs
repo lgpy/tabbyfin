@@ -26,6 +26,48 @@ fn label(stream: &MediaStream) -> String {
         .unwrap_or_else(|| tr!("player-track-number", index = stream.index))
 }
 
+/// A track in two lines, for a phone: its language (and whether it's for the hearing impaired),
+/// then the rest of what the server says of it. The server's own title has all of it in one,
+/// `English - Hearing Impaired - SUBRIP - External`, in no fixed order.
+pub fn words(stream: &MediaStream) -> (String, Option<String>) {
+    let title = label(stream);
+    let language = stream
+        .language
+        .as_deref()
+        .filter(|code| !code.is_empty() && !code.eq_ignore_ascii_case("und"))
+        .map(crate::item_page::language_name);
+    let mut impaired = false;
+    let mut parts: Vec<String> = Vec::new();
+    for part in title.split(" - ").map(str::trim).filter(|part| !part.is_empty()) {
+        let known = |name: &str| part.eq_ignore_ascii_case(name);
+        if known("Hearing Impaired") || known("SDH") {
+            impaired = true;
+        } else if known("Default")
+            || known("Und")
+            || known("Undefined")
+            || language.as_deref().is_some_and(known)
+            || stream.language.as_deref().is_some_and(known)
+        {
+            // Said by the name, or nothing to tell tracks apart by.
+        } else if known("SUBRIP") {
+            parts.push("SRT".into());
+        } else {
+            parts.push(part.to_owned());
+        }
+    }
+    let name = match language {
+        Some(language) => language,
+        None if parts.is_empty() => title,
+        None => parts.remove(0),
+    };
+    let name = if impaired {
+        tr!("player-track-hearing-impaired", name = name)
+    } else {
+        name
+    };
+    (name, (!parts.is_empty()).then(|| parts.join(" · ")))
+}
+
 /// The tracks that can be shown as a second subtitle: "Off" and the text subtitles except the one
 /// shown as the first (a bitmap one can't be styled or placed at the top). `files` is the
 /// subtitle streams a transcode carries, the only ones it has. Empty when there's none to pick.
@@ -94,6 +136,33 @@ mod tests {
             ],
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_track_is_named_by_its_language_with_the_rest_beside_it() {
+        let words = |language: Option<&str>, title: &str| {
+            let stream = serde_json::from_value(json!({
+                "Index": 2, "Type": "Subtitle", "Language": language, "DisplayTitle": title,
+            }))
+            .unwrap();
+            super::words(&stream)
+        };
+        let two = |name: &str, detail: &str| (name.to_owned(), Some(detail.to_owned()));
+        assert_eq!(
+            words(Some("eng"), "English - Hearing Impaired - SUBRIP - External"),
+            two("English (hearing impaired)", "SRT · External")
+        );
+        assert_eq!(
+            words(Some("eng"), "SDH - English - Hearing Impaired - SUBRIP"),
+            two("English (hearing impaired)", "SRT")
+        );
+        assert_eq!(
+            words(Some("eng"), "DTS-HD MA 5.1 - English - Default"),
+            two("English", "DTS-HD MA 5.1")
+        );
+        assert_eq!(words(Some("por"), "Portuguese"), ("Portuguese".into(), None));
+        assert_eq!(words(None, "Commentary - AC3"), two("Commentary", "AC3"));
+        assert_eq!(words(None, "Und"), ("Und".into(), None));
     }
 
     #[test]

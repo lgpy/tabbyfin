@@ -1,5 +1,9 @@
 package io.github.lgpy.tabbyfin.pages.item
 
+import kotlin.math.roundToInt
+import io.github.lgpy.tabbyfin.bridge.DownloadPhase
+import io.github.lgpy.tabbyfin.watch
+import io.github.lgpy.tabbyfin.LocalSigned
 import io.github.lgpy.tabbyfin.ui.tv
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -18,8 +22,8 @@ import io.github.lgpy.tabbyfin.ui.Type
 import io.github.lgpy.tabbyfin.ui.look
 
 /**
- * Everything the page doesn't show as a button, in the sheet's groups: playing it, keeping
- * track of it, the file, then its versions. A callback left out (a sheet another page owns)
+ * Everything the page doesn't show as a button, in the sheet's groups: playing it and the tracks
+ * it plays with, keeping track of it, the file, then its versions. A callback left out (a sheet another page owns)
  * leaves its row out too.
  */
 @Composable
@@ -27,6 +31,9 @@ fun MoreSheet(
     page: ItemPageData,
     source: Source?,
     selectedIndex: Int,
+    audio: Int?,
+    subtitle: Int?,
+    onPick: (TrackPicker) -> Unit,
     onClose: () -> Unit,
     onFromStart: () -> Unit,
     onShuffle: () -> Unit,
@@ -73,6 +80,27 @@ fun MoreSheet(
                     stringResource(R.string.item_trailer),
                     pick(onTrailer),
                     icon = if (page.localTrailer != null) Icons.Movie else Icons.OpenInNew,
+                )
+            }
+            started = true
+        }
+        if (source != null && (source.audio.isNotEmpty() || source.subtitles.isNotEmpty())) {
+            if (source.audio.isNotEmpty()) {
+                ListRow(
+                    stringResource(R.string.player_audio),
+                    pick { onPick(TrackPicker.AUDIO) },
+                    icon = Icons.Audiotrack,
+                    value = source.audioLabel(audio),
+                    leads = true,
+                )
+            }
+            if (source.subtitles.isNotEmpty()) {
+                ListRow(
+                    stringResource(R.string.player_subtitles),
+                    pick { onPick(TrackPicker.SUBTITLES) },
+                    icon = Icons.Subtitles,
+                    value = source.subtitleLabel(subtitle),
+                    leads = true,
                 )
             }
             started = true
@@ -124,11 +152,18 @@ fun MoreSheet(
         if (file) {
             if (started) Hairline(Modifier.padding(vertical = 8.dp))
             if (actions.download && !tv) {
+                val signed = LocalSigned.current
+                val info = watch(signed.downloads) { downloadInfo(card.id) }
+                val percent = info?.fraction?.let { stringResource(R.string.downloads_percent, (it * 100).roundToInt().toString()) }
                 ListRow(
-                    stringResource(R.string.item_download),
+                    info?.label ?: stringResource(R.string.item_download),
                     pick(onDownload),
-                    icon = Icons.Download,
-                    value = source?.sizeText,
+                    icon = when (info?.phase) {
+                        DownloadPhase.DOWNLOADING, DownloadPhase.QUEUED, DownloadPhase.PAUSED -> Icons.Downloading
+                        DownloadPhase.DONE -> Icons.DownloadDone
+                        else -> Icons.Download
+                    },
+                    value = percent ?: source?.sizeText,
                 )
             }
             if (search && onSearchSubtitles != null) {

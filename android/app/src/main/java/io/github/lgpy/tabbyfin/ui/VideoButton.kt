@@ -1,5 +1,6 @@
 package io.github.lgpy.tabbyfin.ui
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -28,8 +29,8 @@ import androidx.compose.ui.unit.dp
 private val KEY_HINT = Regex(" \\([^()]*\\)$")
 
 /**
- * A frameless round icon button over the video: white ink, a soft light circle while pressed or
- * while its menu is [on], and its icon in the brand while it's on. [label] names it.
+ * A frameless round icon button over the video: white ink, a soft light circle while pressed, and
+ * a dot under the icon while what it sets is [on]. [label] names it.
  */
 @Composable
 fun VideoButton(
@@ -47,7 +48,6 @@ fun VideoButton(
     val name = remember(label) { label.replace(KEY_HINT, "") }
     val touches = remember { MutableInteractionSource() }
     val pressed by touches.collectIsPressedAsState()
-    val ink = if (on) OverVideo.Brand else tint
     Box(
         modifier
             .minimumInteractiveComponentSize()
@@ -55,7 +55,7 @@ fun VideoButton(
             .alpha(if (enabled) 1f else 0.4f)
             .focusRing(CircleShape)
             .clip(CircleShape)
-            .background(if (pressed || on) OverVideo.RoundHover else Color.Transparent)
+            .background(if (pressed) OverVideo.RoundHover else Color.Transparent)
             .clickable(
                 interactionSource = touches,
                 indication = null,
@@ -69,6 +69,7 @@ fun VideoButton(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, Modifier.size(iconSize), tint = ink)
+        Icon(icon, null, Modifier.size(iconSize), tint = tint)
+        if (on) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp).size(4.dp).clip(CircleShape).background(OverVideo.Brand))
     }
 }

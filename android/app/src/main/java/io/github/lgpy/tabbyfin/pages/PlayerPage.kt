@@ -1,5 +1,6 @@
 package io.github.lgpy.tabbyfin.pages
 
+import androidx.compose.ui.platform.LocalDensity
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -9,7 +10,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,11 +34,9 @@ import io.github.lgpy.tabbyfin.pages.player.PlayerBottom
 import io.github.lgpy.tabbyfin.pages.player.PlayerGestureLayer
 import io.github.lgpy.tabbyfin.pages.player.PlayerMiddle
 import io.github.lgpy.tabbyfin.pages.player.PlayerPrompts
-import io.github.lgpy.tabbyfin.pages.player.PlayerSafeArea
 import io.github.lgpy.tabbyfin.pages.player.PlayerSubtitles
 import io.github.lgpy.tabbyfin.pages.player.PlayerTopBar
 import io.github.lgpy.tabbyfin.pages.player.PlayerTouch
-import io.github.lgpy.tabbyfin.pages.player.PlayerWindowState
 import io.github.lgpy.tabbyfin.pages.player.SeekPreview
 import io.github.lgpy.tabbyfin.pages.player.SkipRipple
 import io.github.lgpy.tabbyfin.pages.player.SkipRippleLayer
@@ -99,6 +97,8 @@ fun PlayerPage() {
     var nextRipple by remember { mutableLongStateOf(1L) }
     var showRemaining by remember(state.showRemainingTime) { mutableStateOf(state.showRemainingTime) }
     var controlsHeight by remember { mutableIntStateOf(0) }
+    val fade = with(LocalDensity.current) { 20.dp.roundToPx() }
+    val clock = with(LocalDensity.current) { 68.dp.roundToPx() }
     var skippedNotice by rememberSkipped(state) { signed.live.player(PlayerCommand.SeekTo(it)) }
 
     fun tell(command: PlayerCommand) = signed.live.player(command)
@@ -184,7 +184,9 @@ fun PlayerPage() {
                 frame = state.subtitleFrame,
                 scale = state.subtitleScale.toFloat(),
                 position = state.subtitlePosition.toInt(),
-                clearBottomPx = if (controlsVisible && !locked && !inPicture) controlsHeight else 0,
+                // Just over the seek bar, beside the clock, or over that too when they're long.
+                clearBottomPx = if (controlsVisible && !locked && !inPicture) controlsHeight - clock else 0,
+                clearWidePx = if (controlsVisible && !locked && !inPicture) controlsHeight - fade else 0,
             )
             // The system draws the small window's buttons.
             if (inPicture) return@Box
@@ -233,7 +235,6 @@ fun PlayerPage() {
                 Box(Modifier.fillMaxSize()) {
                     PlayerTopBar(
                         state = state,
-                        openMenu = menu,
                         safe = safe,
                         onBack = { tell(PlayerCommand.Stop) },
                         onSubtitles = { menu = PlayerMenu.Subtitles; showControls() },

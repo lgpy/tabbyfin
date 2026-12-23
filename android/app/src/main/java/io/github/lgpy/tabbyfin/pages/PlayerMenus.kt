@@ -1,5 +1,7 @@
 package io.github.lgpy.tabbyfin.pages
 
+import io.github.lgpy.tabbyfin.ui.LocalWatching
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -82,7 +84,7 @@ fun PlayerMenus(menu: PlayerMenu, onClose: () -> Unit) {
             delay(REFRESH_MS)
         }
     }
-    Themed(Look.OverVideo) {
+    CompositionLocalProvider(LocalWatching provides true) { Themed(Look.OverVideo) {
         when {
             sub == SubMenu.Search -> SubtitleSearchMenu(state.item, onClose)
             sub == SubMenu.Sync -> SubtitleSyncMenu(state.item, syncPreferred, onClose)
@@ -123,5 +125,5 @@ fun PlayerMenus(menu: PlayerMenu, onClose: () -> Unit) {
                 onClose,
             )
         }
-    }
+    } }
 }

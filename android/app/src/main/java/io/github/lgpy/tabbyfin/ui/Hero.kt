@@ -69,6 +69,9 @@ private const val TURN_STEP = 50L
 private val FADE = 140.dp
 private val OVERLAP = 60.dp
 
+/** The room the bars of a phone's turning hero take at its end. */
+private val BARS = 124.dp
+
 /** How wide the words over a wide picture get, and where the veil behind them has cleared. */
 private val WORDS = 520.dp
 private val VEIL = 780.dp
@@ -84,13 +87,13 @@ fun HeroFrame(picture: @Composable (Modifier) -> Unit, modifier: Modifier = Modi
     val height = heroHeight
     Box(modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().height(height)) {
-            picture(if (tv) Modifier.align(Alignment.TopEnd).width(720.dp).fillMaxHeight().runsOut() else Modifier.fillMaxSize())
+            picture(if (tv) Modifier.align(Alignment.TopEnd).width(720.dp).fillMaxHeight().runsOut() else Modifier.fillMaxSize().fadesOut(FADE))
             // A television's picture runs out into the page by itself.
             if (tv) return@Box
             if (wide) {
                 val veil = look.backdropTop.copy(alpha = if (tv) 1f else 0.9f)
                 Box(
-                    Modifier.width(VEIL).fillMaxHeight()
+                    Modifier.width(VEIL).fillMaxHeight().fadesOut(FADE)
                         .background(Brush.horizontalGradient(0f to veil, 0.46f to veil, 1f to veil.copy(alpha = 0f))),
                 )
             }
@@ -98,10 +101,6 @@ fun HeroFrame(picture: @Composable (Modifier) -> Unit, modifier: Modifier = Modi
             Box(
                 Modifier.fillMaxWidth().height(110.dp)
                     .background(Brush.verticalGradient(listOf(look.backdropTop.copy(alpha = 0.7f), Color.Transparent))),
-            )
-            Box(
-                Modifier.fillMaxWidth().height(FADE).align(Alignment.BottomCenter)
-                    .background(Brush.verticalGradient(listOf(look.backdropTop.copy(alpha = 0f), look.backdropTop))),
             )
         }
         Column(
@@ -150,7 +149,8 @@ fun HeroTitle(card: Card, modifier: Modifier = Modifier) {
 
 @Composable
 private fun ColumnScope.HeroWords(card: Card, content: @Composable ColumnScope.() -> Unit) {
-    HeroTitle(card)
+    // On a phone the turns' bars are beside its last line.
+    HeroTitle(card, if (wide) Modifier else Modifier.padding(end = BARS))
     if (card.facts.isNotEmpty()) Text(card.facts.joinToString(" · "), color = look.inkMuted, style = Type.sm)
     card.overview?.let { Text(it, style = Type.base, maxLines = 3, overflow = TextOverflow.Ellipsis) }
     content()
@@ -198,6 +198,28 @@ fun TurningHero(cards: List<Card>, onPlay: (Card) -> Unit, onOpen: (Card) -> Uni
             show(index + 1)
         }
     }
+    val bars = @Composable { place: Modifier ->
+        Row(place) {
+            cards.forEachIndexed { i, item ->
+                val name = stringResource(R.string.home_hero_show, item.title)
+                Box(
+                    Modifier
+                        .clickable(role = Role.Button) { show(i) }
+                        .semantics { contentDescription = name }
+                        .heightIn(min = 40.dp)
+                        .padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val ground = if (look.dark) Color.White.copy(alpha = 0.59f) else look.inkMuted.copy(alpha = 0.5f)
+                    val chosen = i == index
+                    Box(Modifier.size(if (chosen) 44.dp else 10.dp, 5.dp).clip(CircleShape).background(if (chosen) look.track else ground)) {
+                        if (chosen) Box(Modifier.fillMaxWidth(if (turns) turned.coerceIn(0f, 1f) else 1f).height(5.dp).background(look.brand))
+                    }
+                }
+            }
+        }
+    }
+    val roomy = wide
     Column(
         modifier.pointerInput(cards.size) {
             var dragged = 0f
@@ -207,7 +229,7 @@ fun TurningHero(cards: List<Card>, onPlay: (Card) -> Unit, onOpen: (Card) -> Uni
             ) { _, by -> dragged += by }
         },
     ) {
-        HeroFrame({ fill ->
+        Box { HeroFrame({ fill ->
             Crossfade(card, fill, animationSpec = tween(600), label = "hero") {
                 Picture(it.backdrop ?: it.landscape, Modifier.fillMaxSize())
             }
@@ -228,26 +250,9 @@ fun TurningHero(cards: List<Card>, onPlay: (Card) -> Unit, onOpen: (Card) -> Uni
                 }
             }
         }
-        if (cards.size > 1) {
-            Row(Modifier.align(Alignment.CenterHorizontally)) {
-                cards.forEachIndexed { i, item ->
-                    val name = stringResource(R.string.home_hero_show, item.title)
-                    Box(
-                        Modifier
-                            .clickable(role = Role.Button) { show(i) }
-                            .semantics { contentDescription = name }
-                            .heightIn(min = 40.dp)
-                            .padding(horizontal = 4.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val ground = if (look.dark) Color.White.copy(alpha = 0.59f) else look.inkMuted.copy(alpha = 0.5f)
-                        val chosen = i == index
-                        Box(Modifier.size(if (chosen) 44.dp else 10.dp, 5.dp).clip(CircleShape).background(if (chosen) look.track else ground)) {
-                            if (chosen) Box(Modifier.fillMaxWidth(if (turns) turned.coerceIn(0f, 1f) else 1f).height(5.dp).background(look.brand))
-                        }
-                    }
-                }
-            }
+            // A phone has them where the picture ends, across from the title.
+            if (cards.size > 1 && !roomy) bars(Modifier.align(Alignment.TopEnd).padding(top = heroHeight - 32.dp, end = Side - 4.dp))
         }
+        if (cards.size > 1 && roomy) bars(Modifier.align(Alignment.CenterHorizontally))
     }
 }

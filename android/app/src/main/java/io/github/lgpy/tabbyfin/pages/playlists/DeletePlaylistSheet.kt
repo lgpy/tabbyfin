@@ -57,7 +57,7 @@ fun DeletePlaylistSheet(card: Card, onClose: () -> Unit) {
 
     Sheet(stringResource(R.string.dialog_delete_title, card.title), onClose) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(stringResource(R.string.dialog_delete_note), color = look.ink, style = Type.base)

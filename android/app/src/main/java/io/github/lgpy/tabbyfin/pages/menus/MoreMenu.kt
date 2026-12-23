@@ -22,7 +22,6 @@ fun MoreMenu(
     MenuSheet(stringResource(R.string.item_more), onClose, data, problem, onRetry) { info ->
         val audioValue = state.audioTracks.firstOrNull { it.index == info.audioShown }?.label
         val subtitleValue = state.subtitleTracks.firstOrNull { it.index == info.subtitleShown }?.label
-        val qualityValue = state.sources.firstOrNull { it.index == state.source }?.label
         val speedValue = info.speeds.firstOrNull { it.chosen }?.label
         val shapeValue = info.shapes.firstOrNull { it.chosen }?.label
         item(key = "more-audio") {
@@ -49,7 +48,7 @@ fun MoreMenu(
                 stringResource(R.string.player_quality),
                 { onPick(PlayerMenu.Quality) },
                 icon = Icons.HighQuality,
-                value = qualityValue,
+                value = info.qualityText,
                 leads = true,
             )
         }

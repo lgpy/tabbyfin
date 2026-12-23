@@ -108,6 +108,8 @@ pub enum NoticeDoes {
     OpenUrl {
         url: String,
     },
+    /// Shows the downloads: the shell's own, for the notice that one has started.
+    OpenDownloads,
     /// Hand it back to [`LiveSession::restore_resume`].
     RestoreResume {
         item_id: String,

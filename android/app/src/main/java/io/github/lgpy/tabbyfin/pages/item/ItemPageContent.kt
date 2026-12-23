@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
@@ -29,7 +28,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import io.github.lgpy.tabbyfin.ui.Gap
 import io.github.lgpy.tabbyfin.LocalNavigator
 import io.github.lgpy.tabbyfin.LocalSigned
 import io.github.lgpy.tabbyfin.R
@@ -66,9 +64,9 @@ import io.github.lgpy.tabbyfin.words
 internal const val DEFAULT_TRACK = Int.MIN_VALUE
 
 /**
- * An item's page on a phone: the picture band and its words, the pickers, the synopsis, then
- * the item's own sections (seasons and episodes for a show, posters or playlist rows for a
- * list, chapters for a film or an episode), cast, more like this and extras.
+ * An item's page on a phone: the picture band and its words, the synopsis, then the item's own
+ * sections (seasons and episodes for a show, the rest of its season for an episode, posters or
+ * playlist rows for a list, chapters for a film), its genres, cast, more like this and extras.
  */
 @Composable
 fun ItemPageContent(page: ItemPageData, onChanged: () -> Unit) {
@@ -85,6 +83,7 @@ fun ItemPageContent(page: ItemPageData, onChanged: () -> Unit) {
     val isShow = kind == CardKind.SERIES || kind == CardKind.SEASON
     val isCollection = kind == CardKind.COLLECTION
     val isPlaylist = kind == CardKind.PLAYLIST
+    val isEpisode = kind == CardKind.EPISODE
 
     var version by rememberSaveable(id) { mutableIntStateOf(0) }
     val selectedIndex = version.coerceIn(0, (page.sources.size - 1).coerceAtLeast(0))
@@ -101,6 +100,7 @@ fun ItemPageContent(page: ItemPageData, onChanged: () -> Unit) {
 
     var overviewOpen by rememberSaveable(id) { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf<TrackPicker?>(null) }
     var download by remember { mutableStateOf(false) }
     var playlist by remember { mutableStateOf(false) }
     var mediaInfo by remember { mutableStateOf(false) }
@@ -112,7 +112,7 @@ fun ItemPageContent(page: ItemPageData, onChanged: () -> Unit) {
 
     var chosenSeason by rememberSaveable(id) { mutableStateOf("") }
     val pageSeasonId = page.seasonId
-    val openSeasonId = chosenSeason.ifEmpty { pageSeasonId ?: "" }
+    val openSeasonId = chosenSeason.ifEmpty { pageSeasonId ?: card.seasonId?.takeIf { isEpisode } ?: "" }
     var seasonState by remember(id, openSeasonId) { mutableStateOf<SeasonLoad>(SeasonLoad.Idle) }
     var seasonAttempt by remember(id, openSeasonId) { mutableIntStateOf(0) }
     LaunchedEffect(openSeasonId, seasonAttempt, pageSeasonId) {
@@ -172,8 +172,6 @@ fun ItemPageContent(page: ItemPageData, onChanged: () -> Unit) {
         val seasonLoading = openSeasonId.isNotEmpty() && !usingPageSeason &&
             (seasonState is SeasonLoad.Idle || seasonState is SeasonLoad.Loading)
         val seasonProblem = (seasonState as? SeasonLoad.Failed)?.message
-        val showPickers = source != null &&
-            (page.sources.size > 1 || source.audio.isNotEmpty() || source.subtitles.isNotEmpty())
         val loadedCount = if (isPlaylist) entries.size else children.size
 
         LazyColumn(
@@ -199,27 +197,10 @@ fun ItemPageContent(page: ItemPageData, onChanged: () -> Unit) {
                     onMore = { more = true },
                 )
             }
-            if (showPickers && source != null) {
-                item("pickers") {
-                    ItemPickers(
-                        page = page,
-                        selectedIndex = selectedIndex,
-                        source = source,
-                        audio = audioChoice,
-                        subtitle = subtitleChoice,
-                        onVersion = chooseVersion,
-                        onAudio = { audio = it ?: DEFAULT_TRACK },
-                        onSubtitle = { subtitle = it ?: DEFAULT_TRACK },
-                    )
-                }
-            }
             if (!page.tagline.isNullOrEmpty() || !card.overview.isNullOrEmpty()) {
                 item("summary") {
                     Summary(page, isShow, overviewOpen) { overviewOpen = !overviewOpen }
                 }
-            }
-            if (page.genres.isNotEmpty() || page.studios.isNotEmpty() || page.tags.isNotEmpty()) {
-                item("tags") { ItemTags(page) }
             }
             if (isShow) {
                 if (page.seasons.isNotEmpty()) {
@@ -229,7 +210,13 @@ fun ItemPageContent(page: ItemPageData, onChanged: () -> Unit) {
                 }
                 if (openSeasonId.isNotEmpty()) {
                     item("season-heading") {
-                        SeasonFacts(seasonName, seasonFacts, seasonLoading, seasonProblem) { seasonAttempt++ }
+                        // The open season's name is under its poster already.
+                        SeasonFacts(
+                            seasonName.takeIf { page.seasons.isEmpty() }.orEmpty(),
+                            seasonFacts,
+                            seasonLoading,
+                            seasonProblem,
+                        ) { seasonAttempt++ }
                     }
                     item("episodes") {
                         EpisodeShelf(
@@ -237,6 +224,7 @@ fun ItemPageContent(page: ItemPageData, onChanged: () -> Unit) {
                             episodes = episodes,
                             nextId = seasonNext?.id,
                             onOpen = { navigator.open(Route.Item(it)) },
+                            onMenu = { menuCard = it },
                             onPlay = { episode ->
                                 run { play(PlayRequest(episode.card.id, episode.card.resumeMs, null, null, null)) }
                             },
@@ -244,6 +232,22 @@ fun ItemPageContent(page: ItemPageData, onChanged: () -> Unit) {
                     }
                 }
             } else {
+                if (isEpisode && episodes.size > 1) {
+                    item("season-episodes") {
+                        Column {
+                            Heading(stringResource(R.string.item_episodes))
+                            EpisodeShelf(
+                                seasonKey = openSeasonId,
+                                episodes = episodes,
+                                nextId = null,
+                                hereId = id,
+                                onOpen = { navigator.open(Route.Item(it)) },
+                                onMenu = { menuCard = it },
+                                onPlay = {},
+                            )
+                        }
+                    }
+                }
                 if (page.chapters.isNotEmpty()) {
                     item("chapters") {
                         ChaptersShelf(page.chapters) { startMs -> startSelected(card.id, startMs) }
@@ -368,6 +372,9 @@ fun ItemPageContent(page: ItemPageData, onChanged: () -> Unit) {
                     }
                 }
             }
+            if (page.genres.isNotEmpty() || page.studios.isNotEmpty() || page.tags.isNotEmpty()) {
+                item("tags") { ItemTags(page) }
+            }
             if (page.cast.isNotEmpty()) {
                 item("cast") { CastShelf(page.cast) }
             }
@@ -399,6 +406,9 @@ fun ItemPageContent(page: ItemPageData, onChanged: () -> Unit) {
             page = page,
             source = source,
             selectedIndex = selectedIndex,
+            audio = audioChoice,
+            subtitle = subtitleChoice,
+            onPick = { picking = it },
             onClose = { more = false },
             onFromStart = { startSelected(page.primary?.targetId ?: card.id, null) },
             onShuffle = { run { playChildren(card.id, true) } },
@@ -415,6 +425,21 @@ fun ItemPageContent(page: ItemPageData, onChanged: () -> Unit) {
             onSyncSubtitles = { syncing = true },
             onEditPlaylist = { renaming = true },
             onDeletePlaylist = { deleting = true },
+        )
+    }
+    val picker = picking
+    if (picker != null && source != null) {
+        TrackSheet(
+            picker,
+            source,
+            if (picker == TrackPicker.AUDIO) audioChoice else subtitleChoice,
+            onPick = {
+                if (picker == TrackPicker.AUDIO) audio = it ?: DEFAULT_TRACK else subtitle = it ?: DEFAULT_TRACK
+                picking = null
+                // Back where what's picked is shown.
+                more = true
+            },
+            onClose = { picking = null },
         )
     }
     if (searching) SubtitleSearchMenu(card) { searching = false; onChanged() }

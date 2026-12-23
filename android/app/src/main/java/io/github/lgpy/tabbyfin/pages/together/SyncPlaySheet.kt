@@ -105,7 +105,7 @@ fun SyncPlaySheet(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp)
+                        .padding(horizontal = 16.dp)
                         .clip(Shapes.card)
                         .background(look.inset)
                         .border(1.dp, look.surfaceBorder, Shapes.card)
@@ -127,7 +127,7 @@ fun SyncPlaySheet(
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 QuietDangerButton(
                     stringResource(R.string.shell_syncplay_leave),
                     {
@@ -147,7 +147,7 @@ fun SyncPlaySheet(
             val groupsError = state.groupsError
             if (groupsError != null) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -171,14 +171,14 @@ fun SyncPlaySheet(
                         group.subtitle,
                         group.label,
                         onClick = { onJoin(group.id) },
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                         status = toneColor(group.status.tone),
                         action = stringResource(R.string.shell_syncplay_join),
                     )
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 Button(
                     stringResource(R.string.shell_syncplay_new_group),
                     onNewGroup,

@@ -37,7 +37,7 @@ replay_5 replay_10 replay_30
 library_music link_off lock lock_open logout more_horiz more_vert movie open_in_full open_in_new palette pause
 person phonelink picture_in_picture_alt play_arrow play_circle playlist_add playlist_play
 queue_music queue_play_next refresh remove repeat repeat_one replay restart_alt search settings
-shuffle skip_next skip_previous speed speaker_group star storage subtitles swap_horiz sync translate
+shuffle skip_next skip_previous smartphone speed speaker_group star storage subtitles swap_horiz sync translate
 tune tv undo video_library view_list visibility visibility_off volume_down volume_off volume_up
 warning watch_later
 """.split()

@@ -83,5 +83,16 @@
             android:name=".DownloadTracker"
             android:authorities="${applicationId}.downloads"
             android:exported="false" />
+
+        <!-- Lends a log to the app it's shared with (Settings, Storage). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.logs"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_logs" />
+        </provider>
     </application>
 </manifest>

@@ -229,14 +229,18 @@ impl PlayerState {
                 .map(|(index, version)| Track {
                     index,
                     label: version.name.clone(),
+                    detail: None,
                 })
                 .collect(),
             source: source.unwrap_or(0) as i32,
-            audio_tracks: Track::all(audio_tracks),
+            audio_tracks: Track::all(&playing.source, audio_tracks),
             audio: playing.audio,
-            subtitle_tracks: Track::all(subtitle_tracks),
+            subtitle_tracks: Track::all(&playing.source, subtitle_tracks),
             subtitle: chosen.unwrap_or(tracks::SUBTITLES_OFF),
-            second_subtitle_tracks: Track::all(tracks::secondary_choices(&playing.source, files, chosen)),
+            second_subtitle_tracks: Track::all(
+                &playing.source,
+                tracks::secondary_choices(&playing.source, files, chosen),
+            ),
             second_subtitle: playing.secondary_subtitle.unwrap_or(tracks::SUBTITLES_OFF),
             subtitle_delay: playing.adjustments.subtitle_delay,
             audio_delay: playing.adjustments.audio_delay,

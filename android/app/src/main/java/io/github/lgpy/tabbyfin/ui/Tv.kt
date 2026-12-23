@@ -1,5 +1,6 @@
 package io.github.lgpy.tabbyfin.ui
 
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.key
@@ -229,6 +230,16 @@ fun Modifier.runsOut(): Modifier = graphicsLayer { compositingStrategy = Composi
             blendMode = BlendMode.DstIn,
         )
         drawRect(Brush.verticalGradient(0.45f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+    }
+
+/** Lets a picture fade out over its last [length], so it ends in whatever the page has there. */
+fun Modifier.fadesOut(length: Dp): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        drawRect(
+            Brush.verticalGradient(listOf(Color.Black, Color.Transparent), size.height - length.toPx(), size.height),
+            blendMode = BlendMode.DstIn,
+        )
     }
 
 /** [SidePanel] with a list that may be long. */

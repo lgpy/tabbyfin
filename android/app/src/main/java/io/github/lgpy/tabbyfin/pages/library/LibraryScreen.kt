@@ -1,5 +1,6 @@
 package io.github.lgpy.tabbyfin.pages.library
 
+import io.github.lgpy.tabbyfin.rememberHideBars
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -110,6 +111,7 @@ private fun LibraryContent(id: String, name: String, setup: io.github.lgpy.tabby
     val grid = rememberLazyGridState()
     val pager = remember(id, setup.pageSize) { LibraryPager(id, setup.pageSize.toInt(), signed.live, context, scope) }
     val jumpJob = remember { arrayOfNulls<Job>(1) }
+    val hideBars = rememberHideBars()
     val onChange: (io.github.lgpy.tabbyfin.bridge.LibraryChange) -> Unit = { change ->
         val next = signed.live.libraryChange(id, change)
         view = next
@@ -143,8 +145,9 @@ private fun LibraryContent(id: String, name: String, setup: io.github.lgpy.tabby
         val bottom = pageEnd()
         val end = Side + if (letters) LETTERS_ROOM else 0.dp
         val roomy = if (wide) ((width - Side - end + Gap) / (posterMin + Gap)).toInt() else null
-        val columns = remember(width, letters, roomy) {
-            (roomy ?: signed.live.libraryGridColumns(width.value, letters).toInt()).coerceAtLeast(1)
+        // As many with the letter bar as without it: another sort leaves the posters their size.
+        val columns = remember(width, roomy) {
+            (roomy ?: signed.live.libraryGridColumns(width.value, true).toInt()).coerceAtLeast(1)
         }
         val headerVisible by remember(grid) {
             derivedStateOf { grid.layoutInfo.visibleItemsInfo.any { it.key == "toolbar" } }
@@ -209,6 +212,7 @@ private fun LibraryContent(id: String, name: String, setup: io.github.lgpy.tabby
                                 try {
                                     val index = signed.live.libraryJump(id, letter.toString(), amount.toUInt())
                                     grid.scrollToItem(index.toInt() + 1)
+                                    hideBars(index > 0u)
                                 } catch (cancel: CancellationException) {
                                     throw cancel
                                 } catch (failure: BridgeException) {

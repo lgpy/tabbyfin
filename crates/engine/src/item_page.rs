@@ -350,11 +350,6 @@ pub fn version_label(source: &MediaSourceInfo, index: usize) -> String {
         .unwrap_or_else(|| tr!("item-version-number", number = (index + 1)))
 }
 
-/// The first `n` of an item's genres, as a meta line's tail.
-pub fn genres_text(item: &BaseItemDto, n: usize) -> String {
-    item.genres.iter().take(n).cloned().collect::<Vec<_>>().join(", ")
-}
-
 /// The meta line's parts before the star and the genres: the year, the runtime (unless the
 /// line is a show's plain one) and the age rating. A phone's episode names its label in the
 /// title, so it leaves it out here.
@@ -372,17 +367,12 @@ pub fn meta_parts(item: &BaseItemDto, runtime: Option<Ticks>, plain: bool) -> Ve
     parts
 }
 
-/// A show's meta line tail: how many seasons it has and its first three genres.
-pub fn series_tail(shown: &BaseItemDto, seasons: usize) -> String {
-    let mut parts = Vec::new();
-    if seasons > 0 {
-        parts.push(tr!("item-season-count", count = seasons));
+/// A show's meta line tail: how many seasons it has. Its genres are under its synopsis.
+pub fn series_tail(seasons: usize) -> String {
+    match seasons {
+        0 => String::new(),
+        _ => tr!("item-season-count", count = seasons),
     }
-    let genres = genres_text(shown, 3);
-    if !genres.is_empty() {
-        parts.push(genres);
-    }
-    parts.join(" · ")
 }
 
 /// "7 films" when everything in it is a film, "7 items" otherwise.
@@ -527,7 +517,8 @@ pub fn episode_heading(item: &BaseItemDto) -> String {
 /// What an episode card says at its right: what's left when it's the next one and partway
 /// through, otherwise its length.
 pub fn episode_length(episode: &BaseItemDto, next: bool) -> Option<String> {
-    next.then(|| item_text::time_left(episode, episode.run_time_ticks))
+    (next && resume_point(episode).is_some())
+        .then(|| item_text::time_left(episode, episode.run_time_ticks))
         .flatten()
         .or_else(|| episode.run_time_ticks.map(item_text::runtime_text))
 }
@@ -742,16 +733,10 @@ pub struct MediaInfo {
 }
 
 pub fn media_info(name: &str, source: &MediaSourceInfo) -> MediaInfo {
-    let subtitle = match source
-        .name
-        .as_deref()
-        .filter(|version| !version.is_empty() && *version != name)
-    {
-        Some(version) => format!("{name} · {version}"),
-        None => name.to_owned(),
-    };
+    // A version's name has the item's in it, or is what tells it from the others.
+    let version = source.name.as_deref().filter(|version| !version.is_empty());
     MediaInfo {
-        subtitle,
+        subtitle: version.unwrap_or(name).to_owned(),
         sections: media_sections(source),
     }
 }
@@ -1149,6 +1134,11 @@ mod header_tests {
         let next = episode("n", 2, 1, false, 18_000_000_000, Some(50.));
         assert_eq!(episode_length(&next, true).as_deref(), Some("30m left"));
         assert_eq!(episode_length(&titled, false).as_deref(), Some("1h"));
+        assert_eq!(
+            episode_length(&titled, true).as_deref(),
+            Some("1h"),
+            "the next one isn't under way until it's started"
+        );
     }
 
     #[test]
@@ -1171,7 +1161,8 @@ mod header_tests {
         }));
         assert_eq!(meta_parts(&show, Some(Ticks(3_600_000_000)), true), ["2016"]);
         assert_eq!(meta_parts(&show, Some(Ticks(3_600_000_000)), false), ["2016", "6m"]);
-        assert_eq!(super::series_tail(&show, 3), "3 seasons · Horror, Fantasy, Drama");
+        assert_eq!(super::series_tail(3), "3 seasons");
+        assert_eq!(super::series_tail(0), "");
     }
 
     #[test]
@@ -1262,7 +1253,7 @@ mod header_tests {
 
         let mut named = source.clone();
         named.name = Some("1080p".into());
-        assert_eq!(media_info("Film", &named).subtitle, "Film · 1080p");
+        assert_eq!(media_info("Film", &named).subtitle, "1080p");
         let bare: MediaSourceInfo = serde_json::from_value(serde_json::json!({
             "Id": "bare",
             "MediaStreams": [{ "Type": "Audio", "Index": 3 }]

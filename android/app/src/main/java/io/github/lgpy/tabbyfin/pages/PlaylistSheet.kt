@@ -87,11 +87,11 @@ fun PlaylistSheet(card: Card, onClose: () -> Unit) {
 
     Sheet(stringResource(R.string.dialog_add_to_playlist), onClose) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                stringResource(R.string.dialog_add_subtitle),
+                stringResource(if (playlists?.isEmpty() == true) R.string.dialog_no_playlists else R.string.dialog_add_subtitle),
                 color = look.inkMuted,
                 style = Type.sm,
             )
@@ -125,14 +125,10 @@ fun PlaylistSheet(card: Card, onClose: () -> Unit) {
                         loadKey++
                     }, kind = Kind.Quiet)
                 }
-                choices.isEmpty() -> Text(
-                    stringResource(
-                        if (typed.trim().isEmpty()) R.string.dialog_no_playlists
-                        else R.string.dialog_no_playlist_named,
-                    ),
-                    color = look.inkMuted,
-                    style = Type.sm,
-                )
+                // With none yet, the line over the field says so.
+                choices.isEmpty() -> if (typed.isNotBlank()) {
+                    Text(stringResource(R.string.dialog_no_playlist_named), color = look.inkMuted, style = Type.sm)
+                }
                 else -> Column(
                     Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(6.dp),

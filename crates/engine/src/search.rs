@@ -8,6 +8,8 @@ use tabbyfin_i18n::tr;
 /// How many results to ask for, all kinds together, and how many people.
 pub const LIMIT: u32 = 60;
 pub const PEOPLE_LIMIT: u32 = 24;
+/// How many people the server is asked for: it gives them by name, not by how well they match.
+const PEOPLE_ASKED: u32 = 100;
 /// How many items *Recently added* shows.
 pub const LATEST_LIMIT: u32 = 24;
 
@@ -48,12 +50,30 @@ pub async fn search(client: &Client, term: &str) -> jellyfin::Result<Found> {
     }
     let items = client.items(&query(term)).await?.items;
     let people = client
-        .persons(term, PEOPLE_LIMIT)
+        .persons(term, PEOPLE_ASKED)
         .await
-        .map(|result| result.items)
+        .map(|result| best_first(result.items, term))
         .inspect_err(|err| tracing::warn!("couldn't search for people: {err}"))
         .unwrap_or_default();
     Ok(Found { items, people })
+}
+
+/// People whose name starts with `term` before those with another word that does, then the
+/// rest, as many as are shown.
+fn best_first(mut people: Vec<BaseItemDto>, term: &str) -> Vec<BaseItemDto> {
+    let term = term.to_lowercase();
+    people.sort_by_cached_key(|person| {
+        let name = person.name.to_lowercase();
+        if name.starts_with(&term) {
+            0
+        } else if name.split_whitespace().any(|word| word.starts_with(&term)) {
+            1
+        } else {
+            2
+        }
+    });
+    people.truncate(PEOPLE_LIMIT as usize);
+    people
 }
 
 /// *Recently added*, for the search page without a term. Without them the page is the field
@@ -100,6 +120,23 @@ mod tests {
         assert_eq!(query.sort_by, [ItemSortBy::SortName]);
         assert!(query.fields.contains(&ItemField::PrimaryImageAspectRatio));
         assert_eq!(query.limit, Some(LIMIT));
+    }
+
+    #[test]
+    fn people_whose_name_starts_with_the_term_come_first() {
+        let people = ["Haruka Tomatsu", "Satomi Arai", "Tim Tomlin", "Tom Burke", "Tom Cruise"]
+            .map(|name| {
+                serde_json::from_value(serde_json::json!({ "Id": name, "Name": name, "Type": "Person" })).unwrap()
+            })
+            .to_vec();
+        let names: Vec<String> = super::best_first(people, "tom")
+            .into_iter()
+            .map(|person| person.name)
+            .collect();
+        assert_eq!(
+            names,
+            ["Tom Burke", "Tom Cruise", "Haruka Tomatsu", "Tim Tomlin", "Satomi Arai"]
+        );
     }
 
     #[test]

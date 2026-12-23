@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -31,7 +30,6 @@ import io.github.lgpy.tabbyfin.bridge.DeviceChange
 import io.github.lgpy.tabbyfin.bridge.DeviceSettings
 import io.github.lgpy.tabbyfin.bridge.IntroSkipperStatus
 import io.github.lgpy.tabbyfin.bridge.ServerChange
-import io.github.lgpy.tabbyfin.bridge.ServerLanguageSettings
 import io.github.lgpy.tabbyfin.bridge.SettingsSkipAction
 import io.github.lgpy.tabbyfin.bridge.SettingsSubtitleMode
 import io.github.lgpy.tabbyfin.bridge.SubtitleSyncStatus
@@ -176,7 +174,7 @@ internal fun LazyListScope.introSkipperItems(
         val address = controllers.account.info?.address
         SettingRow(
             stringResource(R.string.settings_intro_skipper),
-            words = stringResource(R.string.settings_intro_skipper_detail),
+            words = stringResource(R.string.settings_intro_skipper_touch),
             wide = true,
         ) {
             Row(

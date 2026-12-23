@@ -8,7 +8,7 @@ import io.github.lgpy.tabbyfin.ui.Icons
 
 /** Where a section's settings are kept, which is how the list groups them. */
 enum class SettingsStore(val title: Int, val icon: ImageVector) {
-    Device(R.string.settings_store_device, Icons.Computer),
+    Device(R.string.settings_store_device, Icons.Smartphone),
     Integrations(R.string.settings_store_integrations, Icons.Sync),
     Server(R.string.settings_store_server, Icons.Dns),
 }
@@ -57,9 +57,9 @@ val SettingsRowSpec.words: Int?
 /** Every row of every section, for the search. Rows a section builds from its server data
  * aren't here; the search finds that section through its own rows, as the desktop does. */
 fun settingsRowSpecs(): List<SettingsRowSpec> = listOf(
-    SettingsRowSpec(SettingsSection.Appearance, R.string.settings_theme, detail = R.string.settings_theme_detail, key = "theme"),
+    SettingsRowSpec(SettingsSection.Appearance, R.string.settings_theme, key = "theme"),
     SettingsRowSpec(SettingsSection.Appearance, R.string.settings_text_size, detail = R.string.settings_text_size_detail, key = "text_size"),
-    SettingsRowSpec(SettingsSection.Appearance, R.string.settings_animations, detail = R.string.settings_animations_detail, key = "animations"),
+    SettingsRowSpec(SettingsSection.Appearance, R.string.settings_animations, key = "animations"),
     SettingsRowSpec(SettingsSection.Appearance, R.string.settings_spoilers, R.string.settings_spoilers_description, R.string.settings_spoilers_detail, "hide_spoilers"),
     SettingsRowSpec(SettingsSection.Appearance, R.string.settings_language, detail = R.string.settings_language_detail, key = "language"),
 
@@ -67,7 +67,7 @@ fun settingsRowSpecs(): List<SettingsRowSpec> = listOf(
     SettingsRowSpec(SettingsSection.Home, R.string.settings_hide_watched_in_latest, key = "home.hide_watched_in_latest"),
 
     SettingsRowSpec(SettingsSection.Playback, R.string.settings_autoplay, key = "autoplay_next_episode"),
-    SettingsRowSpec(SettingsSection.Playback, R.string.settings_seek_step, R.string.settings_seek_step_description, R.string.settings_seek_step_detail, "seek_step"),
+    SettingsRowSpec(SettingsSection.Playback, R.string.settings_seek_step, R.string.settings_seek_step_touch, R.string.settings_seek_step_detail, "seek_step"),
     SettingsRowSpec(SettingsSection.Playback, R.string.settings_default_speed, detail = R.string.settings_default_speed_detail, key = "default_speed"),
     SettingsRowSpec(SettingsSection.Playback, R.string.settings_bitrate, R.string.settings_bitrate_description, R.string.settings_bitrate_detail, "max_streaming_bitrate"),
     SettingsRowSpec(SettingsSection.Playback, R.string.settings_cast_bitrate, R.string.settings_cast_bitrate_description, R.string.settings_cast_bitrate_detail, "cast_max_bitrate"),
@@ -91,7 +91,7 @@ fun settingsRowSpecs(): List<SettingsRowSpec> = listOf(
     SettingsRowSpec(SettingsSection.Downloads, R.string.settings_downloads_folder, R.string.settings_downloads_folder_description, R.string.settings_downloads_folder_detail),
 
     SettingsRowSpec(SettingsSection.Storage, R.string.settings_image_cache, R.string.settings_image_cache_description, R.string.settings_image_cache_detail),
-    SettingsRowSpec(SettingsSection.Storage, R.string.settings_logs, R.string.settings_logs_description, R.string.settings_logs_detail),
+    SettingsRowSpec(SettingsSection.Storage, R.string.settings_logs, R.string.settings_logs_detail),
 
     SettingsRowSpec(SettingsSection.About, R.string.settings_version),
     SettingsRowSpec(SettingsSection.About, R.string.settings_check_for_updates, R.string.settings_check_for_updates_description, R.string.settings_check_for_updates_detail, "check_for_updates"),
@@ -102,13 +102,13 @@ fun settingsRowSpecs(): List<SettingsRowSpec> = listOf(
     SettingsRowSpec(SettingsSection.SubtitleSync, R.string.settings_subtitle_sync_auto_select, R.string.settings_subtitle_sync_auto_select_description, R.string.settings_subtitle_sync_auto_select_detail, "subtitle_sync_auto_select"),
     SettingsRowSpec(SettingsSection.SubtitleSync, R.string.settings_subtitle_sync_reset_delay, detail = R.string.settings_subtitle_sync_reset_delay_detail, key = "subtitle_sync_reset_delay"),
 
-    SettingsRowSpec(SettingsSection.IntroSkipper, R.string.settings_intro_skipper, detail = R.string.settings_intro_skipper_detail),
+    SettingsRowSpec(SettingsSection.IntroSkipper, R.string.settings_intro_skipper, detail = R.string.settings_intro_skipper_touch),
     SettingsRowSpec(SettingsSection.IntroSkipper, R.string.settings_intro_skipper_guide, R.string.settings_intro_skipper_guide_description),
-    SettingsRowSpec(SettingsSection.IntroSkipper, R.string.settings_skip_intro, detail = R.string.settings_skip_detail, key = "skip_actions.intro"),
-    SettingsRowSpec(SettingsSection.IntroSkipper, R.string.settings_skip_recap, detail = R.string.settings_skip_detail, key = "skip_actions.recap"),
-    SettingsRowSpec(SettingsSection.IntroSkipper, R.string.settings_skip_preview, detail = R.string.settings_skip_detail, key = "skip_actions.preview"),
-    SettingsRowSpec(SettingsSection.IntroSkipper, R.string.settings_skip_commercial, detail = R.string.settings_skip_detail, key = "skip_actions.commercial"),
-    SettingsRowSpec(SettingsSection.IntroSkipper, R.string.settings_skip_credits, detail = R.string.settings_skip_credits_detail, key = "skip_actions.outro"),
+    SettingsRowSpec(SettingsSection.IntroSkipper, R.string.settings_skip_intro, key = "skip_actions.intro"),
+    SettingsRowSpec(SettingsSection.IntroSkipper, R.string.settings_skip_recap, key = "skip_actions.recap"),
+    SettingsRowSpec(SettingsSection.IntroSkipper, R.string.settings_skip_preview, key = "skip_actions.preview"),
+    SettingsRowSpec(SettingsSection.IntroSkipper, R.string.settings_skip_commercial, key = "skip_actions.commercial"),
+    SettingsRowSpec(SettingsSection.IntroSkipper, R.string.settings_skip_credits, detail = R.string.settings_skip_credits_touch, key = "skip_actions.outro"),
 
     SettingsRowSpec(SettingsSection.Account, R.string.settings_user),
     SettingsRowSpec(SettingsSection.Account, R.string.settings_server),

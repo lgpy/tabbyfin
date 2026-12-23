@@ -1,5 +1,7 @@
 package io.github.lgpy.tabbyfin
 
+import io.github.lgpy.tabbyfin.bridge.NoticeDoes
+import io.github.lgpy.tabbyfin.bridge.NoticeAction
 import io.github.lgpy.tabbyfin.bridge.LiveSession
 import io.github.lgpy.tabbyfin.bridge.NoticeKind
 import io.github.lgpy.tabbyfin.bridge.PlayerState
@@ -61,6 +63,13 @@ class Signed(val info: SessionInfo, val offline: Boolean = false) : SessionListe
     /** Says that something went wrong. */
     fun say(problem: String) {
         said.tryEmit(SessionEvent.Notice(NoticeKind.ERROR, null, problem, null))
+    }
+
+    /** Says that [title] is on its way, with a way to the downloads. */
+    fun downloading(title: String, words: String, downloads: String) {
+        said.tryEmit(
+            SessionEvent.Notice(NoticeKind.INFO, title, words, NoticeAction(downloads, NoticeDoes.OpenDownloads)),
+        )
     }
 
     /** Says something in passing that went well. */

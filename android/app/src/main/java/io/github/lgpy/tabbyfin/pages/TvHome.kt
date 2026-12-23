@@ -129,7 +129,7 @@ fun TvHome(page: HomePage, onMenu: (Card) -> Unit) {
                 contentPadding = PaddingValues(top = 8.dp, bottom = pageEnd()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                itemsIndexed(page.shelves, key = { _, shelf -> shelf.title }) { index, shelf ->
+                itemsIndexed(page.shelves, key = { index, shelf -> "$index ${shelf.title}" }) { index, shelf ->
                     CardShelf(
                         shelf.title,
                         shelf.cards,

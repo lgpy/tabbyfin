@@ -37,7 +37,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -257,15 +256,9 @@ private fun DiscoveryContent(
     ) {
         if (recent.isNotEmpty()) {
             item(key = "recent") {
-                Column(Modifier.fillMaxWidth().padding(horizontal = Side)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            stringResource(R.string.search_recent).uppercase(),
-                            Modifier.weight(1f).semantics { heading() },
-                            color = look.inkMuted,
-                            style = Type.xs,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                Column(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().padding(end = Side - 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Heading(stringResource(R.string.search_recent), Modifier.weight(1f))
                         Box(
                             Modifier
                                 .minimumInteractiveComponentSize()
@@ -285,6 +278,7 @@ private fun DiscoveryContent(
                         }
                     }
                     FlowRow(
+                        Modifier.padding(horizontal = Side),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {

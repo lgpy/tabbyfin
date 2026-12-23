@@ -69,6 +69,7 @@ object StringArgs {
         "player-chapter-number" to listOf("number"),
         "player-version-number" to listOf("number"),
         "player-track-number" to listOf("index"),
+        "player-track-hearing-impaired" to listOf("name"),
         "player-sleep-left" to listOf("minutes"),
         "player-info-fps" to listOf("fps"),
         "player-info-seconds" to listOf("seconds"),

@@ -1,5 +1,6 @@
 package io.github.lgpy.tabbyfin.pages.player
 
+import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -11,7 +12,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,7 +28,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,7 +40,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -66,10 +64,8 @@ import io.github.lgpy.tabbyfin.ui.Picture
 import io.github.lgpy.tabbyfin.ui.Shapes
 import io.github.lgpy.tabbyfin.ui.Type
 import io.github.lgpy.tabbyfin.ui.VideoButton
-import io.github.lgpy.tabbyfin.ui.VideoCorners
 import io.github.lgpy.tabbyfin.ui.VideoShapes
 import io.github.lgpy.tabbyfin.pages.CastButton
-import io.github.lgpy.tabbyfin.pages.PlayerMenu
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -89,7 +85,6 @@ private fun Modifier.blockTouches(): Modifier = pointerInput(Unit) {
 @Composable
 fun PlayerTopBar(
     state: PlayerState,
-    openMenu: PlayerMenu?,
     safe: PlayerSafeArea,
     onBack: () -> Unit,
     onSubtitles: () -> Unit,
@@ -166,7 +161,6 @@ fun PlayerTopBar(
                             Icons.Subtitles,
                             stringResource(R.string.player_subtitles),
                             onSubtitles,
-                            on = openMenu == PlayerMenu.Subtitles,
                             size = 44.dp,
                             iconSize = 22.dp,
                         )
@@ -176,7 +170,6 @@ fun PlayerTopBar(
                             Icons.Audiotrack,
                             stringResource(R.string.player_audio),
                             onAudio,
-                            on = openMenu == PlayerMenu.Audio,
                             size = 44.dp,
                             iconSize = 22.dp,
                         )
@@ -186,7 +179,6 @@ fun PlayerTopBar(
                             Icons.ViewList,
                             stringResource(R.string.player_chapters),
                             onChapters,
-                            on = openMenu == PlayerMenu.Chapters,
                             size = 44.dp,
                             iconSize = 22.dp,
                         )
@@ -195,7 +187,6 @@ fun PlayerTopBar(
                         Icons.QueueMusic,
                         stringResource(R.string.player_queue),
                         onQueue,
-                        on = openMenu == PlayerMenu.Queue,
                         size = 44.dp,
                         iconSize = 22.dp,
                     )
@@ -226,7 +217,6 @@ fun PlayerTopBar(
                     Icons.MoreVert,
                     stringResource(R.string.item_more),
                     onMore,
-                    on = openMenu == PlayerMenu.More,
                     size = 44.dp,
                     iconSize = 22.dp,
                 )
@@ -250,6 +240,11 @@ fun Badge(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+/** How far from the middle the seek skips are, on a window with the room. */
+private val SkipOffset = 112.dp
+
+private fun middleScale(width: Dp): Float = (width.value / 488f).coerceIn(0.5f, 1f)
+
 /** Play/pause on a soft disc, the seek skips beside it and previous/next further out. */
 @Composable
 fun PlayerMiddle(
@@ -262,9 +257,9 @@ fun PlayerMiddle(
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val scale = (maxWidth.value / 488f).coerceIn(0.5f, 1f)
-        val skipOffset = (112f * scale).dp
-        val episodeOffset = (212f * scale).dp
+        val scale = middleScale(maxWidth)
+        val skipOffset = SkipOffset * scale
+        val episodeOffset = 212.dp * scale
         val step = state.seekStepSeconds
         val (backIcon, forwardIcon) = seekIcons(step)
         val playLabel = stringResource(if (state.paused) R.string.player_play else R.string.player_pause)
@@ -624,7 +619,10 @@ fun PlayerDragFeedback(
     }
 }
 
-/** The ripple and the seconds skipped, where a double tap landed; fades after its moment. */
+/**
+ * The ripple where a double tap landed, and the seconds skipped where that side's skip button is:
+ * the finger is over the one, and doesn't hide the other. Fades after its moment.
+ */
 @Composable
 fun SkipRippleLayer(
     ripple: SkipRipple?,
@@ -670,9 +668,10 @@ fun SkipRippleLayer(
         Row(
             Modifier
                 .offset {
+                    val aside = (SkipOffset * middleScale(maxWidth)).toPx()
                     IntOffset(
-                        (cx - pillW / 2f).roundToInt(),
-                        (cy - pillH / 2f).roundToInt(),
+                        (width / 2f + (if (ripple.back) -aside else aside) - pillW / 2f).roundToInt(),
+                        ((height - pillH) / 2f).roundToInt(),
                     )
                 }
                 .graphicsLayer {
@@ -682,7 +681,7 @@ fun SkipRippleLayer(
                 }
                 .size(104.dp, 44.dp)
                 .clip(CircleShape)
-                .background(OverVideo.SurfaceSubtle)
+                .background(OverVideo.Surface)
                 .padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,

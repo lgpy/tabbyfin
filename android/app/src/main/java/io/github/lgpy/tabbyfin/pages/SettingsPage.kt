@@ -1,5 +1,6 @@
 package io.github.lgpy.tabbyfin.pages
 
+import io.github.lgpy.tabbyfin.pages.settings.SettingsKept
 import io.github.lgpy.tabbyfin.ui.tv
 import android.content.Context
 import io.github.lgpy.tabbyfin.topRoom
@@ -28,11 +29,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -73,7 +72,6 @@ import io.github.lgpy.tabbyfin.ui.Side
 import io.github.lgpy.tabbyfin.ui.Type
 import io.github.lgpy.tabbyfin.ui.look
 import io.github.lgpy.tabbyfin.pageEnd
-import kotlinx.coroutines.launch
 
 /** Settings: the list of sections, or one section's own page. */
 @Composable
@@ -93,11 +91,10 @@ fun SettingsPage(section: String?) {
 private fun SettingsScaffold(
     title: String,
     onBack: () -> Unit,
-    onSearch: (() -> Unit)?,
     content: @Composable () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
-        SettingsTopBar(title, onBack, onSearch)
+        SettingsTopBar(title, onBack)
         Box(Modifier.weight(1f).fillMaxWidth()) { content() }
     }
 }
@@ -108,10 +105,7 @@ private fun SettingsListPage(navigator: Navigator) {
     val context = LocalContext.current
     val settings = rememberDeviceSettings()
     var query by rememberSaveable { mutableStateOf("") }
-    val focus = remember { FocusRequester() }
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    var wantFocus by remember { mutableStateOf(false) }
     val activeQuery = SettingsSearch.active(query)
     val specs = remember { settingsRowSpecs() }
     val found: List<SettingsSection> = if (activeQuery) {
@@ -125,27 +119,14 @@ private fun SettingsListPage(navigator: Navigator) {
     val bottom = pageEnd()
     val title = stringResource(R.string.settings_title)
     val hint = stringResource(R.string.shell_search_page, title.lowercase())
-    LaunchedEffect(wantFocus, listState.firstVisibleItemIndex) {
-        if (wantFocus && listState.firstVisibleItemIndex <= 2) {
-            runCatching { focus.requestFocus() }
-            wantFocus = false
-        }
-    }
-    SettingsScaffold(title, { navigator.back() }, onSearch = {
-        wantFocus = true
-        scope.launch { listState.scrollToItem(0) }
-    }) {
+    SettingsScaffold(title, { navigator.back() }) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = Side, end = Side, top = 16.dp, bottom = bottom),
         ) {
-            item(key = "title") {
-                Text(title, style = Type.title)
-            }
-            item(key = "title-gap") { Spacer(Modifier.height(16.dp)) }
             item(key = "search") {
-                SettingsSearchField(query, { query = it }, hint, focusRequester = focus)
+                SettingsSearchField(query, { query = it }, hint, Modifier.padding(bottom = 16.dp))
             }
             if (activeQuery) {
                 if (found.isEmpty()) {
@@ -271,17 +252,14 @@ private fun SettingsSectionPage(navigator: Navigator, section: SettingsSection) 
     val controllers = rememberSettingsControllers(signed, active, settings)
     val save = rememberDeviceSave()
     val bottom = pageEnd()
-    SettingsScaffold(
-        stringResource(section.title),
-        { navigator.back() },
-        onSearch = { navigator.open(Route.Search) },
-    ) {
+    SettingsScaffold(stringResource(section.title), { navigator.back() }) {
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = Side, end = Side, top = 16.dp, bottom = bottom),
+            contentPadding = PaddingValues(start = Side, end = Side, top = 8.dp, bottom = bottom),
         ) {
-            item(key = "heading") {
-                SettingsSectionHeading(section, explain = section.isFirstOfStore, saves = controllers.saves)
+            // The top bar has its name.
+            item(key = "kept") {
+                SettingsKept(section, explain = section.isFirstOfStore, saves = controllers.saves, Modifier.padding(top = 8.dp, bottom = 4.dp))
             }
             sectionItems(section, context, "", settings, signed, navigator, controllers, save)
             item(key = "end-gap") { Spacer(Modifier.height(16.dp)) }
