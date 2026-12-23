@@ -1,5 +1,13 @@
 package io.github.lgpy.tabbyfin.ui
 
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalFocusManager
 import android.app.UiModeManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
@@ -16,6 +24,9 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -139,6 +150,31 @@ fun Modifier.holdsFocus(active: Boolean = true, first: FocusRequester? = null): 
     return watches(focus).focusRequester(group).focusGroup()
 }
 
+/**
+ * For a text field: a remote's arrows go through it as through anything else, and OK opens the
+ * keyboard. [empty] is whether there's nothing in it to move the caret along.
+ */
+@Composable
+fun Modifier.remoteField(empty: Boolean): Modifier {
+    if (!tv) return this
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    return onPreviewKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        when (event.key) {
+            Key.DirectionUp -> focus.moveFocus(FocusDirection.Up)
+            Key.DirectionDown -> focus.moveFocus(FocusDirection.Down)
+            Key.DirectionLeft -> empty && focus.moveFocus(FocusDirection.Left)
+            Key.DirectionRight -> empty && focus.moveFocus(FocusDirection.Right)
+            Key.DirectionCenter -> {
+                keyboard?.show()
+                true
+            }
+            else -> false
+        }
+    }
+}
+
 /** What a press looks like on a television: nothing, for the ring says where the remote is. */
 object NoIndication : IndicationNodeFactory {
     override fun create(interactionSource: InteractionSource): DelegatableNode = object : Modifier.Node() {}
@@ -194,3 +230,14 @@ fun Modifier.runsOut(): Modifier = graphicsLayer { compositingStrategy = Composi
         )
         drawRect(Brush.verticalGradient(0.45f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
     }
+
+/** [SidePanel] with a list that may be long. */
+@Composable
+fun SideList(title: String?, onClose: () -> Unit, rows: LazyListScope.() -> Unit) {
+    SidePanel(onClose) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
+            if (title != null) item(key = "title") { PanelTitle(title) }
+            rows()
+        }
+    }
+}

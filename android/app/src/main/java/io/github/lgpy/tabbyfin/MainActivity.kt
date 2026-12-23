@@ -149,7 +149,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun askNotifications() {
-        if (askedNotifications || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        // A television has nowhere to show them.
+        if (askedNotifications || isTv(this) || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
         askedNotifications = true
         notifications.launch(Manifest.permission.POST_NOTIFICATIONS)

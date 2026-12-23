@@ -329,9 +329,10 @@ Kotlin phone/TV -----/                    +--> PlaybackEngine port
 
 ### 6. Android TV and final cleanup
 
-- [ ] Confirm the full TV feature scope before cutover. Recommended first vertical slice: browse, local playback, resume, tracks, and Jellyfin remote control; then SyncPlay/downloads. Hide casting where meaningless.
-- [ ] Design TV mockups first; Compose for TV with leanback launcher/banner, overscan-safe 10-foot layouts, D-pad/remote keys, and MediaSession.
-- [ ] Share feature modules with phone rather than duplicating them.
+- [x] TV scope, confirmed 2026-12-23: browse, local playback, resume, tracks and remote control first; SyncPlay and downloads later; no casting.
+- [x] TV design picked from mockups (2026-12-23: the side menu, open only while the remote is in it) and built into the same APK: launcher entry and banner, D-pad and media keys, MediaSession, sign-in by Quick Connect. Run on the phone emulator at a television's size with remote keys: Home, a library, film, show and episode pages, playback, seeking, panels, Settings, search, signing out and in. Not tried: a real television, a real remote's media keys, voice search.
+- [ ] 32-bit televisions (`armeabi-v7a`): no build has it.
+- [x] Pages, components and data are the phone's; only the frame, Home and the player's controls are a television's own.
 - [ ] Remove legacy UI/bridges and update CI/docs/screenshots only after all target gates pass.
 
 **Exit:** every agreed TV screen works by D-pad alone and playback works on real Google TV. A TV emulator is used only if the user approves extending the shared emulator setup.
@@ -463,6 +464,6 @@ Kotlin phone/TV -----/                    +--> PlaybackEngine port
 | Playback adjustments | Commit `397e683`. Core owns the pure `Adjustments` type and speed/clamping/next-item policy; egui, settings, SyncPlay, touch, and MPRIS keep their old paths through a re-export. Three tests moved from app to core. Full offline workspace **1090 passed, 0 failed** (app 882, core 73, player 18); clippy `-D warnings`, formatting, and diff checks pass. | Integrated behind existing egui call paths |
 | Playback transport slice | Commit `a4c74b6`. Core semantic commands/lifecycle/volume policy plus a real `player::PlayerSession` adapter; egui adopts the pure policy and capability-based volume branches. System-owned engine writes/events are rejected/ignored and shell observations are origin-tagged; error secrecy, object safety/`Send`, position tracking, cue exclusion, and Stop→quit/`Exited` translation have contract tests. Full offline workspace **1090 passed, 0 failed** (app 885, core 70, player 18); clippy `-D warnings`, formatting, and diff checks pass. | Transport vocabulary and real adapter integrated; controller/open/video/proxy/retirement/subscription/toggle design and egui adapter migration pending |
 | Core architecture | Current-base report reviewed: config exposes `player` audio types (`Channels` is serialized); playback/downloads have a call cycle; `NowPlaying` mixes domain state with video/command handles; core candidates contain localized strings. Shape C and fixture/contract-test order recorded above. | Research done; transport types/adapter slice done; controllers pending |
-| Desktop parity/cutover | Rune is `tabbyfin`; workspace clippy clean without `dead_code` allowances, 217 shell tests pass. | Packages, macOS, Linux and other GPUs not run |
-| Kotlin phone/tablet | Phone pages merged; 99 bridge tests, clippy and Kotlin compile pass; emulator pass above. | No physical phone or tablet used |
-| Android TV | Not started; full TV scope needs confirmation before cutover. | Not run |
+| Desktop parity/cutover | Rune is `tabbyfin`; workspace clippy clean without `dead_code` allowances, 217 shell tests pass. The Windows zip runs and the installer builds. | macOS, Linux and other GPUs not run |
+| Kotlin phone/tablet | Phone pages merged; 99 bridge tests, clippy and Kotlin compile pass; emulator pass above. The R8 release installs over the egui app and keeps its sign-in and player choice. | Installed on one phone (Android 16); its video, gestures and background play are for a person to try |
+| Android TV | Built, and run on the emulator with remote keys. | No real television yet |

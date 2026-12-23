@@ -70,12 +70,13 @@ fun Field(
             Modifier
                 .fillMaxWidth()
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                .remoteField(value.isEmpty())
                 .semantics { contentDescription = label },
             enabled = enabled,
             singleLine = true,
             textStyle = Type.base.copy(color = look.ink),
             cursorBrush = SolidColor(look.brand),
-            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = keyboard, imeAction = action),
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = keyboard, imeAction = action, showKeyboardOnFocus = !tv),
             keyboardActions = if (onAction != null) KeyboardActions { onAction() } else KeyboardActions.Default,
             visualTransformation = if (password && !seen) PasswordVisualTransformation() else VisualTransformation.None,
             interactionSource = touches,

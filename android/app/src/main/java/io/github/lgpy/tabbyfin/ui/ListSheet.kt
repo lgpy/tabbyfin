@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun ListSheet(title: String?, onClose: () -> Unit, rows: LazyListScope.() -> Unit) {
     val look = look
+    if (tv) return SideList(title, onClose, rows)
     ModalBottomSheet(
         onDismissRequest = onClose,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),

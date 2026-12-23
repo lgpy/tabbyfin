@@ -38,6 +38,7 @@ import io.github.lgpy.tabbyfin.ui.Kind
 import io.github.lgpy.tabbyfin.ui.Shapes
 import io.github.lgpy.tabbyfin.ui.Themed
 import io.github.lgpy.tabbyfin.ui.Type
+import io.github.lgpy.tabbyfin.ui.holdsFocus
 import io.github.lgpy.tabbyfin.ui.look
 import io.github.lgpy.tabbyfin.words
 import kotlinx.coroutines.CancellationException
@@ -94,6 +95,7 @@ fun AuthoriseDevice(signed: Signed, accounts: Accounts, onDone: () -> Unit, onCl
                     .fillMaxWidth()
                     .clip(Shapes.panel)
                     .background(look.surface)
+                    .holdsFocus()
                     .padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {

@@ -59,6 +59,7 @@ fun SearchField(
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .remoteField(value.isEmpty())
             .semantics { contentDescription = label },
         enabled = enabled,
         singleLine = true,
@@ -68,6 +69,7 @@ fun SearchField(
             autoCorrectEnabled = false,
             keyboardType = KeyboardType.Text,
             imeAction = ImeAction.Search,
+            showKeyboardOnFocus = !tv,
         ),
         keyboardActions = KeyboardActions(onSearch = { onSearch() }),
         interactionSource = touches,

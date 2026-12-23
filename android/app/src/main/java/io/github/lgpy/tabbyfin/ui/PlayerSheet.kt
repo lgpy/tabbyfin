@@ -31,14 +31,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun PlayerSheet(title: String, onClose: () -> Unit, content: LazyListScope.() -> Unit) {
     val look = look
-    if (tv) {
-        return SidePanel(onClose) {
-            LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
-                item(key = "title") { PanelTitle(title) }
-                content()
-            }
-        }
-    }
+    if (tv) return SideList(title, onClose, content)
     ModalBottomSheet(
         onDismissRequest = onClose,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),

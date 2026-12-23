@@ -1,5 +1,7 @@
 package io.github.lgpy.tabbyfin.pages.settings
 
+import io.github.lgpy.tabbyfin.ui.tv
+import io.github.lgpy.tabbyfin.ui.remoteField
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -203,12 +205,13 @@ fun SettingsSearchField(
                     Modifier
                         .fillMaxWidth()
                         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                        .remoteField(value.isEmpty())
                         .onFocusChanged { focused = it.isFocused }
                         .semantics { contentDescription = hint },
                     singleLine = true,
                     textStyle = Type.base.copy(color = look.ink),
                     cursorBrush = SolidColor(look.brand),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, showKeyboardOnFocus = !tv),
                     keyboardActions = KeyboardActions(onSearch = { onChange(value) }),
                     interactionSource = touches,
                 ) {
