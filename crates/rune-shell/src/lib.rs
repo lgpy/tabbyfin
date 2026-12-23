@@ -65,7 +65,7 @@ pub fn run() {
     // The first task otherwise builds the core's Tokio runtime inside a button press.
     std::thread::spawn(|| tabbyfin_core::runtime::detach(async {}));
     set_platform_caps(PlatformCaps::DESKTOP);
-    tabbyfin_i18n::apply(system());
+    tabbyfin_i18n::apply(tabbyfin_core::config::Config::load().language.unwrap_or_else(system));
     let app = rune::App::new(spec());
     // A snapshot waits for what the page still loads.
     #[cfg(feature = "snap")]

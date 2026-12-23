@@ -38,10 +38,11 @@ impl Appearance {
             ThemePreference::Light => false,
             ThemePreference::Dark => true,
         };
-        let scale = self
-            .text_size
-            .map_or_else(|| cx.system_text_scale(), |percent| f32::from(percent) / 100.);
-        Look::new(dark, scale.clamp(0.75, 2.))
+        let system_scale = cx.system_text_scale().clamp(0.75, 2.);
+        let scale = self.text_size.map_or(system_scale, |percent| f32::from(percent) / 100.);
+        let mut look = Look::new(dark, scale.clamp(0.75, 2.));
+        look.system_scale = system_scale;
+        look
     }
 }
 
@@ -49,6 +50,8 @@ impl Appearance {
 #[derive(Debug, Clone, Copy)]
 pub struct Look {
     scale: f32,
+    /// The operating system's text scale, independent of the chosen text size.
+    system_scale: f32,
     pub backdrop_top: Color,
     pub backdrop_bottom: Color,
     pub surface: Color,
@@ -109,6 +112,7 @@ impl Look {
         if dark {
             Self {
                 scale,
+                system_scale: scale,
                 backdrop_top: Color::srgb(0x0e0b16),
                 backdrop_bottom: Color::srgb(0x1d1633),
                 surface: Color::srgb(0x1a1526),
@@ -135,6 +139,7 @@ impl Look {
         } else {
             Self {
                 scale,
+                system_scale: scale,
                 backdrop_top: Color::srgb(0xfcfaff),
                 backdrop_bottom: Color::srgb(0xeee6fa),
                 surface: Color::srgb(0xffffff),
@@ -159,6 +164,11 @@ impl Look {
                 track: Color::srgb(0xe8e0f4),
             }
         }
+    }
+
+    /// The operating system's text scale, as Settings shows it while following the system.
+    pub fn system_scale(self) -> f32 {
+        self.system_scale
     }
 
     /// Body text at `size` points, scaled by the text size setting.

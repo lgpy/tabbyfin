@@ -103,6 +103,11 @@ impl Pictures {
         Some(image)
     }
 
+    /// Drops loaded images from memory; they reload from disk or the server when next shown.
+    pub fn clear_memory(&self) {
+        self.kept.borrow_mut().take_where(|_| true);
+    }
+
     /// Whether an image came or failed since this was last asked: the page is built again for it,
     /// for its size and for the next try.
     pub fn arrived(&self) -> bool {

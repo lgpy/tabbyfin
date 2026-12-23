@@ -122,6 +122,11 @@ impl Browser {
         }
     }
 
+    /// Drops the loaded posters and backdrops from memory; pages ask for them again as shown.
+    pub fn clear_images(&self) {
+        self.pictures.clear_memory();
+    }
+
     /// The settings that change how things look were saved.
     pub fn restyle(&mut self, config: &Config) {
         self.appearance = Appearance::of(config);
