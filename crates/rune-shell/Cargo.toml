@@ -45,6 +45,8 @@ tracing.workspace = true
 [dev-dependencies]
 # The engine without LAN discovery and with short waits.
 tabbyfin-engine = { workspace = true, features = ["test-support"] }
+# The scripted Chromecast the casting tests cast to, on loopback.
+cast = { workspace = true, features = ["fake-device"] }
 serde_json.workspace = true
 tokio.workspace = true
 wiremock = "0.6.5"

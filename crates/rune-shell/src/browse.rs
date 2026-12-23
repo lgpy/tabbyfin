@@ -406,7 +406,12 @@ impl Browser {
     pub fn view(&self, state: &State, cx: &mut Cx<State>) -> El {
         let frame = self.open().frame();
         let look = self.appearance.look(cx);
-        let look = if frame == Frame::Bare { look.over_video() } else { look };
+        // A cast's controller draws in the app's own theme; there's no video to keep dark for.
+        let look = if frame == Frame::Bare && !self.services.is_casting() {
+            look.over_video()
+        } else {
+            look
+        };
         cx.foreground(look.ink);
         let (width, height) = cx.window_size();
         self.pictures.begin_frame();
@@ -434,6 +439,11 @@ impl Browser {
                             .scroll(ScrollSpec::default())
                             .scroll_margin(24.)
                             .on_scroll_offset(move |pos| scroll.set(pos.offset[1]))
+                            .pb(if cast::has_bar(&self.services) {
+                                cast::room()
+                            } else {
+                                0.
+                            })
                             .child(content),
                     )
                     .child(self.bar(state, scene))
