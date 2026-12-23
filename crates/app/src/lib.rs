@@ -45,93 +45,12 @@ mod window;
 use std::sync::Arc;
 
 use egui_wgpu::wgpu;
-use tracing_subscriber::EnvFilter;
-
-/// Daily log files kept in [`config::log_dir`].
-const LOG_FILES_KEPT: usize = 7;
-
-/// Logs to stderr and to a daily file (release builds on Windows have no console, so the file
-/// is what bug reports can attach). `RUST_LOG` sets the filter; the default is `info`. Keep the
-/// returned guard alive: dropping it flushes and stops the file writer.
-fn init_logging() -> Option<tracing_appender::non_blocking::WorkerGuard> {
-    use tracing_subscriber::prelude::*;
-
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    // The appender prunes old files on start and complains if the folder doesn't exist yet.
-    let _ = std::fs::create_dir_all(config::log_dir());
-    let file = tracing_appender::rolling::Builder::new()
-        .rotation(tracing_appender::rolling::Rotation::DAILY)
-        .filename_prefix("tabbyfin")
-        .filename_suffix("log")
-        .max_log_files(LOG_FILES_KEPT)
-        .build(config::log_dir());
-    let (file_layer, guard, file_error) = match file {
-        Ok(appender) => {
-            let (writer, guard) = tracing_appender::non_blocking(appender);
-            (
-                Some(
-                    tracing_subscriber::fmt::layer()
-                        .with_ansi(false)
-                        .fmt_fields(PlainFields)
-                        .with_writer(writer),
-                ),
-                Some(guard),
-                None,
-            )
-        }
-        Err(err) => (None, None, Some(err)),
-    };
-    // Android has no terminal; its log is logcat (`adb logcat -s tabbyfin`).
-    #[cfg(not(target_os = "android"))]
-    let terminal = tracing_subscriber::fmt::layer().with_writer(std::io::stderr);
-    #[cfg(target_os = "android")]
-    let terminal = paranoid_android::layer("tabbyfin").with_ansi(false);
-    tracing_subscriber::registry()
-        .with(filter)
-        .with(terminal)
-        .with(file_layer)
-        .init();
-    if let Some(err) = file_error {
-        tracing::warn!("not logging to a file in {}: {err}", config::log_dir().display());
-    }
-    guard
-}
-
-/// The default field format, as a type of its own. Layers cache formatted span fields by
-/// formatter type, so with a shared type the file would get the terminal layer's colour codes.
-struct PlainFields;
-
-impl<'writer> tracing_subscriber::fmt::FormatFields<'writer> for PlainFields {
-    fn format_fields<R: tracing_subscriber::field::RecordFields>(
-        &self,
-        writer: tracing_subscriber::fmt::format::Writer<'writer>,
-        fields: R,
-    ) -> std::fmt::Result {
-        tracing_subscriber::fmt::format::DefaultFields::new().format_fields(writer, fields)
-    }
-}
-
-/// Logging in the player host process: plain lines on stderr, which the app reads and logs
-/// (with its own timestamps) under the `player` target.
-fn init_host_logging() {
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_ansi(false)
-        .without_time()
-        .with_writer(std::io::stderr)
-        .init();
-}
 
 /// The desktop app: `main`.
 pub fn run() {
     config::set_platform_caps(config::PlatformCaps::DESKTOP);
-    // This executable is also the player host process (`::player::host`).
-    if ::player::is_host_process() {
-        init_host_logging();
-        std::process::exit(::player::host::run());
-    }
-    let _log_guard = init_logging();
+    tabbyfin_engine::startup::run_player_host();
+    let _log_guard = tabbyfin_engine::startup::init_logging();
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting tabbyfin");
 
     #[cfg(windows)]
@@ -190,7 +109,9 @@ fn android_main(android_app: winit::platform::android::activity::AndroidApp) {
         unsafe { std::env::set_var("TABBYFIN_DOWNLOADS_DIR", dir.join("downloads")) };
     }
     android::env_from_property();
-    let _log_guard = init_logging();
+    // Android has no terminal; its log is logcat (`adb logcat -s tabbyfin`).
+    let logcat = Box::new(paranoid_android::layer("tabbyfin").with_ansi(false));
+    let _log_guard = tabbyfin_engine::startup::init_logging_to(logcat);
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting tabbyfin");
     android::init(android_app.clone());
     // SAFETY: the activity's JavaVM and a global reference to it, valid for the life of the

@@ -387,4 +387,4 @@ impl Page for GalleryPage {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

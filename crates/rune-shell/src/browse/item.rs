@@ -10,6 +10,7 @@ use tabbyfin_core::runtime::Task;
 use tabbyfin_i18n::item_text::{episode_label, kind_label, landscape_image, poster_image, runtime_text};
 use tabbyfin_i18n::tr;
 
+use super::play::play_button;
 use super::{Load, Page, Requests, Work, failure};
 use crate::scene::Scene;
 use crate::screens::State;
@@ -450,6 +451,7 @@ fn hero(scene: Scene, details: &Details) -> El {
     if let Some(fraction) = item_menu::progress(item) {
         words = words.child(progress_bar(fraction, 300., 4.));
     }
+    words = words.children(play_button(scene, "play".into(), item));
     el().w_full()
         .h(HERO_H)
         .shrink_by(0.)

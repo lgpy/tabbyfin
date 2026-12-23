@@ -17,6 +17,9 @@ pub struct Scene<'a> {
     /// The window, in points.
     pub width: f32,
     pub height: f32,
+    /// Device pixels in a point.
+    pub scale: f32,
+    pub full_screen: bool,
 }
 
 impl Scene<'_> {

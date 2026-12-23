@@ -247,8 +247,11 @@ pub struct Slider {
     label: String,
     value: f32,
     words: Option<String>,
-    height: f32,
+    thickness: f32,
     step: f32,
+    marks: Vec<f32>,
+    span: Option<(f32, Option<f32>)>,
+    warns_past: Option<f32>,
     slide: Option<Slide>,
 }
 
@@ -259,8 +262,11 @@ impl Slider {
             label: label.into(),
             value: value.clamp(0., 1.),
             words: None,
-            height: 4.,
+            thickness: 4.,
             step: 0.05,
+            marks: Vec::new(),
+            span: None,
+            warns_past: None,
             slide: None,
         }
     }
@@ -277,6 +283,30 @@ impl Slider {
         self
     }
 
+    /// How thick its bar is.
+    pub fn thickness(mut self, thickness: f32) -> Self {
+        self.thickness = thickness;
+        self
+    }
+
+    /// Ticks along the bar: where chapters start.
+    pub fn marks(mut self, marks: Vec<f32>) -> Self {
+        self.marks = marks;
+        self
+    }
+
+    /// A stretch of the bar lit between two ticks, or the first tick while there's no second.
+    pub fn span(mut self, span: Option<(f32, Option<f32>)>) -> Self {
+        self.span = span;
+        self
+    }
+
+    /// Where the fill turns into a warning, with a tick there.
+    pub fn warns_past(mut self, at: Option<f32>) -> Self {
+        self.warns_past = at;
+        self
+    }
+
     /// Called as it moves, with whether the pointer has let go.
     pub fn on_slide(mut self, slide: impl Fn(&mut State, f32, bool, &mut Tx) + 'static) -> Self {
         self.slide = Some(Rc::new(slide));
@@ -285,19 +315,44 @@ impl Slider {
 
     pub fn build(self, look: Look) -> El {
         const KNOB: f32 = 14.;
-        let bar = self.height;
+        let bar = self.thickness;
         let edge = |el: El| {
             el.pin(Some(0.), Some((24. - bar) / 2.), None, None)
                 .h(bar)
                 .radius(bar / 2.)
         };
+        let tick = |at: f32, w: f32, h: f32, ink: rune::Color| {
+            el().pin(None, Some((24. - h) / 2.), None, None)
+                .left_frac(at)
+                .offset(-w / 2., 0.)
+                .size(w, h)
+                .fill(ink)
+        };
+        let safe = self.warns_past.unwrap_or(1.).min(self.value);
+        let mut extras = Vec::new();
+        if self.value > safe {
+            let past = edge(el()).left_frac(safe).w_frac(self.value - safe).fill(look.warning);
+            extras.push(past);
+        }
+        if let Some(at) = self.warns_past {
+            extras.push(tick(at, 2., bar + 4., look.ink_muted));
+        }
+        if let Some((from, to)) = self.span {
+            if let Some(to) = to {
+                let lit = edge(el()).left_frac(from).w_frac((to - from).max(0.));
+                extras.push(lit.fill(look.ink.alpha(0.45)));
+            }
+            extras.extend(std::iter::once(from).chain(to).map(|at| tick(at, 3., 16., look.ink)));
+        }
+        extras.extend(self.marks.iter().map(|&at| tick(at, 2., 8., look.ink.alpha(0.6))));
         let mut slider = el()
             .key(self.key)
             .h(24.)
             .min_w(40.)
             .hover_group()
             .child(edge(el()).w_full().fill(look.track))
-            .child(edge(el()).w_frac(self.value).fill(look.brand))
+            .child(edge(el()).w_frac(safe).fill(look.brand))
+            .children(extras)
             .child(
                 el().pin(None, Some((24. - KNOB) / 2.), None, None)
                     .left_frac(self.value)

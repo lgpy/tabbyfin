@@ -45,8 +45,6 @@ tokio = { workspace = true, features = ["sync"] }
 futures-util.workspace = true
 url.workspace = true
 tracing.workspace = true
-tracing-subscriber.workspace = true
-tracing-appender.workspace = true
 # Server images (`images.rs`); the features are the formats Jellyfin serves.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 # Placeholders for images still loading (`ImageBlurHashes`).

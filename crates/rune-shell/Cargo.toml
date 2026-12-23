@@ -22,6 +22,8 @@ snap = ["rune/tooling", "rune/png", "dep:serde_json"]
 
 [dependencies]
 jellyfin.workspace = true
+# The frames of the video, which the engine's sessions hand out.
+player.workspace = true
 rune.workspace = true
 tabbyfin-core.workspace = true
 # Playback, downloads, SyncPlay, casting and remote control: what the pages drive.

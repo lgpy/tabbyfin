@@ -12,10 +12,14 @@ mod home;
 mod item;
 mod library;
 mod page;
+mod play;
+mod player;
 
 use std::any::Any;
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use jellyfin::Error;
 use jellyfin::models::{BaseItemDto, BaseItemKind, CollectionType};
@@ -32,6 +36,7 @@ use self::item::ItemPage;
 use self::library::LibraryPage;
 use self::page::failure;
 pub use self::page::{Frame, Load, Page, Requests, Work};
+use self::player::PlayerPage;
 use crate::pictures::Pictures;
 use crate::scene::Scene;
 use crate::screens::State;
@@ -63,8 +68,14 @@ pub struct Browser {
     home_seen: u64,
     /// The pages over Home, the open one last.
     pages: Vec<Slot>,
-    /// The window's size when it was last drawn.
-    window: Cell<(f32, f32)>,
+    /// The window's size when it was last drawn, and whether it was full screen.
+    window: Cell<(f32, f32, bool)>,
+    /// Device pixels in a point.
+    scale: Cell<f32>,
+    /// The engine woke the app: what it changed shows wherever it's drawn.
+    woken: Arc<AtomicBool>,
+    /// The player has been told which frames it can send.
+    video_ready: bool,
 }
 
 impl Browser {
@@ -73,8 +84,13 @@ impl Browser {
             client: session.client.clone(),
             wake: wake.clone(),
         };
-        let told = wake.clone();
-        let services = Services::new(session, &Wake::from_waker(move || told()));
+        let woken = Arc::new(AtomicBool::new(false));
+        let (told, noted) = (wake.clone(), woken.clone());
+        let engine_wake = Wake::from_waker(move || {
+            noted.store(true, Ordering::Relaxed);
+            told();
+        });
+        let services = Services::new(session, &engine_wake);
         Self {
             pictures: Pictures::new(requests.client.clone(), wake),
             appearance: Appearance::of(config),
@@ -84,6 +100,9 @@ impl Browser {
             home_seen: services.user_data,
             pages: Vec::new(),
             window: Cell::default(),
+            scale: Cell::new(1.),
+            woken,
+            video_ready: false,
             requests,
             services,
         }
@@ -110,15 +129,24 @@ impl Browser {
     /// Ticks the session's services and takes what finished loading. An error that ends the
     /// session comes back for the shell to act on, and so do the events that are the shell's.
     pub fn poll(&mut self, clock: f64, tx: &mut Tx, layers: &mut Layers) -> (bool, Option<Error>, Vec<AppEvent>) {
+        self.scale.set(tx.scale());
+        if !self.video_ready
+            && let Some(import) = crate::video::import()
+        {
+            self.video_ready = true;
+            self.services.playback.set_video_import(import);
+        }
+        let mut changed = self.woken.swap(false, Ordering::Relaxed);
         self.services.tick();
         let mut expired = None;
-        let mut changed = self.pictures.arrived();
+        changed |= self.pictures.arrived();
         let user_data = self.services.user_data;
         let mut work = Work {
             requests: &self.requests,
             services: &mut self.services,
             clock,
             tx,
+            menu_open: layers.modal(),
             expired: &mut expired,
         };
         let home_open = self.pages.is_empty();
@@ -140,7 +168,6 @@ impl Browser {
             Some(slot) => slot.page.tick(&mut work),
         };
         changed |= layers.poll_dialogs(&mut work);
-        // What the engine changed shows wherever it's drawn; a wake is rare enough to build for.
         let events = std::mem::take(&mut self.services.events);
         (changed, expired, events)
     }
@@ -215,6 +242,21 @@ impl Browser {
         self.push(page, tx);
     }
 
+    /// A playback session started. The open player takes it over: the last session's frame stays
+    /// up until the next one's comes.
+    pub fn player_started(&mut self, tx: &mut Tx) {
+        if self.page::<PlayerPage>().is_none() {
+            self.push(PlayerPage::new(tx.clock()), tx);
+        }
+    }
+
+    pub fn player_ended(&mut self, tx: &mut Tx) {
+        if self.page::<PlayerPage>().is_some() {
+            tx.set_full_screen(false);
+            self.back(tx);
+        }
+    }
+
     /// Closes the open page, returning to where the one under it was. Returns whether there was
     /// one to close.
     pub fn back(&mut self, tx: &mut Tx) -> bool {
@@ -243,6 +285,7 @@ impl Browser {
             services: &mut self.services,
             clock,
             tx: &mut *tx,
+            menu_open: false,
             expired: &mut expired,
         };
         let taken = match self.pages.last_mut() {
@@ -293,7 +336,7 @@ impl Browser {
     /// What a view draws with, also for the parts of a page built outside its `view`: the rows of a
     /// virtual list.
     pub fn scene(&self, look: Look) -> Scene<'_> {
-        let (width, height) = self.window.get();
+        let (width, height, full_screen) = self.window.get();
         Scene {
             look,
             pictures: &self.pictures,
@@ -301,6 +344,8 @@ impl Browser {
             hide_spoilers: self.hide_spoilers,
             width,
             height,
+            scale: self.scale.get(),
+            full_screen,
         }
     }
 
@@ -317,7 +362,7 @@ impl Browser {
         cx.foreground(look.ink);
         let (width, height) = cx.window_size();
         self.pictures.begin_frame();
-        self.window.set((width, height));
+        self.window.set((width, height, cx.is_full_screen()));
         let scene = self.scene(look);
         let content = self.open().view(state, scene);
         let mut root = el().w_full().h_full();

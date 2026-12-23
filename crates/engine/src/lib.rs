@@ -18,6 +18,7 @@ pub mod playback;
 pub mod remote;
 pub mod services;
 pub mod session;
+pub mod startup;
 pub mod syncplay;
 pub mod task;
 #[cfg(any(test, feature = "test-support"))]

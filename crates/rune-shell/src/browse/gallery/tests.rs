@@ -11,8 +11,8 @@ use super::*;
 use crate::credentials::{FileOnlyStore, KeyringFileStore};
 use crate::screens::spec;
 
-struct Gallery {
-    rt: rune::Runtime<State>,
+pub struct Gallery {
+    pub rt: rune::Runtime<State>,
     dir: std::path::PathBuf,
     _serial: std::sync::MutexGuard<'static, ()>,
 }
@@ -26,7 +26,7 @@ impl Drop for Gallery {
     }
 }
 
-fn gallery(name: &str) -> Gallery {
+pub fn gallery(name: &str) -> Gallery {
     let serial = crate::test_env::MUTEX.lock().unwrap_or_else(|err| err.into_inner());
     let dir = std::env::temp_dir().join(format!("tabbyfin-rune-gallery-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -50,17 +50,17 @@ fn gallery(name: &str) -> Gallery {
 }
 
 impl Gallery {
-    fn settle(&mut self) {
+    pub fn settle(&mut self) {
         for _ in 0..60 {
             self.rt.step_headless(1. / 60.);
         }
     }
 
-    fn at(&self, key: &str) -> (f32, f32) {
+    pub fn at(&self, key: &str) -> (f32, f32) {
         self.rt.find(key).unwrap_or_else(|| panic!("the {key} element"))
     }
 
-    fn press(&mut self, key: &str) {
+    pub fn press(&mut self, key: &str) {
         let (x, y) = self.at(key);
         self.rt.pointer_move(x, y);
         self.rt.step_headless(1. / 60.);
@@ -69,17 +69,17 @@ impl Gallery {
         self.settle();
     }
 
-    fn key(&mut self, key: Key) {
+    pub fn key(&mut self, key: Key) {
         self.rt.key(KeyEvent::from(key));
         self.settle();
     }
 
-    fn focused(&self) -> Option<String> {
+    pub fn focused(&self) -> Option<String> {
         let focused = self.rt.elements().into_iter().find(|element| element.focused);
         focused.and_then(|element| element.key)
     }
 
-    fn shows(&self, key: &str) -> bool {
+    pub fn shows(&self, key: &str) -> bool {
         self.rt.find(key).is_some()
     }
 

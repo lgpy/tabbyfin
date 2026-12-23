@@ -44,6 +44,8 @@ pub struct Work<'a> {
     pub services: &'a mut Services,
     pub clock: f64,
     pub tx: &'a mut Tx,
+    /// A menu, a panel or a dialog is open.
+    pub menu_open: bool,
     pub(super) expired: &'a mut Option<Error>,
 }
 

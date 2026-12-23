@@ -46,6 +46,7 @@ mod theme;
     reason = "the pages still to come use the rest of the components"
 )]
 mod ui;
+mod video;
 
 use tabbyfin_core::config::{PlatformCaps, set_platform_caps};
 use tabbyfin_i18n::Language;
@@ -54,6 +55,9 @@ pub use screens::{Screen, State, spec};
 
 /// The production entry: platform capabilities, the interface's language, then the window.
 pub fn run() {
+    tabbyfin_engine::startup::run_player_host();
+    let _log_guard = tabbyfin_engine::startup::init_logging();
+    tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting tabbyfin");
     // The first task otherwise builds the core's Tokio runtime inside a button press.
     std::thread::spawn(|| tabbyfin_core::runtime::detach(async {}));
     set_platform_caps(PlatformCaps::DESKTOP);

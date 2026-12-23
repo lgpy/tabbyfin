@@ -29,6 +29,9 @@ tokio = { workspace = true, features = ["fs", "io-util", "sync", "time"] }
 futures-util.workspace = true
 url.workspace = true
 tracing.workspace = true
+# The log every shell keeps (`startup.rs`).
+tracing-subscriber.workspace = true
+tracing-appender.workspace = true
 # The fixture server of `testing.rs`.
 wiremock = { version = "0.6.5", optional = true }
 

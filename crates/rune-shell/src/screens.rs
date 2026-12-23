@@ -208,6 +208,12 @@ impl State {
         self.screen = Screen::Address;
     }
 
+    /// Has the next poll draw what a test changed behind the page's back.
+    #[cfg(test)]
+    pub(crate) fn redraw(&mut self) {
+        self.fresh = true;
+    }
+
     #[cfg(test)]
     fn session(&self) -> Option<&Session> {
         self.browser.as_ref().map(|browser| &browser.services.session)
@@ -288,13 +294,20 @@ impl State {
                     browser.restyle(&self.config);
                 }
             }
-            // Accounts and the player have no pages here yet.
-            AppEvent::SignOut
-            | AppEvent::AddAccount
-            | AppEvent::SwitchAccount(_)
-            | AppEvent::PlaybackStarted
-            | AppEvent::PlaybackEnded
-            | AppEvent::LeavePlayer => {}
+            AppEvent::PlaybackStarted => {
+                self.close_popup();
+                if let Some(browser) = &mut self.browser {
+                    browser.player_started(tx);
+                }
+            }
+            AppEvent::PlaybackEnded | AppEvent::LeavePlayer => {
+                self.close_popup();
+                if let Some(browser) = &mut self.browser {
+                    browser.player_ended(tx);
+                }
+            }
+            // Accounts have no menu here yet.
+            AppEvent::SignOut | AppEvent::AddAccount | AppEvent::SwitchAccount(_) => {}
         }
     }
 

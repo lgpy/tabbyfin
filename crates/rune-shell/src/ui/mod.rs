@@ -40,6 +40,11 @@ pub fn phrase(look: Look, size: f32, ink: Color, words: impl Into<String>) -> El
     rune::text(owned(words)).font(look.text(size)).color(ink)
 }
 
+/// Over the whole of its parent.
+pub fn spread(el: El) -> El {
+    el.pin(Some(0.), Some(0.), Some(0.), Some(0.))
+}
+
 fn owned(words: impl Into<String>) -> String {
     words.into()
 }

@@ -10,12 +10,13 @@ use tabbyfin_core::home::{Home, Latest};
 use tabbyfin_core::runtime::Task;
 use tabbyfin_i18n::tr;
 
+use super::play::play_button;
 use super::{Load, Page, Requests, Work, failure};
 use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme;
 use crate::ui::{
-    BACKDROP_W, Button, LANDSCAPE_W, Link, SIDE, Shape, Shelf, ShelfScroll, empty, genres, hero_name, hero_picture,
+    BACKDROP_W, LANDSCAPE_W, Link, Round, SIDE, Shape, Shelf, ShelfScroll, empty, genres, hero_name, hero_picture,
     icons, item_card, loading, meta_line, place_key, place_of, shelf,
 };
 
@@ -142,7 +143,7 @@ impl Page for HomePage {
         };
         let bars = if data.hero.len() > 1 { data.hero.len() } else { 0 };
         vec![
-            Section::row(if data.hero.is_empty() { 0 } else { 1 + bars }),
+            Section::row(if data.hero.is_empty() { 0 } else { 2 + bars }),
             Section::row(data.home.watching.len()),
             Section::row(data.home.movies.items.len() + data.home.shows.items.len()),
         ]
@@ -248,6 +249,7 @@ impl HomePage {
             }
         }
         let opened = item.clone();
+        let action_key = |index| place_key(Position { section: HERO, index });
         let mut hero = el()
             .key("hero")
             .w_full()
@@ -275,17 +277,18 @@ impl HomePage {
                     })),
             )
             .child(
-                Button::frosted(
-                    place_key(Position {
-                        section: HERO,
-                        index: 0,
-                    }),
-                    tr!("home-details"),
-                )
-                .icon(&icons::INFO)
-                .build(look)
-                .pin(Some(SIDE), Some(size.actions), None, None)
-                .on_press(move |state: &mut State, tx: &mut Tx| state.open_item(&opened, tx)),
+                row()
+                    .pin(Some(SIDE), Some(size.actions), None, None)
+                    .gap(10.)
+                    .items_center()
+                    .children(play_button(scene, action_key(0), item))
+                    .child(
+                        Round::new(action_key(1), &icons::INFO, tr!("home-details"))
+                            .size(44., 22.)
+                            .frosted()
+                            .build(look)
+                            .on_press(move |state: &mut State, tx: &mut Tx| state.open_item(&opened, tx)),
+                    ),
             );
         if data.hero.len() > 1 {
             let bars = data.hero.iter().enumerate().map(|(index, item)| {
@@ -293,7 +296,7 @@ impl HomePage {
                 let name = item.name.clone();
                 el().key(place_key(Position {
                     section: HERO,
-                    index: index + 1,
+                    index: index + 2,
                 }))
                 .h(24.)
                 .px(4.)
