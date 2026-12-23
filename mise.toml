@@ -26,6 +26,11 @@ RUST_LOG = "info"
 [tasks.run]
 description = "Run the app (debug build)"
 depends = ["dev:assets"]
+run = "cargo run -p tabbyfin-rune-shell"
+
+[tasks."run:egui"]
+description = "Run the egui app, kept for one release as the way back"
+depends = ["dev:assets"]
 run = "cargo run -p tabbyfin"
 
 [tasks.build]
@@ -114,7 +119,7 @@ run = "bash dev/win-assets.sh"
 description = "Release build and package for a target (default: x86_64-unknown-linux-gnu; use x86_64-pc-windows-msvc on Windows)"
 usage = 'arg "[target]" default="x86_64-unknown-linux-gnu"'
 run = [
-  "cargo build --release --locked -p tabbyfin --target {{arg(name='target')}}",
+  "cargo build --release --locked -p tabbyfin-rune-shell --target {{arg(name='target')}}",
   "bash packaging/package.sh {{arg(name='target')}} dist",
 ]
 

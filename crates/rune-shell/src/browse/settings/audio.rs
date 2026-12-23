@@ -28,10 +28,6 @@ impl Devices {
         }
     }
 
-    pub(super) fn loading(&self) -> bool {
-        matches!(self, Devices::Loading(_))
-    }
-
     pub(super) fn poll(&mut self) -> bool {
         let Devices::Loading(task) = self else {
             return false;

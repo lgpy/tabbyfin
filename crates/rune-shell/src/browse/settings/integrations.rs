@@ -131,11 +131,6 @@ impl IntroSkipper {
 }
 
 impl SettingsPage {
-    pub(super) fn start_integrations(&mut self, requests: &Requests) {
-        self.lapse = Lapse::start(requests);
-        self.plugins = Plugins::start(requests);
-    }
-
     pub(super) fn loading_integrations(&self) -> bool {
         self.lapse.checking() || self.plugins.checking()
     }

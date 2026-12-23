@@ -48,6 +48,15 @@ pub(super) struct HeroLook {
     pub resume: String,
     pub resume_note: Option<String>,
     pub shuffle_button: bool,
+    /// Which toggles were just turned on.
+    pub popped: Popped,
+}
+
+/// The toggles turned on since the page opened, whose icons popped in as they were.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Popped {
+    pub played: bool,
+    pub favorite: bool,
 }
 
 /// The media source a page is showing: the version picked in its picker, or the item's own.
@@ -85,7 +94,14 @@ pub(super) fn first_art(data: &ItemData) -> &BaseItemDto {
 }
 
 /// An item's hero on its page, and its actions row.
-pub(super) fn top(scene: Scene, data: &ItemData, actions: &[ItemAction], version: usize, action_section: usize) -> El {
+pub(super) fn top(
+    scene: Scene,
+    data: &ItemData,
+    actions: &[ItemAction],
+    version: usize,
+    popped: Popped,
+    action_section: usize,
+) -> El {
     let item = &data.item;
     let source = selected_source(item, version);
     let runtime = source.and_then(|source| source.run_time_ticks).or(item.run_time_ticks);
@@ -211,6 +227,7 @@ pub(super) fn top(scene: Scene, data: &ItemData, actions: &[ItemAction], version
         resume: tr!("item-resume"),
         resume_note,
         shuffle_button: true,
+        popped,
     };
     words = words.child(action_row(scene, item, actions, &hero_look, action_section));
     let picture = match item.kind {
@@ -301,30 +318,30 @@ pub(super) fn action_row(
                 };
                 round(theme_look, key, glyph, tr!("item-trailer"), None).on_press(pressed)
             }
-            ItemAction::TogglePlayed => round(
-                theme_look,
-                key,
-                if played {
+            ItemAction::TogglePlayed => {
+                let glyph = if played {
                     &icons::CHECK_CIRCLE
                 } else {
                     &icons::CHECK_OUTLINE
-                },
-                tr!("item-watched"),
-                Some(played),
-            )
-            .on_press(pressed),
-            ItemAction::ToggleFavorite => round(
-                theme_look,
-                key,
-                if favorite {
+                };
+                hero_round(key, glyph, tr!("item-watched"))
+                    .on(played)
+                    .popped(played && look.popped.played)
+                    .build(theme_look)
+                    .on_press(pressed)
+            }
+            ItemAction::ToggleFavorite => {
+                let glyph = if favorite {
                     &icons::FAVORITE
                 } else {
                     &icons::FAVORITE_OUTLINE
-                },
-                tr!("item-favorite"),
-                Some(favorite),
-            )
-            .on_press(pressed),
+                };
+                hero_round(key, glyph, tr!("item-favorite"))
+                    .on(favorite)
+                    .popped(favorite && look.popped.favorite)
+                    .build(theme_look)
+                    .on_press(pressed)
+            }
             ItemAction::Download => {
                 round(theme_look, key, download.icon, download.tooltip.clone(), download.on).on_press(pressed)
             }
@@ -344,9 +361,13 @@ pub(super) fn action_row(
     line
 }
 
+fn hero_round(key: String, glyph: &'static Icon, label: String) -> Round {
+    Round::new(key, glyph, label).size(44., 22.).frosted()
+}
+
 /// One of the hero's frosted round toggles, optionally a toggle that's on.
 fn round(look: Look, key: String, glyph: &'static Icon, label: String, on: Option<bool>) -> El {
-    let mut button = Round::new(key, glyph, label).size(44., 22.).frosted();
+    let mut button = hero_round(key, glyph, label);
     if let Some(on) = on {
         button = button.on(on);
     }

@@ -5828,6 +5828,24 @@
     {
         "type": "shell",
         "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-e11cb37/crates/rune-media-surface\" \"cargo/vendor/rune-media-surface\""
+        ]
+    },
+    {
+        "type": "inline",
+        "contents": "[package]\nname = \"rune-media-surface\"\nversion = \"0.0.1\"\nedition = \"2024\"\nlicense = \"MIT\"\ndescription = \"Zero-copy native video surfaces (IOSurface, D3D shared textures, Linux dmabufs, AHardwareBuffer, web external textures), refcounted video frame handles, and rational time primitives for Rune.\"\n\n[features]\ndefault = [\"metal-backend\", \"web-video\", \"wgsl-compiler\", \"rune-gpu/default\"]\nmetal-backend = [\"rune-gpu/metal-backend\"]\nweb-surface = []\nweb-video = [\"web-surface\", \"dep:js-sys\", \"dep:wasm-bindgen\", \"dep:web-sys\"]\nwgsl-compiler = [\"dep:rune-wgsl-gpu\", \"rune-gpu/wgsl-compiler\"]\nwgpu-metal-fallback = []\ntest-hooks = []\n\n[dependencies.bytemuck]\nversion = \"1.25\"\nfeatures = [\"min_const_generics\"]\n\n[dependencies.rune-core]\npath = \"crates/rune-core\"\ndefault-features = false\n\n[dependencies.rune-gpu]\npath = \"crates/rune-gpu\"\ndefault-features = false\n\n[dependencies.rune-image]\npath = \"crates/rune-image\"\ndefault-features = false\n\n[dependencies.rune-staging]\npath = \"crates/rune-staging\"\n\n[dependencies.rune-wgsl-gpu]\noptional = true\npath = \"crates/rune-wgsl-gpu\"\ndefault-features = false\n\n[dev-dependencies.rune-gpu]\nfeatures = [\"test-shader-archives\"]\npath = \"crates/rune-gpu\"\ndefault-features = false\n\n[target.\"cfg(not(target_arch = \\\"wasm32\\\"))\".dev-dependencies.rune-wgsl]\ndefault-features = false\npath = \"crates/rune-wgsl\"\n\n[target.\"cfg(all(target_arch = \\\"wasm32\\\", target_os = \\\"unknown\\\"))\".dependencies.js-sys]\noptional = true\nversion = \"0.3\"\n\n[target.\"cfg(all(target_arch = \\\"wasm32\\\", target_os = \\\"unknown\\\"))\".dependencies.wasm-bindgen]\noptional = true\nversion = \"0.2\"\n\n[target.\"cfg(all(target_arch = \\\"wasm32\\\", target_os = \\\"unknown\\\"))\".dependencies.web-sys]\noptional = true\nfeatures = [\"CanvasRenderingContext2d\", \"Document\", \"Element\", \"HtmlCanvasElement\", \"HtmlElement\", \"HtmlMediaElement\", \"HtmlVideoElement\", \"ImageBitmap\", \"OffscreenCanvas\", \"VideoFrame\", \"Window\"]\nversion = \"0.3\"\n\n[target.\"cfg(any(target_os = \\\"macos\\\", target_os = \\\"ios\\\"))\".dependencies.rune-objc]\nfeatures = [\"core-graphics\", \"core-video\", \"foundation\", \"io-surface\", \"metal\"]\npath = \"crates/rune-objc\"\n\n[target.\"cfg(target_os = \\\"windows\\\")\".dependencies.rune-win32]\npath = \"crates/rune-win32\"\n\n[target.\"cfg(any(target_os = \\\"linux\\\", target_os = \\\"android\\\"))\".dependencies]\nlibc = \"0.2.191\"\n\n[lints.rust]\nunsafe_op_in_unsafe_fn = \"deny\"\nunused_must_use = \"deny\"\nunsafe_code = \"deny\"\n\n[lints.rust.unexpected_cfgs]\nlevel = \"warn\"\ncheck-cfg = [\"cfg(rune_wasm_split)\"]\n\n[lints.clippy]\nawait_holding_lock = \"deny\"\nawait_holding_refcell_ref = \"deny\"\ndbg_macro = \"deny\"\ndisallowed_methods = \"deny\"\ndisallowed_types = \"deny\"\nexpect_used = \"allow\"\nlet_underscore_must_use = \"deny\"\ntodo = \"warn\"\nundocumented_unsafe_blocks = \"deny\"\nunwrap_used = \"allow\"\nassertions_on_constants = \"allow\"\nchunks_exact_to_as_chunks = \"allow\"\ncloned_ref_to_slice_refs = \"allow\"\ncollapsible_if = \"allow\"\ncollapsible_match = \"allow\"\nenum_variant_names = \"allow\"\nfield_reassign_with_default = \"allow\"\nlarge_enum_variant = \"allow\"\nlen_zero = \"allow\"\nmanual_is_multiple_of = \"allow\"\nmanual_range_contains = \"allow\"\nneedless_borrows_for_generic_args = \"allow\"\nneedless_range_loop = \"allow\"\nptr_arg = \"allow\"\nresult_large_err = \"allow\"\nsingle_range_in_vec_init = \"allow\"\ntoo_many_arguments = \"allow\"\ntype_complexity = \"allow\"\nwrong_self_convention = \"allow\"\n",
+        "dest": "cargo/vendor/rune-media-surface",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/rune-media-surface",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "shell",
+        "commands": [
             "cp -r --reflink=auto \"flatpak-cargo/git/rune-e11cb37/crates/rune-motion\" \"cargo/vendor/rune-motion\""
         ]
     },
@@ -6345,6 +6363,24 @@
         "type": "inline",
         "contents": "{\"package\": null, \"files\": {}}",
         "dest": "cargo/vendor/rune-window",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "shell",
+        "commands": [
+            "cp -r --reflink=auto \"flatpak-cargo/git/rune-e11cb37/crates/rune-x11\" \"cargo/vendor/rune-x11\""
+        ]
+    },
+    {
+        "type": "inline",
+        "contents": "[package]\nname = \"rune-x11\"\nversion = \"0.0.1\"\nedition = \"2024\"\nlicense = \"MIT\"\ndescription = \"Minimal first-party X11 wire client over dlopen(libxcb.so.1) for desktop Unix.\"\n\n[target.\"cfg(all(unix, not(any(target_vendor = \\\"apple\\\", target_os = \\\"android\\\", target_os = \\\"redox\\\", target_family = \\\"wasm\\\"))))\".dependencies]\nlibc = \"0.2.191\"\n\n[lints.rust]\nunsafe_op_in_unsafe_fn = \"deny\"\nunused_must_use = \"deny\"\nunsafe_code = \"deny\"\n\n[lints.rust.unexpected_cfgs]\nlevel = \"warn\"\ncheck-cfg = [\"cfg(rune_wasm_split)\"]\n\n[lints.clippy]\nawait_holding_lock = \"deny\"\nawait_holding_refcell_ref = \"deny\"\ndbg_macro = \"deny\"\ndisallowed_methods = \"deny\"\ndisallowed_types = \"deny\"\nexpect_used = \"allow\"\nlet_underscore_must_use = \"deny\"\ntodo = \"warn\"\nundocumented_unsafe_blocks = \"deny\"\nunwrap_used = \"allow\"\nassertions_on_constants = \"allow\"\nchunks_exact_to_as_chunks = \"allow\"\ncloned_ref_to_slice_refs = \"allow\"\ncollapsible_if = \"allow\"\ncollapsible_match = \"allow\"\nenum_variant_names = \"allow\"\nfield_reassign_with_default = \"allow\"\nlarge_enum_variant = \"allow\"\nlen_zero = \"allow\"\nmanual_is_multiple_of = \"allow\"\nmanual_range_contains = \"allow\"\nneedless_borrows_for_generic_args = \"allow\"\nneedless_range_loop = \"allow\"\nptr_arg = \"allow\"\nresult_large_err = \"allow\"\nsingle_range_in_vec_init = \"allow\"\ntoo_many_arguments = \"allow\"\ntype_complexity = \"allow\"\nwrong_self_convention = \"allow\"\n",
+        "dest": "cargo/vendor/rune-x11",
+        "dest-filename": "Cargo.toml"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": null, \"files\": {}}",
+        "dest": "cargo/vendor/rune-x11",
         "dest-filename": ".cargo-checksum.json"
     },
     {

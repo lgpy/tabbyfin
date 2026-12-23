@@ -1,6 +1,6 @@
 [package]
 name = "tabbyfin-rune-shell"
-description = "The production Rune desktop shell: sign-in beside the egui app, through the shared core"
+description = "Desktop Jellyfin client"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -12,7 +12,7 @@ name = "tabbyfin_rune_shell"
 path = "src/lib.rs"
 
 [[bin]]
-name = "tabbyfin-rune-shell"
+name = "tabbyfin"
 path = "src/main.rs"
 
 [features]
@@ -48,6 +48,10 @@ tracing.workspace = true
 # The machine's own clock, for when a Play or Resume will end.
 libc = "0.2"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Desktops without Wayland.
+rune = { workspace = true, features = ["x11"] }
+
 [target.'cfg(windows)'.dependencies]
 # The picture-in-picture window's frame (`window.rs`), and the machine's own clock, for when a
 # Play or Resume will end.
@@ -64,3 +68,26 @@ cast = { workspace = true, features = ["fake-device"] }
 serde_json.workspace = true
 tokio.workspace = true
 wiremock = "0.6.5"
+
+# `cargo deb -p tabbyfin-rune-shell` (packaging/package.sh).
+[package.metadata.deb]
+name = "tabbyfin"
+maintainer = "lgpy <lgpy17@gmail.com>"
+copyright = "2026, lgpy <lgpy17@gmail.com>"
+license-file = ["../../LICENSE", "0"]
+section = "video"
+# Playback uses the system libmpv and wgpu the system Vulkan loader; the window loads xkbcommon,
+# Wayland and XCB at runtime. `$auto` sees none of them because they're `dlopen`ed.
+depends = "$auto, libmpv2, libvulkan1, libwayland-client0, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libxcb1"
+extended-description = "Desktop client for Jellyfin, playing media in mpv."
+assets = [
+    ["target/release/tabbyfin", "usr/bin/", "755"],
+    ["../../packaging/tabbyfin.desktop", "usr/share/applications/", "644"],
+    ["../../packaging/tabbyfin.png", "usr/share/icons/hicolor/512x512/apps/", "644"],
+    # The bundled fonts' and icons' licenses, next to the generated copyright file.
+    ["../../packaging/THIRD_PARTY.md", "usr/share/doc/tabbyfin/", "644"],
+    ["../../packaging/licenses/Inter.txt", "usr/share/doc/tabbyfin/licenses/", "644"],
+    ["../../packaging/licenses/IBM-Plex-Mono.txt", "usr/share/doc/tabbyfin/licenses/", "644"],
+    ["../../packaging/licenses/Material-Symbols.txt", "usr/share/doc/tabbyfin/licenses/", "644"],
+    ["../../packaging/licenses/Apache-2.0.txt", "usr/share/doc/tabbyfin/licenses/", "644"],
+]

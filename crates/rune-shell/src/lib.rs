@@ -1,53 +1,28 @@
-//! The production Rune desktop shell: server-address + password sign-in and the saved-account
-//! picker, as a separate binary running beside the egui app and sharing its on-disk state.
+//! Tabbyfin on the desktop, drawn with Rune (`docs/rune-shell.md`).
 //!
-//! What it does: probes a typed server address (`server_probe::candidates`/`probe`), signs in
-//! with a username and password (`session::sign_in_with_password`) through real Rune text
-//! elements, persists the sign-in (`persist_sign_in`) under the same credential service name,
-//! account keys and config files the egui app uses, and on
-//! launch restores a saved session (`Config::load` → token load → `restore_session` with
-//! `classify_restore_failure`), so a sign-in either shell made is recognized by both. When
-//! launch finds saved accounts but no current account to restore, a picker lists them — each
-//! *user on server*, pressed to restore that account through the same launch logic — with a
-//! *Use another server* way back to the address field.
+//! `screens` signs in and restores accounts; `browse` is every page behind that, the player
+//! included; `ui` is what they're built from. What a session does (playback, downloads,
+//! SyncPlay, casting) is `tabbyfin-engine`'s, and the rules under it `tabbyfin-core`'s.
 //!
-//! Signed in, it browses: Home, a library's grid and an item's page (`browse`).
+//! The egui app (`crates/app`) reads and writes the same config folder, accounts and credentials
+//! (`credentials.rs`), so going back to it loses nothing.
 //!
-//! What it deliberately does not do (later slices): playback, search, favorites, settings,
-//! signing out or forgetting an account, Quick Connect, offline reconnect UI, startup-progress
-//! rendering. The egui app remains the only way to watch anything; rollback is deleting this
-//! crate.
+//! For tests on a real screen, `TABBYFIN_CONFIG_DIR` moves the config folder and
+//! `TABBYFIN_CREDENTIAL_STORE=file` keeps tokens in it, as plain text, away from the system's
+//! credential store.
 //!
-//! Shared-state contract with the egui app (see `credentials.rs` and `session.rs`): the
-//! credential service name `"tabbyfin"`, core-computed account keys, the `accounts.toml` /
-//! `config.toml` files under the same config directory, and the same client identity.
-//!
-//! Windowed testing: `TABBYFIN_CREDENTIAL_STORE=file` isolates the credential store to the file
-//! fallback under the config directory (`TABBYFIN_CONFIG_DIR` isolates that too), so a test
-//! sign-in never writes the real OS credential store shared with the egui app. The mode stores
-//! tokens as plaintext files and is intended for isolated testing only — see `credentials.rs`.
-//!
-//! Localization: every string renders through `tabbyfin-i18n`'s `tr!`, so this shell shows the
-//! same translations as the egui app. As that crate's docs require, a shell invoking `tr!` keeps
-//! its own `i18n.toml` — this crate's pins `fallback_language = "en"`, `domain = "tabbyfin"`
-//! (the catalogs' file name, not this package's name) and `[fluent] assets_dir = "../i18n/i18n"`
-//! pointing at the shared `crates/i18n/i18n` catalogs, so the compile-time `fl!` check reads the
-//! same files. Discovering the operating system's locales stays in this shell (`system` below).
+//! Every string goes through `tabbyfin-i18n`'s `tr!`; this crate's `i18n.toml` points its
+//! compile-time check at the shared catalogs.
 
-#[allow(
-    dead_code,
-    reason = "Settings and Downloads open from the account menu, which isn't here yet"
-)]
 mod browse;
 pub mod credentials;
 mod pictures;
 mod scene;
 mod screens;
 mod theme;
-#[allow(
-    dead_code,
-    unused_imports,
-    reason = "the pages still to come use the rest of the components"
+#[cfg_attr(
+    not(feature = "snap"),
+    allow(dead_code, unused_imports, reason = "only the gallery shows some of the components")
 )]
 mod ui;
 mod video;

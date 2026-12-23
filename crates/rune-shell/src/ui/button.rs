@@ -1,6 +1,6 @@
 //! Buttons: the view's main action and its alternatives, and the round ones that hold an icon.
 
-use rune::{El, Icon, col, el, icon, row};
+use rune::{El, Icon, Transition, col, el, icon, row};
 
 use super::{control, phrase, ring, spinner, unavailable};
 use crate::theme::{self, Look};
@@ -202,6 +202,7 @@ pub struct Round {
     on: Option<bool>,
     frosted: bool,
     disabled: bool,
+    popped: bool,
 }
 
 impl Round {
@@ -216,6 +217,7 @@ impl Round {
             on: None,
             frosted: false,
             disabled: false,
+            popped: false,
         }
     }
 
@@ -227,6 +229,12 @@ impl Round {
     /// A toggle, on or off.
     pub fn on(mut self, on: bool) -> Self {
         self.on = Some(on);
+        self
+    }
+
+    /// A toggle that was just turned on: its icon pops in.
+    pub fn popped(mut self, popped: bool) -> Self {
+        self.popped = popped;
         self
     }
 
@@ -254,6 +262,12 @@ impl Round {
         let mut glyph = icon(self.icon, self.icon_size).color(ink);
         if !on {
             glyph = glyph.group_color(look.ink);
+        }
+        // A key of its own, so turning on puts a new icon in, which enters.
+        if self.popped && !look.still {
+            glyph = glyph
+                .key(format!("{}-popped", self.key))
+                .transition(Transition::scale(0.7).allow_small_scale());
         }
         let mut button = el()
             .key(self.key)

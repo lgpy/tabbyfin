@@ -23,8 +23,7 @@ use crate::screens::State;
 use crate::theme::{self, Look};
 use crate::ui::{Button, Entry, Item, Round, Slider, icons, phrase, picture, spinner, spread};
 
-/// The column's width, and the card's height, as a share of its width.
-const COLUMN_W: f32 = 560.;
+/// The card's width, and its height as a share of that.
 const CARD_W: f32 = 480.;
 const CARD_H: f32 = 9. / 16.;
 /// The gaps between the column's parts.

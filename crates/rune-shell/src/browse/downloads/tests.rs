@@ -355,15 +355,6 @@ fn wait(rt: &mut rune::Runtime<State>, what: &str, done: impl Fn(&rune::Runtime<
     }
 }
 
-fn click_at(rt: &mut rune::Runtime<State>, key: &str) {
-    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("the {key} element"));
-    rt.pointer_move(x, y);
-    rt.step_headless(1. / 60.);
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.step_headless(1. / 60.);
-}
-
 fn element_text(rt: &rune::Runtime<State>, key: &str) -> Option<String> {
     rt.elements()
         .into_iter()

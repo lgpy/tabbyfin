@@ -226,7 +226,7 @@ def start_at(ids, ticks):
 def capture(only):
     with open(IDS) as f:
         ids = json.load(f)
-    exe = os.path.join(ROOT, "target", "debug", "tabbyfin.exe")
+    exe = os.path.join(ROOT, "target", "debug", "tabbyfin-egui.exe")
     out = os.path.join(DATA, "png")
     os.makedirs(out, exist_ok=True)
     config = os.path.join(DATA, "app-config")

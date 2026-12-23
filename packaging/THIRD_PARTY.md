@@ -15,21 +15,28 @@ Tabbyfin plays video with **libmpv**, the library form of mpv, running inside th
 
 ## The UI (all packages)
 
-The UI and renderer are the Rust **egui** stack, statically linked into the app:
+The UI and renderer are [Rune](https://github.com/anomalyco/rune), under MIT, and
+[wgpu](https://wgpu.rs), under MIT OR Apache-2.0, statically linked into the app. The exact
+versions are in `Cargo.lock`.
+
+The previous UI, still used on Android and in packages built with it, is the Rust **egui** stack:
 [egui](https://github.com/emilk/egui) (`egui`, `eframe`, `egui-wgpu`, `epaint`) and
 [wgpu](https://wgpu.rs), under MIT OR Apache-2.0, plus `egui_material_icons`
-(https://github.com/lucasmerlin/hello_egui), under MIT. The exact versions are in `Cargo.lock`.
+(https://github.com/lucasmerlin/hello_egui), under MIT.
 
-The binary embeds egui's default fonts and the Material Symbols icons. Their licences require
+The binaries embed fonts and the Material Symbols icons. Their licences require
 the licence texts to be handed out with them, so every package carries them in `licenses/`
 (the `.deb` and Flatpak keep them beside this file):
 
 | Files | Project | License | Text |
 |---|---|---|---|
-| `Ubuntu-Light.ttf` | Ubuntu font family, https://design.ubuntu.com/font | Ubuntu Font Licence 1.0 | `licenses/Ubuntu-Font-Licence-1.0.txt` |
-| `Hack-Regular.ttf` | Hack, https://sourcefoundry.org/hack | MIT (Bitstream Vera License for the glyphs it inherits) | `licenses/Hack.txt` |
-| `egui-icons.ttf`, a subset of emoji-icon-font | https://github.com/jslegers/emoji-icon-font | MIT | `licenses/emoji-icon-font.txt` |
-| `MaterialSymbolsRounded-Regular.ttf`, `MaterialSymbolsRounded_Filled-Regular.ttf` | Material Symbols, https://fonts.google.com/icons | Apache-2.0 | `licenses/Material-Symbols.txt`, `licenses/Apache-2.0.txt` |
+| `Inter-Regular.ttf`, `Inter-Medium.ttf`, `Inter-SemiBold.ttf` (Rune) | Inter, https://rsms.me/inter | SIL Open Font License 1.1 | `licenses/Inter.txt` |
+| `IBMPlexMono-Regular.ttf` (Rune) | IBM Plex, https://github.com/IBM/plex | SIL Open Font License 1.1 | `licenses/IBM-Plex-Mono.txt` |
+| Icons drawn from Material Symbols Rounded (Rune) | Material Symbols, https://fonts.google.com/icons | Apache-2.0 | `licenses/Material-Symbols.txt`, `licenses/Apache-2.0.txt` |
+| `Ubuntu-Light.ttf` (egui) | Ubuntu font family, https://design.ubuntu.com/font | Ubuntu Font Licence 1.0 | `licenses/Ubuntu-Font-Licence-1.0.txt` |
+| `Hack-Regular.ttf` (egui) | Hack, https://sourcefoundry.org/hack | MIT (Bitstream Vera License for the glyphs it inherits) | `licenses/Hack.txt` |
+| `egui-icons.ttf`, a subset of emoji-icon-font (egui) | https://github.com/jslegers/emoji-icon-font | MIT | `licenses/emoji-icon-font.txt` |
+| `MaterialSymbolsRounded-Regular.ttf`, `MaterialSymbolsRounded_Filled-Regular.ttf` (egui) | Material Symbols, https://fonts.google.com/icons | Apache-2.0 | `licenses/Material-Symbols.txt`, `licenses/Apache-2.0.txt` |
 
 ## ANGLE (Windows)
 

@@ -95,6 +95,7 @@ trap '"${compose[@]}" stop jellyfin-shots' EXIT
 python -I dev/site-shots.py setup
 
 bash dev/win-assets.sh
+# The egui app: it takes a page and keys from the environment (TABBYFIN_ROUTE, TABBYFIN_KEYS).
 cargo build -p tabbyfin
 python -I dev/site-shots.py capture "$@"
 

@@ -12,6 +12,11 @@ repository.workspace = true
 [lib]
 name = "tabbyfin"
 
+# `tabbyfin` is the Rune app (`crates/rune-shell`). This one stays for a release, to go back to.
+[[bin]]
+name = "tabbyfin-egui"
+path = "src/main.rs"
+
 [dependencies]
 jellyfin.workspace = true
 tabbyfin-core.workspace = true
@@ -129,7 +134,7 @@ section = "video"
 depends = "$auto, libmpv2, libvulkan1, libwayland-client0, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcursor1, libxi6"
 extended-description = "Desktop client for Jellyfin built with egui, playing media in mpv."
 assets = [
-    ["target/release/tabbyfin", "usr/bin/", "755"],
+    ["target/release/tabbyfin-egui", "usr/bin/tabbyfin", "755"],
     ["../../packaging/tabbyfin.desktop", "usr/share/applications/", "644"],
     ["../../packaging/tabbyfin.png", "usr/share/icons/hicolor/512x512/apps/", "644"],
     # The bundled fonts' and icons' licenses, next to the generated copyright file.

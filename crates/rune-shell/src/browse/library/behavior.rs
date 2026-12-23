@@ -225,14 +225,6 @@ impl App {
             .and_then(|element| element.key)
     }
 
-    fn text(&self, key: &str) -> Option<String> {
-        self.rt
-            .elements()
-            .into_iter()
-            .find(|element| element.key.as_deref() == Some(key) && !element.exiting)
-            .and_then(|element| element.text)
-    }
-
     async fn requests_with(&self, name: &str, value: &str) -> usize {
         self.server
             .received_requests()

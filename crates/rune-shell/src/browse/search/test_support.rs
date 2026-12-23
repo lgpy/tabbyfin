@@ -203,11 +203,6 @@ impl Browsing {
         self.settle();
     }
 
-    pub fn key_event(&mut self, event: KeyEvent) {
-        self.rt.key(event);
-        self.settle();
-    }
-
     pub fn type_text(&mut self, text: &str) {
         for ch in text.chars() {
             self.rt.key(KeyEvent::from(Key::Text(ch.to_string())));

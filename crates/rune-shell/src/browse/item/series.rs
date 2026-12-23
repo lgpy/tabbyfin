@@ -52,7 +52,13 @@ fn card_width(width: f32, columns: usize) -> f32 {
 
 /// The show's hero: its backdrop, logo or name, seasons and genres, tagline and synopsis, and
 /// the actions.
-pub(super) fn hero(scene: Scene, data: &ItemData, actions: &[ItemAction], action_section: usize) -> El {
+pub(super) fn hero(
+    scene: Scene,
+    data: &ItemData,
+    actions: &[ItemAction],
+    popped: super::spotlight::Popped,
+    action_section: usize,
+) -> El {
     let item = &data.item;
     let shown = data.series_item();
     let next = data.up_next.as_ref();
@@ -76,6 +82,7 @@ pub(super) fn hero(scene: Scene, data: &ItemData, actions: &[ItemAction], action
         resume,
         resume_note,
         shuffle_button: false,
+        popped,
     };
     let mut words = col()
         .pin(Some(SIDE), Some(super::spotlight::HERO_WORDS_TOP), None, None)

@@ -2,7 +2,7 @@
 
 <h1 align="center">Tabbyfin</h1>
 
-A native client for [Jellyfin](https://jellyfin.org), built with [egui](https://github.com/emilk/egui) through [eframe](https://github.com/emilk/egui/tree/main/crates/eframe) and drawn with [wgpu](https://wgpu.rs). Video plays inside the app with [mpv](https://mpv.io) (libmpv); on Linux and Windows the app draws its frames straight from the GPU, without copying them through the CPU.
+A native client for [Jellyfin](https://jellyfin.org), built with [Rune](https://github.com/anomalyco/rune) and drawn with [wgpu](https://wgpu.rs). Video plays inside the app with [mpv](https://mpv.io) (libmpv); on Windows the app draws its frames straight from the GPU, without copying them through the CPU.
 
 Runs on **Linux**, **Windows** and **macOS**, and on **Android** phones and tablets (see [`docs/android.md`](docs/android.md)). Needs Jellyfin **10.11 or newer**; developed against 12.x.
 
@@ -101,4 +101,4 @@ Plain `cargo run` works too, with the Rust version pinned in `mise.toml` (1.99).
 
 Tabbyfin is licensed under the [GNU General Public License v3.0 or later](LICENSE).
 
-Packages include third-party software under its own licenses: libmpv (GPL-2.0-or-later), the egui stack (MIT OR Apache-2.0) with the fonts and icons it embeds, and, on Windows, ANGLE and the MinGW runtime. See [`packaging/THIRD_PARTY.md`](packaging/THIRD_PARTY.md).
+Packages include third-party software under its own licenses: libmpv (GPL-2.0-or-later), Rune (MIT) and wgpu (MIT OR Apache-2.0) with the fonts and icons they embed, and, on Windows, ANGLE and the MinGW runtime. See [`packaging/THIRD_PARTY.md`](packaging/THIRD_PARTY.md).

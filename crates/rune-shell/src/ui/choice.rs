@@ -277,12 +277,6 @@ impl Slider {
         self
     }
 
-    /// How far an arrow key moves it.
-    pub fn step(mut self, step: f32) -> Self {
-        self.step = step;
-        self
-    }
-
     /// How thick its bar is.
     pub fn thickness(mut self, thickness: f32) -> Self {
         self.thickness = thickness;

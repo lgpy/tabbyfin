@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Packages a release build for one target into <out-dir> (default: dist/).
-# Run `cargo build --release --target <target>` first.
+# Run `cargo build --release --locked -p tabbyfin-rune-shell --target <target>` first. To package the
+# egui app instead (the way back, for one release), build `-p tabbyfin` and set TABBYFIN_SHELL=egui.
 #
 #   linux   (x86_64-unknown-linux-gnu): .tar.gz and .deb (needs cargo-deb), which use the system
 #           libmpv. The AppImage is built separately, in Ubuntu 22.04 (appimage-docker.sh).
@@ -17,6 +18,14 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 packaging="$root/packaging"
 version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -n1)"
 bin_dir="$root/target/$target/release"
+case "${TABBYFIN_SHELL:-rune}" in
+  rune) package=tabbyfin-rune-shell bin=tabbyfin ;;
+  egui) package=tabbyfin bin=tabbyfin-egui ;;
+  *)
+    echo "TABBYFIN_SHELL is rune or egui, not $TABBYFIN_SHELL" >&2
+    exit 1
+    ;;
+esac
 
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
@@ -27,18 +36,20 @@ case "$target" in
   x86_64-unknown-linux-gnu)
     name="tabbyfin-$version-linux-x86_64"
     mkdir -p "$stage/$name"
-    cp "$bin_dir/tabbyfin" "$packaging/tabbyfin.desktop" "$packaging/tabbyfin.png" "$packaging/THIRD_PARTY.md" \
+    cp "$bin_dir/$bin" "$stage/$name/tabbyfin"
+    cp "$packaging/tabbyfin.desktop" "$packaging/tabbyfin.png" "$packaging/THIRD_PARTY.md" \
       "$root/LICENSE" "$stage/$name/"
     # The embedded fonts' licences (THIRD_PARTY.md lists them).
     cp -r "$packaging/licenses" "$stage/$name/"
     tar -C "$stage" -czf "$out/$name.tar.gz" "$name"
-    (cd "$root" && cargo deb -p tabbyfin --target "$target" --no-build --output "$out/")
+    (cd "$root" && cargo deb -p "$package" --target "$target" --no-build --output "$out/")
     ;;
 
   x86_64-pc-windows-msvc)
     name="tabbyfin-$version-windows-x86_64"
     mkdir -p "$stage/$name"
-    cp "$bin_dir/tabbyfin.exe" "$packaging/THIRD_PARTY.md" "$root/LICENSE" "$stage/$name/"
+    cp "$bin_dir/$bin.exe" "$stage/$name/tabbyfin.exe"
+    cp "$packaging/THIRD_PARTY.md" "$root/LICENSE" "$stage/$name/"
     cp -r "$packaging/licenses" "$stage/$name/"
     "$packaging/fetch-libmpv.sh" windows-x86_64 "$stage/$name"
     "$packaging/fetch-angle.sh" "$stage/$name"
@@ -54,7 +65,7 @@ case "$target" in
     arch="${target%%-*}"
     app="$stage/tabbyfin.app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-    cp "$bin_dir/tabbyfin" "$app/Contents/MacOS/"
+    cp "$bin_dir/$bin" "$app/Contents/MacOS/tabbyfin"
     sed "s/@VERSION@/$version/g" "$packaging/Info.plist" > "$app/Contents/Info.plist"
     cp "$packaging/THIRD_PARTY.md" "$root/LICENSE" "$app/Contents/Resources/"
     cp -R "$packaging/licenses" "$app/Contents/Resources/"

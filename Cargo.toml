@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/jellyfin", "crates/player", "crates/cast", "crates/core", "crates/engine", "crates/i18n", "crates/app", "crates/gallery", "crates/rune", "crates/rune-shell", "crates/android-bridge"]
-default-members = ["crates/app"]
+default-members = ["crates/rune-shell"]
 
 [workspace.package]
 version = "0.4.0"

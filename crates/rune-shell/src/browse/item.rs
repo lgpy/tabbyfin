@@ -145,6 +145,7 @@ pub struct ItemPage {
     episodes_task: Option<(String, Task<jellyfin::Result<Vec<BaseItemDto>>>)>,
     marks_seen: Option<u64>,
     synced_subtitle: Option<String>,
+    popped: spotlight::Popped,
     can_search_subtitles: Cell<bool>,
     columns: Cell<usize>,
     episode_columns: Cell<usize>,
@@ -181,6 +182,7 @@ impl ItemPage {
             episodes_task: None,
             marks_seen: None,
             synced_subtitle: None,
+            popped: spotlight::Popped::default(),
             can_search_subtitles: Cell::new(false),
             columns: Cell::new(1),
             episode_columns: Cell::new(1),
@@ -383,6 +385,12 @@ impl ItemPage {
 
     /// Marks an item watched or favorite on screen right away, then on the server.
     pub(super) fn mark(&mut self, item_id: String, change: Mark, services: &mut Services) {
+        if item_id == self.id {
+            match change {
+                Mark::Played(played) => self.popped.played = played,
+                Mark::Favorite(favorite) => self.popped.favorite = favorite,
+            }
+        }
         self.show_mark(&item_id, change, false);
         services.mark(item_id, change);
     }
@@ -1095,9 +1103,9 @@ impl Page for ItemPage {
         let show_page = series::heads(loaded.item.kind);
         let mut page = col().w_full().shrink_by(0.).pb(32.).gap(24.);
         page = page.child(if show_page {
-            series::hero(scene, loaded, &actions, slots.actions)
+            series::hero(scene, loaded, &actions, self.popped, slots.actions)
         } else {
-            spotlight::top(scene, loaded, &actions, version, slots.actions)
+            spotlight::top(scene, loaded, &actions, version, self.popped, slots.actions)
         });
         let notice = match (&self.refresh_failed, &self.children_error) {
             (Some(error), _) => Some(tr!("page-refresh-failed", message = describe_error(error))),

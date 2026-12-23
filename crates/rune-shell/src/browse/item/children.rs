@@ -66,10 +66,7 @@ impl ItemPage {
         let look = scene.look;
         let at = Position { section, index };
         if let Some(child) = data.child_at(index) {
-            return crate::ui::menu_anchor(
-                item_card(scene, child, Shape::Poster, POSTER_SCALE, at),
-                crate::browse::item_menu::item_menu(child),
-            );
+            return item_card(scene, child, Shape::Poster, POSTER_SCALE, at);
         }
         self.ask_for_page(index);
         el().key(place_key(at))
