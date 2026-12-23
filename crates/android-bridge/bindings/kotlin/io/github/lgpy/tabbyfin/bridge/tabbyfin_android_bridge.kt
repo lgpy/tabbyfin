@@ -860,11 +860,17 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_set_watched(
     ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_next_shape(
+    ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_play(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_play_all(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_player(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_trickplay_sheet(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_trickplay_slot(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_sessionlistener_on_player(
     ): Int
@@ -951,12 +957,18 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_set_watched(`ptr`: Long,`id`: RustBuffer.ByValue,`watched`: Byte,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_next_shape(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_play(`ptr`: Long,`request`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_play_all(`ptr`: Long,`itemIds`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_player(`ptr`: Long,`command`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_trickplay_sheet(`ptr`: Long,`sheet`: Int,
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_trickplay_slot(`ptr`: Long,`positionMs`: Long,
+    ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_clone_sessionlistener(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_free_sessionlistener(`handle`: Long,uniffi_out_err: Pointer, 
@@ -1187,6 +1199,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_set_watched() and 0xFFFF) != 12320) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_next_shape() and 0xFFFF) != 4309) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_play() and 0xFFFF) != 36516) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1194,6 +1209,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_player() and 0xFFFF) != 3802) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_trickplay_sheet() and 0xFFFF) != 58464) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_trickplay_slot() and 0xFFFF) != 60548) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_sessionlistener_on_player() and 0xFFFF) != 3493) {
@@ -2349,6 +2370,11 @@ public interface LiveSessionInterface {
     
     fun `setWatched`(`id`: kotlin.String, `watched`: kotlin.Boolean)
     
+    /**
+     * Cycles the picture to the next aspect mode.
+     */
+    fun `nextShape`()
+    
     suspend fun `play`(`request`: PlayRequest)
     
     /**
@@ -2357,6 +2383,18 @@ public interface LiveSessionInterface {
     suspend fun `playAll`(`itemIds`: List<kotlin.String>)
     
     fun `player`(`command`: PlayerCommand)
+    
+    /**
+     * The JPEG sheet `sheet` of the playing version's trickplay tiles. Empty when the version
+     * has none or its sheets are over the budget.
+     */
+    suspend fun `trickplaySheet`(`sheet`: kotlin.UInt): kotlin.ByteArray
+    
+    /**
+     * Which trickplay sheet and tile the preview at `position_ms` shows, if the playing
+     * version has tiles that fit the shell's budget.
+     */
+    suspend fun `trickplaySlot`(`positionMs`: kotlin.ULong): TrickplaySlot?
     
     companion object
 }
@@ -2777,6 +2815,21 @@ open class LiveSession: Disposable, AutoCloseable, LiveSessionInterface
     
 
     
+    /**
+     * Cycles the picture to the next aspect mode.
+     */override fun `nextShape`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_next_shape(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
     @Throws(BridgeException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `play`(`request`: PlayRequest) {
@@ -2837,6 +2890,58 @@ open class LiveSession: Disposable, AutoCloseable, LiveSessionInterface
     }
     
     
+
+    
+    /**
+     * The JPEG sheet `sheet` of the playing version's trickplay tiles. Empty when the version
+     * has none or its sheets are over the budget.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `trickplaySheet`(`sheet`: kotlin.UInt) : kotlin.ByteArray {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_trickplay_sheet(
+                uniffiHandle,
+                
+        FfiConverterUInt.lower(`sheet`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterByteArray.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
+
+    
+    /**
+     * Which trickplay sheet and tile the preview at `position_ms` shows, if the playing
+     * version has tiles that fit the shell's budget.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `trickplaySlot`(`positionMs`: kotlin.ULong) : TrickplaySlot? {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_trickplay_slot(
+                uniffiHandle,
+                
+        FfiConverterULong.lower(`positionMs`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterOptionalTypeTrickplaySlot.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
 
     
 
@@ -4536,6 +4641,16 @@ public object FfiConverterTypePlayRequest: FfiConverterRustBuffer<PlayRequest> {
 data class PlayerState (
     var `item`: Card
     , 
+    /**
+     * The item's own name, or an episode's name (the card names its series).
+     */
+    var `title`: kotlin.String
+    , 
+    /**
+     * An episode's series and number beside the title.
+     */
+    var `aside`: kotlin.String?
+    , 
     var `positionMs`: kotlin.ULong
     , 
     /**
@@ -4586,7 +4701,34 @@ data class PlayerState (
     , 
     var `chapters`: List<ChapterMark>
     , 
+    /**
+     * The chapter playing, for the clock.
+     */
+    var `currentChapter`: kotlin.String?
+    , 
+    /**
+     * How many milliseconds have been buffered, once the player reported it.
+     */
+    var `bufferedMs`: kotlin.ULong?
+    , 
     var `skip`: Skip?
+    , 
+    /**
+     * A segment set to skip that starts now, skipped automatically; not in a group.
+     */
+    var `autoSkip`: Skip?
+    , 
+    /**
+     * The user's subtitle colour and frame, from the config.
+     */
+    var `subtitleColor`: SubtitleColor
+    , 
+    var `subtitleFrame`: SubtitleFrame
+    , 
+    /**
+     * The clock opens showing the time left.
+     */
+    var `showRemainingTime`: kotlin.Boolean
     , 
     /**
      * Offer going back to the start: it began here.
@@ -4594,6 +4736,16 @@ data class PlayerState (
     var `resumedFromMs`: kotlin.ULong?
     , 
     var `next`: Card?
+    , 
+    /**
+     * The next item's name for the up-next card.
+     */
+    var `nextLabel`: kotlin.String?
+    , 
+    /**
+     * Where the up-next card comes up, as a time in the item.
+     */
+    var `upNextFromMs`: kotlin.ULong?
     , 
     /**
      * It's near enough its end to show what's next.
@@ -4608,6 +4760,17 @@ data class PlayerState (
     var `canPrevious`: kotlin.Boolean
     , 
     var `canNext`: kotlin.Boolean
+    , 
+    var `previousTip`: kotlin.String?
+    , 
+    var `nextTip`: kotlin.String?
+    , 
+    var `seekStepSeconds`: kotlin.Double
+    , 
+    /**
+     * The playing version's trickplay tiles, when the server has any.
+     */
+    var `trickplay`: Trickplay?
     , 
     var `queue`: List<Card>
     , 
@@ -4639,6 +4802,8 @@ public object FfiConverterTypePlayerState: FfiConverterRustBuffer<PlayerState> {
     override fun read(buf: ByteBuffer): PlayerState {
         return PlayerState(
             FfiConverterTypeCard.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalULong.read(buf),
@@ -4661,13 +4826,25 @@ public object FfiConverterTypePlayerState: FfiConverterRustBuffer<PlayerState> {
             FfiConverterUByte.read(buf),
             FfiConverterTypeShape.read(buf),
             FfiConverterSequenceTypeChapterMark.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalULong.read(buf),
             FfiConverterOptionalTypeSkip.read(buf),
+            FfiConverterOptionalTypeSkip.read(buf),
+            FfiConverterTypeSubtitleColor.read(buf),
+            FfiConverterTypeSubtitleFrame.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterOptionalULong.read(buf),
             FfiConverterOptionalTypeCard.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalULong.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterOptionalTypeTrickplay.read(buf),
             FfiConverterSequenceTypeCard.read(buf),
             FfiConverterTypeRepeat.read(buf),
             FfiConverterBoolean.read(buf),
@@ -4680,6 +4857,8 @@ public object FfiConverterTypePlayerState: FfiConverterRustBuffer<PlayerState> {
 
     override fun allocationSize(value: PlayerState) = (
             FfiConverterTypeCard.allocationSize(value.`item`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterOptionalString.allocationSize(value.`aside`) +
             FfiConverterULong.allocationSize(value.`positionMs`) +
             FfiConverterBoolean.allocationSize(value.`positionKnown`) +
             FfiConverterOptionalULong.allocationSize(value.`durationMs`) +
@@ -4702,13 +4881,25 @@ public object FfiConverterTypePlayerState: FfiConverterRustBuffer<PlayerState> {
             FfiConverterUByte.allocationSize(value.`subtitlePosition`) +
             FfiConverterTypeShape.allocationSize(value.`shape`) +
             FfiConverterSequenceTypeChapterMark.allocationSize(value.`chapters`) +
+            FfiConverterOptionalString.allocationSize(value.`currentChapter`) +
+            FfiConverterOptionalULong.allocationSize(value.`bufferedMs`) +
             FfiConverterOptionalTypeSkip.allocationSize(value.`skip`) +
+            FfiConverterOptionalTypeSkip.allocationSize(value.`autoSkip`) +
+            FfiConverterTypeSubtitleColor.allocationSize(value.`subtitleColor`) +
+            FfiConverterTypeSubtitleFrame.allocationSize(value.`subtitleFrame`) +
+            FfiConverterBoolean.allocationSize(value.`showRemainingTime`) +
             FfiConverterOptionalULong.allocationSize(value.`resumedFromMs`) +
             FfiConverterOptionalTypeCard.allocationSize(value.`next`) +
+            FfiConverterOptionalString.allocationSize(value.`nextLabel`) +
+            FfiConverterOptionalULong.allocationSize(value.`upNextFromMs`) +
             FfiConverterBoolean.allocationSize(value.`showNext`) +
             FfiConverterBoolean.allocationSize(value.`autoplays`) +
             FfiConverterBoolean.allocationSize(value.`canPrevious`) +
             FfiConverterBoolean.allocationSize(value.`canNext`) +
+            FfiConverterOptionalString.allocationSize(value.`previousTip`) +
+            FfiConverterOptionalString.allocationSize(value.`nextTip`) +
+            FfiConverterDouble.allocationSize(value.`seekStepSeconds`) +
+            FfiConverterOptionalTypeTrickplay.allocationSize(value.`trickplay`) +
             FfiConverterSequenceTypeCard.allocationSize(value.`queue`) +
             FfiConverterTypeRepeat.allocationSize(value.`repeat`) +
             FfiConverterBoolean.allocationSize(value.`shuffle`) +
@@ -4720,6 +4911,8 @@ public object FfiConverterTypePlayerState: FfiConverterRustBuffer<PlayerState> {
 
     override fun write(value: PlayerState, buf: ByteBuffer) {
             FfiConverterTypeCard.write(value.`item`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterOptionalString.write(value.`aside`, buf)
             FfiConverterULong.write(value.`positionMs`, buf)
             FfiConverterBoolean.write(value.`positionKnown`, buf)
             FfiConverterOptionalULong.write(value.`durationMs`, buf)
@@ -4742,13 +4935,25 @@ public object FfiConverterTypePlayerState: FfiConverterRustBuffer<PlayerState> {
             FfiConverterUByte.write(value.`subtitlePosition`, buf)
             FfiConverterTypeShape.write(value.`shape`, buf)
             FfiConverterSequenceTypeChapterMark.write(value.`chapters`, buf)
+            FfiConverterOptionalString.write(value.`currentChapter`, buf)
+            FfiConverterOptionalULong.write(value.`bufferedMs`, buf)
             FfiConverterOptionalTypeSkip.write(value.`skip`, buf)
+            FfiConverterOptionalTypeSkip.write(value.`autoSkip`, buf)
+            FfiConverterTypeSubtitleColor.write(value.`subtitleColor`, buf)
+            FfiConverterTypeSubtitleFrame.write(value.`subtitleFrame`, buf)
+            FfiConverterBoolean.write(value.`showRemainingTime`, buf)
             FfiConverterOptionalULong.write(value.`resumedFromMs`, buf)
             FfiConverterOptionalTypeCard.write(value.`next`, buf)
+            FfiConverterOptionalString.write(value.`nextLabel`, buf)
+            FfiConverterOptionalULong.write(value.`upNextFromMs`, buf)
             FfiConverterBoolean.write(value.`showNext`, buf)
             FfiConverterBoolean.write(value.`autoplays`, buf)
             FfiConverterBoolean.write(value.`canPrevious`, buf)
             FfiConverterBoolean.write(value.`canNext`, buf)
+            FfiConverterOptionalString.write(value.`previousTip`, buf)
+            FfiConverterOptionalString.write(value.`nextTip`, buf)
+            FfiConverterDouble.write(value.`seekStepSeconds`, buf)
+            FfiConverterOptionalTypeTrickplay.write(value.`trickplay`, buf)
             FfiConverterSequenceTypeCard.write(value.`queue`, buf)
             FfiConverterTypeRepeat.write(value.`repeat`, buf)
             FfiConverterBoolean.write(value.`shuffle`, buf)
@@ -5137,7 +5342,17 @@ public object FfiConverterTypeShelf: FfiConverterRustBuffer<Shelf> {
  * An intro, a recap or the like, to offer skipping.
  */
 data class Skip (
+    /**
+     * The skip button's label.
+     */
     var `label`: kotlin.String
+    , 
+    /**
+     * The notice's words after it skipped by itself.
+     */
+    var `skippedLabel`: kotlin.String
+    , 
+    var `fromMs`: kotlin.ULong
     , 
     var `toMs`: kotlin.ULong
     
@@ -5157,17 +5372,23 @@ public object FfiConverterTypeSkip: FfiConverterRustBuffer<Skip> {
     override fun read(buf: ByteBuffer): Skip {
         return Skip(
             FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
         )
     }
 
     override fun allocationSize(value: Skip) = (
             FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterString.allocationSize(value.`skippedLabel`) +
+            FfiConverterULong.allocationSize(value.`fromMs`) +
             FfiConverterULong.allocationSize(value.`toMs`)
     )
 
     override fun write(value: Skip, buf: ByteBuffer) {
             FfiConverterString.write(value.`label`, buf)
+            FfiConverterString.write(value.`skippedLabel`, buf)
+            FfiConverterULong.write(value.`fromMs`, buf)
             FfiConverterULong.write(value.`toMs`, buf)
     }
 }
@@ -5371,6 +5592,128 @@ public object FfiConverterTypeTrack: FfiConverterRustBuffer<Track> {
     override fun write(value: Track, buf: ByteBuffer) {
             FfiConverterInt.write(value.`index`, buf)
             FfiConverterString.write(value.`label`, buf)
+    }
+}
+
+
+
+/**
+ * The tile set of the playing version, for the seek bar's preview thumbnails.
+ */
+data class Trickplay (
+    var `width`: kotlin.UInt
+    , 
+    var `height`: kotlin.UInt
+    , 
+    var `tileWidth`: kotlin.UInt
+    , 
+    var `tileHeight`: kotlin.UInt
+    , 
+    var `thumbnailCount`: kotlin.UInt
+    , 
+    var `intervalMs`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTrickplay: FfiConverterRustBuffer<Trickplay> {
+    override fun read(buf: ByteBuffer): Trickplay {
+        return Trickplay(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Trickplay) = (
+            FfiConverterUInt.allocationSize(value.`width`) +
+            FfiConverterUInt.allocationSize(value.`height`) +
+            FfiConverterUInt.allocationSize(value.`tileWidth`) +
+            FfiConverterUInt.allocationSize(value.`tileHeight`) +
+            FfiConverterUInt.allocationSize(value.`thumbnailCount`) +
+            FfiConverterULong.allocationSize(value.`intervalMs`)
+    )
+
+    override fun write(value: Trickplay, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`width`, buf)
+            FfiConverterUInt.write(value.`height`, buf)
+            FfiConverterUInt.write(value.`tileWidth`, buf)
+            FfiConverterUInt.write(value.`tileHeight`, buf)
+            FfiConverterUInt.write(value.`thumbnailCount`, buf)
+            FfiConverterULong.write(value.`intervalMs`, buf)
+    }
+}
+
+
+
+/**
+ * The sheet to fetch and the tile's rectangle in it, in pixels.
+ */
+data class TrickplaySlot (
+    var `sheet`: kotlin.UInt
+    , 
+    var `slot`: kotlin.UInt
+    , 
+    var `leftPx`: kotlin.UInt
+    , 
+    var `topPx`: kotlin.UInt
+    , 
+    var `widthPx`: kotlin.UInt
+    , 
+    var `heightPx`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTrickplaySlot: FfiConverterRustBuffer<TrickplaySlot> {
+    override fun read(buf: ByteBuffer): TrickplaySlot {
+        return TrickplaySlot(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TrickplaySlot) = (
+            FfiConverterUInt.allocationSize(value.`sheet`) +
+            FfiConverterUInt.allocationSize(value.`slot`) +
+            FfiConverterUInt.allocationSize(value.`leftPx`) +
+            FfiConverterUInt.allocationSize(value.`topPx`) +
+            FfiConverterUInt.allocationSize(value.`widthPx`) +
+            FfiConverterUInt.allocationSize(value.`heightPx`)
+    )
+
+    override fun write(value: TrickplaySlot, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`sheet`, buf)
+            FfiConverterUInt.write(value.`slot`, buf)
+            FfiConverterUInt.write(value.`leftPx`, buf)
+            FfiConverterUInt.write(value.`topPx`, buf)
+            FfiConverterUInt.write(value.`widthPx`, buf)
+            FfiConverterUInt.write(value.`heightPx`, buf)
     }
 }
 
@@ -6859,6 +7202,80 @@ public object FfiConverterTypeSubtitle : FfiConverterRustBuffer<Subtitle>{
 
 
 
+/**
+ * The text subtitles' colour from the user's settings.
+ */
+
+enum class SubtitleColor {
+    
+    WHITE,
+    YELLOW;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSubtitleColor: FfiConverterRustBuffer<SubtitleColor> {
+    override fun read(buf: ByteBuffer) = try {
+        SubtitleColor.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: SubtitleColor) = 4UL
+
+    override fun write(value: SubtitleColor, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * How text subtitles are outlined or boxed, from the user's settings.
+ */
+
+enum class SubtitleFrame {
+    
+    OUTLINE,
+    BOX;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSubtitleFrame: FfiConverterRustBuffer<SubtitleFrame> {
+    override fun read(buf: ByteBuffer) = try {
+        SubtitleFrame.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: SubtitleFrame) = 4UL
+
+    override fun write(value: SubtitleFrame, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 
 /**
  * @suppress
@@ -7205,6 +7622,70 @@ public object FfiConverterOptionalTypeSkip: FfiConverterRustBuffer<Skip?> {
         } else {
             buf.put(1)
             FfiConverterTypeSkip.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeTrickplay: FfiConverterRustBuffer<Trickplay?> {
+    override fun read(buf: ByteBuffer): Trickplay? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeTrickplay.read(buf)
+    }
+
+    override fun allocationSize(value: Trickplay?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeTrickplay.allocationSize(value)
+        }
+    }
+
+    override fun write(value: Trickplay?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeTrickplay.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeTrickplaySlot: FfiConverterRustBuffer<TrickplaySlot?> {
+    override fun read(buf: ByteBuffer): TrickplaySlot? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeTrickplaySlot.read(buf)
+    }
+
+    override fun allocationSize(value: TrickplaySlot?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeTrickplaySlot.allocationSize(value)
+        }
+    }
+
+    override fun write(value: TrickplaySlot?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeTrickplaySlot.write(value, buf)
         }
     }
 }

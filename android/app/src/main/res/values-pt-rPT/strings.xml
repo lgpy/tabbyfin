@@ -326,6 +326,8 @@
     <string name="player_badge_transcoding">Transcodificação</string>
     <string name="player_sheet_settings">Definições</string>
     <string name="player_close">Fechar</string>
+    <string name="player_lock">Bloquear controlos</string>
+    <string name="player_unlock">Desbloquear controlos</string>
     <string name="player_second_subtitle">Segunda legenda</string>
     <string name="player_subtitles_off">Desligadas</string>
     <string name="player_track_number">Faixa %1$s</string>

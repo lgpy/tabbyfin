@@ -1,0 +1,69 @@
+package io.github.lgpy.tabbyfin.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/**
+ * A frameless round icon button over the video: white ink, a soft light circle while pressed or
+ * while its menu is [on], and its icon in the brand while it's on. [label] names it.
+ */
+@Composable
+fun VideoButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
+    iconSize: Dp = 24.dp,
+    on: Boolean = false,
+    enabled: Boolean = true,
+    tint: Color = OverVideo.Foreground,
+) {
+    val touches = remember { MutableInteractionSource() }
+    val pressed by touches.collectIsPressedAsState()
+    val ink = if (on) OverVideo.Brand else tint
+    Box(
+        modifier
+            .minimumInteractiveComponentSize()
+            .size(size)
+            .alpha(if (enabled) 1f else 0.4f)
+            .clip(CircleShape)
+            .background(if (pressed || on) OverVideo.RoundHover else Color.Transparent)
+            .clickable(
+                interactionSource = touches,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics {
+                contentDescription = label
+                if (on) selected = true
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, Modifier.size(iconSize), tint = ink)
+    }
+}

@@ -17,6 +17,29 @@ pub fn sheet_bytes(info: &TrickplayInfo) -> usize {
         .saturating_mul(4)
 }
 
+/// The largest sheet the shells keep decoded at a time.
+pub const SHEET_BUDGET: usize = 96 << 20;
+
+/// Whether one sheet of `info` fits the shell's decoded-memory budget.
+pub fn within_budget(info: &TrickplayInfo) -> bool {
+    sheet_bytes(info) <= SHEET_BUDGET
+}
+
+/// The tile's rectangle in its sheet, in pixels: left, top, width and height. A slot past the
+/// grid or a rectangle that overflows has no place.
+pub fn tile_rect(info: &TrickplayInfo, slot: u32) -> Option<(u32, u32, u32, u32)> {
+    let per_sheet = info
+        .tile_width
+        .checked_mul(info.tile_height)
+        .filter(|&per_sheet| per_sheet > 0)?;
+    if slot >= per_sheet || info.width == 0 || info.height == 0 {
+        return None;
+    }
+    let left = (slot % info.tile_width).checked_mul(info.width)?;
+    let top = (slot / info.tile_width).checked_mul(info.height)?;
+    Some((left, top, info.width, info.height))
+}
+
 /// Which sheet holds the thumbnail for `position`, and its place in the sheet. The tile grid
 /// comes from the server, so a product that doesn't fit a `u32` has no location rather than an
 /// overflowing one.
@@ -92,6 +115,45 @@ mod tests {
             interval: 10_000,
         };
         assert_eq!(locate(&huge, Duration::from_secs(5)), None);
+    }
+
+    #[test]
+    fn slots_map_to_their_tile_rectangles() {
+        let tiles = info(250);
+        assert_eq!(super::tile_rect(&tiles, 0), Some((0, 0, 320, 180)));
+        assert_eq!(super::tile_rect(&tiles, 2), Some((640, 0, 320, 180)));
+        assert_eq!(super::tile_rect(&tiles, 34), Some((1280, 540, 320, 180)));
+        assert_eq!(super::tile_rect(&tiles, 100), None, "past the grid");
+        let huge = TrickplayInfo {
+            width: 1,
+            height: 1,
+            tile_width: 65_536,
+            tile_height: 65_536,
+            thumbnail_count: u32::MAX,
+            interval: 10_000,
+        };
+        assert_eq!(
+            super::tile_rect(&huge, 0),
+            None,
+            "overflowing dimensions have no rectangle"
+        );
+        let mut zero = info(1);
+        zero.width = 0;
+        assert_eq!(super::tile_rect(&zero, 0), None);
+    }
+
+    #[test]
+    fn sheets_over_the_budget_are_refused() {
+        assert!(super::within_budget(&info(100)));
+        let huge = TrickplayInfo {
+            width: 8192,
+            height: 8192,
+            tile_width: 10,
+            tile_height: 10,
+            thumbnail_count: 100,
+            interval: 10_000,
+        };
+        assert!(!super::within_budget(&huge));
     }
 
     #[test]

@@ -326,6 +326,8 @@
     <string name="player_badge_transcoding">Transcodificando</string>
     <string name="player_sheet_settings">Ajustes</string>
     <string name="player_close">Cerrar</string>
+    <string name="player_lock">Bloquear controles</string>
+    <string name="player_unlock">Desbloquear controles</string>
     <string name="player_second_subtitle">Segundo subtítulo</string>
     <string name="player_subtitles_off">Desactivados</string>
     <string name="player_track_number">Pista %1$s</string>
