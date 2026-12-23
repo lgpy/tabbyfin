@@ -33,6 +33,8 @@ class Signed(val info: SessionInfo) : SessionListener {
     private val nowPlaying = MutableStateFlow<Playing?>(null)
     private val cues = MutableStateFlow(Subtitles(emptyList(), 0f))
     private val changes = MutableStateFlow(0)
+    private val downloadChanges = MutableStateFlow(0)
+    private val togetherChanges = MutableStateFlow(0)
     private val over = MutableStateFlow(false)
     private val said = MutableSharedFlow<SessionEvent.Notice>(extraBufferCapacity = 16)
 
@@ -42,6 +44,10 @@ class Signed(val info: SessionInfo) : SessionListener {
 
     /** Counts up when something was watched or marked: a page asks for its items again. */
     val userData: StateFlow<Int> = changes
+
+    /** Count up when the downloads, or the cast and the group, changed: see [watch]. */
+    val downloads: StateFlow<Int> get() = downloadChanges
+    val together: StateFlow<Int> get() = togetherChanges
 
     /** The server refused the token. */
     val expired: StateFlow<Boolean> = over
@@ -66,6 +72,8 @@ class Signed(val info: SessionInfo) : SessionListener {
         when (event) {
             is SessionEvent.Notice -> said.tryEmit(event)
             SessionEvent.UserData -> changes.update { it + 1 }
+            SessionEvent.Downloads -> downloadChanges.update { it + 1 }
+            SessionEvent.Together -> togetherChanges.update { it + 1 }
             SessionEvent.Expired -> over.value = true
             SessionEvent.PlaybackStarted, SessionEvent.PlaybackEnded -> Unit
         }

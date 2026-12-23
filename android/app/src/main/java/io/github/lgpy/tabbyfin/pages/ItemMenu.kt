@@ -1,8 +1,11 @@
 package io.github.lgpy.tabbyfin.pages
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import io.github.lgpy.tabbyfin.LocalNavigator
@@ -52,6 +55,12 @@ fun ItemMenu(card: Card, onClose: () -> Unit) {
     val navigator = LocalNavigator.current
     val run = rememberDo()
     val play = rememberPlay()
+    var sheet by remember { mutableStateOf<ItemSheet?>(null) }
+    when (sheet) {
+        ItemSheet.Playlist -> return PlaylistSheet(card, onClose)
+        ItemSheet.Download -> return DownloadSheet(card, onClose)
+        null -> Unit
+    }
     fun act(does: () -> Unit): () -> Unit = {
         onClose()
         does()
@@ -79,5 +88,10 @@ fun ItemMenu(card: Card, onClose: () -> Unit) {
             ListRow(stringResource(R.string.item_play_next), act { run { enqueue(card.id, true) } }, icon = Icons.QueuePlayNext)
             ListRow(stringResource(R.string.item_add_to_queue), act { run { enqueue(card.id, false) } }, icon = Icons.AddToQueue)
         }
+        ListRow(stringResource(R.string.item_sheet_add_to_playlist), { sheet = ItemSheet.Playlist }, icon = Icons.PlaylistAdd)
+        ListRow(stringResource(R.string.item_download), { sheet = ItemSheet.Download }, icon = Icons.Download)
     }
 }
+
+/** A sheet that takes the menu's place. */
+private enum class ItemSheet { Playlist, Download }

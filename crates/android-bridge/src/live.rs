@@ -9,9 +9,17 @@
 //! does behind a desktop window.
 
 mod cards;
+mod downloads;
+mod find;
+mod item;
+mod library;
+mod menus;
 mod pages;
 mod player;
+mod playlists;
+mod settings;
 mod subtitles;
+mod together;
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -66,6 +74,10 @@ pub enum SessionEvent {
     },
     /// What the user watched or marked changed: what's on screen should be asked for again.
     UserData,
+    /// The downloads changed: ask for them again.
+    Downloads,
+    /// The cast or the group watching together changed: ask for them again.
+    Together,
     /// The token was refused: back to signing in.
     Expired,
     PlaybackStarted,
@@ -138,6 +150,20 @@ impl LiveSession {
     /// Has the engine do something, after what it was asked before.
     fn act(&self, job: impl FnOnce(&mut Services) + Send + 'static) {
         let _ = self.jobs.send(Message::Do(Box::new(job)));
+    }
+
+    /// Asks the engine something, after what it was asked before.
+    #[allow(dead_code, reason = "the pages that ask it are being written")]
+    async fn see<T: Send + 'static>(
+        &self,
+        look: impl FnOnce(&mut Services) -> T + Send + 'static,
+    ) -> Result<T, BridgeError> {
+        let (answers, answer) = oneshot::channel();
+        self.act(move |services| {
+            let _ = answers.send(look(services));
+        });
+        // No answer: the session has ended.
+        answer.await.map_err(|_| BridgeError::cancelled())
     }
 
     /// Runs a request on the runtime. It stops when the shell stops waiting for it: UniFFI drops
@@ -218,6 +244,8 @@ fn run(mut services: Services, queue: &mpsc::Receiver<Message>, listener: &dyn S
         user_data: services.user_data,
         player: None,
         cues: 0,
+        downloads: downloads::Heard::default(),
+        together: together::Heard::default(),
     };
     // What the engine starts by itself waits for a first tick.
     services.tick();
@@ -261,6 +289,8 @@ struct Told {
     player: Option<(PlayerState, Instant)>,
     /// The engine's count of the cues' changes.
     cues: u64,
+    downloads: downloads::Heard,
+    together: together::Heard,
 }
 
 impl Told {
@@ -287,6 +317,12 @@ impl Told {
         if services.user_data != self.user_data {
             self.user_data = services.user_data;
             listener.on_event(SessionEvent::UserData);
+        }
+        if self.downloads.changed(services) {
+            listener.on_event(SessionEvent::Downloads);
+        }
+        if self.together.changed(services) {
+            listener.on_event(SessionEvent::Together);
         }
         for event in std::mem::take(&mut services.events) {
             if let Some(event) = session_event(event) {

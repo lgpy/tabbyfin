@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -20,6 +21,7 @@ import io.github.lgpy.tabbyfin.bridge.CardKind
 import io.github.lgpy.tabbyfin.bridge.LibraryInfo
 import io.github.lgpy.tabbyfin.bridge.LiveSession
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.StateFlow
 
 /** A page. */
 sealed interface Route {
@@ -147,4 +149,20 @@ fun <T> load(key: Any, live: Boolean = true, request: suspend LiveSession.() -> 
         }
     }
     return loads
+}
+
+/**
+ * What the engine says of something it keeps, asked for again whenever [changes] counts up:
+ * `watch(signed.downloads) { downloads() }`. `null` until it first answers.
+ */
+@Composable
+fun <T> watch(changes: StateFlow<Int>, see: suspend LiveSession.() -> T): T? {
+    val signed = LocalSigned.current
+    var seen by remember(signed) { mutableStateOf<T?>(null) }
+    val count by changes.collectAsStateWithLifecycle()
+    LaunchedEffect(signed, count) {
+        // The session has ended: what was last seen stays.
+        seen = try { signed.live.see() } catch (_: BridgeException) { seen }
+    }
+    return seen
 }

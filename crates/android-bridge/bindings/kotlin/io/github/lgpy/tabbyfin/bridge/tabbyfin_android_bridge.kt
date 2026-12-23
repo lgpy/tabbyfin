@@ -6492,6 +6492,18 @@ sealed class SessionEvent {
     
     
     /**
+     * The downloads changed: ask for them again.
+     */
+    object Downloads : SessionEvent()
+    
+    
+    /**
+     * The cast or the group watching together changed: ask for them again.
+     */
+    object Together : SessionEvent()
+    
+    
+    /**
      * The token was refused: back to signing in.
      */
     object Expired : SessionEvent()
@@ -6526,9 +6538,11 @@ public object FfiConverterTypeSessionEvent : FfiConverterRustBuffer<SessionEvent
                 FfiConverterOptionalTypeNoticeAction.read(buf),
                 )
             2 -> SessionEvent.UserData
-            3 -> SessionEvent.Expired
-            4 -> SessionEvent.PlaybackStarted
-            5 -> SessionEvent.PlaybackEnded
+            3 -> SessionEvent.Downloads
+            4 -> SessionEvent.Together
+            5 -> SessionEvent.Expired
+            6 -> SessionEvent.PlaybackStarted
+            7 -> SessionEvent.PlaybackEnded
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
     }
@@ -6545,6 +6559,18 @@ public object FfiConverterTypeSessionEvent : FfiConverterRustBuffer<SessionEvent
             )
         }
         is SessionEvent.UserData -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is SessionEvent.Downloads -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is SessionEvent.Together -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
                 4UL
@@ -6584,16 +6610,24 @@ public object FfiConverterTypeSessionEvent : FfiConverterRustBuffer<SessionEvent
                 buf.putInt(2)
                 Unit
             }
-            is SessionEvent.Expired -> {
+            is SessionEvent.Downloads -> {
                 buf.putInt(3)
                 Unit
             }
-            is SessionEvent.PlaybackStarted -> {
+            is SessionEvent.Together -> {
                 buf.putInt(4)
                 Unit
             }
-            is SessionEvent.PlaybackEnded -> {
+            is SessionEvent.Expired -> {
                 buf.putInt(5)
+                Unit
+            }
+            is SessionEvent.PlaybackStarted -> {
+                buf.putInt(6)
+                Unit
+            }
+            is SessionEvent.PlaybackEnded -> {
+                buf.putInt(7)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }

@@ -26,11 +26,18 @@ import io.github.lgpy.tabbyfin.bridge.LibraryInfo
 import io.github.lgpy.tabbyfin.bridge.NoticeDoes
 import io.github.lgpy.tabbyfin.bridge.SessionEvent
 import io.github.lgpy.tabbyfin.pages.AccountSheet
+import io.github.lgpy.tabbyfin.pages.DownloadsPage
+import io.github.lgpy.tabbyfin.pages.FavoritesPage
+import io.github.lgpy.tabbyfin.pages.FolderPage
 import io.github.lgpy.tabbyfin.pages.HomePage
+import io.github.lgpy.tabbyfin.pages.ItemPage
+import io.github.lgpy.tabbyfin.pages.LibraryPage
+import io.github.lgpy.tabbyfin.pages.PersonPage
 import io.github.lgpy.tabbyfin.pages.PlayerPage
+import io.github.lgpy.tabbyfin.pages.SearchPage
+import io.github.lgpy.tabbyfin.pages.SettingsPage
 import io.github.lgpy.tabbyfin.pages.SignInPage
 import io.github.lgpy.tabbyfin.ui.Button
-import io.github.lgpy.tabbyfin.ui.Empty
 import io.github.lgpy.tabbyfin.ui.Face
 import io.github.lgpy.tabbyfin.ui.Kind
 import io.github.lgpy.tabbyfin.ui.Loading
@@ -91,10 +98,13 @@ private fun SignedIn(accounts: Accounts, signed: Signed) {
 private fun Page(route: Route, onLibraries: (List<LibraryInfo>) -> Unit) {
     when (route) {
         Route.Home -> HomePage(onLibraries)
-        is Route.LibraryTab, is Route.Folder -> Empty(route.toString())
-        Route.Favorites, Route.Search, is Route.Person -> Empty(route.toString())
-        is Route.Item -> Empty(route.toString())
-        Route.Downloads -> Empty(route.toString())
-        is Route.Settings -> Empty(route.toString())
+        is Route.LibraryTab -> LibraryPage(route.library)
+        is Route.Folder -> FolderPage(route.id, route.name)
+        Route.Favorites -> FavoritesPage()
+        Route.Search -> SearchPage()
+        is Route.Person -> PersonPage(route.id)
+        is Route.Item -> ItemPage(route.id)
+        Route.Downloads -> DownloadsPage()
+        is Route.Settings -> SettingsPage(route.section)
     }
 }

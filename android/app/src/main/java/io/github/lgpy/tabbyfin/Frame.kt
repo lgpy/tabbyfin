@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -57,6 +58,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.lgpy.tabbyfin.bridge.LibraryInfo
+import io.github.lgpy.tabbyfin.pages.CastBar
+import io.github.lgpy.tabbyfin.pages.CastButton
+import io.github.lgpy.tabbyfin.pages.SyncPlayButton
 import io.github.lgpy.tabbyfin.ui.Icons
 import io.github.lgpy.tabbyfin.ui.ListRow
 import io.github.lgpy.tabbyfin.ui.Mascot
@@ -120,7 +124,12 @@ fun Frame(navigator: Navigator, libraries: List<LibraryInfo>, onAccount: () -> U
             Modifier.align(Alignment.BottomCenter),
             enter = slideInVertically(slide) { it },
             exit = slideOutVertically(slide) { it },
-        ) { Dock(navigator, libraries) }
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CastBar()
+                Dock(navigator, libraries)
+            }
+        }
     }
 }
 
@@ -136,6 +145,8 @@ private fun TopRow(navigator: Navigator, onAccount: () -> Unit) {
             RoundButton(Icons.ArrowBack, stringResource(R.string.shell_back), { navigator.back() })
         }
         Box(Modifier.weight(1f))
+        SyncPlayButton()
+        CastButton()
         if (navigator.current.route != Route.Search) {
             RoundButton(Icons.Search, stringResource(R.string.shell_search), { navigator.open(Route.Search) })
         }
