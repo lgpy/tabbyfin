@@ -5,9 +5,16 @@
 //! Its buttons and sliders never take the keyboard, so the player's keys always reach the page.
 
 mod cast;
+mod chapters;
 mod controls;
+mod info;
 mod menus;
 mod prompt;
+mod queue;
+mod settings;
+mod subtitle_search;
+mod subtitle_sync;
+mod trickplay;
 
 use std::cell::Cell;
 use std::time::Duration;
@@ -16,9 +23,12 @@ use rune::{Color, Cursor, El, Key, KeyEvent, PointerEvent, Tx, WheelEvent, el};
 use tabbyfin_core::config::Config;
 use tabbyfin_core::markers::{self, SegmentKind};
 use tabbyfin_core::playback::{Adjustments, step_volume};
+use tabbyfin_engine::playback::SLEEP_MINUTES;
 use tabbyfin_engine::playback::{NowPlaying, UiCommand};
 use tabbyfin_engine::services::{AppEvent, Services};
 
+use self::settings::{SettingsList, SettingsTab};
+use self::trickplay::Trickplay;
 use super::{Frame, Page, Requests, Work};
 use crate::scene::Scene;
 use crate::screens::State;
@@ -72,6 +82,19 @@ pub struct PlayerPage {
     show_remaining: bool,
     /// Whether the window was full screen when it was last drawn, for the keys.
     full_screen: Cell<bool>,
+    /// The settings panel's open tab, and the select list opened inside it.
+    settings_tab: SettingsTab,
+    settings_list: Option<SettingsList>,
+    /// The playback info overlay, and when to ask the player for its numbers next.
+    info_shown: bool,
+    info_poll_at: f64,
+    /// The minutes the sleep timer last counted, which a step from "off" or the end of the item
+    /// goes back to.
+    sleep_minutes: u64,
+    /// The queue panel was opened by Q, so it focuses the first queued entry.
+    queue_from_keyboard: bool,
+    /// Seek-bar previews, once the session knows the server has tiles for this version.
+    trickplay: Option<Trickplay>,
 }
 
 impl PlayerPage {
@@ -93,6 +116,13 @@ impl PlayerPage {
             controls_until: Some(clock + HIDE_AFTER),
             show_remaining: config.show_remaining_time.unwrap_or(false),
             full_screen: Cell::new(false),
+            settings_tab: SettingsTab::General,
+            settings_list: None,
+            info_shown: false,
+            info_poll_at: 0.,
+            sleep_minutes: SLEEP_MINUTES[0],
+            queue_from_keyboard: false,
+            trickplay: None,
         }
     }
 
@@ -122,6 +152,11 @@ impl PlayerPage {
         }
         (self.scrub, self.hover, self.volume, self.skipped) = (None, None, None, None);
         self.paused_before_click = false;
+        self.trickplay = None;
+        self.settings_tab = SettingsTab::General;
+        self.settings_list = None;
+        self.queue_from_keyboard = false;
+        work.close_popup();
         // Settings may have changed since the last one.
         let config = Config::load();
         self.show_remaining = config.show_remaining_time.unwrap_or(false);
@@ -288,12 +323,21 @@ impl Page for PlayerPage {
             self.video = None;
             work.services.fall_back_to_pixels();
         }
-        failed
+        self.ensure_trickplay(work);
+        let trickplay = self.poll_trickplay(work);
+        failed || trickplay
     }
 
     fn tick(&mut self, work: &mut Work) -> bool {
         self.auto_skip(work);
         self.hide_controls(work);
+        self.poll_info(work);
+        if matches!(
+            work.services.playback.sleep(),
+            Some(tabbyfin_engine::playback::SleepTimer::In(_))
+        ) {
+            work.tx.wake_after(Duration::from_secs(1));
+        }
         // The engine's wakes are rare enough to draw for, and nothing else comes here.
         true
     }
@@ -303,11 +347,24 @@ impl Page for PlayerPage {
     }
 
     fn on_key(&mut self, event: &KeyEvent, work: &mut Work) -> bool {
-        let (services, tx) = (&mut *work.services, &mut *work.tx);
         let mods = event.mods;
         if mods.cmd || mods.ctrl || mods.alt || mods.logo {
             return false;
         }
+        if work.services.playback.now_playing().is_some()
+            && let Key::Text(typed) = &event.key
+        {
+            if typed == "i" {
+                let shown = !self.info_shown;
+                self.set_info(shown);
+                self.show_controls(work.tx);
+                return true;
+            }
+            if typed == "q" {
+                return self.queue_key(work);
+            }
+        }
+        let (services, tx) = (&mut *work.services, &mut *work.tx);
         let Some(state) = services.playback.now_playing() else {
             // Between sessions, or waiting to reconnect.
             match &event.key {
@@ -404,12 +461,15 @@ impl Page for PlayerPage {
                     .child(spinner(look.ink, 64.)),
             );
         }
-        if shown {
+        if playing.is_none() {
+            stage = stage.child(self.reconnecting_bar(scene));
+        } else if shown {
             stage = stage
                 .child(self.top_bar(scene, playing))
                 .children(playing.map(|playing| self.controls(state, scene, playing)));
         }
-        stage.children(playing.and_then(|playing| self.prompt(scene, playing)))
+        stage = stage.children(playing.and_then(|playing| self.prompt(scene, playing)));
+        stage.children(playing.and_then(|playing| self.info_panel(scene, playing)))
     }
 }
 

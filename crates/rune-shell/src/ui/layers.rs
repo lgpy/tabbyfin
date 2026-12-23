@@ -135,6 +135,39 @@ impl State {
 }
 
 impl Layers {
+    /// Opens the menu over `key`, for a control at the window's bottom, or closes it.
+    pub fn toggle_menu_above(&mut self, key: &str, menu: impl Fn(&State) -> Vec<Entry> + 'static) {
+        if self.popup_open(key) {
+            self.close_popup();
+            return;
+        }
+        self.popup = Some(Popup {
+            anchor: Anchor::Key(key.to_owned()),
+            content: Content::Menu(Rc::new(menu)),
+            side: Side::Top,
+            align: Align::End,
+        });
+    }
+
+    /// Opens a panel over `key`, closing it if it's already the open one.
+    pub fn toggle_panel_above(&mut self, key: &str, panel: impl Fn(&State, Scene) -> El + 'static) {
+        if self.popup_open(key) {
+            self.close_popup();
+            return;
+        }
+        self.popup = Some(Popup {
+            anchor: Anchor::Key(key.to_owned()),
+            content: Content::Panel(Rc::new(panel)),
+            side: Side::Top,
+            align: Align::End,
+        });
+    }
+
+    /// Closes the open menu or panel, if any.
+    pub fn close_popup(&mut self) {
+        self.popup = None;
+    }
+
     pub fn popup_open(&self, key: &str) -> bool {
         self.popup
             .as_ref()

@@ -13,6 +13,7 @@ use tabbyfin_engine::session::describe_core_error;
 use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme::Look;
+use crate::ui::Layers;
 
 /// A page's data: on its way, here, or failed with why.
 #[derive(Debug, Default)]
@@ -46,10 +47,22 @@ pub struct Work<'a> {
     pub tx: &'a mut Tx,
     /// A menu, a panel or a dialog is open.
     pub menu_open: bool,
+    /// The floating layers, while a key handler can open or close a menu or panel.
+    pub layers: Option<&'a mut Layers>,
+    pub(super) pending_close: bool,
     pub(super) expired: &'a mut Option<Error>,
 }
 
 impl Work<'_> {
+    /// Closes the open menu or panel, either now or when this poll's work is handed back.
+    pub fn close_popup(&mut self) {
+        if let Some(layers) = &mut self.layers {
+            layers.close_popup();
+        } else {
+            self.pending_close = true;
+        }
+    }
+
     /// A request's failure, for the page to show. One that says the session is over also ends it.
     pub fn failed(&mut self, error: Error) -> CoreError {
         let shown = CoreError::from_jellyfin(&error);
