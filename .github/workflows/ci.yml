@@ -71,7 +71,8 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - run: cargo test --locked --workspace
+      # Past a failure too, so one run shows them all.
+      - run: cargo test --locked --workspace --no-fail-fast
 
   # The Android APK (docs/android.md): the app's library in release for each ABI. On a
   # `v*` tag, a release-signed APK per ABI for the GitHub release, with the key from the

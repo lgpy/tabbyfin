@@ -71,7 +71,11 @@ fn collect_into(root: &Path, dir: &Path, files: &mut BTreeMap<PathBuf, PathBuf>)
 /// `cargo build` when absent (clean checkout / CI: `cargo test` never
 /// produces the cdylib, only the rlib).
 fn ensure_cdylib(profile_dir: &Path) -> PathBuf {
-    let cdylib = profile_dir.join("tabbyfin_android_bridge.dll");
+    let cdylib = profile_dir.join(format!(
+        "{}tabbyfin_android_bridge{}",
+        std::env::consts::DLL_PREFIX,
+        std::env::consts::DLL_SUFFIX
+    ));
     if cdylib.exists() {
         return cdylib;
     }
