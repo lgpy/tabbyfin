@@ -1030,3 +1030,12 @@ shell-syncplay-groups-error = No se pudieron listar los grupos: { $message }
 page-parts-failed = No se han podido cargar algunas partes de esta página: { $message }
 page-refresh-failed = No se ha podido actualizar: { $message }
 person-in-library-of = En tu biblioteca · { $shown } de { $count }
+
+settings-licences = Licencias
+settings-licences-description = Software y fuentes de código abierto
+settings-licences-app = Tabbyfin { $version } tiene la licencia GNU General Public License, versión 3 o posterior.
+settings-licences-mpv = mpv, que reproduce el vídeo, tiene la licencia GPL-2.0-or-later.
+settings-licences-ui = La interfaz usa egui (MIT o Apache-2.0) e iconos Material Symbols (Apache-2.0).
+settings-image-cache-size = { $size } en uso
+settings-subtitles-preview = Vista previa de los subtítulos
+settings-subtitles-preview-sample = Así se ven los subtítulos.

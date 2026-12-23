@@ -186,6 +186,8 @@ object StringArgs {
         "page-parts-failed" to listOf("message"),
         "page-refresh-failed" to listOf("message"),
         "person-in-library-of" to listOf("shown", "count"),
+        "settings-licences-app" to listOf("version"),
+        "settings-image-cache-size" to listOf("size"),
     )
     val pluralSelector: Map<String, String> = mapOf(
         "library-count-movies" to "count",
