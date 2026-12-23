@@ -3,7 +3,7 @@
 
 use jellyfin::ImageRequest;
 use jellyfin::models::{BaseItemDto, BaseItemKind, ImageType};
-use rune::{Color, Cursor, El, Icon, Key, KeyEvent, Tx, col, el, icon, row};
+use rune::{Color, Cursor, El, FocusGroupAxis, Icon, Key, KeyEvent, Tx, col, el, icon, row};
 use tabbyfin_engine::cast::{Casting, Device};
 use tabbyfin_engine::playback::UiCommand;
 use tabbyfin_engine::services::Services;
@@ -76,6 +76,7 @@ fn panel(_: &State, scene: Scene) -> El {
         .w(CONTENT_W)
         .gap(12.)
         .focus_group()
+        .focus_group_axis(FocusGroupAxis::Vertical)
         .on_key(panel_keys)
 }
 
@@ -216,6 +217,10 @@ fn device_row(look: Look, device: &Device, in_use: bool, reconnecting: bool) -> 
         .cursor(Cursor::Pointer)
         .focus_ring(2., -2., look.brand)
         .on_press(move |state: &mut State, _: &mut Tx| {
+            // The TV in use is where the cast already is: picking it again does nothing.
+            if in_use {
+                return;
+            }
             state.close_popup();
             if let Some(browser) = state.browser_mut() {
                 browser.services.start_cast(&id);
@@ -450,6 +455,13 @@ pub fn now_casting(_: &State, scene: Scene) -> Option<El> {
         );
     }
     bar_row = bar_row.child(pause);
+    // On the pale page a white bar's outline and popup shadow are too faint to read: in the
+    // light theme it takes a lavender edge and a deeper shadow.
+    let (border, shadow) = if look.is_dark() {
+        (look.surface_border, look.shadow)
+    } else {
+        (look.brand.alpha(0.45), look.ink_muted.alpha(0.24))
+    };
     let mut bar = el()
         .key("now-casting-bar")
         .w_full()
@@ -458,8 +470,8 @@ pub fn now_casting(_: &State, scene: Scene) -> Option<El> {
         .shrink_by(0.)
         .radius(BAR_RADIUS)
         .fill(look.surface)
-        .border(1., look.surface_border)
-        .shadow(6., 20., look.shadow)
+        .border(1., border)
+        .shadow(8., 28., shadow)
         .child(bar_row);
     if let Some(duration) = casting.duration.filter(|duration| !duration.is_zero()) {
         let done = (casting.position().as_secs_f32() / duration.as_secs_f32()).clamp(0., 1.);

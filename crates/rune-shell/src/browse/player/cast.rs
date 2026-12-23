@@ -7,20 +7,21 @@
 use std::time::Duration;
 
 use jellyfin::models::{BaseItemDto, BaseItemKind, MediaStreamType};
-use rune::{El, Icon, Tx, col, el, icon, row};
+use rune::{Color, Cursor, El, Icon, Key, KeyEvent, Tx, WheelEvent, col, el, icon, row};
 use tabbyfin_core::markers::{self, Chapter};
+use tabbyfin_core::playback::step_volume;
+use tabbyfin_engine::cast::Casting;
 use tabbyfin_engine::playback::{PlayOptions, SubtitleChoice, UiCommand};
 use tabbyfin_engine::tracks::{self, Choice, SUBTITLES_OFF};
 use tabbyfin_i18n::item_text::{episode_label, runtime_text, timestamp};
 use tabbyfin_i18n::tr;
 
 use super::super::cast::brand_round;
-use super::{PlayerPage, with};
+use super::{POINTS_PER_STEP, PlayerPage, VOLUME_STEP, scroll_steps, with};
 use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme::{self, Look};
 use crate::ui::{Button, Entry, Item, Round, Slider, icons, phrase, picture, spinner, spread};
-use tabbyfin_engine::cast::Casting;
 
 /// The column's width, and the card's height, as a share of its width.
 const COLUMN_W: f32 = 560.;
@@ -42,12 +43,18 @@ impl PlayerPage {
         let loading = !casting.playing;
         let card_w = CARD_W.min((scene.width - 48.).max(240.));
         let card_h = card_w * CARD_H;
+        // The controller's buttons and their icons carry the normal ink, not the muted one.
+        let mut buttons = look;
+        buttons.ink_muted = look.ink;
         let backdrop = item.and_then(BaseItemDto::backdrop_image);
+        let radius = theme::SURFACE_RADIUS;
         let mut card = el()
             .key("controller-card")
             .size(card_w, card_h)
             .shrink_by(0.)
-            .child(picture(scene, backdrop.as_ref(), card_w, card_h, theme::RADIUS));
+            .radius(radius)
+            .shadow(10., 36., look.shadow)
+            .child(picture(scene, backdrop.as_ref(), card_w, card_h, radius));
         if loading {
             card = card.child(spread(
                 el().key("controller-loading")
@@ -72,12 +79,16 @@ impl PlayerPage {
             .border(1., look.surface_border)
             .child(icon(&icons::CAST_CONNECTED, 18.).color(look.brand))
             .child(phrase(look, theme::SM, look.ink, device_text).nowrap());
-        let back = Round::new("controller-back", &icons::ARROW_BACK, tr!("player-back"))
+        let back_tip = tr!("player-back");
+        let back = Round::new("controller-back", &icons::ARROW_BACK, name(&back_tip))
+            .tooltip(back_tip)
             .size(40., 24.)
-            .build(look)
+            .build(buttons)
+            .focusable(false)
             .on_press(with(|page, services, tx| page.exit(services, tx)));
         let stop = Button::quiet_danger("controller-stop", tr!("cast-stop"))
             .build(look)
+            .focusable(false)
             .on_press(|state: &mut State, _: &mut Tx| {
                 if let Some(browser) = state.browser_mut() {
                     browser.services.stop_cast();
@@ -116,10 +127,23 @@ impl PlayerPage {
         }
         column = column
             .child(spacer(GAP + 4.))
-            .child(self.transport(scene, casting, loading))
-            .child(spacer(GAP))
-            .child(volume_row(look, casting))
-            .child(self.chips(look, casting, item));
+            .child(self.transport(scene, casting, loading));
+        let controls = row()
+            .key("controller-controls")
+            .w_full()
+            .flex_wrap()
+            .justify_center()
+            .items_center()
+            .gap(16.)
+            .child(volume_row(buttons, casting))
+            .children(self.chips(buttons, casting, item));
+        let glow = (0..=10)
+            .map(|ring| {
+                let at = ring as f32 / 10.;
+                let falloff = (1. - at * at).powi(3);
+                (at, look.glow_at(falloff))
+            })
+            .collect::<Vec<(f32, Color)>>();
         Some(
             col()
                 .key("controller")
@@ -129,8 +153,20 @@ impl PlayerPage {
                 .gap(12.)
                 .items_center()
                 .gradient(look.backdrop_top, look.backdrop_bottom)
+                .radial_gradient(
+                    [0.5, (200. / scene.height.max(1.)).clamp(0., 1.)],
+                    [420., 420. * 0.85],
+                    glow,
+                )
+                .hit()
+                .on_wheel(|state: &mut State, event: WheelEvent, tx: &mut Tx| {
+                    with(move |page, services, tx| page.cast_wheel(&event, services, tx))(state, tx);
+                    true
+                })
                 .child(top)
-                .child(column),
+                .child(column)
+                .child(spacer(8.))
+                .child(controls),
         )
     }
 
@@ -158,26 +194,32 @@ impl PlayerPage {
                 })(state, tx);
             });
         }
-        col().w_full().gap(4.).child(slider.build(look).w_full()).child(
-            row()
-                .w_full()
-                .justify_between()
-                .child(phrase(look, theme::XS, look.ink_muted, timestamp(shown)).key("controller-elapsed"))
-                .child(
-                    phrase(
-                        look,
-                        theme::XS,
-                        look.ink_muted,
-                        format!("-{}", timestamp(duration.saturating_sub(shown))),
-                    )
-                    .key("controller-remaining"),
-                ),
-        )
+        col()
+            .w_full()
+            .gap(4.)
+            .child(slider.build(look).w_full().focusable(false))
+            .child(
+                row()
+                    .w_full()
+                    .justify_between()
+                    .child(phrase(look, theme::XS, look.ink_muted, timestamp(shown)).key("controller-elapsed"))
+                    .child(
+                        phrase(
+                            look,
+                            theme::XS,
+                            look.ink_muted,
+                            format!("-{}", timestamp(duration.saturating_sub(shown))),
+                        )
+                        .key("controller-remaining"),
+                    ),
+            )
     }
 
     /// Previous, back, play/pause, forward and next, centred.
     fn transport(&self, scene: Scene, casting: &Casting, loading: bool) -> El {
         let look = scene.look;
+        let mut buttons = look;
+        buttons.ink_muted = look.ink;
         let playing = !loading;
         let (play_icon, play_tip) = if casting.paused {
             (&icons::PLAY_ARROW, tr!("player-play"))
@@ -188,7 +230,7 @@ impl PlayerPage {
             look,
             "controller-play",
             play_icon,
-            play_tip,
+            name(&play_tip),
             68.,
             playing,
             |state, _| {
@@ -196,23 +238,18 @@ impl PlayerPage {
                     browser.services.control(UiCommand::TogglePause);
                 }
             },
-        );
+        )
+        .focusable(false);
         let seconds = scene.services.playback.seek_step();
         let (back_icon, forward_icon) = seek_icons(seconds);
-        let back = Round::new(
-            "controller-back-10",
-            back_icon,
-            tr!("player-back-seconds", seconds = seconds),
-        );
-        let forward = Round::new(
-            "controller-forward-10",
-            forward_icon,
-            tr!("player-forward-seconds", seconds = seconds),
-        );
-        let back = seek_round(look, back, -seconds, casting.can_seek);
-        let forward = seek_round(look, forward, seconds, casting.can_seek);
+        let back_tip = tr!("player-back-seconds", seconds = seconds);
+        let back = Round::new("controller-back-10", back_icon, name(&back_tip)).tooltip(back_tip);
+        let forward_tip = tr!("player-forward-seconds", seconds = seconds);
+        let forward = Round::new("controller-forward-10", forward_icon, name(&forward_tip)).tooltip(forward_tip);
+        let back = seek_round(buttons, back, -seconds, casting.can_seek);
+        let forward = seek_round(buttons, forward, seconds, casting.can_seek);
         let previous = nav_round(
-            look,
+            buttons,
             "controller-previous",
             &icons::SKIP_PREVIOUS,
             tr!("player-previous"),
@@ -220,7 +257,7 @@ impl PlayerPage {
             false,
         );
         let next = nav_round(
-            look,
+            buttons,
             "controller-next",
             &icons::SKIP_NEXT,
             tr!("player-next"),
@@ -241,7 +278,7 @@ impl PlayerPage {
     }
 
     /// The controller's track chips: each opens its choices under itself.
-    fn chips(&self, look: Look, casting: &Casting, item: Option<&BaseItemDto>) -> El {
+    fn chips(&self, look: Look, casting: &Casting, item: Option<&BaseItemDto>) -> Option<El> {
         let sources = item.map(|item| item.media_sources.as_slice()).unwrap_or_default();
         let versions: Vec<(String, String)> = sources
             .iter()
@@ -289,58 +326,127 @@ impl PlayerPage {
         let mut chips = Vec::new();
         if count(MediaStreamType::Audio) > 1 {
             let value = audio_label.unwrap_or_else(|| tr!("player-audio"));
-            chips.push(
-                Button::quiet("controller-audio", value)
-                    .icon(&icons::AUDIOTRACK)
-                    .compact()
-                    .build(look)
-                    .on_press(|state: &mut State, _: &mut Tx| {
-                        state.toggle_menu("controller-audio", audio_menu);
-                    }),
-            );
+            chips.push(chip(
+                look,
+                "controller-audio",
+                &icons::AUDIOTRACK,
+                value,
+                |state: &mut State, _: &mut Tx| {
+                    state.toggle_menu("controller-audio", audio_menu);
+                },
+            ));
         }
         if count(MediaStreamType::Subtitle) > 0 {
             let value = subtitle_label.unwrap_or_else(|| tr!("player-subtitles"));
-            chips.push(
-                Button::quiet("controller-subtitles", value)
-                    .icon(&icons::CLOSED_CAPTION)
-                    .compact()
-                    .build(look)
-                    .on_press(|state: &mut State, _: &mut Tx| {
-                        state.toggle_menu("controller-subtitles", subtitle_menu);
-                    }),
-            );
+            chips.push(chip(
+                look,
+                "controller-subtitles",
+                &icons::CLOSED_CAPTION,
+                value,
+                |state: &mut State, _: &mut Tx| {
+                    state.toggle_menu("controller-subtitles", subtitle_menu);
+                },
+            ));
         }
         if chapters.len() >= 2 {
-            chips.push(
-                Button::quiet("controller-chapters", tr!("player-chapters"))
-                    .icon(&icons::VIEW_LIST)
-                    .compact()
-                    .build(look)
-                    .on_press(|state: &mut State, _: &mut Tx| {
-                        state.toggle_menu("controller-chapters", chapters_menu);
-                    }),
-            );
+            chips.push(chip(
+                look,
+                "controller-chapters",
+                &icons::VIEW_LIST,
+                tr!("player-chapters"),
+                |state: &mut State, _: &mut Tx| {
+                    state.toggle_menu("controller-chapters", chapters_menu);
+                },
+            ));
         }
         if versions.len() >= 2 {
             let value = version_name.unwrap_or_else(|| tr!("player-version"));
-            chips.push(
-                Button::quiet("controller-version", value)
-                    .icon(&icons::TV)
-                    .compact()
-                    .build(look)
-                    .on_press(|state: &mut State, _: &mut Tx| {
-                        state.toggle_menu("controller-version", versions_menu);
-                    }),
-            );
+            chips.push(chip(
+                look,
+                "controller-version",
+                &icons::TV,
+                value,
+                |state: &mut State, _: &mut Tx| {
+                    state.toggle_menu("controller-version", versions_menu);
+                },
+            ));
         }
-        row()
-            .key("controller-chips")
-            .w_full()
-            .justify_center()
-            .items_center()
-            .gap(8.)
-            .children(chips)
+        (!chips.is_empty()).then(|| row().key("controller-chips").items_center().gap(8.).children(chips))
+    }
+
+    /// A key from the player's keys while casting: pause, seeks, the TV's volume and mute, the
+    /// TV's queue, and the chapters of what it plays.
+    pub(super) fn cast_key(
+        &mut self,
+        event: &KeyEvent,
+        services: &mut tabbyfin_engine::services::Services,
+        tx: &mut Tx,
+    ) -> bool {
+        let mods = event.mods;
+        if mods.cmd || mods.ctrl || mods.alt || mods.logo {
+            return false;
+        }
+        if services.cast.casting().is_none() {
+            return false;
+        }
+        match &event.key {
+            Key::Text(typed) if typed == " " => services.control(UiCommand::TogglePause),
+            Key::Right => services.control(UiCommand::SeekBy(services.playback.seek_step())),
+            Key::Left => services.control(UiCommand::SeekBy(-services.playback.seek_step())),
+            Key::Up | Key::Down => {
+                let Some(volume) = services.cast.casting().map(|casting| casting.volume) else {
+                    return false;
+                };
+                let step = if event.key == Key::Up {
+                    VOLUME_STEP
+                } else {
+                    -VOLUME_STEP
+                };
+                let to = step_volume(volume, step, 100.);
+                services.control(UiCommand::SetVolume(to));
+            }
+            Key::Text(typed) if typed == "m" => services.control(UiCommand::ToggleMute),
+            Key::Text(typed) if typed == "N" => services.play_next(),
+            Key::Text(typed) if typed == "P" => services.play_previous(),
+            Key::PageDown | Key::PageUp => {
+                let Some((chapters, position)) = services.cast.casting().map(|casting| {
+                    let chapters = casting
+                        .item
+                        .as_ref()
+                        .map(|item| markers::chapters(&item.chapters))
+                        .unwrap_or_default();
+                    (chapters, casting.position())
+                }) else {
+                    return false;
+                };
+                let start = if event.key == Key::PageDown {
+                    markers::next_chapter(&chapters, position)
+                } else {
+                    markers::prev_chapter(&chapters, position)
+                };
+                if let Some(start) = start {
+                    services.control(UiCommand::SeekTo(start));
+                }
+            }
+            Key::Escape => self.exit(services, tx),
+            _ => return false,
+        }
+        true
+    }
+
+    /// A wheel notch over the controller changes the TV's volume by a step, adding up trackpad
+    /// travel until it makes a whole notch.
+    fn cast_wheel(&mut self, event: &WheelEvent, services: &mut tabbyfin_engine::services::Services, _: &mut Tx) {
+        let (left, steps) = scroll_steps(self.scrolled, event.dy / POINTS_PER_STEP);
+        self.scrolled = left;
+        if steps == 0 {
+            return;
+        }
+        let Some(casting) = services.cast.casting() else {
+            return;
+        };
+        let to = step_volume(casting.volume, f64::from(steps) * VOLUME_STEP, 100.);
+        services.control(UiCommand::SetVolume(to));
     }
 }
 
@@ -349,9 +455,42 @@ fn spacer(height: f32) -> El {
     el().h(height).shrink_by(0.)
 }
 
+/// A track chip: an icon and its value on the inset surface, opening its choices.
+fn chip(
+    look: Look,
+    key: &str,
+    glyph: &'static Icon,
+    value: String,
+    open: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
+    el().key(key)
+        .h(36.)
+        .px(14.)
+        .gap(6.)
+        .shrink_by(0.)
+        .center()
+        .radius(18.)
+        .fill(look.inset)
+        .hover_fill(look.inset_hover)
+        .role("button")
+        .label(value.clone())
+        .focusable(false)
+        .press_on_return()
+        .cursor(Cursor::Pointer)
+        .focus_ring(2., 2., look.brand)
+        .on_press(open)
+        .child(icon(glyph, 18.).color(look.ink_muted))
+        .child(phrase(look, theme::SM, look.ink, value).nowrap())
+}
+
+/// A tooltip without the key hint beside it, for a button's screen-reader name.
+fn name(tooltip: &str) -> &str {
+    tooltip.split(" (").next().unwrap_or(tooltip)
+}
+
 /// A skip button that seeks the TV by `seconds`, disabled when the receiver can't seek.
 fn seek_round(look: Look, round: Round, seconds: f64, enabled: bool) -> El {
-    let button = round.size(48., 30.).disabled(!enabled).build(look);
+    let button = round.size(48., 30.).disabled(!enabled).build(look).focusable(false);
     if enabled {
         button.on_press(move |state: &mut State, _: &mut Tx| {
             if let Some(browser) = state.browser_mut() {
@@ -365,10 +504,12 @@ fn seek_round(look: Look, round: Round, seconds: f64, enabled: bool) -> El {
 
 /// Previous or next in the TV's queue, disabled while the item is still loading.
 fn nav_round(look: Look, key: &str, glyph: &'static Icon, label: String, enabled: bool, forward: bool) -> El {
-    let button = Round::new(key, glyph, label)
+    let button = Round::new(key, glyph, name(&label))
+        .tooltip(label)
         .size(44., 28.)
         .disabled(!enabled)
-        .build(look);
+        .build(look)
+        .focusable(false);
     if enabled {
         button.on_press(move |state: &mut State, _: &mut Tx| {
             if let Some(browser) = state.browser_mut() {
@@ -392,9 +533,11 @@ fn volume_row(look: Look, casting: &Casting) -> El {
     } else {
         (&icons::VOLUME_UP, tr!("player-mute"))
     };
-    let mute = Round::new("controller-mute", glyph, tip)
+    let mute = Round::new("controller-mute", glyph, name(&tip))
+        .tooltip(tip)
         .size(32., 20.)
         .build(look)
+        .focusable(false)
         .on_press(|state: &mut State, _: &mut Tx| {
             if let Some(browser) = state.browser_mut() {
                 browser.services.control(UiCommand::ToggleMute);
@@ -415,11 +558,10 @@ fn volume_row(look: Look, casting: &Casting) -> El {
         }
     })
     .build(look)
-    .w(200.);
+    .w(200.)
+    .focusable(false);
     row()
         .key("controller-volume-row")
-        .w_full()
-        .justify_center()
         .items_center()
         .gap(8.)
         .child(mute)
@@ -584,6 +726,7 @@ fn chapters_menu(state: &State) -> Vec<Entry> {
                         }
                     },
                 )
+                .note(timestamp(start))
                 .checked(current == Some(chapter.index)),
             )
         })
@@ -602,32 +745,30 @@ fn versions_menu(state: &State) -> Vec<Entry> {
         .or_else(|| item.media_sources.first())
         .map(|source| source.id.clone())
         .unwrap_or_default();
-    item.media_sources
-        .iter()
-        .enumerate()
-        .map(|(index, source)| {
-            let id = source.id.clone();
-            let number = index + 1;
-            let name = source
-                .name
-                .clone()
-                .unwrap_or_else(|| tr!("player-version-number", number = number));
-            let chosen = id.clone();
-            Entry::Item(
-                Item::new(
-                    format!("controller-version-{index}"),
-                    name,
-                    move |state: &mut State, _: &mut Tx| {
-                        if let Some(browser) = state.browser_mut() {
-                            browser.services.reload(PlayOptions {
-                                media_source_id: Some(chosen.clone()),
-                                ..Default::default()
-                            });
-                        }
-                    },
-                )
-                .checked(id == selected),
+    let mut entries = vec![Entry::Heading(tr!("player-version"))];
+    entries.extend(item.media_sources.iter().enumerate().map(|(index, source)| {
+        let id = source.id.clone();
+        let number = index + 1;
+        let name = source
+            .name
+            .clone()
+            .unwrap_or_else(|| tr!("player-version-number", number = number));
+        let chosen = id.clone();
+        Entry::Item(
+            Item::new(
+                format!("controller-version-{index}"),
+                name,
+                move |state: &mut State, _: &mut Tx| {
+                    if let Some(browser) = state.browser_mut() {
+                        browser.services.reload(PlayOptions {
+                            media_source_id: Some(chosen.clone()),
+                            ..Default::default()
+                        });
+                    }
+                },
             )
-        })
-        .collect()
+            .checked(id == selected),
+        )
+    }));
+    entries
 }

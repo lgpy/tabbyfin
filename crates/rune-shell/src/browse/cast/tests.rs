@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use cast::Device;
 use cast::fake::FakeDevice;
 use jellyfin::models::BaseItemDto;
-use rune::Env;
+use rune::{Env, Key, KeyEvent, WheelEvent};
 use serde_json::{Value, json};
 use tabbyfin_core::config::Config;
 use tabbyfin_core::credentials::Credentials;
@@ -191,6 +191,11 @@ impl CastApp {
         self.rt.step_headless(1. / 60.);
     }
 
+    fn key(&mut self, key: Key) {
+        self.rt.key(KeyEvent::from(key));
+        self.settle();
+    }
+
     fn text(&self, key: &str) -> Option<String> {
         self.rt
             .elements()
@@ -295,6 +300,12 @@ async fn the_panel_finds_the_tv_casts_to_it_and_stops_it() {
     app.press("cast");
     app.until("the casting panel", |app| app.rt.find("cast-stop").is_some());
     assert!(app.rt.find("cast-disconnect").is_some());
+    app.press("cast-device-fake-tv");
+    app.settle();
+    assert!(
+        app.rt.find("cast-panel").is_some(),
+        "the TV in use keeps the panel open"
+    );
     app.press("cast-stop");
     app.until("the cast to stop", |app| !app.services().is_casting());
     assert!(app.rt.find("cast-panel").is_none());
@@ -399,6 +410,107 @@ async fn the_controllers_track_menus_choose_what_plays_on_the_tv() {
             .iter()
             .any(|envelope| envelope["command"] == "PlayNow" && envelope["options"]["audioStreamIndex"] == 2)
     });
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_controllers_keys_drive_the_tv() {
+    let mut app = casting_app("controller-keys").await;
+    app.cast_to_tv();
+    app.play_movie();
+    let pauses = app.count("PlayPause");
+    app.key(Key::Text(" ".into()));
+    app.until("the pause", |app| app.count("PlayPause") > pauses);
+    let seeks = app.count("Seek");
+    app.key(Key::Right);
+    app.until("the forward seek", |app| app.count("Seek") > seeks);
+    app.key(Key::Left);
+    app.until("the back seek", |app| app.count("Seek") > seeks + 1);
+    let volume = app.services().cast.casting().expect("casting").volume;
+    app.key(Key::Up);
+    app.until("the volume up", |app| {
+        app.services()
+            .cast
+            .casting()
+            .is_some_and(|casting| (casting.volume - (volume + 5.).min(100.)).abs() < 0.5)
+    });
+    app.key(Key::Down);
+    app.until("the volume down", |app| {
+        app.services()
+            .cast
+            .casting()
+            .is_some_and(|casting| (casting.volume - volume).abs() < 0.5)
+    });
+    app.key(Key::Text("m".into()));
+    app.until("the mute", |app| {
+        app.services().cast.casting().is_some_and(|casting| casting.muted)
+    });
+    app.key(Key::Text("N".into()));
+    app.until("the next", |app| app.commands().iter().any(|sent| sent == "NextTrack"));
+    app.key(Key::Text("P".into()));
+    app.until("the previous", |app| {
+        app.commands().iter().any(|sent| sent == "PreviousTrack")
+    });
+    let seeks = app.count("Seek");
+    app.key(Key::PageDown);
+    app.until("the next chapter", |app| app.count("Seek") > seeks);
+    app.key(Key::PageUp);
+    app.until("the previous chapter", |app| app.count("Seek") > seeks + 1);
+    let before = app.services().cast.casting().expect("casting").volume;
+    app.rt.wheel_event(WheelEvent::new(0.0, 90.0).at(640., 400.));
+    app.rt.step_headless(1. / 60.);
+    app.settle();
+    app.until("the wheel volume", |app| {
+        app.services()
+            .cast
+            .casting()
+            .is_some_and(|casting| (casting.volume - before).abs() > 0.5)
+    });
+    app.key(Key::Escape);
+    app.until("the now-casting bar", |app| app.rt.find("now-casting").is_some());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_cast_panels_keys_walk_and_operate_it() {
+    let mut app = casting_app("panel-keys").await;
+    app.press("cast");
+    app.until("the cast panel", |app| app.rt.find("cast-device-fake-tv").is_some());
+    app.rt.update(|_, tx| tx.focus("cast-device-fake-tv", true));
+    app.settle();
+    app.key(Key::Enter);
+    app.until("the receiver to connect", |app| {
+        app.services()
+            .cast
+            .session
+            .as_ref()
+            .is_some_and(|session| session.connected)
+    });
+    assert!(app.rt.find("cast-panel").is_none(), "Enter picks the TV");
+    app.press("cast");
+    app.until("the casting panel", |app| app.rt.find("cast-stop").is_some());
+    app.rt.update(|_, tx| tx.focus("cast-stop", true));
+    app.settle();
+    app.key(Key::Backspace);
+    assert!(app.rt.find("cast-panel").is_none(), "Backspace closes the panel");
+    app.press("cast");
+    app.until("the casting panel again", |app| app.rt.find("cast-stop").is_some());
+    app.rt.update(|_, tx| tx.focus("cast-stop", true));
+    app.settle();
+    app.key(Key::Enter);
+    app.until("the cast to stop", |app| !app.services().is_casting());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn enter_confirms_stopping_the_cast_first() {
+    let mut app = casting_app("stop-first-enter").await;
+    app.cast_to_tv();
+    app.press("syncplay");
+    app.until("the group to join", |app| app.rt.find("syncplay-join-g1").is_some());
+    app.press("syncplay-join-g1");
+    app.until("the stop casting dialog", |app| app.rt.find("dialog-main").is_some());
+    app.key(Key::Enter);
+    app.until("the cast to stop", |app| !app.services().is_casting());
+    let body = app.posted("/SyncPlay/Join").await;
+    assert_eq!(body["GroupId"], "g1");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

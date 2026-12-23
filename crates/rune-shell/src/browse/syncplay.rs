@@ -2,7 +2,7 @@
 //! session is in.
 
 use jellyfin::{GroupInfo, GroupState, PlayQueue, RepeatMode, ShuffleMode};
-use rune::{Color, Cursor, El, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row};
+use rune::{Color, Cursor, El, FocusGroupAxis, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row};
 use tabbyfin_engine::toast::Kind;
 use tabbyfin_i18n::tr;
 
@@ -10,7 +10,8 @@ use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme::{self, Look};
 use crate::ui::{
-    Button, Confirm, Round, avatar, handles, icons, list_block, list_row, notice, number_slot, phrase, status_dot,
+    Button, Dialog, Ready, Round, avatar, dialog_buttons, dialog_heading, handles, icons, list_block, list_row, notice,
+    number_slot, phrase, status_dot,
 };
 
 /// The panel's width, and the room its contents have inside the popover's padding.
@@ -66,6 +67,7 @@ fn panel(_: &State, scene: Scene) -> El {
         .w(CONTENT_W)
         .gap(12.)
         .focus_group()
+        .focus_group_axis(FocusGroupAxis::Vertical)
         .on_key(panel_keys)
 }
 
@@ -434,40 +436,72 @@ fn panel_keys(state: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
 /// casting asks first, since casting and SyncPlay don't mix.
 fn choose(state: &mut State, action: GroupAction) {
     state.close_popup();
-    let casting = state.browser().is_some_and(|browser| browser.services.is_casting());
-    if casting {
-        let device = state
-            .browser()
-            .and_then(|browser| browser.services.cast.session.as_ref())
-            .map_or_else(String::new, |session| session.device.name.clone());
-        let (title, note) = match &action {
-            GroupAction::Join(_) => (
-                tr!("cast-stop-join-title"),
-                tr!("cast-stop-note", device = device.as_str()),
-            ),
-            GroupAction::Create(_) => (
-                tr!("cast-stop-create-title"),
-                tr!("cast-stop-note", device = device.as_str()),
-            ),
-        };
-        state.open_dialog(
-            Confirm::new(title, note, tr!("cast-stop"), move |state: &mut State, _: &mut Tx| {
-                if let Some(browser) = state.browser_mut() {
-                    browser.services.stop_cast();
-                    match &action {
-                        GroupAction::Join(id) => browser.services.syncplay.join(id.clone()),
-                        GroupAction::Create(name) => browser.services.syncplay.create(name.clone()),
-                    }
-                }
-            })
-            .danger(),
-        );
+    if state.browser().is_some_and(|browser| browser.services.is_casting()) {
+        state.open_dialog(StopCast { action });
         return;
     }
     if let Some(browser) = state.browser_mut() {
         match action {
             GroupAction::Join(id) => browser.services.syncplay.join(id),
             GroupAction::Create(name) => browser.services.syncplay.create(name),
+        }
+    }
+}
+
+/// The question before joining or starting a group while casting: the cast stops first. Enter
+/// confirms, as it does in the egui app.
+struct StopCast {
+    action: GroupAction,
+}
+
+impl Dialog for StopCast {
+    fn view(&self, scene: Scene) -> El {
+        let look = scene.look;
+        let device = scene
+            .services
+            .cast
+            .session
+            .as_ref()
+            .map_or_else(String::new, |session| session.device.name.clone());
+        let title = match &self.action {
+            GroupAction::Join(_) => tr!("cast-stop-join-title"),
+            GroupAction::Create(_) => tr!("cast-stop-create-title"),
+        };
+        let note = tr!("cast-stop-note", device = device.as_str());
+        let action = self.action.clone();
+        let button_action = action.clone();
+        let main = Button::danger("dialog-main", tr!("cast-stop")).build(look).on_press(
+            move |state: &mut State, tx: &mut Tx| {
+                state.close_dialog();
+                stop_cast_and_then(state, &button_action, tx);
+            },
+        );
+        col()
+            .w_full()
+            .on_key(move |state: &mut State, event: &KeyEvent, tx: &mut Tx| {
+                if event.mods.is_empty() && event.key == Key::Enter {
+                    state.close_dialog();
+                    stop_cast_and_then(state, &action, tx);
+                    return true;
+                }
+                false
+            })
+            .child(dialog_heading(look, title, Some(note)))
+            .child(dialog_buttons(look, Ready::Usable, main))
+    }
+
+    fn width(&self) -> f32 {
+        460.
+    }
+}
+
+/// Stops the cast and carries out `action` once the dialog is answered.
+fn stop_cast_and_then(state: &mut State, action: &GroupAction, _: &mut Tx) {
+    if let Some(browser) = state.browser_mut() {
+        browser.services.stop_cast();
+        match action {
+            GroupAction::Join(id) => browser.services.syncplay.join(id.clone()),
+            GroupAction::Create(name) => browser.services.syncplay.create(name.clone()),
         }
     }
 }

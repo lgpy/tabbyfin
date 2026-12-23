@@ -152,6 +152,14 @@ impl Browser {
         }
         let mut changed = self.woken.swap(false, Ordering::Relaxed);
         self.services.tick();
+        // A cast's progress moves between the receiver's reports: redraw the bar and panel card.
+        if cast::has_bar(&self.services)
+            && self.services.cast.casting().is_some_and(|casting| {
+                casting.playing && !casting.paused && casting.duration.is_some_and(|duration| !duration.is_zero())
+            })
+        {
+            tx.wake_after(std::time::Duration::from_millis(500));
+        }
         let mut expired = None;
         changed |= self.pictures.arrived();
         let user_data = self.services.user_data;
@@ -289,6 +297,8 @@ impl Browser {
     /// A playback session started. The open player takes it over: the last session's frame stays
     /// up until the next one's comes.
     pub fn player_started(&mut self, tx: &mut Tx) {
+        // The player takes the keyboard: nothing behind it keeps focus.
+        tx.blur();
         if self.page::<PlayerPage>().is_none() {
             self.push(PlayerPage::new(tx.clock()), tx);
         }

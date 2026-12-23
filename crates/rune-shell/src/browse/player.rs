@@ -308,6 +308,9 @@ impl Page for PlayerPage {
         if mods.cmd || mods.ctrl || mods.alt || mods.logo {
             return false;
         }
+        if services.is_casting() {
+            return self.cast_key(event, services, tx);
+        }
         let Some(state) = services.playback.now_playing() else {
             // Between sessions, or waiting to reconnect.
             match &event.key {
