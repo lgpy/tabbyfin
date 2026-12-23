@@ -109,6 +109,27 @@ impl Pictures {
         self.news.swap(false, Ordering::Acquire)
     }
 
+    /// An image file on disk, such as a download's saved poster, decoded off the frame; `None`
+    /// while one held in memory or still decoding isn't ready or can't be read.
+    pub fn file(&self, path: &Path) -> Option<Image> {
+        if let Some(image) = self.kept.borrow_mut().get(path) {
+            return Some(image.clone());
+        }
+        let image = self.cache.file(path, 0., 1.);
+        if let Some(err) = image.error() {
+            tracing::warn!(file = %path.display(), "image load failed: {err:?}");
+            return None;
+        }
+        if image.is_ready() {
+            self.kept
+                .borrow_mut()
+                .insert(path.to_path_buf(), image.clone(), image.decoded_bytes());
+        } else {
+            self.waiting.set(self.waiting.get() + 1);
+        }
+        Some(image)
+    }
+
     /// Loads an image before it's shown. One at a time: the next call lets go of the last.
     pub fn load_ahead(&self, request: &ImageRequest) {
         let image = self.get(request);

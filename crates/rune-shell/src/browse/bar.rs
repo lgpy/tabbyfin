@@ -10,42 +10,43 @@ use super::{Browser, account, cast, syncplay};
 use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme::{self, Look};
-use crate::ui::{Round, icons, phrase};
+use crate::ui::{Round, icons, phrase, tag};
 
 impl Browser {
     pub(super) fn bar(&self, state: &State, scene: Scene) -> El {
         let look = scene.look;
+        let online = self.services.online;
         let open = self.open_tab_id();
-        // An item opened from Home leaves no tab open but Home's.
-        let mut tabs = row()
-            .key("tabs")
-            .h(42.)
-            .padding(4.)
-            .max_w((scene.width - 2. * 232.).max(120.))
-            .radius(21.)
-            .fill(look.frost())
-            .border(1., look.surface_border)
-            .scroll_x()
-            .focus_group()
-            .child(tab(look, None, tr!("shell-home"), open.is_none()));
-        for library in self.home.libraries() {
-            let on = open == Some(library.id.as_str());
-            tabs = tabs.child(tab(look, Some(library.clone()), library.name.clone(), on));
+        let mut bar = el().pin(Some(0.), Some(0.), Some(0.), None).h(SPOTLIGHT_BAR_H);
+        if online {
+            // An item opened from Home leaves no tab open but Home's.
+            let mut tabs = row()
+                .key("tabs")
+                .h(42.)
+                .padding(4.)
+                .max_w((scene.width - 2. * 232.).max(120.))
+                .radius(21.)
+                .fill(look.frost())
+                .border(1., look.surface_border)
+                .scroll_x()
+                .focus_group()
+                .child(tab(look, None, tr!("shell-home"), open.is_none()));
+            for library in self.home.libraries() {
+                let on = open == Some(library.id.as_str());
+                tabs = tabs.child(tab(look, Some(library.clone()), library.name.clone(), on));
+            }
+            tabs = tabs.child(
+                tab_pill(look, Some(FAVORITES), tr!("home-favorites"), open == Some(FAVORITES)).on_press(
+                    |state: &mut State, tx: &mut Tx| {
+                        if let Some(browser) = state.browser_mut() {
+                            browser.open_favorites(tx);
+                        }
+                    },
+                ),
+            );
+            bar = bar.child(row().pin(Some(0.), Some(0.), Some(0.), Some(0.)).center().child(tabs));
         }
-        tabs = tabs.child(
-            tab_pill(look, Some(FAVORITES), tr!("home-favorites"), open == Some(FAVORITES)).on_press(
-                |state: &mut State, tx: &mut Tx| {
-                    if let Some(browser) = state.browser_mut() {
-                        browser.open_favorites(tx);
-                    }
-                },
-            ),
-        );
-        let mut bar = el()
-            .pin(Some(0.), Some(0.), Some(0.), None)
-            .h(SPOTLIGHT_BAR_H)
-            .child(row().pin(Some(0.), Some(0.), Some(0.), Some(0.)).center().child(tabs));
-        if !self.pages.is_empty() {
+        if self.can_go_back() {
             bar = bar.child(
                 Round::new("back", &icons::ARROW_BACK, tr!("widget-back"))
                     .frosted()
@@ -54,11 +55,9 @@ impl Browser {
                     .on_press(|state: &mut State, tx: &mut Tx| state.back(tx)),
             );
         }
-        bar.child(
-            row()
-                .pin(None, Some(18.), Some(32.), None)
-                .gap(10.)
-                .items_center()
+        let mut right = row().pin(None, Some(18.), Some(32.), None).gap(10.).items_center();
+        if online {
+            right = right
                 .child(
                     Round::new("search", &icons::SEARCH, tr!("shell-search"))
                         .frosted()
@@ -70,9 +69,18 @@ impl Browser {
                         }),
                 )
                 .children(syncplay::button(state, scene))
-                .children(cast::button(state, scene))
-                .child(account::button(state, scene)),
-        )
+                .children(cast::button(state, scene));
+        } else {
+            // The server couldn't be reached: the tag takes the round buttons' place.
+            right = right.child(
+                tag(look, Some(&icons::CLOUD_OFF), tr!("shell-offline"))
+                    .key("offline-tag")
+                    .role("img")
+                    .label(tr!("shell-offline"))
+                    .help(tr!("shell-offline-hint")),
+            );
+        }
+        bar.child(right.child(account::button(state, scene)))
     }
 }
 

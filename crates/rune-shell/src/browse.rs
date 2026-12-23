@@ -8,7 +8,7 @@
 mod account;
 mod bar;
 mod cast;
-mod downloads;
+pub(crate) mod downloads;
 mod favorites;
 #[cfg(any(test, feature = "snap"))]
 pub mod gallery;
@@ -95,6 +95,16 @@ pub struct Browser {
 
 impl Browser {
     pub fn new(session: Session, config: &Config, wake: Waker) -> Self {
+        Self::build(session, config, wake, true)
+    }
+
+    /// The browser of a session signed in without the server: Downloads is its only page, with no
+    /// Home request and no tabs. The engine's offline services start no transfer or websocket.
+    pub fn offline(session: Session, config: &Config, wake: Waker) -> Self {
+        Self::build(session, config, wake, false)
+    }
+
+    fn build(session: Session, config: &Config, wake: Waker, online: bool) -> Self {
         let requests = Requests {
             client: session.client.clone(),
             wake: wake.clone(),
@@ -105,15 +115,33 @@ impl Browser {
             noted.store(true, Ordering::Relaxed);
             told();
         });
-        let services = Services::new(session, &engine_wake);
+        let services = if online {
+            Services::new(session, &engine_wake)
+        } else {
+            Services::offline(session, &engine_wake)
+        };
+        let home = if online {
+            HomePage::new(config.home.clone(), &requests)
+        } else {
+            HomePage::idle(config.home.clone())
+        };
+        let seen = services.user_data;
+        let mut pages = Vec::new();
+        if !online {
+            pages.push(Slot {
+                page: Box::new(DownloadsPage::new(&requests)),
+                place: Place::default(),
+                seen,
+            });
+        }
         Self {
             pictures: Pictures::new(requests.client.clone(), wake),
             appearance: Appearance::of(config),
             hide_spoilers: config.hide_spoilers.unwrap_or(false),
-            home: HomePage::new(config.home.clone(), &requests),
+            home,
             home_place: Place::default(),
-            home_seen: services.user_data,
-            pages: Vec::new(),
+            home_seen: seen,
+            pages,
             window: Cell::default(),
             scale: Cell::new(1.),
             woken,
@@ -127,7 +155,7 @@ impl Browser {
     pub fn restyle(&mut self, config: &Config) {
         self.appearance = Appearance::of(config);
         self.hide_spoilers = config.hide_spoilers.unwrap_or(false);
-        if *self.home.settings() != config.home {
+        if self.services.online && *self.home.settings() != config.home {
             self.home = HomePage::new(config.home.clone(), &self.requests);
         }
     }
@@ -237,8 +265,12 @@ impl Browser {
         &self.requests
     }
 
-    /// Opens an item's page, or the grid of what holds others.
+    /// Opens an item's page, or the grid of what holds others. Offline there is nowhere to go:
+    /// item pages need the server, while a download plays from disk.
     pub fn open_item(&mut self, item: &BaseItemDto, tx: &mut Tx) {
+        if !self.services.online {
+            return;
+        }
         match item.kind {
             BaseItemKind::CollectionFolder | BaseItemKind::UserView | BaseItemKind::Folder => {
                 self.open_library(item, false, tx);
@@ -262,6 +294,9 @@ impl Browser {
     }
 
     pub fn open_search(&mut self, tx: &mut Tx) {
+        if !self.services.online {
+            return;
+        }
         if self.page::<SearchPage>().is_some() {
             if let Some(slot) = self.pages.last_mut() {
                 let page: &mut dyn Any = slot.page.as_mut();
@@ -310,8 +345,11 @@ impl Browser {
     }
 
     /// Closes the open page, returning to where the one under it was. Returns whether there was
-    /// one to close.
+    /// one to close. An offline session's Downloads is its root and can't be closed.
     pub fn back(&mut self, tx: &mut Tx) -> bool {
+        if !self.services.online && self.pages.len() <= 1 {
+            return false;
+        }
         let Some(mut slot) = self.pages.pop() else {
             return false;
         };
@@ -398,10 +436,20 @@ impl Browser {
                 tx.scroll_into_view(place_key(at));
                 tx.focus_when_shown(place_key(at), true);
             }
-            None if step == Move::Up => tx.focus(bar::tab_key(self.open_tab_id()), true),
+            None if step == Move::Up && self.services.online => tx.focus(bar::tab_key(self.open_tab_id()), true),
             None => {}
         }
         true
+    }
+
+    /// Whether the bar offers Back: there's a page over Home, or over an offline session's
+    /// Downloads.
+    pub(super) fn can_go_back(&self) -> bool {
+        if self.services.online {
+            !self.pages.is_empty()
+        } else {
+            self.pages.len() > 1
+        }
     }
 
     /// The tab that's open: the one the first page over Home is under, or Home.
