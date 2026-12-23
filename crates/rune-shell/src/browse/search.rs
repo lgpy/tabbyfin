@@ -243,6 +243,7 @@ impl SearchPage {
     /// Runs `term` as typed: the field shows it, the search goes out at once.
     fn run(&mut self, term: &str, tx: &mut Tx) {
         self.field = TextEdit::new(term);
+        self.field.set_caret(self.field.text.len());
         self.term = term.trim().to_owned();
         self.results = Load::Loading;
         self.search = None;
@@ -528,18 +529,11 @@ impl Page for SearchPage {
 
 impl SearchPage {
     fn empty_content(&self, scene: Scene, field_w: f32) -> El {
-        let look = scene.look;
         let blocks = self.blocks();
-        let mut body = col().w_full().pb(32.).gap(0.);
         if blocks.is_empty() {
-            body = body.child(el().w_full().h(300.).child(empty(
-                look,
-                "search-type-to-search",
-                &icons::SEARCH,
-                tr!("search-type-to-search"),
-            )));
-            return body;
+            return col().w_full().pb(32.).gap(0.);
         }
+        let mut body = col().w_full().pb(32.).gap(0.);
         let field_left = ((scene.width - field_w) / 2.).max(SIDE);
         for (section, block) in blocks.iter().enumerate() {
             match block {

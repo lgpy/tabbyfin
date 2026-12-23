@@ -25,6 +25,10 @@ fn answer(request: &Request) -> ResponseTemplate {
             ]);
             return ok(json!({ "Items": items, "TotalRecordCount": 3, "StartIndex": 0 }));
         }
+        if query(request, "searchTerm").as_deref() == Some("solo") {
+            let items = json!([item("solo-1", "Solo Show", "Series")]);
+            return ok(json!({ "Items": items, "TotalRecordCount": 1, "StartIndex": 0 }));
+        }
         if query(request, "searchTerm").is_some() {
             return ok(empty());
         }
@@ -160,8 +164,13 @@ async fn enter_remembers_the_term_and_opening_a_result_remembers_it_too() {
     Config::flush_stores();
     assert_eq!(Config::load().recent_searches.first().map(String::as_str), Some("dune"));
 
+    // Opening a result also remembers the term.
+    Config::update_store(|config| config.recent_searches.clear());
+    Config::flush_stores();
     app.press("at-1-0");
     app.wait_for("hero-name");
+    Config::flush_stores();
+    assert_eq!(Config::load().recent_searches, ["dune"]);
     // Esc leaves the result page, back to the search page with the field focused.
     app.key(Key::Escape);
     app.settle();
@@ -190,6 +199,13 @@ async fn recent_searches_run_and_clear_and_the_term_is_remembered_on_open() {
         app.rt.state.page::<SearchPage>().expect("the search").field.text,
         "Arrival"
     );
+    // Running a recent pill focuses the field with the caret at the end of the term.
+    app.type_text("x");
+    app.rt.step_headless(0.016);
+    assert_eq!(
+        app.rt.state.page::<SearchPage>().expect("the search").field.text,
+        "Arrivalx"
+    );
     app.wait_for("search-no-results");
     assert!(app.shows("search-field-clear"));
     app.press("search-field-clear");
@@ -197,14 +213,45 @@ async fn recent_searches_run_and_clear_and_the_term_is_remembered_on_open() {
     assert_eq!(app.rt.state.page::<SearchPage>().expect("the search").field.text, "");
     assert!(!app.shows("search-field-clear"));
 
-    // Down moves to Clear recent searches when the field is empty.
+    // Down moves to Clear recent searches when the field is empty; Enter clears them.
     Config::update_store(|config| config.recent_searches = vec!["Dune".into()]);
     app.key(Key::Down);
-    app.press("at-0-0");
+    assert_eq!(app.focused().as_deref(), Some("at-0-0"), "Clear recent searches");
+    app.key(Key::Enter);
     app.settle();
     Config::flush_stores();
     assert!(Config::load().recent_searches.is_empty());
     assert!(!app.shows("at-0-1"));
+}
+
+#[tokio::test]
+async fn a_kind_with_no_results_is_disabled_and_a_new_answer_falls_back_to_all() {
+    let mut app = opened("search-zero-kind").await;
+    app.type_text("dune");
+    app.settle();
+    app.wait_for("at-1-0");
+    app.press("at-0-3");
+    app.settle();
+    assert!(app.shows("search-group-people"));
+    assert!(!app.shows("search-group-titles"));
+
+    app.press("search-field-clear");
+    app.settle();
+    app.type_text("solo");
+    app.settle();
+    app.wait("the solo answer", |rt| {
+        rt.elements()
+            .iter()
+            .any(|element| element.text.as_deref() == Some("Solo Show"))
+    });
+    assert_eq!(app.label("at-0-0").as_deref(), Some("All 1"));
+    assert_eq!(app.label("at-0-3").as_deref(), Some("People 0"));
+    assert_eq!(app.disabled("at-0-3"), Some(true));
+    assert!(app.shows("search-group-titles"));
+    assert!(!app.shows("search-group-people"));
+    app.press("at-0-3");
+    app.settle();
+    assert!(!app.shows("search-group-people"), "an empty kind can't be chosen");
 }
 
 #[tokio::test]

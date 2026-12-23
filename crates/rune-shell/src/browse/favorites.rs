@@ -203,7 +203,7 @@ fn page(scene: Scene, favorites: &Favorites, scrolls: &[ShelfScroll; 3]) -> El {
         .shrink_by(0.)
         .pt(SPOTLIGHT_BAR_H + 16.)
         .pb(32.)
-        .gap(20.)
+        .gap(0.)
         .child(
             col()
                 .w_full()
@@ -221,8 +221,12 @@ fn page(scene: Scene, favorites: &Favorites, scrolls: &[ShelfScroll; 3]) -> El {
                         .font(look.text(theme::SM))
                         .color(look.ink_muted),
                 ),
-        );
+        )
+        .child(el().h(20.));
     for (section, (kind, of_kind)) in favorites.shelves().into_iter().enumerate() {
+        if section > 0 {
+            body = body.child(el().h(14.));
+        }
         body = body.child(shelf(scene, section, kind, of_kind, scrolls));
     }
     body
@@ -231,12 +235,14 @@ fn page(scene: Scene, favorites: &Favorites, scrolls: &[ShelfScroll; 3]) -> El {
 fn shelf(scene: Scene, section: usize, kind: BaseItemKind, of_kind: &OfKind, scrolls: &[ShelfScroll; 3]) -> El {
     let look = scene.look;
     let poster = kind == BaseItemKind::Movie;
-    let (card_w, gap) = if poster {
+    let window_scale = wide_scale(scene.width);
+    let (card_w, base_gap) = if poster {
         (POSTER_SHELF_W, POSTER_GAP)
     } else {
         (LANDSCAPE_SHELF_W, LANDSCAPE_GAP)
     };
-    let scale = wide_scale(scene.width) * card_w / if poster { POSTER_W } else { LANDSCAPE_W };
+    let gap = base_gap * window_scale;
+    let scale = window_scale * card_w / if poster { POSTER_W } else { LANDSCAPE_W };
     let shape = if poster { Shape::Poster } else { Shape::Landscape };
     let cards = of_kind.items.iter().enumerate().map(|(index, item)| {
         let at = Position {
@@ -249,6 +255,7 @@ fn shelf(scene: Scene, section: usize, kind: BaseItemKind, of_kind: &OfKind, scr
     let action = Button::text(place_key(Position { section, index: 0 }), tr!("favorites-see-all"))
         .build(look)
         .label(name)
+        .role("link")
         .on_press(move |state: &mut State, tx: &mut Tx| open_all(state, kind, tx));
     let (key, slot) = shelf_of(kind);
     shelf_with_action(

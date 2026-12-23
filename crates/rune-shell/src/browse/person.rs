@@ -284,10 +284,30 @@ impl PersonPage {
         let words_w = (scene.width - left - PAGE_MARGIN).max(1.);
         let bio_w = BIO_W.min(words_w);
         let overview = data.person.overview.as_deref().filter(|overview| !overview.is_empty());
-        let more = overview.is_some_and(|bio| self.bio_open || bio_needs_more(bio, bio_w, look));
+        let bio_lines = overview.map_or(0, |bio| text_lines(bio, bio_w, font_px(look, theme::BASE)));
+        let more = overview.is_some_and(|_| self.bio_open || bio_lines > BIO_ROWS);
         self.show_more.set(more);
 
-        let mut top = el().key("person-top").w_full().h(WORKS_FLOW).shrink_by(0.);
+        // The words flow under the top as tall as they are; an opened biography grows the top
+        // rather than running into the works shelf.
+        let name_lines = text_lines(&data.person.name, words_w, font_px(look, NAME_SIZE)).min(2);
+        let facts_lines = text_lines(&facts_line(&data.person), words_w, font_px(look, theme::SM)).min(2);
+        let mut words_bottom =
+            110. + name_lines as f32 * look.line(NAME_SIZE) + 12. + facts_lines as f32 * look.line(theme::SM);
+        if overview.is_some() {
+            let shown = if self.bio_open {
+                bio_lines
+            } else {
+                bio_lines.min(BIO_ROWS)
+            };
+            words_bottom += 12. + shown as f32 * look.line(theme::BASE);
+            if more {
+                words_bottom += 6. + 28.;
+            }
+        }
+        let top_height = WORKS_FLOW.max(words_bottom);
+
+        let mut top = el().key("person-top").w_full().h(top_height).shrink_by(0.);
         if let Some(film) = film_with_a_picture(&data.works) {
             top = top.child(hero_picture(scene, film, HERO_H, 160.)).child(
                 el().pin(Some(0.), Some(0.), None, None)
@@ -498,37 +518,35 @@ fn draw_portrait(scene: Scene, person: &BaseItemDto) -> El {
         .child(text(initials).font(look.text(theme::XXL)).color(theme::avatar_ink()))
 }
 
-/// Whether the biography needs *More*: it wraps past the five lines shown.
-fn bio_needs_more(overview: &str, width: f32, look: Look) -> bool {
-    let font_px = (look.line(theme::BASE) / 1.25).max(1.);
+/// The font's size in points from its line height.
+fn font_px(look: Look, size: f32) -> f32 {
+    (look.line(size) / 1.25).max(1.)
+}
+
+/// How many lines `words` wraps to at `width` points, estimated from the font's size.
+fn text_lines(words: &str, width: f32, font_px: f32) -> usize {
     let per_line = ((width / (font_px * 0.52)).floor() as usize).max(1);
     let mut lines = 0;
-    for paragraph in overview.split('\n') {
+    for paragraph in words.split('\n') {
         if paragraph.trim().is_empty() {
             lines += 1;
-        } else {
-            let mut used = 0;
-            for word in paragraph.split_whitespace() {
-                let len = word.chars().count();
-                if used == 0 {
-                    used = len;
-                } else if used + 1 + len <= per_line {
-                    used += 1 + len;
-                } else {
-                    lines += 1;
-                    used = len;
-                }
-                if lines > BIO_ROWS {
-                    return true;
-                }
-            }
-            lines += 1;
+            continue;
         }
-        if lines > BIO_ROWS {
-            return true;
+        let mut used = 0;
+        lines += 1;
+        for word in paragraph.split_whitespace() {
+            let len = word.chars().count();
+            if used == 0 {
+                used = len;
+            } else if used + 1 + len <= per_line {
+                used += 1 + len;
+            } else {
+                lines += 1;
+                used = len;
+            }
         }
     }
-    lines > BIO_ROWS
+    lines
 }
 
 /// "Actor · Born 17 August 1943 in New York, USA", as far as the person's item says.

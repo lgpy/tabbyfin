@@ -146,10 +146,16 @@ async fn the_hero_says_who_they_are_and_the_biography_opens_and_the_shelf_pages(
     assert!(has_text(&app, "In your library · 24 of 25"));
     assert!(app.shows("at-1-0"));
     assert!(app.shows("at-1-24"), "the Show more tile");
+    let closed = app.rect("person-top").expect("the person top")[3];
 
     app.press("at-0-0");
     app.settle();
     assert_eq!(app.label("at-0-0").as_deref(), Some("Less"));
+    let opened = app.rect("person-top").expect("the person top")[3];
+    assert!(
+        opened > closed,
+        "the opened biography grows the top: {opened} <= {closed}"
+    );
     app.press("at-0-0");
     app.settle();
     assert_eq!(app.label("at-0-0").as_deref(), Some("More"));

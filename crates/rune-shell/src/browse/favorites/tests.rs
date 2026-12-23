@@ -2,6 +2,7 @@
 
 use rune::Key;
 use serde_json::{Value, json};
+use tabbyfin_core::config::Config;
 use wiremock::Request;
 use wiremock::ResponseTemplate;
 
@@ -33,8 +34,17 @@ fn favorites_page(include: &str, start: usize) -> Value {
 
 fn answer(request: &Request) -> ResponseTemplate {
     let path = request.url.path();
-    if path == "/Items" && query(request, "filters").as_deref() == Some("IsFavorite") {
+    let filters = query(request, "filters").unwrap_or_default();
+    let filters: Vec<&str> = filters.split(',').collect();
+    if path == "/Items" && filters.contains(&"IsFavorite") {
         let include = query(request, "includeItemTypes").unwrap_or_default();
+        if include == "Movie" && filters.contains(&"IsUnplayed") {
+            return ok(json!({
+                "Items": [item("film-1", "Film 1", "Movie")],
+                "TotalRecordCount": 1,
+                "StartIndex": 0,
+            }));
+        }
         let start = query(request, "startIndex")
             .and_then(|value| value.parse().ok())
             .unwrap_or(0);
@@ -58,6 +68,7 @@ async fn the_shelves_lead_to_every_kind_and_see_all_opens_the_grid() {
     assert_eq!(app.text("favorites-title").as_deref(), Some("Favorites"));
     assert_eq!(app.text("favorites-summary").as_deref(), Some("2 films · 1 show"));
     assert_eq!(app.label("at-0-0").as_deref(), Some("See all favorite films"));
+    assert_eq!(app.role("at-0-0"), Some("link"));
     assert!(app.has_text("Film 0") && app.has_text("Film 1"));
     assert_eq!(app.label("at-1-0").as_deref(), Some("See all favorite shows"));
     assert!(app.has_text("Show 0"));
@@ -68,7 +79,7 @@ async fn the_shelves_lead_to_every_kind_and_see_all_opens_the_grid() {
     app.wait_for("favorites-all-title");
     app.settle();
     assert_eq!(app.text("favorites-all-title").as_deref(), Some("Films"));
-    assert_eq!(app.text("favorites-all-count").as_deref(), Some("2 movies"));
+    assert_eq!(app.text("favorites-all-count").as_deref(), Some("2 items"));
     app.wait_for("at-0-0");
     assert!(app.has_text("Film 0"));
     let requests = app.requests().await;
@@ -89,6 +100,91 @@ async fn the_shelves_lead_to_every_kind_and_see_all_opens_the_grid() {
     // Enter on a card opens its item page.
     app.press("at-0-0");
     app.wait_for("hero-name");
+}
+
+#[tokio::test]
+async fn the_grid_sorts_and_filters_by_progress_and_remembers_the_view() {
+    let mut app = opened("favorites-grid-tools").await;
+    app.press("at-0-0");
+    app.wait_for("favorites-all-title");
+    app.settle();
+    assert_eq!(app.text("favorites-all-count").as_deref(), Some("2 items"));
+
+    let before = app.requests().await.len();
+    app.press("progress");
+    app.wait_for("progress-unwatched");
+    app.press("progress-unwatched");
+    app.settle();
+    app.wait("the filtered count", |rt| {
+        rt.elements()
+            .iter()
+            .any(|element| element.text.as_deref() == Some("1 item"))
+    });
+    let requests = app.requests().await;
+    assert!(
+        requests[before..]
+            .iter()
+            .filter(|request| request.url.path() == "/Items")
+            .any(|request| {
+                query(request, "filters")
+                    .as_deref()
+                    .is_some_and(|filters| filters.contains("IsFavorite") && filters.contains("IsUnplayed"))
+            }),
+        "the progress filter adds to the fixed favorites filter"
+    );
+    Config::flush_stores();
+    assert_eq!(Config::load().library_views["favorites-Movie"].filter, "unwatched");
+
+    let before = app.requests().await.len();
+    app.press("sort");
+    app.wait_for("sort-rating");
+    app.press("sort-rating");
+    app.settle();
+    let requests = app.requests().await;
+    assert!(
+        requests[before..]
+            .iter()
+            .filter(|request| request.url.path() == "/Items")
+            .any(|request| query(request, "sortBy").as_deref() == Some("CommunityRating,SortName")),
+        "the sort applies to the favorites query"
+    );
+    Config::flush_stores();
+    let saved = Config::load();
+    let view = &saved.library_views["favorites-Movie"];
+    assert_eq!(view.sort, "rating");
+    assert!(view.descending);
+
+    // Watch data changing elsewhere asks for the grid again, keeping it on screen.
+    let before = app.requests().await.len();
+    app.bump_user_data();
+    app.settle();
+    let requests = app.requests().await;
+    assert!(requests[before..].iter().any(|request| {
+        request.url.path() == "/Items" && query(request, "filters").is_some_and(|f| f.contains("IsFavorite"))
+    }));
+    assert_eq!(app.text("favorites-all-title").as_deref(), Some("Films"));
+}
+
+#[tokio::test]
+async fn watch_data_changes_refresh_the_favorites_in_place() {
+    let mut app = opened("favorites-refresh").await;
+    let before = app
+        .requests()
+        .await
+        .iter()
+        .filter(|request| request.url.path() == "/Items" && query(request, "filters").as_deref() == Some("IsFavorite"))
+        .count();
+    app.bump_user_data();
+    app.settle();
+    let after = app
+        .requests()
+        .await
+        .iter()
+        .filter(|request| request.url.path() == "/Items" && query(request, "filters").as_deref() == Some("IsFavorite"))
+        .count();
+    assert!(after > before, "the shelves were asked for again");
+    assert_eq!(app.text("favorites-title").as_deref(), Some("Favorites"));
+    assert_eq!(app.text("favorites-summary").as_deref(), Some("2 films · 1 show"));
 }
 
 #[tokio::test]

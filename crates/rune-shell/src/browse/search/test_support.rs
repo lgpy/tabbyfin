@@ -243,6 +243,40 @@ impl Browsing {
             .and_then(|element| element.label.or(element.accessible_name))
     }
 
+    pub fn role(&self, key: &str) -> Option<&'static str> {
+        self.rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key) && !element.exiting)
+            .map(|element| element.role)
+    }
+
+    pub fn rect(&self, key: &str) -> Option<[f32; 4]> {
+        self.rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key) && !element.exiting)
+            .map(|element| element.rect)
+    }
+
+    pub fn disabled(&self, key: &str) -> Option<bool> {
+        self.rt
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key) && !element.exiting)
+            .map(|element| element.disabled)
+    }
+
+    /// Bumps the session's watch-data count, as the engine does when something changed elsewhere.
+    pub fn bump_user_data(&mut self) {
+        self.rt.update(|state: &mut State, _: &mut rune::Tx| {
+            if let Some(browser) = state.browser_mut() {
+                browser.services.user_data += 1;
+            }
+            state.redraw();
+        });
+    }
+
     pub fn has_text(&self, words: &str) -> bool {
         self.rt
             .elements()

@@ -1,16 +1,20 @@
 //! One kind's favorites as a grid, opened by the Favorites page's *See all*.
+//!
+//! It is the library page over the favorites of one kind: the same sort and progress filter,
+//! remembered under `favorites-<kind>`, and no genres or years to offer.
 
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 
 use jellyfin::ItemsQuery;
-use jellyfin::models::{BaseItemDto, BaseItemKind, CollectionType, ItemSortBy, QueryResult};
-use rune::{El, col, el, row, text};
+use jellyfin::models::{BaseItemDto, BaseItemKind, ItemFilter, QueryResult};
+use rune::{El, Tx, col, el, row, text};
 use tabbyfin_core::CoreError;
 use tabbyfin_core::browse::{Position, Section};
+use tabbyfin_core::config::{Config, LibraryView};
 use tabbyfin_core::layout::{SPOTLIGHT_BAR_H, wide_scale};
-use tabbyfin_core::library_query::{self, PAGE_SIZE};
+use tabbyfin_core::library_query::{self, PAGE_SIZE, PROGRESS, SORTS};
 use tabbyfin_core::runtime::Task;
 use tabbyfin_i18n::tr;
 
@@ -19,7 +23,9 @@ use crate::browse::{Browser, Page, Requests, Work};
 use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme::{self, Look};
-use crate::ui::{POSTER_H, POSTER_W, SIDE, Shape, card_height, empty, icons, item_card, picture, place_key};
+use crate::ui::{
+    Entry, Item, POSTER_H, POSTER_W, Round, SIDE, Shape, card_height, empty, icons, item_card, picture, pill, place_key,
+};
 
 const CARD_W: f32 = 112.;
 const GAP: f32 = 21.;
@@ -27,6 +33,9 @@ const GAP: f32 = 21.;
 /// One kind's favorites as a grid, a page of items at a time.
 pub(super) struct FavoritesOfPage {
     kind: BaseItemKind,
+    /// Key for the remembered sort and filter.
+    view_key: String,
+    view: LibraryView,
     query: ItemsQuery,
     items: Vec<Option<BaseItemDto>>,
     counted: bool,
@@ -34,27 +43,38 @@ pub(super) struct FavoritesOfPage {
     loads: Vec<(usize, Task<jellyfin::Result<QueryResult<BaseItemDto>>>)>,
     asked: HashSet<usize>,
     wanted: RefCell<HashSet<usize>>,
-    columns: std::cell::Cell<usize>,
+    columns: Cell<usize>,
 }
 
 impl FavoritesOfPage {
     /// Opens the grid of `kind`'s favorites.
     pub(super) fn new(kind: BaseItemKind, requests: &Requests) -> Self {
-        let mut query = library_query::favorites(kind);
-        query.sort_by = vec![ItemSortBy::SortName];
+        let view_key = format!("favorites-{}", kind.as_str().unwrap_or_default());
+        let mut view = Config::load()
+            .library_views
+            .get(&view_key)
+            .cloned()
+            .unwrap_or_else(library_query::default_view);
+        view.upgrade();
         let mut page = Self {
             kind,
-            query,
+            view_key,
+            view,
+            query: library_query::favorites(kind),
             items: Vec::new(),
             counted: false,
             error: None,
             loads: Vec::new(),
             asked: HashSet::new(),
             wanted: RefCell::default(),
-            columns: std::cell::Cell::new(1),
+            columns: Cell::new(1),
         };
         page.reload(requests);
         page
+    }
+
+    fn apply(&mut self) {
+        library_query::apply_view(&mut self.query, &self.view, &[ItemFilter::IsFavorite], None);
     }
 
     fn ask(&mut self, page: usize, requests: &Requests) {
@@ -68,6 +88,16 @@ impl FavoritesOfPage {
         };
         self.loads
             .push((page, requests.spawn(async move { client.items(&query).await })));
+    }
+
+    /// Changes the view, remembers it for both shells, and asks for the grid again.
+    fn change(&mut self, requests: &Requests, change: impl FnOnce(&mut LibraryView)) {
+        change(&mut self.view);
+        let (key, view) = (self.view_key.clone(), self.view.clone());
+        Config::update_store(|config| {
+            config.library_views.insert(key, view);
+        });
+        self.reload(requests);
     }
 
     fn cell(&self, scene: Scene, index: usize, scale: f32, requests: &Requests) -> El {
@@ -86,7 +116,7 @@ impl FavoritesOfPage {
         }
     }
 
-    fn header(&self, look: Look) -> El {
+    fn header(&self, state: &State, look: Look) -> El {
         let mut title = row().items_baseline().gap(12.).child(
             text(kind_title(self.kind))
                 .key("favorites-all-title")
@@ -94,19 +124,72 @@ impl FavoritesOfPage {
                 .color(look.ink),
         );
         if self.counted {
-            let collection = match self.kind {
-                BaseItemKind::Movie => Some(CollectionType::Movies),
-                BaseItemKind::Series => Some(CollectionType::TvShows),
-                _ => None,
-            };
             title = title.child(
-                text(super::super::count_text(collection, self.items.len()))
+                text(tr!("library-item-count", count = self.items.len()))
                     .key("favorites-all-count")
                     .font(look.text(theme::SM))
                     .color(look.ink_muted),
             );
         }
-        title
+        let sort = sort_name(&self.view.sort);
+        let descending = self.view.descending;
+        let (glyph, turn) = if descending {
+            (&icons::ARROW_DOWNWARD, tr!("library-sort-ascending"))
+        } else {
+            (&icons::ARROW_UPWARD, tr!("library-sort-descending"))
+        };
+        let menu = |key: &'static str, label: String, entries: fn(&FavoritesOfPage) -> Vec<Entry>| {
+            pill(look, key, label, state.popup_open(key)).on_press(move |state: &mut State| {
+                state.toggle_menu(key, move |state| {
+                    state.page::<FavoritesOfPage>().map(entries).unwrap_or_default()
+                });
+            })
+        };
+        let controls = row()
+            .gap(8.)
+            .items_center()
+            .child(menu(
+                "progress",
+                progress_name(&self.view.filter),
+                Self::progress_choices,
+            ))
+            .child(menu("sort", tr!("library-sort-pill", name = sort), Self::sort_choices))
+            .child(
+                Round::new("sort-direction", glyph, turn)
+                    .size(36., 18.)
+                    .frosted()
+                    .build(look)
+                    .on_press(|state: &mut State| change(state, |view| view.descending = !view.descending)),
+            );
+        row()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .child(title)
+            .child(controls)
+    }
+
+    fn sort_choices(&self) -> Vec<Entry> {
+        let choice = |sort: &'static library_query::Sort| {
+            let pick = move |state: &mut State, _: &mut Tx| {
+                change(state, |view| {
+                    view.sort = sort.key.into();
+                    view.descending = sort.descending;
+                });
+            };
+            Entry::Item(
+                Item::new(format!("sort-{}", sort.key), sort_name(sort.key), pick).checked(sort.key == self.view.sort),
+            )
+        };
+        SORTS.iter().map(choice).collect()
+    }
+
+    fn progress_choices(&self) -> Vec<Entry> {
+        let choice = |&(key, _): &'static (&'static str, _)| {
+            let pick = move |state: &mut State, _: &mut Tx| change(state, |view| view.filter = key.into());
+            Entry::Item(Item::new(format!("progress-{key}"), progress_name(key), pick).checked(key == self.view.filter))
+        };
+        PROGRESS.iter().map(choice).collect()
     }
 }
 
@@ -116,6 +199,7 @@ impl Page for FavoritesOfPage {
     }
 
     fn reload(&mut self, requests: &Requests) {
+        self.apply();
         self.loads.clear();
         self.asked.clear();
         self.wanted.borrow_mut().clear();
@@ -123,6 +207,21 @@ impl Page for FavoritesOfPage {
         self.counted = false;
         self.error = None;
         self.ask(0, requests);
+    }
+
+    fn refresh(&mut self, requests: &Requests) {
+        let mut pages: Vec<usize> = self.asked.iter().copied().collect();
+        pages.sort_unstable();
+        if pages.is_empty() {
+            pages.push(0);
+        }
+        self.loads.clear();
+        self.asked.clear();
+        self.wanted.borrow_mut().clear();
+        self.error = None;
+        for page in pages {
+            self.ask(page, requests);
+        }
     }
 
     fn poll(&mut self, work: &mut Work) -> bool {
@@ -163,7 +262,7 @@ impl Page for FavoritesOfPage {
         vec![Section::grid(self.items.len(), self.columns.get())]
     }
 
-    fn view(&self, _state: &State, scene: Scene) -> El {
+    fn view(&self, state: &State, scene: Scene) -> El {
         let look = scene.look;
         let page = col()
             .w_full()
@@ -175,7 +274,7 @@ impl Page for FavoritesOfPage {
         if let Some(error) = &self.error {
             return failure(look, scene.height, error);
         }
-        let page = page.child(self.header(look));
+        let page = page.child(self.header(state, look));
         let (columns, scale) = columns(scene.width - 2. * SIDE, scene.width);
         self.columns.set(columns);
         if !self.counted {
@@ -193,12 +292,16 @@ impl Page for FavoritesOfPage {
             );
         }
         if self.items.is_empty() {
-            return page.child(el().w_full().h(240.).child(empty(
-                look,
-                "page-empty",
-                &icons::FAVORITE_OUTLINE,
-                tr!("favorites-empty"),
-            )));
+            let words = if self.view.filter == PROGRESS[0].0 {
+                tr!("library-nothing-yet")
+            } else {
+                tr!("library-nothing-matches")
+            };
+            return page.child(
+                el().w_full()
+                    .h(240.)
+                    .child(empty(look, "page-empty", &icons::MOVIE, words)),
+            );
         }
         let size = (POSTER_W * scale, card_height(look, POSTER_H * scale));
         page.child(
@@ -220,6 +323,33 @@ impl Page for FavoritesOfPage {
                     },
                 ),
         )
+    }
+}
+
+fn change(state: &mut State, change: impl FnOnce(&mut LibraryView)) {
+    if let Some((page, requests, _)) = state.page_mut::<FavoritesOfPage>() {
+        page.change(requests, change);
+    }
+}
+
+/// A sort's name; one this version doesn't know sorts by name.
+fn sort_name(key: &str) -> String {
+    match key {
+        "added" => tr!("library-sort-added"),
+        "released" => tr!("library-sort-released"),
+        "rating" => tr!("library-sort-rating"),
+        "runtime" => tr!("library-sort-runtime"),
+        "random" => tr!("library-sort-random"),
+        _ => tr!("library-sort-name"),
+    }
+}
+
+fn progress_name(key: &str) -> String {
+    match key {
+        "unwatched" => tr!("library-progress-unwatched"),
+        "watched" => tr!("library-progress-watched"),
+        "in-progress" => tr!("library-progress-in-progress"),
+        _ => tr!("library-progress-any"),
     }
 }
 
