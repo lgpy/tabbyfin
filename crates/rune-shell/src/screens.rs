@@ -45,6 +45,10 @@ use crate::browse::downloads::{Reconnect, Reconnected, offline_session};
 use crate::credentials::KeyringFileStore;
 use crate::ui::Layers;
 
+/// How long a launch restore whose server was unreachable waits before asking again, as the
+/// sign-in form's reconnect does.
+const RETRY_INTERVAL: f64 = 5.;
+
 /// Which screen the shell shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
@@ -106,6 +110,8 @@ pub struct State {
     reconnect: Option<Reconnect>,
     /// Whether the restore on its way may open the offline downloads when the server is unreachable.
     restore_allow_reconnect: bool,
+    /// When to ask again for a launch restore whose server was unreachable, on the shell's clock.
+    auto_retry: Option<f64>,
 }
 
 impl State {
@@ -137,16 +143,26 @@ impl State {
             retry: None,
             reconnect: None,
             restore_allow_reconnect: false,
+            auto_retry: None,
         }
     }
 
     /// Connect: probe the address's candidates on the core runtime. Startup-progress rendering
     /// is deliberately not wired yet; the probe's retry policy still runs inside core.
     fn connect(&mut self) {
+        // A launch whose server was unreachable is waiting for it to answer: the button tries the
+        // saved session again, as the egui app's sign-in form does once the server is back.
+        if self.auto_retry.is_some()
+            && let Some(saved) = self.retry.clone()
+        {
+            self.restore_account(saved, true);
+            return;
+        }
         self.task = None;
         self.error = None;
         // The user's attempt replaces a pending reconnect, as the egui app's does.
         self.retry = None;
+        self.auto_retry = None;
         self.server = None;
         self.client = None;
         let input = self.address.text.trim().to_owned();
@@ -194,6 +210,7 @@ impl State {
         self.task = None;
         self.error = None;
         self.retry = None;
+        self.auto_retry = None;
         self.restore_allow_reconnect = allow_reconnect;
         self.restoring = Some(saved.clone());
         let account = saved.credential_account();
@@ -238,6 +255,7 @@ impl State {
         self.task = None;
         self.error = None;
         self.retry = None;
+        self.auto_retry = None;
         self.screen = Screen::Address;
     }
 
@@ -284,6 +302,7 @@ impl State {
         self.browser = Some(Browser::new(session, &self.config, wake));
         self.reconnect = None;
         self.restore_allow_reconnect = false;
+        self.auto_retry = None;
         self.screen = Screen::SignedIn;
         self.fresh = true;
     }
@@ -302,6 +321,7 @@ impl State {
         self.screen = Screen::SignedIn;
         self.error = None;
         self.retry = None;
+        self.auto_retry = None;
         self.restoring = None;
         self.restore_allow_reconnect = false;
         self.fresh = true;
@@ -339,6 +359,7 @@ impl State {
     fn leave(&mut self) -> Option<Session> {
         self.layers.clear();
         self.reconnect = None;
+        self.auto_retry = None;
         let mut browser = self.browser.take()?;
         browser.services.end();
         Some(browser.services.session)
@@ -414,6 +435,28 @@ impl State {
             }
         }
     }
+
+    /// Asks again for a launch restore whose server was unreachable once the wait is up, as the
+    /// egui app's sign-in form keeps reconnecting until the server answers. Returns whether the
+    /// screen changed.
+    fn poll_auto_retry(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        let Some(due) = self.auto_retry else {
+            return false;
+        };
+        if self.task.is_some() || self.browser.is_some() || self.retry.is_none() {
+            self.auto_retry = None;
+            return false;
+        }
+        if clock < due {
+            tx.wake_after(std::time::Duration::from_secs_f64((due - clock).max(0.001)));
+            return false;
+        }
+        self.auto_retry = None;
+        if let Some(saved) = self.retry.clone() {
+            self.restore_account(saved, false);
+        }
+        true
+    }
 }
 
 /// The production launch state: the loaded config and the OS credential store. Runs when the
@@ -442,7 +485,11 @@ fn poll(state: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = std::mem::take(&mut state.fresh);
     if let Some(outcome) = state.task.as_mut().and_then(Task::poll) {
         state.task = None;
+        let allow_reconnect = state.restore_allow_reconnect;
         finish(state, outcome);
+        if allow_reconnect && state.screen == Screen::Address && state.retry.is_some() {
+            state.auto_retry = Some(clock + RETRY_INTERVAL);
+        }
         changed = true;
     }
     if let Some(browser) = &mut state.browser {
@@ -458,6 +505,7 @@ fn poll(state: &mut State, clock: f64, tx: &mut Tx) -> bool {
         }
     }
     changed |= state.poll_reconnect(clock, tx);
+    changed |= state.poll_auto_retry(clock, tx);
     changed |= state.layers.tick(clock, tx);
     changed
 }
@@ -570,9 +618,11 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
                         .on_edit(|state: &mut State| &mut state.address),
                 )
                 .child(button(tr!("login-connect"), "connect", State::connect));
-            // An unreachable saved server kept its token: offer the retry, as the egui app's
-            // reconnect does once the server answers.
-            if state.retry.is_some() {
+            // An unreachable saved server keeps its token. A launch asks again on its own until
+            // the server answers; a picked account or a failed retry offers a button instead.
+            if state.auto_retry.is_some() {
+                page = page.child(text(tr!("login-reconnect")).key("reconnect-status"));
+            } else if state.retry.is_some() {
                 page = page.child(button(tr!("widget-retry"), "retry", State::retry_restore));
             }
         }

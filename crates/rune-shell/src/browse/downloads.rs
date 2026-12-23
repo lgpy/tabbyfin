@@ -327,7 +327,7 @@ impl Page for DownloadsPage {
         }
         if let Some(free) = free {
             let share = taken as f32 / (taken + free).max(1) as f32;
-            let width = (column - ROW_PAD).max(1.);
+            let width = (column - 2. * ROW_PAD).max(1.);
             // A sliver at least, so some space taken shows.
             let sliver = if taken > 0 { 6. / width } else { 0. };
             page = page.child(

@@ -1,6 +1,7 @@
 //! The downloads page and the offline launch, driven headlessly: what each row shows and does,
 //! the keyboard walking its rows, the offline tag, and reconnecting when the server answers.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, MutexGuard};
@@ -14,6 +15,7 @@ use tabbyfin_core::credentials::{Credentials, fallback_path_in, write_private};
 use tabbyfin_core::downloads::{ITEM_FILE, LocalItem, item_dir, save_session, write_json};
 use tabbyfin_core::session::SavedSession;
 use tabbyfin_engine::downloads::DownloadState;
+use tabbyfin_i18n::tr;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -296,9 +298,10 @@ impl Drop for ConfigDir {
     }
 }
 
-/// A runtime launched as the app launches: the current account saved with its token, and one
-/// finished download on disk, so an unreachable server opens its downloads offline.
-fn launching(name: &str, url: String) -> (ConfigDir, rune::Runtime<State>) {
+/// A runtime launched as the app launches: the current account saved with its token, and, when
+/// `downloads` is set, one finished download on disk so an unreachable server opens its downloads
+/// offline.
+fn launching(name: &str, url: String, downloads: bool) -> (ConfigDir, rune::Runtime<State>) {
     let dir = ConfigDir::new(name);
     let saved = SavedServer {
         url,
@@ -312,18 +315,20 @@ fn launching(name: &str, url: String) -> (ConfigDir, rune::Runtime<State>) {
     let auth = fixture(AUTH);
     let info = fixture(PUBLIC_INFO);
     let account = saved.credential_account();
-    let item = movie("done-1", "Heat");
-    let local: LocalItem = serde_json::from_value(json!({
-        "item": item,
-        "source": { "Id": "source", "Container": "mkv", "MediaStreams": [] },
-        "file": "media.mkv",
-        "size": 5,
-        "verified_size": 5,
-    }))
-    .expect("a local item");
-    let folder = item_dir(&account, &item.id);
-    write_json(&folder.join(ITEM_FILE), &local).expect("item.json");
-    std::fs::write(folder.join("media.mkv"), b"hello").expect("the media file");
+    if downloads {
+        let item = movie("done-1", "Heat");
+        let local: LocalItem = serde_json::from_value(json!({
+            "item": item,
+            "source": { "Id": "source", "Container": "mkv", "MediaStreams": [] },
+            "file": "media.mkv",
+            "size": 5,
+            "verified_size": 5,
+        }))
+        .expect("a local item");
+        let folder = item_dir(&account, &item.id);
+        write_json(&folder.join(ITEM_FILE), &local).expect("item.json");
+        std::fs::write(folder.join("media.mkv"), b"hello").expect("the media file");
+    }
     let user: jellyfin::models::UserDto = serde_json::from_value(auth["User"].clone()).expect("the fixture user");
     let server: jellyfin::models::PublicSystemInfo = serde_json::from_value(info).expect("the fixture server");
     save_session(&account, &SavedSession { user, server });
@@ -348,6 +353,15 @@ fn wait(rt: &mut rune::Runtime<State>, what: &str, done: impl Fn(&rune::Runtime<
         rt.step_headless(0.016);
         std::thread::sleep(Duration::from_millis(2));
     }
+}
+
+fn click_at(rt: &mut rune::Runtime<State>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("the {key} element"));
+    rt.pointer_move(x, y);
+    rt.step_headless(1. / 60.);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.step_headless(1. / 60.);
 }
 
 fn element_text(rt: &rune::Runtime<State>, key: &str) -> Option<String> {
@@ -380,7 +394,7 @@ async fn an_unreachable_launch_opens_the_downloads_offline_and_reconnects() {
         .mount(&server)
         .await;
 
-    let (_dir, mut rt) = launching("offline-reconnect", server.uri());
+    let (_dir, mut rt) = launching("offline-reconnect", server.uri(), true);
     wait(&mut rt, "the offline screen", |rt| rt.state.screen == Screen::SignedIn);
     for _ in 0..30 {
         rt.step_headless(1. / 60.);
@@ -440,7 +454,7 @@ async fn an_expired_reconnect_goes_back_to_sign_in() {
         .mount(&server)
         .await;
 
-    let (_dir, mut rt) = launching("offline-expired", server.uri());
+    let (_dir, mut rt) = launching("offline-expired", server.uri(), true);
     wait(&mut rt, "the offline screen", |rt| rt.state.screen == Screen::SignedIn);
     for _ in 0..30 {
         rt.step_headless(1. / 60.);
@@ -454,5 +468,186 @@ async fn an_expired_reconnect_goes_back_to_sign_in() {
         Some("shell-error-expired")
     );
     assert!(rt.state.browser().is_none());
+    assert!(calls.load(Ordering::SeqCst) >= 2);
+}
+
+#[test]
+fn time_left_comes_from_the_pace_once_a_transfer_has_run_a_while() {
+    let mut page = DownloadsPage {
+        seen: HashMap::new(),
+        free: None,
+        now: 0.,
+        count: 0,
+    };
+    let state = DownloadState::Downloading {
+        done: 400,
+        total: Some(1_100),
+    };
+    page.seen.insert("item".into(), (0., 100));
+    page.now = 2.;
+    assert_eq!(
+        page.time_left("item", &state),
+        None,
+        "not enough time to measure a pace"
+    );
+    page.seen.insert("item".into(), (0., 400));
+    page.now = 10.;
+    assert_eq!(page.time_left("item", &state), None, "nothing moved");
+    page.seen.insert("item".into(), (0., 100));
+    page.now = 3.;
+    assert_eq!(
+        page.time_left("item", &state),
+        Some(Duration::from_secs(7)),
+        "300 bytes in 3 s: the 700 left takes 7 s"
+    );
+    let unknown = DownloadState::Downloading { done: 400, total: None };
+    assert_eq!(page.time_left("item", &unknown), None);
+}
+
+#[tokio::test]
+async fn an_unreachable_launch_without_downloads_signs_in_when_the_server_answers() {
+    let server = MockServer::start().await;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    Mock::given(method("GET"))
+        .and(path("/System/Info/Public"))
+        .respond_with(move |_: &wiremock::Request| {
+            if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+                ResponseTemplate::new(503)
+            } else {
+                ResponseTemplate::new(200).set_body_string(PUBLIC_INFO)
+            }
+        })
+        .mount(&server)
+        .await;
+    let auth = fixture(AUTH);
+    Mock::given(method("GET"))
+        .and(path("/Users/Me"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(auth["User"].clone()))
+        .mount(&server)
+        .await;
+
+    let (_dir, mut rt) = launching("address-reconnect", server.uri(), false);
+    wait(&mut rt, "the unreachable launch", |rt| {
+        rt.state.screen == Screen::Address && rt.state.error.is_some()
+    });
+    for _ in 0..4 {
+        rt.step_headless(1. / 60.);
+    }
+    assert_eq!(
+        element_text(&rt, "reconnect-status").as_deref(),
+        Some(tr!("login-reconnect").as_str())
+    );
+    assert!(rt.find("retry").is_none(), "a launch retries on its own");
+    assert!(rt.state.browser().is_none(), "not signed in until the server answers");
+
+    wait(&mut rt, "the automatic sign-in", |rt| {
+        rt.state.screen == Screen::SignedIn
+    });
+    assert!(
+        rt.state.browser().is_some_and(|browser| browser.services.online),
+        "back online"
+    );
+    assert!(calls.load(Ordering::SeqCst) >= 2, "the launch asked again");
+}
+
+#[tokio::test]
+async fn a_reconnect_waits_for_playback_to_end() {
+    let server = MockServer::start().await;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    Mock::given(method("GET"))
+        .and(path("/System/Info/Public"))
+        .respond_with(move |_: &wiremock::Request| {
+            if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+                ResponseTemplate::new(503)
+            } else {
+                ResponseTemplate::new(200).set_body_string(PUBLIC_INFO)
+            }
+        })
+        .mount(&server)
+        .await;
+    let auth = fixture(AUTH);
+    let me = Arc::new(AtomicUsize::new(0));
+    let seen = me.clone();
+    Mock::given(method("GET"))
+        .and(path("/Users/Me"))
+        .respond_with(move |_: &wiremock::Request| {
+            seen.fetch_add(1, Ordering::SeqCst);
+            ResponseTemplate::new(200).set_body_json(auth["User"].clone())
+        })
+        .mount(&server)
+        .await;
+
+    let (_dir, mut rt) = launching("offline-playing", server.uri(), true);
+    wait(&mut rt, "the offline screen", |rt| rt.state.screen == Screen::SignedIn);
+    let browser = rt.state.browser_mut().expect("signed in");
+    browser
+        .services
+        .playback
+        .start_loading_for_test(movie("done-1", "Heat"));
+    assert!(browser.services.playback.is_active());
+
+    // The server answers again while the download plays: the online session waits.
+    wait(&mut rt, "the server to answer while playing", |_| {
+        me.load(Ordering::SeqCst) > 0
+    });
+    for _ in 0..20 {
+        rt.step_headless(1. / 60.);
+    }
+    let browser = rt.state.browser().expect("signed in");
+    assert!(browser.services.playback.is_active());
+    assert!(!browser.services.online, "still offline while playing");
+
+    rt.state
+        .browser_mut()
+        .expect("signed in")
+        .services
+        .end_loading_for_test();
+    wait(&mut rt, "the online session after playback", |rt| {
+        rt.state.browser().is_some_and(|browser| browser.services.online)
+    });
+    assert!(!rt.state.browser().expect("signed in").services.playback.is_active());
+}
+
+#[tokio::test]
+async fn connect_while_waiting_for_the_server_signs_the_saved_account_in() {
+    let server = MockServer::start().await;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    Mock::given(method("GET"))
+        .and(path("/System/Info/Public"))
+        .respond_with(move |_: &wiremock::Request| {
+            if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+                ResponseTemplate::new(503)
+            } else {
+                ResponseTemplate::new(200).set_body_string(PUBLIC_INFO)
+            }
+        })
+        .mount(&server)
+        .await;
+    let auth = fixture(AUTH);
+    Mock::given(method("GET"))
+        .and(path("/Users/Me"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(auth["User"].clone()))
+        .mount(&server)
+        .await;
+
+    let (_dir, mut rt) = launching("address-connect-retry", server.uri(), false);
+    wait(&mut rt, "the unreachable launch", |rt| {
+        rt.state.screen == Screen::Address && rt.state.error.is_some()
+    });
+    for _ in 0..3 {
+        rt.step_headless(1. / 60.);
+    }
+    assert!(rt.find("reconnect-status").is_some());
+    click_at(&mut rt, "connect");
+    wait(&mut rt, "the saved account's sign-in", |rt| {
+        rt.state.screen == Screen::SignedIn
+    });
+    assert!(
+        rt.state.browser().is_some_and(|browser| browser.services.online),
+        "the saved session was restored, not the credential form opened"
+    );
     assert!(calls.load(Ordering::SeqCst) >= 2);
 }
