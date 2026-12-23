@@ -81,6 +81,20 @@ pub fn viewport(launch: Option<Launch>) -> egui::ViewportBuilder {
     }
 }
 
+/// The window's `HWND` on Windows, which the media overlay and the taskbar's progress attach to.
+#[cfg(not(target_os = "android"))]
+pub fn handle(frame: &eframe::Frame) -> Option<*mut std::ffi::c_void> {
+    #[cfg(windows)]
+    {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        if let RawWindowHandle::Win32(handle) = frame.window_handle().ok()?.as_raw() {
+            return Some(handle.hwnd.get() as *mut _);
+        }
+    }
+    let _ = frame;
+    None
+}
+
 /// The Wayland app id (the class on X11), which desktops match to the installed .desktop file
 /// for the window's icon and name: `tabbyfin.desktop` from the .deb and the AppImage. A Flatpak
 /// installs it under the app's id, which it sets as `FLATPAK_ID`.

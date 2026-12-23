@@ -7,6 +7,8 @@
 //! toolkit; what only one operating system has is behind [`platform::Platform`].
 
 pub mod cast;
+#[cfg(not(target_os = "android"))]
+pub mod desktop;
 pub mod downloads;
 pub mod info;
 pub mod item_actions;

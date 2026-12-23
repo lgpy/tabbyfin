@@ -3,8 +3,8 @@
 //! take the media keys, the window's title names the video, and on Windows the taskbar button
 //! shows the position.
 //!
-//! The app owns one [`Desktop`] and calls [`Desktop::update`] every frame from `App::logic`,
-//! with the signed-in services. Everything is read from [`NowPlaying`] and everything the OS
+//! A shell owns one [`Desktop`] and calls [`Desktop::update`] whenever it ticks, with the
+//! signed-in services. Everything is read from [`NowPlaying`] and everything the OS
 //! asks for goes back through [`Services::control`] (or `play_next` / `play_previous`), the
 //! paths the player's own controls take, so a SyncPlay group gets the media keys too. While
 //! nothing plays (or a cast plays on a TV: `NowPlaying` is empty then) nothing is registered
@@ -25,7 +25,9 @@ use url::Url;
 
 use crate::playback::{NowPlaying, UiCommand};
 use crate::services::Services;
-use crate::widgets::text::episode_label;
+use crate::wake::Wake;
+use std::ffi::c_void;
+use tabbyfin_i18n::item_text::episode_label;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -342,14 +344,14 @@ pub trait Controls {
 #[derive(Clone)]
 pub struct Link {
     pub commands: mpsc::Sender<Command>,
-    pub ctx: egui::Context,
+    pub wake: Wake,
 }
 
 impl Link {
     /// Called from the OS's threads.
     pub fn send(&self, command: Command) {
         if self.commands.send(command).is_ok() {
-            self.ctx.request_repaint();
+            self.wake.now();
         }
     }
 }
@@ -368,7 +370,7 @@ pub struct Desktop {
 }
 
 impl Desktop {
-    pub fn new(ctx: &egui::Context) -> Self {
+    pub fn new(wake: Wake) -> Self {
         let (commands_tx, commands) = mpsc::channel();
         Self {
             awake: Awake::new(os::Inhibitor::new()),
@@ -378,15 +380,17 @@ impl Desktop {
             reporter: Reporter::default(),
             link: Link {
                 commands: commands_tx,
-                ctx: ctx.clone(),
+                wake,
             },
             commands,
             title: APP_NAME.to_owned(),
         }
     }
 
-    /// From `App::logic`, every frame: carries out what the OS asked, then tells it what plays.
-    pub fn update(&mut self, ctx: &egui::Context, frame: &eframe::Frame, services: Option<&mut Services>) {
+    /// Carries out what the OS asked, then tells it what plays. `window` is the main window's
+    /// `HWND` on Windows, nothing elsewhere or while it isn't open yet. Returns the window's
+    /// title when it changed.
+    pub fn update(&mut self, window: Option<*mut c_void>, services: Option<&mut Services>) -> Option<String> {
         let mut services = services;
         while let Ok(command) = self.commands.try_recv() {
             let Some(services) = services.as_deref_mut() else {
@@ -408,10 +412,10 @@ impl Desktop {
             .set(Awake::<os::Inhibitor>::wanted(snapshot.as_ref().map(|s| &s.state)));
 
         let title = window_title(snapshot.as_ref().map(|s| &s.info));
-        if title != self.title {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
-            self.title = title;
-        }
+        let title = (title != self.title).then(|| {
+            self.title.clone_from(&title);
+            title
+        });
 
         let Some(snapshot) = snapshot else {
             // Nothing plays: nothing stays registered with the OS.
@@ -419,10 +423,10 @@ impl Desktop {
             self.controls_failures = 0;
             self.controls_retry = None;
             self.reporter = Reporter::default();
-            return;
+            return title;
         };
         if self.controls.is_none() && self.controls_retry.is_none_or(|at| now >= at) {
-            match os::controls(frame, &self.link) {
+            match os::controls(window, &self.link) {
                 Some(controls) => {
                     self.controls = Some(controls);
                     self.controls_failures = 0;
@@ -439,9 +443,9 @@ impl Desktop {
         }
         let Some(controls) = &mut self.controls else {
             if let Some(at) = self.controls_retry {
-                ctx.request_repaint_after(at.saturating_duration_since(now));
+                self.link.wake.after(at.saturating_duration_since(now));
             }
-            return;
+            return title;
         };
         let mut told = false;
         for report in self.reporter.next(&snapshot, now) {
@@ -456,8 +460,9 @@ impl Desktop {
         // The position is told again every few seconds while it plays: wake once per telling,
         // not per frame.
         if told && snapshot.state.transport == Transport::Playing {
-            ctx.request_repaint_after(REFRESH);
+            self.link.wake.after(REFRESH);
         }
+        title
     }
 
     /// The app is quitting: the display may sleep and the OS forgets the controls.
@@ -666,17 +671,13 @@ mod tests {
 
     fn episode_snapshot_at(paused: bool, later: Duration, speed: f64) -> Snapshot {
         use crate::playback::PlaybackManager;
-        use crate::ui_tests::{ConfigDir, TOKEN, fixture_json};
+        use crate::testing::{ConfigDir, TOKEN, fixture_json};
 
         let _config = ConfigDir::new("desktop-snapshot");
         let client = Client::new("http://tv.example", crate::session::client_info("tests"))
             .unwrap()
             .with_token(TOKEN);
-        let mut playback = PlaybackManager::new(
-            &tabbyfin_engine::wake::Wake::default(),
-            client.clone(),
-            "account".into(),
-        );
+        let mut playback = PlaybackManager::new(&Wake::default(), client.clone(), "account".into());
         let episodes: serde_json::Value = fixture_json("episodes");
         let item: jellyfin::models::BaseItemDto = serde_json::from_value(episodes["Items"][1].clone()).unwrap();
         let movie: jellyfin::models::BaseItemDto = fixture_json("item_movie");
@@ -710,7 +711,7 @@ mod tests {
         let art = info.artwork.as_deref().expect("an image");
         assert!(art.starts_with("http://tv.example/Items/"), "{art}");
         assert!(
-            !art.contains(crate::ui_tests::TOKEN) && !art.to_lowercase().contains("api"),
+            !art.contains(crate::testing::TOKEN) && !art.to_lowercase().contains("api"),
             "{art}"
         );
         // Playing, the position moves on from the last report; paused, it stays.

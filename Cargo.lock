@@ -5805,7 +5805,6 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "souvlaki",
  "sys-locale",
  "tabbyfin-core",
  "tabbyfin-engine",
@@ -5874,6 +5873,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "souvlaki",
  "tabbyfin-core",
  "tabbyfin-i18n",
  "tokio",
@@ -5881,7 +5881,9 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "url",
+ "windows",
  "wiremock",
+ "zbus",
 ]
 
 [[package]]

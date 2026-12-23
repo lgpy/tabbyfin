@@ -22,7 +22,7 @@ fn retry_delay(failures: u32) -> Duration {
     D_BUS_RETRY_MIN.saturating_mul(1 << shift).min(D_BUS_RETRY_MAX)
 }
 
-pub fn controls(_frame: &eframe::Frame, link: &Link) -> Option<Box<dyn Controls>> {
+pub fn controls(_window: Option<*mut std::ffi::c_void>, link: &Link) -> Option<Box<dyn Controls>> {
     Some(Box::new(mpris::Mpris::start(link.clone())))
 }
 

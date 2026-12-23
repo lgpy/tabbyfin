@@ -156,7 +156,7 @@ pub struct App {
     /// The display kept awake, the system's media controls and the window's title while
     /// something plays (`desktop/`). Not on Android, which has its own.
     #[cfg(not(target_os = "android"))]
-    desktop: crate::desktop::Desktop,
+    desktop: tabbyfin_engine::desktop::Desktop,
     #[cfg(debug_assertions)]
     debug_keys: Option<crate::debug::KeyScript>,
     /// Whether the pass before the current one ran [`Self::ui`] (eframe also runs logic-only
@@ -208,7 +208,7 @@ impl App {
             focused: true,
             text_size_check: None,
             #[cfg(not(target_os = "android"))]
-            desktop: crate::desktop::Desktop::new(ctx),
+            desktop: tabbyfin_engine::desktop::Desktop::new(crate::services::wake(ctx)),
             #[cfg(debug_assertions)]
             debug_keys: crate::debug::KeyScript::from_env(),
             #[cfg(debug_assertions)]
@@ -747,10 +747,12 @@ impl eframe::App for App {
         #[cfg(not(target_os = "android"))]
         {
             let services = match self.screen.as_mut() {
-                Some(Screen::SignedIn(signed_in)) => Some(&mut signed_in.services),
+                Some(Screen::SignedIn(signed_in)) => Some(&mut *signed_in.services),
                 _ => None,
             };
-            self.desktop.update(ctx, frame, services);
+            if let Some(title) = self.desktop.update(crate::window::handle(frame), services) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+            }
         }
         // The volume keys the phone's activity took for the TV while casting arrive as steps
         // (`android.rs`): it answers the key before this frame, so they wait for it.
