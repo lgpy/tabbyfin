@@ -7,19 +7,22 @@ mod order;
 
 use jellyfin::ItemsQuery;
 use jellyfin::models::{BaseItemDto, CollectionType, ItemFilterValues, QueryResult};
-use rune::{El, Key, KeyEvent, TextEdit, Tx, col, el, row, text};
+use rune::{El, Key, KeyEvent, Phase, TextEdit, Tx, col, el, row, text};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use tabbyfin_core::CoreError;
 use tabbyfin_core::browse::{Position, Section};
 use tabbyfin_core::config::{Config, LibraryView};
 use tabbyfin_core::layout::{SPOTLIGHT_BAR_H, wide_scale};
 use tabbyfin_core::library::FilterValues;
-use tabbyfin_core::library_menu::{Jump, jump_target, year_choices};
+use tabbyfin_core::library_menu::{Jump, jump_target, letter_of, year_choices};
 use tabbyfin_core::library_query::{self as query, FilterScope, PAGE_SIZE, PROGRESS, RESOLUTIONS, SORTS};
 use tabbyfin_core::runtime::Task;
 use tabbyfin_i18n::tr;
+
+use tabbyfin_engine::session::describe_core_error;
 
 use super::{Browser, Page, Requests, Work, count_text, failure};
 use crate::scene::Scene;
@@ -27,7 +30,7 @@ use crate::screens::State;
 use crate::theme::{self, Look};
 use crate::ui::{
     Button, Entry, Item, POSTER_H, POSTER_W, Round, SIDE, Shape, card_height, empty, icons, item_card, picture, pill,
-    pill_on, place_key,
+    pill_on, place_key, place_of, spinner,
 };
 
 const CARD_W: f32 = 112.;
@@ -37,6 +40,10 @@ const LETTER_ROOM: f32 = 36.;
 const LETTER_BAR_W: f32 = 28.;
 /// The jump bar's letters; `#` is the top (names starting with digits or symbols).
 const LETTERS: &str = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+/// The room each letter takes down the jump bar: its line and the gap between letters.
+const LETTER_PITCH: f32 = 17.2;
+/// Where the jump bar starts below the top of the window: under the bar and the toolbar.
+const LETTERS_TOP: f32 = SPOTLIGHT_BAR_H + 16. + 106.;
 /// The grid is the page's first section, so its cards are keyed `at-0-…`.
 const GRID: usize = 0;
 
@@ -65,6 +72,12 @@ pub struct LibraryPage {
     loads: Vec<(usize, Task<jellyfin::Result<QueryResult<BaseItemDto>>>)>,
     /// Pages asked for since the view last changed, so none is asked for twice.
     asked: HashSet<usize>,
+    /// Pages after the first that failed, waiting for their rows to leave the screen and return.
+    failed_pages: HashSet<usize>,
+    /// The pages whose rows were on screen last, for retrying failed pages.
+    visible_pages: RefCell<HashSet<usize>>,
+    /// The grid's rows on screen last, for the jump bar's current letter.
+    visible_rows: Cell<(usize, usize)>,
     /// Pages the grid's rows on screen are missing, noted as they're built.
     wanted: RefCell<HashSet<usize>>,
     /// The columns of the last layout, for the cursor.
@@ -83,6 +96,8 @@ pub struct LibraryPage {
     jump: Option<Task<JumpResult>>,
     /// The letter the jump bar shows as current.
     letter_current: Option<char>,
+    /// The letter a drag along the jump bar is on, and where the pointer is.
+    scrub: Option<(char, f32)>,
 }
 
 impl LibraryPage {
@@ -115,6 +130,9 @@ impl LibraryPage {
             error: None,
             loads: Vec::new(),
             asked: HashSet::new(),
+            failed_pages: HashSet::new(),
+            visible_pages: RefCell::default(),
+            visible_rows: Cell::new((0, 0)),
             wanted: RefCell::default(),
             columns: Cell::new(1),
             order: None,
@@ -126,6 +144,7 @@ impl LibraryPage {
             value_highlight: None,
             jump: None,
             letter_current: None,
+            scrub: None,
         };
         page.load_filter_values(requests);
         page.reload(requests);
@@ -251,6 +270,8 @@ impl LibraryPage {
         }
         self.loads.clear();
         self.wanted.borrow_mut().clear();
+        self.failed_pages.clear();
+        self.visible_pages.borrow_mut().clear();
         self.error = None;
         for page in pages {
             self.ask(page, requests);
@@ -275,6 +296,10 @@ impl LibraryPage {
         self.order_task = None;
         self.jump = None;
         self.asked.clear();
+        self.failed_pages.clear();
+        self.visible_pages.borrow_mut().clear();
+        self.visible_rows.set((0, 0));
+        self.scrub = None;
         self.wanted.borrow_mut().clear();
         self.items.clear();
         self.order = None;
@@ -292,6 +317,69 @@ impl LibraryPage {
     /// together, with something in the grid.
     fn letters_shown(&self) -> bool {
         self.view.sort == SORTS[0].key && self.total.is_some_and(|total| total > 0)
+    }
+
+    /// The toolbar's controls, in the order the cursor walks them.
+    fn tool_keys(&self) -> Vec<&'static str> {
+        let mut keys = vec!["progress"];
+        if !self.values.ratings.is_empty() {
+            keys.push("rating");
+        }
+        if !(self.values.genres.is_empty() && self.values.tags.is_empty()) {
+            keys.push("values");
+        }
+        if !self.years.is_empty() {
+            keys.push("year");
+        }
+        if self.scope.as_ref().is_some_and(|scope| scope.resolution) {
+            keys.push("resolution");
+        }
+        if query::filtered(&self.view) {
+            keys.push("clear-filters");
+        }
+        keys.push("sort");
+        keys.push("sort-direction");
+        keys
+    }
+
+    /// Follows the grid's visible rows: notes which pages are on screen, retries a failed page
+    /// when its rows come back, and updates the jump bar's current letter.
+    fn report_visible(&mut self, items: Range<usize>, requests: &Requests) -> bool {
+        self.visible_rows.set((items.start, items.end));
+        let current: HashSet<usize> = if items.start < items.end {
+            (items.start / PAGE_SIZE..=(items.end - 1) / PAGE_SIZE).collect()
+        } else {
+            HashSet::new()
+        };
+        let previous = std::mem::replace(&mut *self.visible_pages.borrow_mut(), current.clone());
+        let mut changed = false;
+        for page in current {
+            if !previous.contains(&page) && self.failed_pages.remove(&page) {
+                self.ask(page, requests);
+                changed = true;
+            }
+        }
+        changed |= self.update_letter();
+        changed
+    }
+
+    /// Sets the jump bar's current letter from the first card on screen.
+    fn update_letter(&mut self) -> bool {
+        let letter = if self.letters_shown() {
+            let (start, _) = self.visible_rows.get();
+            self.items
+                .get(start)
+                .and_then(Option::as_ref)
+                .map(|item| letter_of(&item.name))
+        } else {
+            None
+        };
+        if self.letter_current != letter {
+            self.letter_current = letter;
+            true
+        } else {
+            false
+        }
     }
 
     fn sort_choices(&self) -> Vec<Entry> {
@@ -379,7 +467,11 @@ impl LibraryPage {
             Some(Some(item)) => item_card(scene, item, Shape::Poster, scale, Position { section: GRID, index }),
             _ => {
                 let page = index / PAGE_SIZE;
-                if !self.asked.contains(&page) && !self.ordered() && self.wanted.borrow_mut().insert(page) {
+                if !self.asked.contains(&page)
+                    && !self.ordered()
+                    && !self.failed_pages.contains(&page)
+                    && self.wanted.borrow_mut().insert(page)
+                {
                     // Asked for in the poll the waker brings: the view only reads.
                     (requests.wake)();
                 }
@@ -429,39 +521,40 @@ impl LibraryPage {
             .unwrap_or_else(|| tr!("library-filter-resolution"));
         let values_on = filters::chosen_count(&self.view) > 0;
         let values_label = filters::summary(&self.view);
-        let mut filter_pills = row().flex_wrap().gap(8.).items_center().child(menu(
-            "progress",
-            progress_label,
-            Self::progress_choices,
-            progress_on,
+        let mut filter_pills = row().flex_wrap().gap(8.).items_center().child(on_enter(
+            menu("progress", progress_label, Self::progress_choices, progress_on),
+            step_progress,
         ));
         if !self.values.ratings.is_empty() {
-            filter_pills = filter_pills.child(menu("rating", rating_label, Self::rating_choices, rating_on));
+            filter_pills = filter_pills.child(on_enter(
+                menu("rating", rating_label, Self::rating_choices, rating_on),
+                step_rating,
+            ));
         }
         if !(self.values.genres.is_empty() && self.values.tags.is_empty()) {
             filter_pills = filter_pills.child(
-                pill_on(look, "values", values_label, values_on, state.popup_open("values")).on_press(
-                    |state: &mut State| {
-                        if !state.popup_open("values")
-                            && let Some((page, _, _)) = state.page_mut::<LibraryPage>()
-                        {
-                            page.value_search = TextEdit::default();
-                            page.value_highlight = None;
+                pill_on(look, "values", values_label, values_on, state.popup_open("values"))
+                    .on_press(|state: &mut State| toggle_values(state))
+                    .on_key(|state: &mut State, event: &KeyEvent, _: &mut Tx| {
+                        if is_enter(event) {
+                            toggle_values(state);
+                            true
+                        } else {
+                            false
                         }
-                        state.toggle_panel("values", filters::panel);
-                    },
-                ),
+                    }),
             );
         }
         if !self.years.is_empty() {
-            filter_pills = filter_pills.child(menu("year", year_label, Self::year_choices, year_on));
+            filter_pills = filter_pills.child(on_enter(
+                menu("year", year_label, Self::year_choices, year_on),
+                step_year,
+            ));
         }
         if self.scope.as_ref().is_some_and(|scope| scope.resolution) {
-            filter_pills = filter_pills.child(menu(
-                "resolution",
-                resolution_label,
-                Self::resolution_choices,
-                resolution_on,
+            filter_pills = filter_pills.child(on_enter(
+                menu("resolution", resolution_label, Self::resolution_choices, resolution_on),
+                step_resolution,
             ));
         }
         if query::filtered(&self.view) {
@@ -489,11 +582,14 @@ impl LibraryPage {
             .gap(8.)
             .items_center()
             .child(
-                pill(
-                    look,
-                    "sort",
-                    tr!("library-sort-pill", name = sort),
-                    state.popup_open("sort"),
+                on_enter(
+                    pill(
+                        look,
+                        "sort",
+                        tr!("library-sort-pill", name = sort),
+                        state.popup_open("sort"),
+                    ),
+                    step_sort,
                 )
                 .on_press(|state: &mut State| {
                     state.toggle_menu("sort", |state| {
@@ -520,7 +616,7 @@ impl LibraryPage {
     }
 
     fn letters(&self, look: Look) -> El {
-        let letters = LETTERS.chars().map(|letter| {
+        let letters = LETTERS.chars().enumerate().map(|(position, letter)| {
             let on = self.letter_current == Some(letter);
             let name = tr!("library-jump-to", letter = letter.to_string());
             el().key(format!("letter-{letter}"))
@@ -537,6 +633,24 @@ impl LibraryPage {
                 .cursor(rune::Cursor::Pointer)
                 .on_press(move |state: &mut State, tx: &mut Tx| {
                     if let Some((page, requests, _)) = state.page_mut::<LibraryPage>() {
+                        page.jump_to(letter, false, requests, tx);
+                    }
+                })
+                .on_drag(move |state: &mut State, drag: &mut rune::Drag, tx: &mut Tx| {
+                    let Some((page, requests, _)) = state.page_mut::<LibraryPage>() else {
+                        return;
+                    };
+                    if drag.phase == Phase::Up || drag.cancelled() {
+                        page.scrub = None;
+                        return;
+                    }
+                    let y = position as f32 * LETTER_PITCH + drag.y;
+                    let index = (y / LETTER_PITCH).floor().clamp(0., (LETTERS.len() - 1) as f32) as usize;
+                    let letter = LETTERS.chars().nth(index).unwrap_or('#');
+                    let y = LETTERS_TOP + y.clamp(0., LETTER_PITCH * LETTERS.len() as f32);
+                    let changed = page.scrub.is_none_or(|(scrubbed, _)| scrubbed != letter);
+                    page.scrub = Some((letter, y));
+                    if changed {
                         page.jump_to(letter, false, requests, tx);
                     }
                 })
@@ -625,6 +739,118 @@ fn change_back(apply: impl FnOnce(&mut LibraryView) + Copy + 'static) -> impl Fn
     move |state: &mut State, _: &mut Tx| change(state, apply)
 }
 
+/// Whether a key event is a plain Enter.
+fn is_enter(event: &KeyEvent) -> bool {
+    event.key == Key::Enter
+        && !(event.mods.cmd || event.mods.ctrl || event.mods.alt || event.mods.logo || event.mods.shift)
+}
+
+/// Runs `act` when the control is focused and Enter is pressed, stepping a picker instead of
+/// opening its menu as the egui toolbar does.
+fn on_enter(el: El, act: impl Fn(&mut State, &mut Tx) + 'static) -> El {
+    el.on_key(move |state: &mut State, event: &KeyEvent, tx: &mut Tx| {
+        if is_enter(event) {
+            act(state, tx);
+            true
+        } else {
+            false
+        }
+    })
+}
+
+fn step_sort(state: &mut State, _: &mut Tx) {
+    let Some((key, descending)) = state.page::<LibraryPage>().map(|page| {
+        let index = SORTS.iter().position(|sort| sort.key == page.view.sort).unwrap_or(0);
+        let next = &SORTS[(index + 1) % SORTS.len()];
+        (next.key, next.descending)
+    }) else {
+        return;
+    };
+    change(state, move |view| {
+        view.sort = key.into();
+        view.descending = descending;
+    });
+}
+
+fn step_progress(state: &mut State, _: &mut Tx) {
+    let Some(key) = state.page::<LibraryPage>().map(|page| {
+        let index = PROGRESS
+            .iter()
+            .position(|(key, _)| *key == page.view.filter)
+            .unwrap_or(0);
+        PROGRESS[(index + 1) % PROGRESS.len()].0
+    }) else {
+        return;
+    };
+    change(state, move |view| view.filter = key.into());
+}
+
+fn step_rating(state: &mut State, _: &mut Tx) {
+    let Some(next) = state.page::<LibraryPage>().map(|page| {
+        let len = page.values.ratings.len() + 1;
+        let current = page
+            .view
+            .rating
+            .as_ref()
+            .and_then(|rating| page.values.ratings.iter().position(|value| value == rating))
+            .map_or(0, |index| index + 1);
+        let next = (current + 1) % len;
+        if next == 0 {
+            None
+        } else {
+            page.values.ratings.get(next - 1).cloned()
+        }
+    }) else {
+        return;
+    };
+    change(state, move |view| view.rating = next);
+}
+
+fn step_year(state: &mut State, _: &mut Tx) {
+    let Some(next) = state.page::<LibraryPage>().map(|page| {
+        let len = page.years.len() + 1;
+        let current = page
+            .view
+            .year
+            .as_ref()
+            .and_then(|year| page.years.iter().position(|value| value == year))
+            .map_or(0, |index| index + 1);
+        let next = (current + 1) % len;
+        if next == 0 {
+            None
+        } else {
+            page.years.get(next - 1).cloned()
+        }
+    }) else {
+        return;
+    };
+    change(state, move |view| view.year = next);
+}
+
+fn step_resolution(state: &mut State, _: &mut Tx) {
+    let Some(next) = state.page::<LibraryPage>().map(|page| {
+        let current = resolution_key(&page.view.resolution)
+            .and_then(|key| RESOLUTIONS.iter().position(|(name, ..)| *name == key))
+            .unwrap_or(0);
+        let next = (current + 1) % RESOLUTIONS.len();
+        (next > 0).then(|| RESOLUTIONS[next].0.to_owned())
+    }) else {
+        return;
+    };
+    change(state, move |view| view.resolution = next);
+}
+
+/// Opens or closes the genres-and-tags popover, clearing its search each time it opens.
+fn toggle_values(state: &mut State) {
+    if !state.popup_open("values")
+        && let Some((page, _, _)) = state.page_mut::<LibraryPage>()
+    {
+        page.value_search = TextEdit::default();
+        page.value_highlight = None;
+    }
+    state.toggle_panel("values", filters::panel);
+}
+
 /// Clears every filter but keeps the sort.
 fn clear_view(view: &mut LibraryView) {
     view.filter = PROGRESS[0].0.into();
@@ -675,6 +901,7 @@ impl Page for LibraryPage {
         }
         let pages: Vec<usize> = self.asked.drain().collect();
         self.loads.clear();
+        self.failed_pages.clear();
         self.wanted.borrow_mut().clear();
         for page in pages {
             self.ask(page, requests);
@@ -728,9 +955,19 @@ impl Page for LibraryPage {
                         }
                     }
                 }
-                Err(error) => self.error = Some(work.failed(error)),
+                Err(error) => {
+                    let shown = work.failed(error);
+                    if self.total.is_none() {
+                        self.error = Some(shown);
+                    } else {
+                        tracing::warn!("couldn't load a page of the library: {}", describe_core_error(&shown));
+                        self.asked.remove(&page);
+                        self.failed_pages.insert(page);
+                    }
+                }
             }
         }
+        changed |= self.update_letter();
         if let Some(result) = self.order_task.as_mut().and_then(Task::poll) {
             self.order_task = None;
             changed = true;
@@ -796,6 +1033,22 @@ impl Page for LibraryPage {
                 self.jump_to(letter.to_ascii_uppercase(), true, work.requests, work.tx);
                 true
             }
+            Key::Up => {
+                let Some(at) = work.tx.focused().and_then(place_of) else {
+                    return false;
+                };
+                let columns = self.columns.get().max(1);
+                if at.section != GRID || at.index >= columns {
+                    return false;
+                }
+                let keys = self.tool_keys();
+                if let Some(key) = keys.get(at.index.min(keys.len().saturating_sub(1))) {
+                    work.tx.focus(*key, true);
+                    true
+                } else {
+                    false
+                }
+            }
             Key::Home => {
                 if self.total.is_some_and(|total| total > 0) {
                     self.land(0, true, work.tx);
@@ -825,25 +1078,20 @@ impl Page for LibraryPage {
             .pb(32.)
             .px(SIDE)
             .gap(24.);
-        if let Some(error) = &self.error {
-            return failure(look, scene.height, error);
-        }
         let page = page.child(self.header(state, look));
+        if let Some(error) = &self.error {
+            return page.child(failure(look, scene.height, error));
+        }
         let (columns, scale) = self.grid_columns(scene);
         self.columns.set(columns);
         let total = match self.total {
             None => {
-                let card = |_| {
-                    el().size(POSTER_W * scale, POSTER_H * scale)
-                        .radius(theme::RADIUS)
-                        .fill(look.inset_hover)
-                };
                 return page.child(
-                    row()
-                        .key("page-loading")
-                        .flex_wrap()
-                        .gap(GAP)
-                        .children((0..columns * 2).map(card)),
+                    el().key("page-loading")
+                        .w_full()
+                        .h(260.)
+                        .center()
+                        .child(spinner(look.brand, 32.)),
                 );
             }
             Some(0) => {
@@ -878,6 +1126,12 @@ impl Page for LibraryPage {
             .w_full()
             .gap(GAP)
             .virtual_grid_cols(columns)
+            .on_visible_rows(|state: &mut State, rows: Range<usize>| {
+                let Some((page, requests, _)) = state.page_mut::<LibraryPage>() else {
+                    return false;
+                };
+                page.report_visible(rows, requests)
+            })
             .virtual_grid(
                 total,
                 size,
@@ -894,14 +1148,28 @@ impl Page for LibraryPage {
     }
 
     fn overlay(&self, _state: &State, scene: Scene) -> Vec<El> {
-        if self.letters_shown() {
-            vec![
-                self.letters(scene.look)
-                    .pin(None, Some(SPOTLIGHT_BAR_H + 16. + 106.), Some(4.), None),
-            ]
-        } else {
-            Vec::new()
+        if !self.letters_shown() {
+            return Vec::new();
         }
+        let look = scene.look;
+        let mut overlay = vec![self.letters(look).pin(None, Some(LETTERS_TOP), Some(4.), None)];
+        if let Some((letter, y)) = self.scrub {
+            let top = (y - 28.).clamp(LETTERS_TOP, LETTERS_TOP + LETTER_PITCH * LETTERS.len() as f32 - 56.);
+            overlay.push(
+                el().key("letter-bubble")
+                    .size(56., 56.)
+                    .center()
+                    .radius(28.)
+                    .fill(look.brand)
+                    .pin(None, Some(top), Some(4. + LETTER_BAR_W + 24.), None)
+                    .child(
+                        text(letter.to_string())
+                            .font(look.text(theme::XXL))
+                            .color(look.brand_foreground),
+                    ),
+            );
+        }
+        overlay
     }
 }
 

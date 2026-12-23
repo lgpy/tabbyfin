@@ -32,8 +32,8 @@ pub struct Pictures {
     kept: RefCell<Lru<PathBuf, Image>>,
     /// Loads that failed in a row and when the last one did, for the backoff.
     failed: RefCell<HashMap<PathBuf, (u32, Instant)>>,
-    /// The one asked for ahead of being shown: a load nothing holds is dropped.
-    ahead: RefCell<Option<Image>>,
+    /// Pictures asked for ahead of being shown: a load nothing holds is dropped.
+    ahead: RefCell<Vec<Image>>,
     /// Images the frame being built asked for that aren't here yet.
     waiting: Cell<usize>,
 }
@@ -53,7 +53,7 @@ impl Pictures {
             news,
             kept: RefCell::new(Lru::new(MEMORY_BUDGET)),
             failed: RefCell::default(),
-            ahead: RefCell::new(None),
+            ahead: RefCell::new(Vec::new()),
             waiting: Cell::new(0),
         }
     }
@@ -109,10 +109,11 @@ impl Pictures {
         self.news.swap(false, Ordering::Acquire)
     }
 
-    /// Loads an image before it's shown. One at a time: the next call lets go of the last.
-    pub fn load_ahead(&self, request: &ImageRequest) {
-        let image = self.get(request);
-        *self.ahead.borrow_mut() = image;
+    /// Loads pictures before they are shown, keeping their handles alive; the next call lets go
+    /// of the ones before.
+    pub fn preload(&self, requests: &[ImageRequest]) {
+        let images = requests.iter().filter_map(|request| self.get(request)).collect();
+        *self.ahead.borrow_mut() = images;
     }
 
     /// Starts a frame's count of the images it waits for.

@@ -57,7 +57,13 @@ fn hero_films() -> Value {
             "Name": name,
             "Type": "Movie",
             "BackdropImageTags": ["tag"],
-            "ImageTags": { "Primary": "tag" }
+            "ImageTags": { "Primary": "tag" },
+            "RunTimeTicks": 10000000000i64,
+            "UserData": {
+                "PlaybackPositionTicks": if id == "film-a" { 2000000000i64 } else { 0 },
+                "PlayedPercentage": if id == "film-a" { 20.0 } else { 0.0 },
+                "Played": false
+            }
         })
     });
     json!({ "Items": items, "TotalRecordCount": 2, "StartIndex": 0 })
@@ -398,6 +404,82 @@ async fn typing_a_letter_and_the_letter_bar_jump() {
     it.press("letter-M");
     it.settle();
     assert!(it.requests_with("nameLessThan", "M").await > before);
+
+    let after = it.requests_with("nameLessThan", "M").await;
+    let (ax, ay) = it.rt.find("letter-A").expect("the A letter");
+    let (mx, my) = it.rt.find("letter-M").expect("the M letter");
+    it.rt.pointer_move(ax, ay);
+    it.rt.step_headless(1. / 60.);
+    it.rt.pointer_down(ax, ay);
+    it.rt.step_headless(1. / 60.);
+    it.rt.pointer_move(mx, my);
+    it.rt.step_headless(1. / 60.);
+    assert!(it.rt.find("letter-bubble").is_some());
+    it.rt.pointer_up(mx, my);
+    it.rt.step_headless(1. / 60.);
+    it.settle();
+    assert!(it.requests_with("nameLessThan", "M").await > after);
+    assert!(it.rt.find("letter-bubble").is_none());
+}
+
+#[tokio::test]
+async fn the_toolbar_keyboard_steps_choices_and_opens_values() {
+    let mut it = app("toolbar-keys", 1280.).await;
+    it.open_library();
+    it.wait_for("progress");
+    it.press("library-title");
+    it.key(Key::Down);
+    assert_eq!(it.focused().as_deref(), Some("at-0-0"));
+    it.key(Key::Up);
+    assert_eq!(it.focused().as_deref(), Some("progress"));
+    it.key(Key::Enter);
+    it.settle();
+    Config::flush_stores();
+    assert_eq!(Config::load().library_views[MOVIES].filter, "unwatched");
+
+    it.press("sort");
+    it.wait_for("sort-added");
+    it.key(Key::Escape);
+    it.wait("the menu to close", |rt| rt.find("sort-added").is_none());
+    assert_eq!(it.focused().as_deref(), Some("sort"));
+    it.key(Key::Enter);
+    it.settle();
+    Config::flush_stores();
+    assert_eq!(Config::load().library_views[MOVIES].sort, "added");
+    assert!(Config::load().library_views[MOVIES].descending);
+
+    it.wait_for("values");
+    it.press("values");
+    it.wait_for("values-search");
+    it.key(Key::Escape);
+    it.wait("the values panel to close", |rt| rt.find("values-search").is_none());
+    assert_eq!(it.focused().as_deref(), Some("values"));
+    it.key(Key::Enter);
+    it.wait_for("values-search");
+}
+
+#[tokio::test]
+async fn a_late_page_failure_keeps_the_grid_and_retries_when_its_rows_return() {
+    let mut it = app("late-retry", 1280.).await;
+    it.open_library();
+    it.settle();
+    it.flags.broken.store(true, Ordering::Relaxed);
+    it.rt.wheel(640., 500., -4500.);
+    it.settle();
+    assert!(
+        it.rt.find("page-error").is_none(),
+        "a later page failure keeps the grid"
+    );
+    it.rt.wheel(640., 500., 9000.);
+    it.settle();
+    it.flags.broken.store(false, Ordering::Relaxed);
+    it.rt.wheel(640., 500., -4500.);
+    it.settle();
+    it.wait("the retried page", |rt| {
+        rt.elements()
+            .iter()
+            .any(|element| element.text.as_deref().is_some_and(|text| text.starts_with("Film 1")))
+    });
 }
 
 #[tokio::test]
@@ -421,6 +503,10 @@ async fn a_library_page_failure_retries() {
     it.flags.broken.store(true, Ordering::Relaxed);
     it.press(&format!("tab-{MOVIES}"));
     it.wait_for("page-error");
+    assert!(
+        it.rt.find("library-title").is_some(),
+        "the toolbar stays on a failed page"
+    );
     it.flags.broken.store(false, Ordering::Relaxed);
     it.press("page-retry");
     it.wait_for("at-0-0");
@@ -474,6 +560,7 @@ async fn home_hero_turns_and_its_bars_pick_an_item() {
         .expect("the fixture server"),
     });
     it.wait("the hero", |rt| rt.find("hero").is_some());
+    it.wait_for("hero-progress");
     it.wait("the first hero item", |rt| {
         rt.elements()
             .iter()

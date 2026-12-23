@@ -251,26 +251,22 @@ fn more_menu(state: &State) -> Vec<Entry> {
     };
     let open = browser.open_tab_id().map(str::to_owned);
     let shown = browser.bar.shown_libs();
-    browser
-        .home
-        .libraries()
-        .iter()
-        .skip(shown)
-        .map(|library| {
-            let library = library.clone();
-            let id = library.id.clone();
-            let name = library.name.clone();
-            Entry::Item(
-                Item::new(format!("more-{id}"), name, move |state: &mut State, tx: &mut Tx| {
-                    if let Some(browser) = state.browser_mut() {
-                        let page = LibraryPage::new(&library, false, browser.requests());
-                        browser.open_tab(Some(page), tx);
-                    }
-                })
-                .checked(open.as_deref() == Some(id.as_str())),
-            )
-        })
-        .collect()
+    let hidden: Vec<_> = browser.home.libraries().iter().skip(shown).cloned().collect();
+    let mut entries = vec![Entry::Heading(tr!("shell-more-tabs"))];
+    entries.extend(hidden.into_iter().map(|library| {
+        let id = library.id.clone();
+        let name = library.name.clone();
+        Entry::Item(
+            Item::new(format!("more-{id}"), name, move |state: &mut State, tx: &mut Tx| {
+                if let Some(browser) = state.browser_mut() {
+                    let page = LibraryPage::new(&library, false, browser.requests());
+                    browser.open_tab(Some(page), tx);
+                }
+            })
+            .checked(open.as_deref() == Some(id.as_str())),
+        )
+    }));
+    entries
 }
 
 /// What the Favorites page calls its tab, where a library's has its id.
