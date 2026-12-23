@@ -39,9 +39,9 @@ use egui::containers::scroll_area::ScrollBarVisibility;
 use egui::{Align, Align2, CornerRadius, FontId, Layout, Response, Sense, Ui, UiBuilder, WidgetInfo, vec2};
 use egui_material_icons::icons::{ICON_ARROW_DOWNWARD, ICON_ARROW_UPWARD};
 use jellyfin::models::{
-    BaseItemDto, BaseItemKind, CollectionType, ItemField, ItemFilter, ItemFilterValues, ItemSortBy, QueryResult,
+    BaseItemDto, BaseItemKind, CollectionType, ItemFilter, ItemFilterValues, ItemSortBy, QueryResult,
 };
-use jellyfin::{Client, ItemsQuery, SortOrder};
+use jellyfin::{Client, ItemsQuery};
 
 use crate::browse::{self, Browse, Cursor, Position, Section};
 use crate::config::{Config, LibraryView};
@@ -61,10 +61,9 @@ use crate::widgets::text::{POSTER_H, POSTER_W};
 use crate::widgets::{backdrop, button, card, label, pill, select, state};
 
 pub use tabbyfin_core::library::{FilterValues, ValueKind};
-pub use tabbyfin_core::library_menu::{Jump, jump_target, letter_of, menu_choice as chosen, year_choices, years_of};
+pub use tabbyfin_core::library_menu::{Jump, jump_target, letter_of, menu_choice as chosen, year_choices};
+use tabbyfin_core::library_query::{self as query, FilterScope, PAGE_SIZE};
 
-/// Items per request: rows show placeholders until the page holding them arrives.
-const PAGE_SIZE: usize = 100;
 /// Spotlight's grid: the page's left padding, the posters' width at a 1000-point window (they grow
 /// with a wider one, up to half again) and the room between them, and the room between the letter
 /// bar and the scroll bar, which runs down the window's right edge.
@@ -115,53 +114,44 @@ type Name = fn() -> String;
 
 /// Sort choices: config key, its name, server sort, and whether it starts descending.
 pub const SORTS: [(&str, Name, ItemSortBy, bool); 6] = [
-    ("name", || tr!("library-sort-name"), ItemSortBy::SortName, false),
-    ("added", || tr!("library-sort-added"), ItemSortBy::DateCreated, true),
-    (
-        "released",
-        || tr!("library-sort-released"),
-        ItemSortBy::PremiereDate,
-        true,
-    ),
-    (
-        "rating",
-        || tr!("library-sort-rating"),
-        ItemSortBy::CommunityRating,
-        true,
-    ),
-    ("runtime", || tr!("library-sort-runtime"), ItemSortBy::Runtime, false),
-    ("random", || tr!("library-sort-random"), ItemSortBy::Random, false),
+    sort(0, || tr!("library-sort-name")),
+    sort(1, || tr!("library-sort-added")),
+    sort(2, || tr!("library-sort-released")),
+    sort(3, || tr!("library-sort-rating")),
+    sort(4, || tr!("library-sort-runtime")),
+    sort(5, || tr!("library-sort-random")),
 ];
+
+const fn sort(index: usize, name: Name) -> (&'static str, Name, ItemSortBy, bool) {
+    let sort = query::SORTS[index];
+    (sort.key, name, sort.by, sort.descending)
+}
 
 /// Progress choices: config key, its name, server filter.
 pub const FILTERS: [(&str, Name, Option<ItemFilter>); 4] = [
-    ("all", || tr!("library-progress-any"), None),
-    (
-        "unwatched",
-        || tr!("library-progress-unwatched"),
-        Some(ItemFilter::IsUnplayed),
-    ),
-    (
-        "watched",
-        || tr!("library-progress-watched"),
-        Some(ItemFilter::IsPlayed),
-    ),
-    (
-        "in-progress",
-        || tr!("library-progress-in-progress"),
-        Some(ItemFilter::IsResumable),
-    ),
+    progress(0, || tr!("library-progress-any")),
+    progress(1, || tr!("library-progress-unwatched")),
+    progress(2, || tr!("library-progress-watched")),
+    progress(3, || tr!("library-progress-in-progress")),
 ];
 
-/// Resolution choices: config key, its name, and video width bounds (4K from 3800 wide, HD from
-/// 1200, which 720p's 1280 clears). 12.2 goes by an item's widest version, 10.11 by its first.
+const fn progress(index: usize, name: Name) -> (&'static str, Name, Option<ItemFilter>) {
+    (query::PROGRESS[index].0, name, query::PROGRESS[index].1)
+}
+
+/// Resolution choices: config key, its name, and video width bounds.
 pub const RESOLUTIONS: [(&str, Name, Option<u32>, Option<u32>); 4] = [
-    ("any", || tr!("library-resolution-any"), None, None),
+    resolution(0, || tr!("library-resolution-any")),
     // The shorthand is written the same in every language.
-    ("4k", || "4K".to_owned(), Some(3800), None),
-    ("hd", || "HD".to_owned(), Some(1200), Some(3799)),
-    ("sd", || "SD".to_owned(), None, Some(1199)),
+    resolution(1, || "4K".to_owned()),
+    resolution(2, || "HD".to_owned()),
+    resolution(3, || "SD".to_owned()),
 ];
+
+const fn resolution(index: usize, name: Name) -> (&'static str, Name, Option<u32>, Option<u32>) {
+    let (key, min, max) = query::RESOLUTIONS[index];
+    (key, name, min, max)
+}
 
 /// What the grid lists.
 pub enum Source {
@@ -176,15 +166,6 @@ pub enum Source {
     /// What the user marked favorite of one kind (Favorites' *See all*): the same grid, sorted and
     /// filtered by progress, with no genres or years to offer.
     Favorites { kind: BaseItemKind },
-}
-
-/// Where the genre, year and resolution filters apply: movie and show libraries, whose items
-/// the server can list those values for.
-struct FilterScope {
-    parent_id: String,
-    item_types: Vec<BaseItemKind>,
-    /// Shows have no resolution of their own, so only movie libraries filter by it.
-    resolution: bool,
 }
 
 /// The toolbar's controls, left to right, as the keyboard cursor sees them.
@@ -324,62 +305,25 @@ impl LibraryPage {
                 collection_type,
                 newest_first,
             } => {
-                let newest = newest_first;
-                let (include_item_types, recursive) = match collection_type {
-                    Some(CollectionType::Movies) => (vec![BaseItemKind::Movie], true),
-                    Some(CollectionType::TvShows) => (vec![BaseItemKind::Series], true),
-                    _ => (Vec::new(), false),
-                };
-                let scope = recursive.then(|| FilterScope {
-                    parent_id: id.clone(),
-                    item_types: include_item_types.clone(),
-                    resolution: collection_type == Some(CollectionType::Movies),
-                });
-                let query = ItemsQuery {
-                    parent_id: Some(id.clone()),
-                    include_item_types,
-                    recursive,
-                    ..Default::default()
-                };
-                (id, query, scope, newest)
+                let (query, scope) = query::folder(&id, collection_type);
+                (id, query, scope, newest_first)
             }
             Source::Favorites { kind } => {
-                let query = ItemsQuery {
-                    include_item_types: vec![kind],
-                    recursive: true,
-                    filters: vec![ItemFilter::IsFavorite],
-                    ..Default::default()
-                };
-                (
-                    format!("favorites-{}", kind.as_str().unwrap_or_default()),
-                    query,
-                    None,
-                    false,
-                )
+                let key = format!("favorites-{}", kind.as_str().unwrap_or_default());
+                (key, query::favorites(kind), None, false)
             }
         };
         // What the page lists whatever the progress filter says.
         let fixed_filters = base_query.filters.clone();
-        let base_query = ItemsQuery {
-            fields: vec![ItemField::PrimaryImageAspectRatio, ItemField::CanDownload],
-            limit: Some(PAGE_SIZE as u32),
-            ..base_query
-        };
         let mut view = Config::load()
             .library_views
             .get(&view_key)
             .cloned()
-            .unwrap_or_else(|| LibraryView {
-                sort: SORTS[0].0.into(),
-                descending: SORTS[0].3,
-                filter: FILTERS[0].0.into(),
-                ..Default::default()
-            });
+            .unwrap_or_else(query::default_view);
         view.upgrade();
         if newest {
             // Not saved: the remembered sort is back next time, unless the view changes here.
-            view.sort = SORTS[1].0.into();
-            view.descending = SORTS[1].3;
+            query::newest_first(&mut view);
         }
         let sort_index = SORTS.iter().position(|(key, ..)| *key == view.sort).unwrap_or(0);
         let filter_index = FILTERS.iter().position(|(key, ..)| *key == view.filter).unwrap_or(0);
@@ -587,47 +531,17 @@ impl LibraryPage {
 
     /// Puts the sort and filter into the query.
     fn apply_view(&mut self) {
-        let sort = SORTS
-            .iter()
-            .find(|(key, ..)| *key == self.view.sort)
-            .unwrap_or(&SORTS[0]);
-        // Ties (same date, rating…) fall back to the name.
-        self.base_query.sort_by = vec![sort.2, ItemSortBy::SortName];
-        self.base_query.sort_order = Some(if self.view.descending {
-            SortOrder::Descending
-        } else {
-            SortOrder::Ascending
-        });
-        let filter = FILTERS
-            .iter()
-            .find(|(key, ..)| *key == self.view.filter)
-            .unwrap_or(&FILTERS[0]);
-        self.base_query.filters = self.fixed_filters.iter().copied().chain(filter.2).collect();
-        let Some(scope) = &self.filter_scope else {
-            return;
-        };
-        // The server matches any of the genres given; the rest are intersected in `order`.
-        self.base_query.genres = self.view.genres.iter().take(1).cloned().collect();
-        self.base_query.tags = self.view.tags.iter().take(1).cloned().collect();
-        self.base_query.official_ratings = self.view.rating.iter().cloned().collect();
-        self.base_query.years = self.view.year.as_deref().map(years_of).unwrap_or_default();
-        let resolution = RESOLUTIONS
-            .iter()
-            .find(|(key, ..)| scope.resolution && self.view.resolution.as_deref() == Some(key))
-            .unwrap_or(&RESOLUTIONS[0]);
-        (self.base_query.min_width, self.base_query.max_width) = (resolution.2, resolution.3);
+        query::apply_view(
+            &mut self.base_query,
+            &self.view,
+            &self.fixed_filters,
+            self.filter_scope.as_ref(),
+        );
     }
 
     /// Whether anything is filtered out (the sort aside).
     fn filtered(&self) -> bool {
-        self.view.filter != FILTERS[0].0
-            || !self.view.genres.is_empty()
-            || !self.view.tags.is_empty()
-            || !self.view.exclude_genres.is_empty()
-            || !self.view.exclude_tags.is_empty()
-            || self.view.rating.is_some()
-            || self.view.year.is_some()
-            || self.view.resolution.is_some()
+        query::filtered(&self.view)
     }
 
     /// Whether genres or tags are excluded, or several genres or tags required (the server matches any

@@ -34,15 +34,13 @@
 
 use std::time::Duration;
 
-use jellyfin::models::{BaseItemDto, BaseItemKind, CollectionType, ItemField, ItemFilter, ItemSortBy};
-use jellyfin::{Client, ItemsQuery, SortOrder};
+use jellyfin::Client;
+use jellyfin::models::{BaseItemDto, BaseItemKind};
 use tabbyfin_core::hero::{
-    BAR_SHOWN_W, Crossfade as HeroCrossfade, HeroFrom, HeroSize, ITEM_LIMIT as HERO_ITEMS, Turn as HeroTiming,
-    select as select_hero_items,
+    BAR_SHOWN_W, Crossfade as HeroCrossfade, HeroFrom, HeroSize, Turn as HeroTiming, select as select_hero_items,
 };
 
 use crate::browse::{self, Browse, Cursor, Position, Section};
-use crate::config::HomeSettings;
 use crate::downloads::Downloads;
 use crate::i18n::tr;
 use crate::images::ImageCache;
@@ -61,15 +59,6 @@ use crate::widgets::text::Load;
 use crate::widgets::{backdrop, button, card, focus, progress, shelf, state};
 use egui_material_icons::icons::{ICON_INFO, ICON_PLAY_ARROW};
 
-/// How many items each shelf asks for.
-const SHELF_LIMIT: u32 = 24;
-const FIELDS: &[ItemField] = &[ItemField::PrimaryImageAspectRatio, ItemField::CanDownload];
-/// Latest's fields: when a film or show was added, to merge several libraries of a kind by it.
-const LATEST_FIELDS: &[ItemField] = &[
-    ItemField::PrimaryImageAspectRatio,
-    ItemField::CanDownload,
-    ItemField::DateCreated,
-];
 /// The glyph on the hero's round Details button, as on an item page's round toggles.
 const HERO_GLYPH: f32 = 20.;
 /// The hero's bars, one per item: an item's 10 wide, the shown one's 44, 5 tall and 8 apart,
@@ -122,114 +111,33 @@ struct HomeData {
 async fn load(client: Client) -> jellyfin::Result<HomeData> {
     // The device's Home settings, read here rather than on the UI thread.
     let settings = crate::config::Config::load().home;
-    // A few more than the hero takes, since it passes over what has no backdrop. The hero is a
-    // nicety: without them it has the Latest items alone.
-    let unwatched = ItemsQuery {
-        include_item_types: vec![BaseItemKind::Movie, BaseItemKind::Series],
-        recursive: true,
-        filters: vec![ItemFilter::IsUnplayed],
-        sort_by: vec![ItemSortBy::Random],
-        fields: FIELDS.to_vec(),
-        limit: Some(3 * HERO_ITEMS as u32),
-        ..Default::default()
-    };
-    let unwatched = async {
-        let items = client.items(&unwatched).await;
-        Ok(items
-            .inspect_err(|err| tracing::warn!("couldn't pick unwatched items for the hero: {err}"))
-            .map(|result| result.items)
-            .unwrap_or_default())
-    };
-    let (views, resume, next_up, unwatched) = tokio::try_join!(
-        client.user_views(),
-        client.resume(SHELF_LIMIT, FIELDS),
-        client.next_up(SHELF_LIMIT, FIELDS),
-        unwatched,
-    )?;
-    let (movies, movies_link) = latest(&client, &views.items, CollectionType::Movies, &settings).await?;
-    let (shows, shows_link) = latest(&client, &views.items, CollectionType::TvShows, &settings).await?;
-    let mut watching = resume.items;
-    for item in next_up.items {
-        if watching.iter().all(|other| other.id != item.id) {
-            watching.push(item);
-        }
-    }
+    let home = tabbyfin_core::home::load(&client, &settings).await?;
     Ok(HomeData {
-        watching,
-        movies,
-        shows,
-        movies_link,
-        shows_link,
-        unwatched,
+        watching: home.watching,
+        movies_link: home.movies.library.as_ref().map(newest_first),
+        movies: home.movies.items,
+        shows_link: home.shows.library.as_ref().map(newest_first),
+        shows: home.shows.items,
+        unwatched: home.unwatched,
     })
 }
 
-/// What's newest in the libraries of one `kind` that Settings → Home doesn't leave out: films by
-/// when they were added, shows by when an episode last was (so a show with a new episode comes
-/// back up as the show, never as that episode), and none already watched unless Settings says
-/// otherwise. Several libraries of a kind are asked one after another (so a server with many
-/// isn't asked for all at once) and merged by those dates. With one, the shelf's title opens it.
-async fn latest(
-    client: &Client,
-    views: &[BaseItemDto],
-    kind: CollectionType,
-    settings: &HomeSettings,
-) -> jellyfin::Result<(Vec<BaseItemDto>, Option<Route>)> {
-    let libraries: Vec<&BaseItemDto> = views
-        .iter()
-        .filter(|view| view.collection_type == Some(kind) && !settings.latest_hidden.contains(&view.id))
-        .collect();
-    let (item_kind, sort) = match kind {
-        CollectionType::Movies => (BaseItemKind::Movie, ItemSortBy::DateCreated),
-        _ => (BaseItemKind::Series, ItemSortBy::DateLastContentAdded),
-    };
-    let mut items = Vec::new();
-    for library in &libraries {
-        let query = ItemsQuery {
-            parent_id: Some(library.id.clone()),
-            include_item_types: vec![item_kind],
-            recursive: true,
-            filters: if settings.hide_watched_in_latest() {
-                vec![ItemFilter::IsUnplayed]
-            } else {
-                Vec::new()
-            },
-            sort_by: vec![sort],
-            sort_order: Some(SortOrder::Descending),
-            fields: LATEST_FIELDS.to_vec(),
-            limit: Some(SHELF_LIMIT),
-            ..Default::default()
-        };
-        items.extend(client.items(&query).await?.items);
+/// Where a Latest shelf's title leads: its library, newest first.
+fn newest_first(library: &BaseItemDto) -> Route {
+    match Route::for_item(library) {
+        Route::Library {
+            id,
+            name,
+            collection_type,
+            ..
+        } => Route::Library {
+            id,
+            name,
+            collection_type,
+            newest_first: true,
+        },
+        route => route,
     }
-    if libraries.len() > 1 {
-        let added = |item: &BaseItemDto| {
-            item.date_last_media_added
-                .clone()
-                .or_else(|| item.date_created.clone())
-                .unwrap_or_default()
-        };
-        items.sort_by_key(|item| std::cmp::Reverse(added(item)));
-        items.truncate(SHELF_LIMIT as usize);
-    }
-    let link = match libraries.as_slice() {
-        [library] => Some(match Route::for_item(library) {
-            Route::Library {
-                id,
-                name,
-                collection_type,
-                ..
-            } => Route::Library {
-                id,
-                name,
-                collection_type,
-                newest_first: true,
-            },
-            route => route,
-        }),
-        _ => None,
-    };
-    Ok((items, link))
 }
 
 /// Adapts HomeData's three source lists to core's shared hero selection.
