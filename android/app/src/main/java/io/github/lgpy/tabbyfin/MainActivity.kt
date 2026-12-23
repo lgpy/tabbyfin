@@ -1,17 +1,25 @@
 package io.github.lgpy.tabbyfin
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.lgpy.tabbyfin.bridge.LibraryInfo
 import io.github.lgpy.tabbyfin.bridge.NoticeDoes
@@ -37,6 +46,10 @@ import io.github.lgpy.tabbyfin.pages.PlayerPage
 import io.github.lgpy.tabbyfin.pages.SearchPage
 import io.github.lgpy.tabbyfin.pages.SettingsPage
 import io.github.lgpy.tabbyfin.pages.SignInPage
+import io.github.lgpy.tabbyfin.system.LocalInPicture
+import io.github.lgpy.tabbyfin.system.LocalPictureInPicture
+import io.github.lgpy.tabbyfin.system.PictureInPicture
+import io.github.lgpy.tabbyfin.system.PlaybackService
 import io.github.lgpy.tabbyfin.ui.Button
 import io.github.lgpy.tabbyfin.ui.Face
 import io.github.lgpy.tabbyfin.ui.Kind
@@ -46,15 +59,90 @@ import io.github.lgpy.tabbyfin.ui.Message
 import io.github.lgpy.tabbyfin.ui.Notices
 import io.github.lgpy.tabbyfin.ui.Themed
 import io.github.lgpy.tabbyfin.ui.look
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var watching: Job? = null
+    private lateinit var pip: PictureInPicture
+    private var askedNotifications = false
+
+    private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val accounts = (application as TabbyfinApp).accounts
-        setContent {
-            Themed { App(accounts) }
+        pip = PictureInPicture(this, accounts)
+        pip.start()
+        // Back at Home leaves the app in the background rather than closing it, so playback and
+        // its media session carry on; a page's own BackHandler takes its presses first.
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                moveTaskToBack(true)
+            }
+        })
+        scope.launch {
+            accounts.standing.collect { standing ->
+                watching?.cancel()
+                val signed = (standing as? Standing.SignedIn)?.signed ?: return@collect
+                watching = launch {
+                    signed.playing.collect { playing ->
+                        if (playing != null) askNotifications()
+                    }
+                }
+            }
         }
+        setContent {
+            val inPicture by pip.inPicture.collectAsStateWithLifecycle()
+            val dark = isSystemInDarkTheme()
+            SideEffect {
+                val bars = WindowCompat.getInsetsController(window, window.decorView)
+                bars.isAppearanceLightStatusBars = !dark
+                bars.isAppearanceLightNavigationBars = !dark
+            }
+            CompositionLocalProvider(
+                LocalInPicture provides inPicture,
+                LocalPictureInPicture provides pip,
+            ) {
+                Themed { App(accounts) }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val signed = ((application as TabbyfinApp).accounts.standing.value as? Standing.SignedIn)?.signed
+        if (signed?.playing?.value != null) PlaybackService.start(this)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        pip.onUserLeaveHint()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        pip.onModeChanged(isInPictureInPictureMode)
+    }
+
+    private fun askNotifications() {
+        if (askedNotifications || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        askedNotifications = true
+        notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    override fun onDestroy() {
+        watching?.cancel()
+        scope.cancel()
+        pip.stop()
+        super.onDestroy()
     }
 }
 

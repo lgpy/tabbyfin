@@ -866,6 +866,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_player(
     ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_system_state(
+    ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_sessionlistener_on_player(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_sessionlistener_on_subtitles(
@@ -957,6 +959,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_player(`ptr`: Long,`command`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_system_state(`ptr`: Long,
+    ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_clone_sessionlistener(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_free_sessionlistener(`handle`: Long,uniffi_out_err: Pointer, 
@@ -1194,6 +1198,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_player() and 0xFFFF) != 3802) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_system_state() and 0xFFFF) != 50381) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_sessionlistener_on_player() and 0xFFFF) != 3493) {
@@ -2358,6 +2365,12 @@ public interface LiveSessionInterface {
     
     fun `player`(`command`: PlayerCommand)
     
+    /**
+     * What the phone's system needs to know of playback, for its media session,
+     * picture-in-picture and audio focus handling.
+     */
+    suspend fun `systemState`(): SystemState
+    
     companion object
 }
 
@@ -2837,6 +2850,31 @@ open class LiveSession: Disposable, AutoCloseable, LiveSessionInterface
     }
     
     
+
+    
+    /**
+     * What the phone's system needs to know of playback, for its media session,
+     * picture-in-picture and audio focus handling.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `systemState`() : SystemState {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_system_state(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeSystemState.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
 
     
 
@@ -5335,6 +5373,59 @@ public object FfiConverterTypeSubtitles: FfiConverterRustBuffer<Subtitles> {
 
 
 
+data class SystemState (
+    /**
+     * The picture-in-picture window's shape (width over height) while a video plays on this
+     * phone. `None` for music, casting, or nothing playing.
+     */
+    var `pipAspect`: kotlin.Float?
+    , 
+    /**
+     * Seconds the player's skip buttons and seek step jump (the setting).
+     */
+    var `seekStep`: kotlin.Double
+    , 
+    /**
+     * Which player plays: the session's own while it plays, otherwise the configured one.
+     */
+    var `engine`: PlayerEngine
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSystemState: FfiConverterRustBuffer<SystemState> {
+    override fun read(buf: ByteBuffer): SystemState {
+        return SystemState(
+            FfiConverterOptionalFloat.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterTypePlayerEngine.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SystemState) = (
+            FfiConverterOptionalFloat.allocationSize(value.`pipAspect`) +
+            FfiConverterDouble.allocationSize(value.`seekStep`) +
+            FfiConverterTypePlayerEngine.allocationSize(value.`engine`)
+    )
+
+    override fun write(value: SystemState, buf: ByteBuffer) {
+            FfiConverterOptionalFloat.write(value.`pipAspect`, buf)
+            FfiConverterDouble.write(value.`seekStep`, buf)
+            FfiConverterTypePlayerEngine.write(value.`engine`, buf)
+    }
+}
+
+
+
 /**
  * An audio or subtitle track, by the stream index the server knows it by; -1 is no subtitles.
  */
@@ -6259,6 +6350,49 @@ public object FfiConverterTypePlayerCommand : FfiConverterRustBuffer<PlayerComma
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
+ * The player a session runs on, which decides who handles audio focus and unplugged headphones.
+ */
+
+enum class PlayerEngine {
+    
+    /**
+     * Media3's ExoPlayer sets its audio attributes and handles both itself (Media3Bridge).
+     */
+    EXO_PLAYER,
+    /**
+     * mpv leaves audio focus and becoming-noisy to the app.
+     */
+    MPV;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePlayerEngine: FfiConverterRustBuffer<PlayerEngine> {
+    override fun read(buf: ByteBuffer) = try {
+        PlayerEngine.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: PlayerEngine) = 4UL
+
+    override fun write(value: PlayerEngine, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
     }
 }
 
