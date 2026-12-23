@@ -1,5 +1,7 @@
 # Android: plan for phones and tablets
 
+> This is the egui app's plan and record (`packaging/android`). The Kotlin app that replaces it is in `docs/android-shell.md` and `android/README.md`; the parts below on the players, the signing key and the emulator still hold.
+
 **Goal:** Tabbyfin on Android phones and tablets, driven by touch. It's the same Rust and egui app as on the desktop, started through eframe's Android backend, so the API client, the pages, the cozy look (`DESIGN.md`), SyncPlay and remote control come along. There's no separate Kotlin UI.
 
 **Status:** the app runs in the desktop layout: sign-in by touch and the soft keyboard, Home, libraries and item pages, the system Back, and the session kept across restarts, on the emulator and a phone. Playback works on the phone with both players (*Decision*, above): Media3 by default and mpv as a setting, drawing into a SurfaceView under the app's surface, with a touch player page. Spotlight's frame and Home are done on the phone: a floating top row, a dock of tabs, and Home's backdrop band with its hero. Downloads work as on the desktop, carrying on in the background (below). The release build makes release-signed APKs, which CI publishes with each GitHub release.

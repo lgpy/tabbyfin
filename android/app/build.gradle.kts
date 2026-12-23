@@ -1,3 +1,5 @@
+import com.android.build.api.variant.FilterConfiguration
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -8,10 +10,11 @@ val version: String = Regex("""(?m)^version = "(\d+\.\d+\.\d+)"""")
     .find(rootDir.resolve("../Cargo.toml").readText())
     ?.groupValues?.get(1)
     ?: error("no version in Cargo.toml")
-// 0.2.0 is 200, 1.12.3 is 11203; times ten, as the app before this one numbered its builds.
+// 0.2.0 is 200, 1.12.3 is 11203; times ten, so each ABI's APK has its own last digit.
 val versionBase = version.split(".").map(String::toInt).let { (major, minor, patch) ->
     major * 10_000 + minor * 100 + patch
 }
+val abiDigits = mapOf("arm64-v8a" to 1, "x86_64" to 2)
 
 android {
     namespace = "io.github.lgpy.tabbyfin"
@@ -20,12 +23,44 @@ android {
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
-        // Its own id until it replaces packaging/android, so both install side by side.
-        applicationId = "io.github.lgpy.tabbyfin.next"
+        // The egui app's id too (packaging/android): this one installs over it and keeps its data.
+        applicationId = "io.github.lgpy.tabbyfin"
         minSdk = 26
         targetSdk = 36
+        // A debug APK holds every ABI built, and ends in 0.
         versionCode = versionBase * 10
         versionName = version
+    }
+
+    buildTypes {
+        debug {
+            // `ORG_GRADLE_PROJECT_idSuffix=.next` installs beside a release, whose key this build
+            // hasn't got.
+            applicationIdSuffix = providers.gradleProperty("idSuffix").orNull
+        }
+        release {
+            // R8 shrinks Compose, Media3 and AndroidX to what's used; proguard-rules.pro keeps
+            // what the Rust side calls by name. packaging/android/build.sh signs the APKs.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+
+    // A release APK per ABI: a phone needs only its own, and each is half the size of both.
+    splits {
+        abi {
+            isEnable = gradle.startParameter.taskNames.any { it.contains("Release") }
+            reset()
+            // The ABIs that were built, so a one-ABI build doesn't make an empty APK for another.
+            include(*abiDigits.keys.filter { file("src/main/jniLibs/$it").isDirectory }.toTypedArray())
+            isUniversalApk = false
+        }
+    }
+
+    packaging {
+        // Keep the library's symbols, for stack traces in logcat (a release's are stripped in the
+        // Rust build).
+        jniLibs.keepDebugSymbols += "**/libtabbyfin_android_bridge.so"
     }
 
     buildFeatures {
@@ -45,6 +80,15 @@ android {
             kotlin.srcDir("../../crates/android-bridge/bindings/kotlin")
             // Media3's side of the player, shared with packaging/android until that's removed.
             java.srcDir("../../packaging/android/src/shared/java")
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.outputs.forEach { output ->
+            val abi = output.filters.find { it.filterType == FilterConfiguration.FilterType.ABI }?.identifier
+            abi?.let { output.versionCode.set(versionBase * 10 + abiDigits.getValue(it)) }
         }
     }
 }

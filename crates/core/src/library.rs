@@ -275,7 +275,10 @@ mod tests {
         assert_eq!(offered.genres, ["Comedy", "Drama", "Horror", "Western"]);
         assert_eq!(offered.tags, ["Old", "Tag"]);
         assert_eq!(offered.ratings, ["PG-13", "R"]);
-        assert_eq!(super::offered_years(&[2024, 2023], &view), ["2024", "2023", "1990s"]);
+        assert_eq!(
+            super::offered_years(&[2024, 2023], &view),
+            ["2020s", "2024", "2023", "1990s"]
+        );
         // Without a missing choice the server's order stands.
         let plain = super::offered(
             FilterValues {

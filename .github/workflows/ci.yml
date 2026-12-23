@@ -116,7 +116,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tabbyfin-android-debug
-          path: packaging/android/build/outputs/apk/debug/tabbyfin-debug.apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
       - name: Build the release APKs, unsigned
         # No secrets here: cargo ndk and Gradle run every dependency's build.rs and plugin.
@@ -140,7 +140,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tabbyfin-android
-          path: packaging/android/build/outputs/apk/release/*.apk
+          path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
   # The API client against real servers: the newest we develop against and the oldest we

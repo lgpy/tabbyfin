@@ -210,6 +210,8 @@ mod tests {
         .unwrap();
         assert_eq!(ids, ["c1"]);
 
+        // The server the test talks to answers by the first thing it knows in a query.
+        let base = ItemsQuery::default();
         let count = block_on({
             let client = client.clone();
             let base = base.clone();

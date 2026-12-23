@@ -2132,7 +2132,7 @@ mod tests {
             parent_index_number: Some(1),
             index_number: Some(2),
             production_year: Some(2020),
-            run_time_ticks: Some(jellyfin::Ticks(3_600_000_000)),
+            run_time_ticks: Some(jellyfin::Ticks(36_000_000_000)),
             official_rating: Some("TV-14".into()),
             community_rating: Some(8.0),
             ..Default::default()

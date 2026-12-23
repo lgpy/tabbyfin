@@ -1,8 +1,14 @@
 package io.github.lgpy.tabbyfin.ui
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
@@ -14,9 +20,14 @@ private const val WIDE = 600
 val wide: Boolean
     @Composable @ReadOnlyComposable get() = LocalConfiguration.current.screenWidthDp >= WIDE
 
-/** How far a page keeps from its sides. */
+/** How far a page keeps from its sides, which is clear of the camera's cutout too. */
 val Side: Dp
-    @Composable @ReadOnlyComposable get() = if (wide) 40.dp else 16.dp
+    @Composable get() {
+        val cutout = WindowInsets.displayCutout.asPaddingValues()
+        val way = LocalLayoutDirection.current
+        val clear = maxOf(cutout.calculateStartPadding(way), cutout.calculateEndPadding(way))
+        return maxOf(if (wide) 40.dp else 16.dp, clear)
+    }
 
 /** Between a row's cards. */
 val Gap = 12.dp

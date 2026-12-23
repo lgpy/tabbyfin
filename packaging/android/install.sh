@@ -6,6 +6,6 @@ set -euo pipefail
 
 abi="${2:-}"
 [ "${1:-}" = --abi ] || abi="$(adb shell getprop ro.product.cpu.abi | tr -d '\r')"
-bash "$(dirname "$0")/build.sh" --abi "$abi"
-adb install -r "$(dirname "$0")/build/outputs/apk/debug/tabbyfin-debug.apk"
+apk="$(bash "$(dirname "$0")/build.sh" --abi "$abi" | tail -n1)"
+adb install -r "$apk"
 adb shell am start -n io.github.lgpy.tabbyfin/.MainActivity

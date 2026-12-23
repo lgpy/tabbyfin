@@ -2003,7 +2003,7 @@ pub fn taken<'a>(states: impl IntoIterator<Item = &'a DownloadState>) -> u64 {
         .sum()
 }
 
-/// "4 items · 9.6 GB on this device · 212 GB free", without the free space where it can't be
+/// "4 items · 9.6 GB on this device · 212.0 GB free", without the free space where it can't be
 /// read.
 pub fn space_summary(count: usize, taken: u64, free: Option<u64>) -> String {
     match free {
@@ -3957,7 +3957,7 @@ mod tests {
         assert_eq!(taken(states.iter()), 2_500_000_000);
         assert_eq!(
             space_summary(4, 9_600_000_000, Some(212_000_000_000)),
-            "4 items · 9.6 GB on this device · 212 GB free"
+            "4 items · 9.6 GB on this device · 212.0 GB free"
         );
         assert_eq!(space_summary(1, 9_600_000_000, None), "1 item · 9.6 GB on this device");
         assert_eq!(space_fraction(25, Some(75)), Some(0.25));
