@@ -18,6 +18,8 @@ use crate::ui::{self, Dialog, Polled, dialog_heading, icons, phrase};
 
 /// The list scrolls once it's this tall.
 const LIST_MAX_H: f32 = 320.;
+/// Between the playlist rows.
+const ROW_GAP: f32 = 6.;
 
 /// The *Add to playlist* dialog: typing filters the user's playlists, Enter (or a click) adds
 /// the item to the highlighted one, or makes a new playlist with the typed name.
@@ -163,7 +165,8 @@ impl Dialog for AddToPlaylist {
         let look = scene.look;
         let rows = self.rows();
         let highlighted = self.highlighted.min(rows.len().saturating_sub(1));
-        let field = ui::input(look, "playlist-filter", &self.typed, tr!("dialog-name"))
+        let input = ui::input(look, "playlist-filter", &self.typed, "")
+            .label(tr!("dialog-name"))
             .autofocus()
             .on_edit(|state: &mut State| -> &mut TextEdit {
                 &mut state
@@ -171,11 +174,12 @@ impl Dialog for AddToPlaylist {
                     .expect("the add-to-playlist dialog is open")
                     .typed
             });
-        let field = if self.busy {
-            field.read_only(true).aria_disabled(true)
+        let input = if self.busy {
+            input.read_only(true).aria_disabled(true)
         } else {
-            field
+            input
         };
+        let field = ui::input_box(look, None, input, None);
         let list = if rows.is_empty() {
             let words = match &self.playlists {
                 Load::Loading => tr!("dialog-loading-playlists"),
@@ -211,9 +215,9 @@ impl Dialog for AddToPlaylist {
                 let mut line = row()
                     .key(Self::row_key(index))
                     .w_full()
-                    .min_h(40.)
-                    .px(10.)
-                    .gap(10.)
+                    .min_h(look.line(theme::BASE) + 24.)
+                    .px(12.)
+                    .gap(12.)
                     .items_center()
                     .radius(9.)
                     .fill(if selected { look.inset_hover } else { look.inset })
@@ -243,12 +247,17 @@ impl Dialog for AddToPlaylist {
                         }
                     })
                     .child(icon(glyph, 18.).color(colour))
-                    .child(phrase(look, theme::SM, look.ink, display).grow(1.).shrink().truncate());
+                    .child(
+                        phrase(look, theme::BASE, look.ink, display)
+                            .grow(1.)
+                            .shrink()
+                            .truncate(),
+                    );
                 if let Some(detail) = detail {
-                    line = line.child(phrase(look, theme::XS, look.ink_muted, detail).nowrap());
+                    line = line.child(phrase(look, theme::SM, look.ink_muted, detail).nowrap());
                 }
                 if ringed {
-                    line = line.outline(2., 1., look.brand);
+                    line = line.outline(2., -2., look.brand);
                 }
                 line
             });
@@ -256,7 +265,7 @@ impl Dialog for AddToPlaylist {
                 .key("playlists-list")
                 .w_full()
                 .max_h(LIST_MAX_H)
-                .gap(4.)
+                .gap(ROW_GAP)
                 .scroll(ScrollSpec::default())
                 .children(entries)
         };
@@ -313,6 +322,7 @@ impl Dialog for AddToPlaylist {
             self.filtered.clone_from(&self.typed.text);
             self.highlighted = 0;
             self.keyboard = true;
+            work.tx.scroll_into_view(Self::row_key(0));
             changed = true;
         }
         self.highlighted = self.highlighted.min(self.rows().len().saturating_sub(1));
@@ -415,7 +425,7 @@ pub(crate) mod tests {
     use crate::credentials::{FileOnlyStore, KeyringFileStore};
     use crate::scene::Scene;
     use crate::screens::{State, spec};
-    use crate::ui::{Shape, item_card};
+    use crate::ui::{Shape, item_card, item_card_playing};
 
     pub(crate) fn movie(id: &str, name: &str) -> BaseItemDto {
         serde_json::from_value(serde_json::json!({
@@ -444,6 +454,7 @@ pub(crate) mod tests {
 
     struct CardsPage {
         items: Vec<BaseItemDto>,
+        playing: bool,
     }
 
     impl Page for CardsPage {
@@ -458,12 +469,18 @@ pub(crate) mod tests {
         }
 
         fn view(&self, _: &State, scene: Scene) -> El {
-            col().w_full().padding(24.).gap(18.).children(
-                self.items
-                    .iter()
-                    .enumerate()
-                    .map(|(index, item)| item_card(scene, item, Shape::Poster, 1., Position { section: 0, index })),
-            )
+            col()
+                .w_full()
+                .padding(24.)
+                .gap(18.)
+                .children(self.items.iter().enumerate().map(|(index, item)| {
+                    let at = Position { section: 0, index };
+                    if self.playing {
+                        item_card_playing(scene, item, Shape::Poster, 1., at)
+                    } else {
+                        item_card(scene, item, Shape::Poster, 1., at)
+                    }
+                }))
         }
     }
 
@@ -487,6 +504,23 @@ pub(crate) mod tests {
         pub(crate) async fn new(
             name: &str,
             items: Vec<BaseItemDto>,
+            answer: impl Fn(&Request) -> ResponseTemplate + Send + Sync + 'static,
+        ) -> Self {
+            Self::new_with(name, items, false, answer).await
+        }
+
+        pub(crate) async fn new_playing(
+            name: &str,
+            items: Vec<BaseItemDto>,
+            answer: impl Fn(&Request) -> ResponseTemplate + Send + Sync + 'static,
+        ) -> Self {
+            Self::new_with(name, items, true, answer).await
+        }
+
+        async fn new_with(
+            name: &str,
+            items: Vec<BaseItemDto>,
+            playing: bool,
             answer: impl Fn(&Request) -> ResponseTemplate + Send + Sync + 'static,
         ) -> Self {
             let server = MockServer::start().await;
@@ -523,7 +557,7 @@ pub(crate) mod tests {
             });
             rt.update(move |state: &mut State, tx: &mut Tx| {
                 if let Some(browser) = state.browser_mut() {
-                    browser.push(CardsPage { items }, tx);
+                    browser.push(CardsPage { items, playing }, tx);
                 }
             });
             rt.step_headless(0.016);
@@ -748,6 +782,10 @@ pub(crate) mod tests {
         .await;
         app.open_playlist_dialog(&item);
         assert!(app.shows("dialog"), "the dialog opens over the page");
+        assert_eq!(
+            app.label("playlist-filter").as_deref(),
+            Some(tr!("dialog-name").as_str())
+        );
         assert_eq!(
             app.text("playlists-status").as_deref(),
             Some(tr!("dialog-loading-playlists").as_str())

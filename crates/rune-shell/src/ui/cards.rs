@@ -127,9 +127,19 @@ fn download_badge(scene: Scene, key: String, item: &BaseItemDto) -> Option<El> {
     Some(badge(look, key, glyph, ink, label))
 }
 
-/// An item's card, `scale` times its shape's size, opening the item when pressed. The play
-/// disc over the middle of its picture plays it instead, and a right-click opens its item menu.
+/// An item's card, `scale` times its shape's size, opening the item when pressed. A
+/// right-click opens its item menu.
 pub fn item_card(scene: Scene, item: &BaseItemDto, shape: Shape, scale: f32, at: Position) -> El {
+    item_card_with(scene, item, shape, scale, at, false)
+}
+
+/// An item's card on Home, with a play disc over its picture under the pointer: pressing the
+/// disc plays the item (or a series' or season's next episode), the rest of the card opens it.
+pub fn item_card_playing(scene: Scene, item: &BaseItemDto, shape: Shape, scale: f32, at: Position) -> El {
+    item_card_with(scene, item, shape, scale, at, true)
+}
+
+fn item_card_with(scene: Scene, item: &BaseItemDto, shape: Shape, scale: f32, at: Position, playing: bool) -> El {
     let (w, h, request) = match shape {
         Shape::Poster => (POSTER_W, POSTER_H, poster_image(item)),
         Shape::Continue => (LANDSCAPE_W, LANDSCAPE_H, landscape_image(item)),
@@ -143,6 +153,7 @@ pub fn item_card(scene: Scene, item: &BaseItemDto, shape: Shape, scale: f32, at:
     let look = scene.look;
     let key = place_key(at);
     let mut image = picture(scene, request.as_ref(), w, h, theme::RADIUS)
+        .hover_group()
         .focus_ring(2.5, 2., look.brand)
         // The page's colour over the picture, so it dims on a light theme as well as a dark one.
         .child(
@@ -201,7 +212,7 @@ pub fn item_card(scene: Scene, item: &BaseItemDto, shape: Shape, scale: f32, at:
                 Some(10.),
             ));
     }
-    let play = play_action(item);
+    let play = if playing { play_action(item) } else { None };
     let resume = item_menu::resume_point(item).is_some();
     let words = if resume { tr!("item-resume") } else { tr!("item-play") };
     if play.is_some() {
@@ -214,6 +225,7 @@ pub fn item_card(scene: Scene, item: &BaseItemDto, shape: Shape, scale: f32, at:
                 .radius(radius)
                 .fill(look.brand)
                 .hover_fill(look.brand_hover)
+                .hover_scale(1.1)
                 .shadow(4., 16., Color::BLACK.alpha(90. / 255.))
                 .group_opacity(0., 1.)
                 .role("img")
@@ -222,15 +234,14 @@ pub fn item_card(scene: Scene, item: &BaseItemDto, shape: Shape, scale: f32, at:
         );
     }
     let clicked = item.clone();
-    // The disc reads as the target, and clicks in its middle play; the rest of the card opens it.
-    let reach = play_radius(w, h) * 0.7;
+    // The disc reads as the target, and clicks on it play; the rest of the card opens it.
+    let reach = play_radius(w, h);
     let card = col()
         .key(key.clone())
         .w(w)
         .h(card_height(look, h))
         .shrink_by(0.)
         .gap(CARD_LINE_GAP)
-        .hover_group()
         .role("button")
         .label(format!("{title}, {subtitle}").trim_end_matches(", ").to_owned())
         .focusable(true)

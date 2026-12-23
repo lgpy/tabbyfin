@@ -431,7 +431,7 @@ mod tests {
         }))
         .expect("a season with episodes left");
         let item_reply = played.clone();
-        let mut app = Harness::new("cards-marks", vec![played, season], move |request| {
+        let mut app = Harness::new_playing("cards-marks", vec![played, season], move |request| {
             if request.method.as_str() == "GET" && request.url.path() == "/Items/movie" {
                 ResponseTemplate::new(200).set_body_json(item_reply.clone())
             } else if request.method.as_str() == "GET" && request.url.path().ends_with("/Similar") {
@@ -464,9 +464,23 @@ mod tests {
         })
         .await;
         assert!(app.shows("at-0-0"), "the page stayed put while it starts playing");
-        app.press("at-0-0");
+        // Away from the disc (over the card's text) the rest of the card opens the item.
+        let (x, y) = app.at("at-0-0");
+        app.click(x, y + 112.);
         app.wait_for("hero-name");
         assert!(app.has_text("First Movie"));
+    }
+
+    #[tokio::test]
+    async fn only_playing_cards_show_the_play_disc() {
+        let mut plain = Harness::new("cards-plain", vec![movie("movie", "First Movie")], standard).await;
+        plain.wait_for("at-0-0");
+        assert!(!plain.shows("at-0-0-play"), "a plain card opens the item");
+        drop(plain);
+
+        let mut playing = Harness::new_playing("cards-playing", vec![movie("movie", "First Movie")], standard).await;
+        playing.wait_for("at-0-0");
+        assert!(playing.shows("at-0-0-play"), "a Home card offers its play disc");
     }
 
     #[tokio::test]
