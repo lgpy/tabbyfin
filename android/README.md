@@ -1,7 +1,8 @@
 # android/ — minimal offline Gradle host for the `tabbyfin-android-bridge` UniFFI cdylib
 
-A minimal Android app slice (sign-in screen only) that hosts the Rust
-`tabbyfin-android-bridge` cdylib through its checked-in UniFFI Kotlin bindings.
+A minimal Android app slice (sign-in screen + saved-session restore + cancel /
+overlap exposure) that hosts the Rust `tabbyfin-android-bridge` cdylib through
+its checked-in UniFFI Kotlin bindings.
 **Fully offline**: every coordinate is already in this machine's caches; build
 with `--offline` everywhere. No emulator run is claimed by this slice.
 
@@ -18,7 +19,8 @@ android/
     └── src/main/
         ├── AndroidManifest.xml  INTERNET, usesCleartextTraffic, allowBackup=false
         ├── java/io/github/lgpy/tabbyfin/bridge/NdkContext.kt   JNI init contract
-        ├── java/io/github/lgpy/tabbyfin/slice/                 TabbyfinApp, MainActivity
+        ├── java/io/github/lgpy/tabbyfin/slice/                 TabbyfinApp, MainActivity,
+        │                                                      SavedAccountStore
         ├── java/io/github/lgpy/tabbyfin/slice/StringArgs.kt    GENERATED (do not edit)
         ├── res/values/strings.xml                              GENERATED (en)
         ├── res/values-es/strings.xml                           GENERATED
@@ -122,20 +124,49 @@ missing coordinate. Version drift outside this table means a network fetch.
 
 ## 4. Boundaries of this slice (honest limits)
 
-- **No emulator, no on-device behavior claimed.** A separate verification
-  slice runs the shared `pixel` AVD against the kiri dev server
-  (`http://10.0.2.2:8096`, `dev`/`dev`).
+- **No emulator, no on-device behavior claimed by this README.** A separate
+  verification slice runs the shared `pixel` AVD against the kiri dev server
+  (`http://10.0.2.2:8096`, `dev`/`dev`); its report lives with that slice.
 - **minSdk 26–33 JNA Cleaner path unproven**: the bindings use
   `android.system.SystemCleaner` on API >= 34 and fall back to
   `com.sun.jna.internal.Cleaner` below; every spike run was API 36. API 26–33
   devices exercise the unproven fallback.
-- Sign-in only: no browse, playback, settings, restore-session UI, or
-  account persistence. Rotation recreates the Activity (in-flight requests are
+- Sign-in + restore only: no browse, playback, settings, account picker, or
+  sign-out UI. Rotation recreates the Activity (in-flight requests are
   cancelled via `cancelRequest` in `onDestroy`; production handles
   `configChanges` differently).
+- **Restore policy** (mirrors egui `finish_restore`, crates/app/src/app.rs):
+  the SavedAccount metadata (never a token — the bridge owns the credential
+  store) is persisted after a successful sign-in and after a successful
+  restore; on cold launch `restoreSession` runs before the sign-in form is
+  shown. `Restored` -> signed-in state; `MissingToken` -> prefilled sign-in
+  with NO error message (core's `core_error()` is `None` for it, so egui
+  renders none either); `Expired`/`Unreachable`/`Failed` -> prefilled sign-in
+  with the coded message, account record kept. **Token removal on `Expired`
+  is not possible from this shell yet** (no `forget_account` bridge export;
+  the bridge does not delete the token either), so an expired token is
+  re-tried on every cold launch until a fresh sign-in overwrites it.
+- **Overlap UX choice**: SIGN IN stays enabled while a sign-in is in flight
+  (each tap a fresh requestId) so the bridge's slot supersession is
+  exercisable from the UI — the older request completes coded `superseded`
+  and only the newer commits. This is a verification-slice choice, not
+  production UX; a production screen would disable the button during flight
+  or gate overlap behind a debug affordance. Completions are fenced by
+  request id (monotonic), so a stale request can never overwrite a newer
+  result on screen.
+- **Cancel** cancels every in-flight request (same pattern as `onDestroy`);
+  each completes with the coded `cancelled` error, rendered like any coded
+  error.
+- **Log lines** (tag `TabbyfinSlice`) exist so emulator verification can
+  prove `restoreSession`/cancel/supersession actually ran; they carry only
+  request ids and static machine codes/outcome labels — never tokens,
+  passwords, account keys or urls.
 - `tr()` looks resources up by name via `Resources.getIdentifier` (reflection);
   a later slice can generate direct `R` references instead.
 - Plural calling convention (quantity arg + format args, see
   `StringArgs.pluralSelector`) is generated but not yet exercised by any screen.
 - The app label "Tabbyfin" is a hardcoded proper noun, as in production
-  `packaging/android`; every other user-visible string is generated.
+  `packaging/android`; every other user-visible string is generated. The one
+  catalog id added by this slice is `login-restoring` (the in-flight restore
+  message; no existing id expressed it), added to all three Fluent catalogs
+  and regenerated.

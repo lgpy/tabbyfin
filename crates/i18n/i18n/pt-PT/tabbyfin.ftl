@@ -775,6 +775,7 @@ login-wrong-credentials = Nome de utilizador ou palavra-passe incorretos.
 login-quick-connect-off = O Quick Connect está desativado neste servidor.
 login-quick-connect-expired = O código do Quick Connect expirou. Tente novamente.
 login-reconnect = A sessão será retomada automaticamente assim que o servidor responder.
+login-restoring = A iniciar sessão novamente…
 login-remove-account = Remover esta conta
 login-server-address = Endereço do servidor
 login-other-server = Ou ligue-se a outro servidor

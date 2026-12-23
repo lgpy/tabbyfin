@@ -774,6 +774,7 @@ login-wrong-credentials = Wrong username or password.
 login-quick-connect-off = Quick Connect is turned off on this server.
 login-quick-connect-expired = The Quick Connect code expired. Try again.
 login-reconnect = You'll be signed back in automatically as soon as the server answers.
+login-restoring = Signing you back in…
 login-remove-account = Remove this account
 login-server-address = Server address
 login-other-server = Or connect to another server

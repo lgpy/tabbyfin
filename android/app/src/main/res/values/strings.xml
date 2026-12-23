@@ -726,6 +726,7 @@
     <string name="login_quick_connect_off">Quick Connect is turned off on this server.</string>
     <string name="login_quick_connect_expired">The Quick Connect code expired. Try again.</string>
     <string name="login_reconnect">You\'ll be signed back in automatically as soon as the server answers.</string>
+    <string name="login_restoring">Signing you back in…</string>
     <string name="login_remove_account">Remove this account</string>
     <string name="login_server_address">Server address</string>
     <string name="login_other_server">Or connect to another server</string>
