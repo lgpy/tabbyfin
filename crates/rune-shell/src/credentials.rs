@@ -93,7 +93,7 @@ impl PlatformStore for KeyringStore {
 /// the config directory and the real OS credential store is never called. Every method reports
 /// the store as unavailable, with the reason in the error string for the logs (tokens never
 /// appear in it).
-struct FileOnlyStore;
+pub(crate) struct FileOnlyStore;
 
 impl FileOnlyStore {
     fn unavailable() -> String {

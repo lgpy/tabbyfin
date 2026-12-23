@@ -14,6 +14,8 @@
 //! the shell's folder to this crate's `i18n/` and `domain = "tabbyfin"` (the catalogs' file
 //! name). Discovering the operating system's locales stays in each shell.
 
+pub mod item_text;
+
 use std::sync::LazyLock;
 
 use i18n_embed::fluent::{FluentLanguageLoader, fluent_language_loader};

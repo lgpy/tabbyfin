@@ -8,6 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+jellyfin.workspace = true
 tabbyfin-core.workspace = true
 # The interface's translations (`src/lib.rs`): Fluent files under `i18n/`, embedded at build
 # time; `fl!` checks message ids and arguments against the English file when it compiles.

@@ -30,6 +30,7 @@ use crate::i18n::tr;
 use crate::images::ImageCache;
 use crate::motion;
 use crate::theme::{self, text};
+pub use crate::widgets::text::time_left;
 use crate::widgets::text::{episode_label, runtime_text};
 use crate::widgets::{backdrop, focus, image, progress, round_button};
 
@@ -883,15 +884,6 @@ fn veils(ui: &Ui, rect: Rect, fade: f32) -> Vec<egui::Shape> {
         tokens,
     ));
     shapes
-}
-
-/// How long the item has left at its resume point ("1h 2m left"), for a Resume button's note,
-/// counted from `runtime` (the chosen version's, when it has one).
-pub fn time_left(item: &BaseItemDto, runtime: Option<Ticks>) -> Option<String> {
-    let position = item.user_data.as_ref()?.playback_position_ticks;
-    let runtime = runtime.filter(|ticks| ticks.0 > 0)?;
-    let remaining = Ticks((runtime.0 - position.0).max(0));
-    Some(tr!("item-left", time = runtime_text(remaining)))
 }
 
 /// When the item will be over if it's started now, in the reader's own time, as a Play or

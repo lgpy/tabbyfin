@@ -21,7 +21,7 @@ tabbyfin-i18n = { path = "crates/i18n" }
 tabbyfin-android-bridge = { path = "crates/android-bridge" }
 # The production Rune pin. The headless harness uses the curated subset proven by the UI spike;
 # windowed packaging and any feature changes need their own verification.
-rune = { git = "https://github.com/anomalyco/rune.git", rev = "e11cb372b9c51fd4b1597d4051a27e47ce9ac736", default-features = false, features = ["full-runtime", "headless", "embedded-fonts", "accessibility", "cpu-boot", "desktop-shell", "text-edit"] }
+rune = { git = "https://github.com/anomalyco/rune.git", rev = "e11cb372b9c51fd4b1597d4051a27e47ce9ac736", default-features = false, features = ["full-runtime", "headless", "embedded-fonts", "accessibility", "cpu-boot", "desktop-shell", "text-edit", "virtual-list", "icons", "jpeg", "png", "webp", "layer-effects", "partial-damage", "retained-paint"] }
 
 # The UI. egui, eframe and egui-wgpu are released together; bump them together, along with
 # egui_material_icons (built for one egui version).

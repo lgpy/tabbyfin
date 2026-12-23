@@ -15,6 +15,10 @@ path = "src/lib.rs"
 name = "tabbyfin-rune-shell"
 path = "src/main.rs"
 
+[features]
+# Headless pictures of the real app: `--snap out.png --settle`, with `--script` to drive it.
+snap = ["rune/tooling", "rune/png"]
+
 [dependencies]
 jellyfin.workspace = true
 rune.workspace = true

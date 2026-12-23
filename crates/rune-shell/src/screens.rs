@@ -22,10 +22,10 @@
 
 use std::sync::Arc;
 
-use jellyfin::models::PublicSystemInfo;
+use jellyfin::models::{BaseItemDto, PublicSystemInfo};
 use jellyfin::{Client, Error};
 use rune::edit::SecretInput;
-use rune::{AppSpec, Cx, El, TextEdit, TextStyle, Tx, Waker, col, el, secret_input, text, text_input};
+use rune::{AppSpec, Cx, El, KeyEvent, TextEdit, TextStyle, Tx, Waker, col, el, secret_input, text, text_input};
 use tabbyfin_core::CoreError;
 use tabbyfin_core::config::{Config, SavedServer};
 use tabbyfin_core::credentials::Credentials;
@@ -37,6 +37,7 @@ use tabbyfin_core::session::{
 };
 use tabbyfin_i18n::tr;
 
+use crate::browse::Browser;
 use crate::credentials::KeyringFileStore;
 use crate::session::{client_info, describe_core_error};
 
@@ -47,7 +48,7 @@ pub enum Screen {
     Address,
     /// The probed server's username + password form.
     SignIn,
-    /// The signed-in confirmation; browsing does not exist yet.
+    /// Signed in, browsing.
     SignedIn,
     /// The saved accounts to continue as, when launch found no current account to restore.
     Accounts,
@@ -68,7 +69,7 @@ pub struct State {
     config: Config,
     /// The platform credential store, sharing the egui app's on-disk state.
     credentials: Credentials,
-    screen: Screen,
+    pub(crate) screen: Screen,
     address: TextEdit,
     username: TextEdit,
     password: SecretInput,
@@ -76,11 +77,12 @@ pub struct State {
     server: Option<PublicSystemInfo>,
     client: Option<Client>,
     /// The failure to render, through the shared message ids.
-    error: Option<CoreError>,
+    pub(crate) error: Option<CoreError>,
     wake: Option<Waker>,
     task: Option<Task<Outcome>>,
-    /// The signed-in session the confirmation shows.
+    /// The signed-in session, and its pages.
     session: Option<Session>,
+    browser: Option<Browser>,
     /// The saved account a restore is trying, for the expired-token policy and prefill.
     restoring: Option<SavedServer>,
     /// The saved account whose restore found the server unreachable: its token was kept, and
@@ -111,6 +113,7 @@ impl State {
             wake: None,
             task: None,
             session: None,
+            browser: None,
             restoring: None,
             retry: None,
         }
@@ -199,6 +202,45 @@ impl State {
         self.screen = Screen::Address;
     }
 
+    pub(crate) fn browser(&self) -> Option<&Browser> {
+        self.browser.as_ref()
+    }
+
+    pub(crate) fn browser_mut(&mut self) -> Option<&mut Browser> {
+        self.browser.as_mut()
+    }
+
+    pub(crate) fn open_item(&mut self, item: &BaseItemDto, tx: &mut Tx) {
+        if let Some(browser) = &mut self.browser {
+            browser.open_item(item, tx);
+        }
+    }
+
+    pub(crate) fn back(&mut self, tx: &mut Tx) {
+        if let Some(browser) = &mut self.browser {
+            browser.back(tx);
+        }
+    }
+
+    pub(crate) fn retry_page(&mut self) {
+        if let Some(browser) = &mut self.browser {
+            browser.retry();
+        }
+    }
+
+    /// Opens Home for a session that was just signed in or restored.
+    pub(crate) fn signed_in(&mut self, session: Session) {
+        let wake = self.wake.clone().expect("Rune setup supplies a waker");
+        self.browser = Some(Browser::new(&session, &self.config, wake));
+        self.session = Some(session);
+        self.screen = Screen::SignedIn;
+    }
+
+    /// Whether nothing the screen shows is still on its way, for a snapshot to wait on.
+    pub fn settled(&self) -> bool {
+        self.task.is_none() && self.browser.as_ref().is_none_or(Browser::settled)
+    }
+
     /// Retry a saved account whose server was unreachable: its token was kept, so the same
     /// restore runs again, as the egui app's reconnect does once the server answers.
     fn retry_restore(&mut self) {
@@ -225,11 +267,30 @@ fn setup(state: &mut State, wake: Waker) {
 }
 
 /// Delivers a completed core result through Rune's ordinary poll hook.
-fn poll(state: &mut State, _: f64, _: &mut Tx) -> bool {
-    let Some(outcome) = state.task.as_mut().and_then(Task::poll) else {
-        return false;
-    };
-    state.task = None;
+fn poll(state: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    let mut changed = false;
+    if let Some(outcome) = state.task.as_mut().and_then(Task::poll) {
+        state.task = None;
+        finish(state, outcome);
+        changed = true;
+    }
+    if let Some(browser) = &mut state.browser {
+        let (moved, expired) = browser.poll(clock, tx);
+        changed |= moved;
+        if let Some(error) = expired {
+            // The server ended the session while browsing: the same policy as at launch, the
+            // token goes and the sign-in form is filled in.
+            state.browser = None;
+            state.restoring = state.session.take().map(|session| session.saved_server());
+            finish(state, Outcome::Restore(Err(Some(error))));
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// Acts on a finished sign-in step.
+fn finish(state: &mut State, outcome: Outcome) {
     match outcome {
         Outcome::Probe(Ok((client, server))) => {
             state.client = Some(client);
@@ -241,8 +302,7 @@ fn poll(state: &mut State, _: f64, _: &mut Tx) -> bool {
             // Persist through the shared on-disk state: the token to the credential store under
             // the same service and account key the egui app uses, the account to accounts.toml.
             persist_sign_in(&session, &state.credentials);
-            state.session = Some(*session);
-            state.screen = Screen::SignedIn;
+            state.signed_in(*session);
             state.password.clear();
         }
         Outcome::SignIn(Err(error)) => state.error = Some(error),
@@ -253,8 +313,7 @@ fn poll(state: &mut State, _: f64, _: &mut Tx) -> bool {
             // first in the list) and queues the sign-ins file — and only then `show_signed_in`.
             // The token is not rewritten; the restore only read it.
             persist_account(&session);
-            state.session = Some(*session);
-            state.screen = Screen::SignedIn;
+            state.signed_in(*session);
             state.restoring = None;
             state.retry = None;
         }
@@ -283,7 +342,10 @@ fn poll(state: &mut State, _: f64, _: &mut Tx) -> bool {
             }
         }
     }
-    true
+}
+
+fn on_key(state: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    state.browser.as_mut().is_some_and(|browser| browser.on_key(event, tx))
 }
 
 /// A push button: a keyed element whose press runs the screen action.
@@ -294,7 +356,10 @@ fn button(label: String, key: &'static str, action: fn(&mut State)) -> El {
         .child(text(label))
 }
 
-fn view(state: &State, _: &mut Cx<State>) -> El {
+fn view(state: &State, cx: &mut Cx<State>) -> El {
+    if let Some(browser) = &state.browser {
+        return browser.view(cx);
+    }
     let mut page = col().padding(24.0).gap(12.0).w_full();
     match state.screen {
         Screen::Address => {
@@ -346,14 +411,8 @@ fn view(state: &State, _: &mut Cx<State>) -> El {
                 )
                 .child(button(tr!("login-sign-in"), "sign-in", State::sign_in));
         }
-        Screen::SignedIn => {
-            if let Some(session) = &state.session {
-                let saved = session.saved_server();
-                let name = saved.username.clone();
-                let server = saved.server_name.clone().unwrap_or_else(|| saved.url.clone());
-                page = page.child(text(tr!("shell-account-on", name = name, server = server)).key("account"));
-            }
-        }
+        // The browser drew it.
+        Screen::SignedIn => {}
         Screen::Accounts => {
             page = page
                 .child(text(tr!("login-welcome-back")).key("accounts-title"))
@@ -390,7 +449,8 @@ pub fn spec() -> AppSpec<State> {
     AppSpec::<State> {
         setup: Some(setup),
         poll: Some(poll),
-        ..AppSpec::new("Tabbyfin", (480.0, 320.0), production, view)
+        on_key: Some(on_key),
+        ..AppSpec::new("Tabbyfin", (1280.0, 860.0), production, view)
     }
 }
 
@@ -401,7 +461,7 @@ mod tests {
     use std::sync::{Arc, Mutex, MutexGuard};
     use std::time::{Duration, Instant};
 
-    use rune::{Env, Key, KeyEvent};
+    use rune::{Env, Key};
     use tabbyfin_core::config::Config;
     use tabbyfin_core::credentials::{Credentials, fallback_path_in, write_private};
     use tabbyfin_i18n::tr;
@@ -569,6 +629,14 @@ mod tests {
             .into_iter()
             .find(|element| element.key.as_deref() == Some(key) && !element.exiting)
             .and_then(|element| element.text)
+    }
+
+    /// What a screen reader calls the element.
+    fn element_label(rt: &rune::Runtime<State>, key: &str) -> Option<String> {
+        rt.elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key) && !element.exiting)
+            .and_then(|element| element.label)
     }
 
     fn connect(rt: &mut rune::Runtime<State>, uri: &str) {
@@ -804,8 +872,8 @@ mod tests {
         let name = "dev".to_string();
         let server_name = "tabbyfin dev".to_string();
         let expected = tr!("shell-account-on", name = name, server = server_name);
-        assert_eq!(element_text(&rt, "account").as_deref(), Some(expected.as_str()));
-        assert_eq!(element_text(&rt, "account").as_deref(), Some("dev on tabbyfin dev"));
+        assert_eq!(element_label(&rt, "account").as_deref(), Some(expected.as_str()));
+        assert_eq!(element_label(&rt, "account").as_deref(), Some("dev on tabbyfin dev"));
         let session = rt.state.session.as_ref().expect("the session");
         assert_eq!(session.client.token(), Some(TOKEN));
         assert_eq!(session.user.name, "dev");
@@ -914,7 +982,7 @@ mod tests {
 
         // The restore asked the server who the saved token belongs to, with that token.
         let requests = server.received_requests().await.expect("the requests were recorded");
-        assert_eq!(requests.len(), 2);
+        // What follows is Home loading.
         assert_eq!(requests[0].url.path(), "/System/Info/Public");
         assert_eq!(requests[1].url.path(), "/Users/Me");
         for request in &requests {
@@ -929,7 +997,7 @@ mod tests {
         let name = "dev".to_string();
         let server_name = "tabbyfin dev".to_string();
         let expected = tr!("shell-account-on", name = name, server = server_name);
-        assert_eq!(element_text(&rt, "account").as_deref(), Some(expected.as_str()));
+        assert_eq!(element_label(&rt, "account").as_deref(), Some(expected.as_str()));
         assert_eq!(
             rt.state.session.as_ref().expect("the restored session").user.name,
             "dev"
@@ -1106,7 +1174,7 @@ mod tests {
 
         // The restore asked the server who the saved token belongs to, with that token.
         let requests = server.received_requests().await.expect("the requests were recorded");
-        assert_eq!(requests.len(), 2);
+        // What follows is Home loading.
         assert_eq!(requests[0].url.path(), "/System/Info/Public");
         assert_eq!(requests[1].url.path(), "/Users/Me");
         for request in &requests {
@@ -1122,7 +1190,7 @@ mod tests {
         let name = "dev".to_string();
         let server_name = "tabbyfin dev".to_string();
         assert_eq!(
-            element_text(&rt, "account").as_deref(),
+            element_label(&rt, "account").as_deref(),
             Some(tr!("shell-account-on", name = name, server = server_name).as_str())
         );
         assert_eq!(

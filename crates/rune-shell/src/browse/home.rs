@@ -1,0 +1,352 @@
+//! Home: the hero, *Continue Watching* rising into its bottom edge, then Latest Movies and
+//! Latest TV Shows side by side.
+
+use jellyfin::Error;
+use jellyfin::models::BaseItemDto;
+use rune::{Color, Cursor, El, Tx, col, el, row, text};
+use tabbyfin_core::browse::{Position, Section};
+use tabbyfin_core::config::HomeSettings;
+use tabbyfin_core::hero::{HeroSize, Turn, TurnTick, select};
+use tabbyfin_core::home::{Home, Latest};
+use tabbyfin_core::runtime::Task;
+use tabbyfin_i18n::tr;
+
+use super::{Load, Requests, failed, failure};
+use crate::screens::State;
+use crate::theme;
+use crate::widgets::{
+    BACKDROP_W, INFO, LANDSCAPE_W, Link, SIDE, Scene, Shape, Shelf, ShelfScroll, frosted, genres, hero_name,
+    hero_picture, item_card, loading, message, meta_line, place_key, shelf,
+};
+
+const CONTINUE_SCALE: f32 = 214. / LANDSCAPE_W;
+const LATEST_SCALE: f32 = 0.9;
+const CARD_GAP: f32 = 18.;
+const SHELF_GAP: f32 = 32.;
+/// Between Latest Movies and Latest TV Shows.
+const GUTTER: f32 = 48.;
+const HERO_FADE: f32 = 220.;
+/// The page's sections, as the cursor walks them.
+const HERO: usize = 0;
+const WATCHING: usize = 1;
+const LATEST: usize = 2;
+
+pub struct HomePage {
+    settings: HomeSettings,
+    data: Load<Loaded>,
+    loading: Option<Task<jellyfin::Result<Home>>>,
+    turn: Turn,
+    /// The pointer is on the hero, which holds its turn.
+    hovered: bool,
+    watching: ShelfScroll,
+    movies: ShelfScroll,
+    shows: ShelfScroll,
+}
+
+struct Loaded {
+    home: Home,
+    /// What the hero takes turns with.
+    hero: Vec<BaseItemDto>,
+}
+
+impl HomePage {
+    pub fn new(settings: HomeSettings, requests: &Requests) -> Self {
+        let client = requests.client.clone();
+        let wanted = settings.clone();
+        let work = async move { tabbyfin_core::home::load(&client, &wanted).await };
+        Self {
+            settings,
+            data: Load::Loading,
+            loading: Some(requests.spawn(work)),
+            turn: Turn::default(),
+            hovered: false,
+            watching: ShelfScroll::default(),
+            movies: ShelfScroll::default(),
+            shows: ShelfScroll::default(),
+        }
+    }
+
+    pub fn settings(&self) -> &HomeSettings {
+        &self.settings
+    }
+
+    pub fn loading(&self) -> bool {
+        self.loading.is_some()
+    }
+
+    pub fn libraries(&self) -> &[BaseItemDto] {
+        match &self.data {
+            Load::Loaded(data) => &data.home.libraries,
+            Load::Loading | Load::Failed(_) => &[],
+        }
+    }
+
+    pub fn poll(&mut self, expired: &mut Option<Error>) -> bool {
+        let Some(result) = self.loading.as_mut().and_then(Task::poll) else {
+            return false;
+        };
+        self.loading = None;
+        self.data = match result {
+            Ok(home) => {
+                let hero = select(&home.movies.items, &home.shows.items, &home.unwatched)
+                    .into_iter()
+                    .map(|(item, _)| item.clone())
+                    .collect();
+                Load::Loaded(Loaded { home, hero })
+            }
+            Err(error) => Load::Failed(failed(error, expired)),
+        };
+        true
+    }
+
+    /// Moves the hero on when its turn is up. Returns whether it changed.
+    pub fn tick(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        let Load::Loaded(data) = &self.data else {
+            return false;
+        };
+        let on_hero = tx
+            .focused()
+            .and_then(crate::widgets::place_of)
+            .is_some_and(|at| at.section == HERO);
+        let before = self.turn.index();
+        // No pixels: the shown bar is drawn full, so the hero only wakes the app once a turn.
+        let tick = self.turn.tick(clock, data.hero.len(), self.hovered || on_hero, None);
+        if let TurnTick::Running { next_frame, .. } = tick {
+            tx.wake_after(std::time::Duration::from_secs_f64(next_frame));
+        }
+        tick.index() != before
+    }
+
+    pub fn sections(&self) -> Vec<Section> {
+        let Load::Loaded(data) = &self.data else {
+            return Vec::new();
+        };
+        let bars = if data.hero.len() > 1 { data.hero.len() } else { 0 };
+        vec![
+            Section::row(if data.hero.is_empty() { 0 } else { 1 + bars }),
+            Section::row(data.home.watching.len()),
+            Section::row(data.home.movies.items.len() + data.home.shows.items.len()),
+        ]
+    }
+
+    pub fn view(&self, scene: Scene) -> El {
+        let data = match &self.data {
+            Load::Loading => return el().w_full().h(scene.height).child(loading(scene.look)),
+            Load::Failed(error) => return failure(scene.look, scene.height, error),
+            Load::Loaded(data) => data,
+        };
+        let home = &data.home;
+        if data.hero.is_empty()
+            && home.watching.is_empty()
+            && home.movies.items.is_empty()
+            && home.shows.items.is_empty()
+        {
+            return el()
+                .w_full()
+                .h(scene.height)
+                .child(message(scene.look, "page-empty", tr!("library-empty"), false));
+        }
+        let mut page = col().w_full().shrink_by(0.).pb(24.).gap(SHELF_GAP);
+        // The hero's flow ends where Continue Watching starts, with no gap between.
+        let mut top = col().w_full();
+        if data.hero.is_empty() {
+            top = top.pt(tabbyfin_core::layout::SPOTLIGHT_BAR_H + 24.);
+        } else {
+            top = top.child(self.hero(scene, data));
+        }
+        if !home.watching.is_empty() {
+            let cards = home.watching.iter().enumerate().map(|(index, item)| {
+                let at = Position {
+                    section: WATCHING,
+                    index,
+                };
+                item_card(scene, item, Shape::Continue, CONTINUE_SCALE, at)
+            });
+            top = top.child(shelf(
+                scene,
+                Shelf {
+                    key: "shelf-watching",
+                    title: tr!("home-continue-watching"),
+                    link: None,
+                    scroll: &self.watching,
+                    width: scene.width,
+                    gap: CARD_GAP,
+                },
+                cards,
+            ));
+        }
+        page = page.child(top);
+        let movies = !home.movies.items.is_empty();
+        let shows = !home.shows.items.is_empty();
+        if movies || shows {
+            let both = movies && shows;
+            let left = if both { (scene.width - GUTTER) / 2. } else { scene.width };
+            let inset = GUTTER - SIDE;
+            let right = if both { scene.width - left - inset } else { scene.width };
+            let mut band = row().w_full().gap(inset);
+            if movies {
+                band = band.child(latest(
+                    scene,
+                    "shelf-movies",
+                    tr!("home-latest-movies"),
+                    &home.movies,
+                    &self.movies,
+                    left,
+                    0,
+                ));
+            }
+            if shows {
+                let start = home.movies.items.len();
+                band = band.child(latest(
+                    scene,
+                    "shelf-shows",
+                    tr!("home-latest-shows"),
+                    &home.shows,
+                    &self.shows,
+                    right,
+                    start,
+                ));
+            }
+            page = page.child(band);
+        }
+        page
+    }
+
+    fn hero(&self, scene: Scene, data: &Loaded) -> El {
+        let look = scene.look;
+        let size = HeroSize::for_window(scene.height);
+        let shown = self.turn.index() % data.hero.len();
+        let item = &data.hero[shown];
+        // Ask for the next one's picture, so its turn doesn't start on a blank.
+        if data.hero.len() > 1 {
+            let next = &data.hero[(shown + 1) % data.hero.len()];
+            if let Some(request) = next.backdrop_image() {
+                scene.pictures.load_ahead(&request.fill_width(BACKDROP_W));
+            }
+        }
+        let opened = item.clone();
+        let mut hero = el()
+            .key("hero")
+            .w_full()
+            .h(size.flow)
+            .shrink_by(0.)
+            .on_hover_change(|state: &mut State, on: bool, _: &mut Tx| {
+                if let Some(browser) = state.browser_mut() {
+                    browser.home.hovered = on;
+                }
+            })
+            .child(hero_picture(scene, item, size.height, HERO_FADE))
+            .child(
+                col()
+                    .pin(Some(SIDE), None, None, Some(size.flow - size.actions + 16.))
+                    .max_w((scene.width - 2. * SIDE).max(1.))
+                    .gap(10.)
+                    .child(hero_name(scene, item, 44., item.name.clone()))
+                    .child(meta_line(look, item, true, genres(item)))
+                    .children(item.overview.as_ref().filter(|words| !words.is_empty()).map(|words| {
+                        text(words.clone())
+                            .font(look.text(theme::BASE))
+                            .color(look.ink)
+                            .max_lines(2)
+                            .w(520_f32.min(scene.width - 2. * SIDE))
+                    })),
+            )
+            .child(
+                frosted(
+                    look,
+                    place_key(Position {
+                        section: HERO,
+                        index: 0,
+                    }),
+                    &INFO,
+                    tr!("home-details"),
+                )
+                .pin(Some(SIDE), Some(size.actions), None, None)
+                .on_press(move |state: &mut State, tx: &mut Tx| state.open_item(&opened, tx)),
+            );
+        if data.hero.len() > 1 {
+            let bars = data.hero.iter().enumerate().map(|(index, item)| {
+                let on = index == shown;
+                let name = item.name.clone();
+                el().key(place_key(Position {
+                    section: HERO,
+                    index: index + 1,
+                }))
+                .h(24.)
+                .px(4.)
+                .center()
+                .hover_group()
+                .role("button")
+                .label(tr!("home-hero-show", name = name))
+                .focusable(true)
+                .press_on_return()
+                .cursor(Cursor::Pointer)
+                .on_press(move |state: &mut State| {
+                    if let Some(browser) = state.browser_mut() {
+                        browser.home.turn.show(index);
+                    }
+                })
+                .child(
+                    el().size(if on { 44. } else { 10. }, 5.)
+                        .radius(2.5)
+                        .focus_ring(2., 2., look.brand)
+                        .fill(if on {
+                            theme::picture_brand()
+                        } else {
+                            Color::WHITE.alpha(0.59)
+                        })
+                        .group_fill(if on {
+                            theme::picture_brand()
+                        } else {
+                            Color::WHITE.alpha(0.92)
+                        }),
+                )
+            });
+            hero = hero.child(
+                row()
+                    .pin(None, Some(size.actions + 10.), Some(SIDE - 4.), None)
+                    .children(bars),
+            );
+        }
+        hero
+    }
+}
+
+/// A Latest shelf, its title leading to the library it's from, newest first. `start` is how many
+/// cards the cursor's row has before it.
+fn latest(
+    scene: Scene,
+    key: &'static str,
+    title: String,
+    latest: &Latest,
+    scroll: &ShelfScroll,
+    width: f32,
+    start: usize,
+) -> El {
+    let link = latest.library.clone().map(|library| -> Link {
+        Box::new(move |state, tx| {
+            if let Some(browser) = state.browser_mut() {
+                browser.open_library(&library, true, tx);
+            }
+        })
+    });
+    let cards = latest.items.iter().enumerate().map(|(index, item)| {
+        let at = Position {
+            section: LATEST,
+            index: start + index,
+        };
+        item_card(scene, item, Shape::Poster, LATEST_SCALE, at)
+    });
+    shelf(
+        scene,
+        Shelf {
+            key,
+            title,
+            link,
+            scroll,
+            width,
+            gap: CARD_GAP,
+        },
+        cards,
+    )
+}

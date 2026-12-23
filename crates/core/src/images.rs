@@ -1,7 +1,7 @@
-//! Pure image-cache naming, load, and memory-eviction policy.
+//! Image-cache naming, load, and memory-eviction policy, and the cached download itself.
 //!
-//! Shells own cache directories, filesystem and network I/O, decoding, textures, and task
-//! scheduling. This module owns compatible path names, retry delays, queue freshness, and the
+//! Shells own cache directories, decoding, textures, and task scheduling. This module owns
+//! compatible path names, reading or downloading an image, retry delays, queue freshness, and the
 //! byte/count-bounded recency policy behind decoded-image and placeholder caches.
 
 use std::collections::HashMap;
@@ -9,7 +9,8 @@ use std::hash::Hash;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use jellyfin::ImageRequest;
+use anyhow::Context as _;
+use jellyfin::{Client, ImageRequest};
 
 /// A queued image not asked for within this of the newest request has scrolled out of view.
 /// Shells ask for visible images each frame and inspect the queue after that frame, so this only
@@ -94,6 +95,46 @@ pub fn cache_path(dir: &Path, req: &ImageRequest) -> PathBuf {
         req.fill_height.unwrap_or(0),
     );
     dir.join(shard).join(name)
+}
+
+/// An image format the shells decode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Jpeg,
+    Png,
+    WebP,
+    Gif,
+}
+
+/// The format from the bytes themselves: a server error page served with `Content-Type: image`
+/// must not reach a decoder, or the disk cache.
+pub fn sniff(bytes: &[u8]) -> Option<Format> {
+    match bytes {
+        [0xFF, 0xD8, 0xFF, ..] => Some(Format::Jpeg),
+        [0x89, b'P', b'N', b'G', ..] => Some(Format::Png),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some(Format::WebP),
+        [b'G', b'I', b'F', b'8', ..] => Some(Format::Gif),
+        _ => None,
+    }
+}
+
+/// The image's encoded bytes: from the disk cache at `path` (see [`cache_path`]), or downloaded
+/// and cached there. Bytes that aren't an image are an error and never cached.
+pub async fn fetch(client: &Client, request: &ImageRequest, path: &Path) -> anyhow::Result<Vec<u8>> {
+    if let Ok(bytes) = tokio::fs::read(path).await
+        && sniff(&bytes).is_some()
+    {
+        return Ok(bytes);
+    }
+    let bytes = client.image(request).await?;
+    sniff(&bytes).context("unrecognized image format")?;
+    if let Some(dir) = path.parent() {
+        let _ = tokio::fs::create_dir_all(dir).await;
+    }
+    if let Err(err) = tokio::fs::write(path, &bytes).await {
+        tracing::debug!("couldn't cache image at {}: {err}", path.display());
+    }
+    Ok(bytes)
 }
 
 /// A map that keeps its total size under a byte budget by dropping the entries used longest ago,

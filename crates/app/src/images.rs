@@ -31,7 +31,7 @@ use egui::{ColorImage, TextureFilter, TextureHandle, TextureOptions};
 use futures_util::FutureExt as _;
 use jellyfin::models::ImageType;
 use jellyfin::{Client, ImageRequest};
-use tabbyfin_core::images::{KEEP_RECENT, Lru, cache_path, next_load, retry_after};
+use tabbyfin_core::images::{Format, KEEP_RECENT, Lru, cache_path, fetch, next_load, retry_after, sniff};
 
 use crate::runtime;
 use crate::task::{self, Deadline, Receiver, Sender};
@@ -400,20 +400,7 @@ fn decode_blurhash(hash: &str) -> Option<ColorImage> {
 /// most.
 async fn load(client: &Client, key: &Key, path: &Path, max_side: usize) -> anyhow::Result<ColorImage> {
     let bytes = match key {
-        Key::Server(req) => match tokio::fs::read(path).await {
-            Ok(bytes) if sniff_format(&bytes).is_some() => bytes,
-            _ => {
-                let bytes = client.image(req).await?;
-                sniff_format(&bytes).context("unrecognized image format")?;
-                if let Some(dir) = path.parent() {
-                    let _ = tokio::fs::create_dir_all(dir).await;
-                }
-                if let Err(err) = tokio::fs::write(path, &bytes).await {
-                    tracing::debug!("couldn't cache image at {}: {err}", path.display());
-                }
-                bytes
-            }
-        },
+        Key::Server(req) => fetch(client, req, path).await?,
         Key::File(_) => tokio::fs::read(path)
             .await
             .with_context(|| format!("couldn't read {}", path.display()))?,
@@ -466,16 +453,14 @@ pub(crate) fn fit(pixels: image::RgbaImage, max_side: usize) -> image::RgbaImage
     image::imageops::resize(&pixels, width, height, image::imageops::FilterType::Triangle)
 }
 
-/// The format from the bytes themselves: a server error page served with `Content-Type: image`
-/// must not reach the decoder.
+/// The bytes' format, in the decoder's terms.
 fn sniff_format(bytes: &[u8]) -> Option<image::ImageFormat> {
-    match bytes {
-        [0xFF, 0xD8, 0xFF, ..] => Some(image::ImageFormat::Jpeg),
-        [0x89, b'P', b'N', b'G', ..] => Some(image::ImageFormat::Png),
-        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some(image::ImageFormat::WebP),
-        [b'G', b'I', b'F', b'8', ..] => Some(image::ImageFormat::Gif),
-        _ => None,
-    }
+    Some(match sniff(bytes)? {
+        Format::Jpeg => image::ImageFormat::Jpeg,
+        Format::Png => image::ImageFormat::Png,
+        Format::WebP => image::ImageFormat::WebP,
+        Format::Gif => image::ImageFormat::Gif,
+    })
 }
 
 #[cfg(test)]

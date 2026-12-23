@@ -4,16 +4,19 @@
 //! What it does: probes a typed server address (`server_probe::candidates`/`probe`), signs in
 //! with a username and password (`session::sign_in_with_password`) through real Rune text
 //! elements, persists the sign-in (`persist_sign_in`) under the same credential service name,
-//! account keys and config files the egui app uses, shows a minimal signed-in confirmation, and
-//! on launch restores a saved session (`Config::load` → token load → `restore_session` with
+//! account keys and config files the egui app uses, and on
+//! launch restores a saved session (`Config::load` → token load → `restore_session` with
 //! `classify_restore_failure`), so a sign-in either shell made is recognized by both. When
 //! launch finds saved accounts but no current account to restore, a picker lists them — each
 //! *user on server*, pressed to restore that account through the same launch logic — with a
 //! *Use another server* way back to the address field.
 //!
-//! What it deliberately does not do (later slices): browsing, playback, settings, signing out or
-//! forgetting an account, Quick Connect, offline reconnect UI, startup-progress rendering. The
-//! egui app remains the only way to actually use Tabbyfin; rollback is deleting this crate.
+//! Signed in, it browses: Home, a library's grid and an item's page (`browse`).
+//!
+//! What it deliberately does not do (later slices): playback, search, favorites, settings,
+//! signing out or forgetting an account, Quick Connect, offline reconnect UI, startup-progress
+//! rendering. The egui app remains the only way to watch anything; rollback is deleting this
+//! crate.
 //!
 //! Shared-state contract with the egui app (see `credentials.rs` and `session.rs`): the
 //! credential service name `"tabbyfin"`, core-computed account keys, the `accounts.toml` /
@@ -31,9 +34,13 @@
 //! pointing at the shared `crates/i18n/i18n` catalogs, so the compile-time `fl!` check reads the
 //! same files. Discovering the operating system's locales stays in this shell (`system` below).
 
+mod browse;
 pub mod credentials;
+mod pictures;
 mod screens;
 mod session;
+mod theme;
+mod widgets;
 
 use tabbyfin_core::config::{PlatformCaps, set_platform_caps};
 use tabbyfin_i18n::Language;
@@ -46,7 +53,11 @@ pub fn run() {
     std::thread::spawn(|| tabbyfin_core::runtime::detach(async {}));
     set_platform_caps(PlatformCaps::DESKTOP);
     tabbyfin_i18n::apply(system());
-    rune::run(spec());
+    let app = rune::App::new(spec());
+    // A snapshot waits for what the page still loads.
+    #[cfg(feature = "snap")]
+    let app = app.settle_ready(std::time::Duration::from_secs(20), State::settled);
+    app.run();
 }
 
 /// The first of the system's preferred languages the app has, else English. Tests always get

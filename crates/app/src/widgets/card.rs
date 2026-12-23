@@ -18,7 +18,7 @@ use egui::{
 use egui_material_icons::FONT_FAMILY;
 use egui_material_icons::icons::{ICON_HIDE_IMAGE, ICON_PLAY_ARROW};
 use jellyfin::ImageRequest;
-use jellyfin::models::{BaseItemDto, BaseItemKind, BaseItemPerson, ChapterInfo, ImageType};
+use jellyfin::models::{BaseItemDto, BaseItemPerson, ChapterInfo, ImageType};
 pub(crate) use tabbyfin_core::item_menu::progress;
 
 use crate::i18n::tr;
@@ -27,7 +27,7 @@ use crate::item_menu::is_played;
 use crate::theme::text;
 use crate::widgets::focus::{self, Place};
 use crate::widgets::text::{
-    CARD_TEXT_H, LANDSCAPE_H, LANDSCAPE_W, POSTER_H, POSTER_W, card_text, episode_label, kind_label, landscape_image,
+    CARD_TEXT_H, LANDSCAPE_H, LANDSCAPE_W, POSTER_H, POSTER_W, card_text, kind_label, landscape_image, left_text,
     poster_image, timestamp,
 };
 use crate::widgets::{avatar, badge, image, progress, round_button};
@@ -116,19 +116,6 @@ pub fn landscape_left(ui: &mut Ui, cache: &mut ImageCache, item: &BaseItemDto, s
     let size = vec2(LANDSCAPE_W * scale, LANDSCAPE_H * scale);
     let text = left_text(item);
     item_card_with(ui, cache, item, size, landscape_image(item).as_ref(), selected, text)
-}
-
-/// [`card_text`], with the time left in the subtitle where the item has a resume point.
-fn left_text(item: &BaseItemDto) -> (String, String) {
-    let (title, subtitle) = card_text(item);
-    let Some(left) = crate::widgets::hero::time_left(item, item.run_time_ticks) else {
-        return (title, subtitle);
-    };
-    if item.kind == BaseItemKind::Episode {
-        (title, format!("{} · {left}", episode_label(item)))
-    } else {
-        (title, left)
-    }
 }
 
 /// An item's card: its image, then [`card_text`]'s title and subtitle under it.
