@@ -348,7 +348,12 @@ fn track_panel(state: &State, scene: Scene, kind: MediaKind) -> El {
 
     let search_text = page.track_search.text.clone();
     let query = search_text.trim().to_lowercase();
-    let mut rows = col().w_full().gap(2.).max_h(340.).scroll(rune::ScrollSpec::default());
+    let mut rows = col()
+        .w_full()
+        .gap(2.)
+        .max_h(340.)
+        .scroll(rune::ScrollSpec::default())
+        .focus_group();
     let mut shown = 0usize;
     for (index, spec) in specs.iter().enumerate() {
         let label = match (index, spec) {

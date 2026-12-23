@@ -244,6 +244,27 @@ async fn the_search_field_filters_the_rows_and_escape_clears_it() {
     assert!(app.shows("theme-row"));
     assert_ne!(app.focused().as_deref(), Some("settings-search"));
 
+    app.search("bitrate");
+    app.wait("the bitrate row", |rt| rt.find("bitrate-row").is_some());
+    app.focus("at-0-0");
+    app.press("settings-search-clear");
+    app.wait("all rows after clear", |rt| rt.find("theme-row").is_some());
+    assert_eq!(
+        app.focused().as_deref(),
+        Some("settings-search"),
+        "clearing puts the keyboard back in the field"
+    );
+
+    app.rt.key(KeyEvent {
+        key: Key::Command('f'),
+        mods: rune::Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    });
+    app.settle();
+    assert_eq!(app.focused().as_deref(), Some("settings-search"));
+
     app.search("nothing-like-this");
     app.wait_for("settings-no-match");
     assert!(!app.shows("theme-row"));

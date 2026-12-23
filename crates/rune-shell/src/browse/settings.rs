@@ -304,10 +304,11 @@ impl SettingsPage {
             "settings-search",
             edit,
             !self.search.text.is_empty(),
-            |state: &mut State, _: &mut Tx| {
+            |state: &mut State, tx: &mut Tx| {
                 if let Some((page, _, _)) = state.page_mut::<SettingsPage>() {
                     page.search = TextEdit::default();
                 }
+                tx.focus("settings-search", true);
             },
         )
     }
