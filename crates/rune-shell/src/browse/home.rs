@@ -17,7 +17,7 @@ use crate::screens::State;
 use crate::theme;
 use crate::ui::{
     BACKDROP_W, LANDSCAPE_W, Link, Round, SIDE, Shape, Shelf, ShelfScroll, empty, genres, hero_name, hero_picture,
-    icons, item_card, loading, meta_line, place_key, place_of, shelf,
+    icons, item_card_playing, loading, meta_line, place_key, place_of, shelf,
 };
 
 const CONTINUE_SCALE: f32 = 214. / LANDSCAPE_W;
@@ -182,7 +182,7 @@ impl Page for HomePage {
                     section: WATCHING,
                     index,
                 };
-                item_card(scene, item, Shape::Continue, CONTINUE_SCALE, at)
+                item_card_playing(scene, item, Shape::Continue, CONTINUE_SCALE, at)
             });
             top = top.child(shelf(
                 scene,
@@ -361,7 +361,7 @@ fn latest(
             section: LATEST,
             index: start + index,
         };
-        item_card(scene, item, Shape::Poster, LATEST_SCALE, at)
+        item_card_playing(scene, item, Shape::Poster, LATEST_SCALE, at)
     });
     shelf(
         scene,

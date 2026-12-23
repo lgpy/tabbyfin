@@ -7,6 +7,7 @@ use tabbyfin_engine::item_menu::{is_playable, resume_point};
 use tabbyfin_i18n::item_text::time_left;
 use tabbyfin_i18n::tr;
 
+use super::playlists::AddToPlaylist;
 use crate::scene::Scene;
 use crate::screens::State;
 use crate::ui::{Button, icons};
@@ -40,10 +41,23 @@ pub fn play_button(scene: Scene, key: String, item: &BaseItemDto) -> Option<El> 
 }
 
 impl State {
-    /// Does what a menu or a button chose for an item.
+    /// Does what a menu or a button chose for an item. *Add to playlist…* opens the dialog;
+    /// *Play from here* with no list behind it plays the item alone.
     pub(crate) fn carry_out(&mut self, action: MenuAction, item: &BaseItemDto) {
-        if let Some(browser) = self.browser_mut() {
-            browser.services.carry_out(action, item);
+        let dialog = if let Some(browser) = self.browser_mut() {
+            match browser.services.carry_out(action, item) {
+                Some(MenuAction::AddToPlaylist) => Some(AddToPlaylist::new(item, &browser.requests)),
+                Some(MenuAction::PlayFromHere) => {
+                    browser.services.play_from_here(vec![item.clone()]);
+                    None
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some(dialog) = dialog {
+            self.open_dialog(dialog);
         }
     }
 }

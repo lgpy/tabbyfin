@@ -70,6 +70,8 @@ pub struct Look {
     pub brand_hover: Color,
     pub warning: Color,
     pub danger: Color,
+    /// A favorite's heart.
+    pub red: Color,
     pub info: Color,
     pub success: Color,
     /// A main action that deletes.
@@ -132,6 +134,7 @@ impl Look {
                 brand_hover: Color::srgb(0xd2adf0),
                 warning: Color::srgb(0xfacc15),
                 danger: Color::srgb(0xf87171),
+                red: Color::srgb(0xf87171),
                 info: Color::srgb(0x22d3ee),
                 success: Color::srgb(0x4ade80),
                 danger_action: Color::srgb(0xf87171),
@@ -160,6 +163,7 @@ impl Look {
                 brand_hover: Color::srgb(0x6a429e),
                 warning: Color::srgb(0xeab308),
                 danger: Color::srgb(0xef4444),
+                red: Color::srgb(0xdc2626),
                 info: Color::srgb(0x06b6d4),
                 success: Color::srgb(0x22c55e),
                 danger_action: Color::srgb(0xdc2626),
