@@ -20,7 +20,8 @@ use crate::{Error, Result};
 /// The JavaVM and a global reference to the activity, as addresses.
 static CONTEXT: OnceLock<(usize, usize)> = OnceLock::new();
 
-/// Sets the app's JavaVM and activity. Called once, by `android_main`, before any player starts.
+/// Sets the app's JavaVM and activity (for the Kotlin app, its application, which is a `Context`
+/// too: it only shows the surface and plays). Called once, before any player starts.
 ///
 /// # Safety
 /// Both are valid for the life of the process; `activity` is a JNI global reference.
@@ -333,7 +334,7 @@ pub(crate) fn show_surface(sink: impl Fn(Option<SurfaceRef>) + Send + Sync + 'st
     let mut owner = lock(&OWNER);
     *owner = token;
     // If the view is already up (the previous player's), `show` hands its surface to the new sink.
-    call_video_surface(c"show", c"(Landroid/app/Activity;)V", &[jvalue { l: activity }])?;
+    call_video_surface(c"show", c"(Landroid/content/Context;)V", &[jvalue { l: activity }])?;
     Ok(token)
 }
 

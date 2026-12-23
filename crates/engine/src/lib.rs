@@ -13,6 +13,7 @@ pub mod downloads;
 pub mod info;
 pub mod item_actions;
 pub mod item_menu;
+pub mod item_page;
 pub mod live;
 pub mod markers;
 pub mod platform;

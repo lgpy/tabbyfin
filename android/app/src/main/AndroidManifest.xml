@@ -1,26 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- The dev Jellyfin server is plain http (http://10.0.2.2:8096 from the
-         emulator); targetSdk 36 blocks cleartext by default. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Whether the network is metered, for "Download over Wi-Fi only". -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Casting: Android drops multicast packets unless the app holds a Wi-Fi multicast lock
+         while it looks for devices. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
-    <!-- allowBackup="false": session tokens live in the app's private storage
-         (Keystore-backed store + SharedPreferences ciphertext) and must not
-         leave the device. Mirrors packaging/android/src/main/AndroidManifest.xml.
-         minSdk 26 / targetSdk 36 are set in app/build.gradle.kts (the manifest
-         merger emits uses-sdk from defaultConfig). -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+    <!-- The tokens and the config name the server and the user, so none of it leaves the phone:
+         allowBackup ends backups, and dataExtractionRules device-to-device transfer. Home
+         servers are often plain http. -->
     <application
-        android:name="io.github.lgpy.tabbyfin.slice.TabbyfinApp"
+        android:name=".TabbyfinApp"
         android:label="Tabbyfin"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:theme="@style/Tabbyfin"
         android:usesCleartextTraffic="true"
         android:allowBackup="false"
-        android:supportsRtl="true">
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:supportsRtl="true"
+        android:extractNativeLibs="false">
 
+        <!-- configChanges: Compose lays out again by itself, and the video's surface survives a
+             turn of the phone. -->
         <activity
-            android:name="io.github.lgpy.tabbyfin.slice.MainActivity"
-            android:exported="true">
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:supportsPictureInPicture="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

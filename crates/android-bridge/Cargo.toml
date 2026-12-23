@@ -31,7 +31,10 @@ uniffi = { version = "=0.33.0" }
 uniffi_bindgen = { version = "=0.33.0", default-features = false }
 camino = "1"
 jellyfin.workspace = true
+player.workspace = true
 tabbyfin-core.workspace = true
+tabbyfin-engine.workspace = true
+tabbyfin-i18n.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
 tracing.workspace = true
@@ -46,8 +49,11 @@ tracing.workspace = true
 jni = "=0.22.4"
 ndk-context = "=0.1.1"
 base64 = "=0.22.1"
+# The log in logcat.
+paranoid-android = "0.2"
 
 [dev-dependencies]
+tabbyfin-engine = { workspace = true, features = ["test-support"] }
 serde_json.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 wiremock = "0.6.5"

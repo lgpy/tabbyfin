@@ -192,6 +192,8 @@ fn initialize_locked<'local>(
     // destroyed and the Global is moved into CONTEXT_GLOBAL_REF immediately
     // after and never dropped.
     unsafe { ndk_context::initialize_android_context(vm_ptr, context_ptr) };
+    // SAFETY: as above.
+    unsafe { player::android::init(vm_ptr, context_ptr) };
     let _ = FILES_DIR.set(dir);
     NDK_CONTEXT_INITIALIZED.store(true, Ordering::SeqCst);
     Ok(global)

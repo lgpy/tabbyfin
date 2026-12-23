@@ -25,6 +25,9 @@ android {
     // The NDK the Rust library is built with (`build.sh`); Gradle only packages its output.
     ndkVersion = "29.0.14206865"
 
+    // Shared with the Kotlin app (android/) until it replaces this one.
+    sourceSets.getByName("main").java.srcDir("src/shared/java")
+
     defaultConfig {
         applicationId = "io.github.lgpy.tabbyfin"
         // AHardwareBuffer and Vulkan 1.0 (docs/android.md).

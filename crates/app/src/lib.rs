@@ -84,27 +84,8 @@ pub fn run() {
 #[unsafe(no_mangle)]
 fn android_main(android_app: winit::platform::android::activity::AndroidApp) {
     config::set_platform_caps(config::PlatformCaps::ANDROID);
-    // The config, logs and image cache go in the app's private storage: `directories` knows no
-    // Android folders.
     if let Some(dir) = android_app.internal_data_path() {
-        // libass (mpv's subtitles) finds the system's fonts through fontconfig, which has no
-        // configuration on Android: point it at one listing them, as Findroid does.
-        let fonts = dir.join("fonts.conf");
-        if let Err(err) = std::fs::write(&fonts, fonts_conf(&dir.join("fontconfig-cache"))) {
-            eprintln!("couldn't write {}: {err}", fonts.display());
-        }
-        // SAFETY: set before any of the app's threads start; nothing else reads them.
-        unsafe {
-            std::env::set_var("TABBYFIN_CONFIG_DIR", &dir);
-            std::env::set_var("FONTCONFIG_FILE", &fonts);
-        }
-    }
-    // Downloads go in the app's external files dir (`getExternalFilesDir`): shared storage,
-    // which has the room for films, still the app's own and gone with it. Internal storage
-    // when there's none mounted.
-    if let Some(dir) = android_app.external_data_path() {
-        // SAFETY: as above.
-        unsafe { std::env::set_var("TABBYFIN_DOWNLOADS_DIR", dir.join("downloads")) };
+        tabbyfin_engine::startup::use_folders(&dir, android_app.external_data_path().as_deref());
     }
     android::env_from_property();
     // Android has no terminal; its log is logcat (`adb logcat -s tabbyfin`).
@@ -136,23 +117,6 @@ fn android_main(android_app: winit::platform::android::activity::AndroidApp) {
     if let Err(err) = result {
         tracing::error!("couldn't open the window: {err}");
     }
-}
-
-/// A fontconfig configuration for the system's fonts on Android, with its cache in `cache`.
-#[cfg(target_os = "android")]
-fn fonts_conf(cache: &std::path::Path) -> String {
-    format!(
-        r#"<fontconfig>
-    <dir>/system/fonts/</dir>
-    <dir>/product/fonts/</dir>
-    <cachedir>{}</cachedir>
-    <alias><family>serif</family><prefer><family>Noto Serif</family></prefer></alias>
-    <alias><family>sans-serif</family><prefer><family>Roboto</family><family>Noto Sans</family></prefer></alias>
-    <alias><family>monospace</family><prefer><family>Droid Sans Mono</family></prefer></alias>
-</fontconfig>
-"#,
-        cache.display()
-    )
 }
 
 /// The graphics API per OS. mpv's frames are shown without a copy by importing the player's

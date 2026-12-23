@@ -717,6 +717,74 @@ internal open class UniffiForeignFutureResultVoid(
 internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
     fun callback(`callbackData`: Long,`result`: UniffiForeignFutureResultVoid.UniffiByValue,)
 }
+internal interface UniffiCallbackInterfaceSessionListenerMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`state`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceSessionListenerMethod1 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`subtitles`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceSessionListenerMethod2 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`event`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfacePhoneMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`percent`: Double,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfacePhoneMethod1 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`notice`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfacePhoneMethod2 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`held`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "onPlayer", "onSubtitles", "onEvent")
+internal open class UniffiVTableCallbackInterfaceSessionListener(
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+    @JvmField internal var `onPlayer`: UniffiCallbackInterfaceSessionListenerMethod0? = null,
+    @JvmField internal var `onSubtitles`: UniffiCallbackInterfaceSessionListenerMethod1? = null,
+    @JvmField internal var `onEvent`: UniffiCallbackInterfaceSessionListenerMethod2? = null,
+) : Structure() {
+    class UniffiByValue(
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+        `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+        `onPlayer`: UniffiCallbackInterfaceSessionListenerMethod0? = null,
+        `onSubtitles`: UniffiCallbackInterfaceSessionListenerMethod1? = null,
+        `onEvent`: UniffiCallbackInterfaceSessionListenerMethod2? = null,
+    ): UniffiVTableCallbackInterfaceSessionListener(`uniffiFree`,`uniffiClone`,`onPlayer`,`onSubtitles`,`onEvent`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceSessionListener) {
+        `uniffiFree` = other.`uniffiFree`
+        `uniffiClone` = other.`uniffiClone`
+        `onPlayer` = other.`onPlayer`
+        `onSubtitles` = other.`onSubtitles`
+        `onEvent` = other.`onEvent`
+    }
+
+}
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "setSystemVolume", "downloadsNotice", "multicastLock")
+internal open class UniffiVTableCallbackInterfacePhone(
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+    @JvmField internal var `setSystemVolume`: UniffiCallbackInterfacePhoneMethod0? = null,
+    @JvmField internal var `downloadsNotice`: UniffiCallbackInterfacePhoneMethod1? = null,
+    @JvmField internal var `multicastLock`: UniffiCallbackInterfacePhoneMethod2? = null,
+) : Structure() {
+    class UniffiByValue(
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+        `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+        `setSystemVolume`: UniffiCallbackInterfacePhoneMethod0? = null,
+        `downloadsNotice`: UniffiCallbackInterfacePhoneMethod1? = null,
+        `multicastLock`: UniffiCallbackInterfacePhoneMethod2? = null,
+    ): UniffiVTableCallbackInterfacePhone(`uniffiFree`,`uniffiClone`,`setSystemVolume`,`downloadsNotice`,`multicastLock`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfacePhone) {
+        `uniffiFree` = other.`uniffiFree`
+        `uniffiClone` = other.`uniffiClone`
+        `setSystemVolume` = other.`setSystemVolume`
+        `downloadsNotice` = other.`downloadsNotice`
+        `multicastLock` = other.`multicastLock`
+    }
+
+}
 
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
@@ -742,13 +810,73 @@ internal object IntegrityCheckingUniffiLib {
     }
 
     internal fun ensureInitialized() = Unit
+    external fun uniffi_tabbyfin_android_bridge_checksum_func_device_id(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_func_saved_accounts(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_func_stays_signed_in(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_func_network_changed(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_func_start(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_func_system_volume_changed(
+    ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_cancel_request(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_open_session(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_probe_server(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_restore_session(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_sign_in_with_password(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_end(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_restore_resume(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_clear_resume(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_enqueue(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_favorites(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_home(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_item_children(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_item_page(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_library(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_library_filters(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_person(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_search(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_set_favorite(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_set_watched(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_play(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_play_all(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_player(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_sessionlistener_on_player(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_sessionlistener_on_subtitles(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_sessionlistener_on_event(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_phone_set_system_volume(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_phone_downloads_notice(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_phone_multicast_lock(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_constructor_androidbridge_new(
     ): Int
@@ -769,6 +897,8 @@ internal object UniffiLib {
     init {
         Native.register(UniffiLib::class.java, findLibraryName(componentName = "tabbyfin_android_bridge"))
         uniffiEnsureInitialized()
+        uniffiCallbackInterfacePhone.register(this)
+        uniffiCallbackInterfaceSessionListener.register(this)
         
     }
 
@@ -781,12 +911,88 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_method_androidbridge_cancel_request(`ptr`: Long,`requestId`: Long,uniffi_out_err: Pointer, 
     ): Byte
+    external fun uniffi_tabbyfin_android_bridge_fn_method_androidbridge_open_session(`ptr`: Long,`sessionHandle`: Long,`listener`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_tabbyfin_android_bridge_fn_method_androidbridge_probe_server(`ptr`: Long,`requestId`: Long,`address`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_method_androidbridge_restore_session(`ptr`: Long,`requestId`: Long,`account`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_method_androidbridge_sign_in_with_password(`ptr`: Long,`requestId`: Long,`clientHandle`: Long,`username`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,
     ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_clone_livesession(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_free_livesession(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_end(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_restore_resume(`ptr`: Long,`itemId`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`positionTicks`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_clear_resume(`ptr`: Long,`id`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_enqueue(`ptr`: Long,`id`: RustBuffer.ByValue,`next`: Byte,
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_favorites(`ptr`: Long,
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_home(`ptr`: Long,
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_item_children(`ptr`: Long,`id`: RustBuffer.ByValue,`page`: Int,
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_item_page(`ptr`: Long,`id`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_library(`ptr`: Long,`query`: RustBuffer.ByValue,`start`: Int,
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_library_filters(`ptr`: Long,`id`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_person(`ptr`: Long,`id`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_search(`ptr`: Long,`term`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_set_favorite(`ptr`: Long,`id`: RustBuffer.ByValue,`favorite`: Byte,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_set_watched(`ptr`: Long,`id`: RustBuffer.ByValue,`watched`: Byte,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_play(`ptr`: Long,`request`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_play_all(`ptr`: Long,`itemIds`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_player(`ptr`: Long,`command`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_clone_sessionlistener(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_free_sessionlistener(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_init_callback_vtable_sessionlistener(`vtable`: UniffiVTableCallbackInterfaceSessionListener,
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_sessionlistener_on_player(`ptr`: Long,`state`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_sessionlistener_on_subtitles(`ptr`: Long,`subtitles`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_sessionlistener_on_event(`ptr`: Long,`event`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_clone_phone(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_free_phone(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_init_callback_vtable_phone(`vtable`: UniffiVTableCallbackInterfacePhone,
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_phone_set_system_volume(`ptr`: Long,`percent`: Double,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_phone_downloads_notice(`ptr`: Long,`notice`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_phone_multicast_lock(`ptr`: Long,`held`: Byte,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_func_device_id(uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_tabbyfin_android_bridge_fn_func_saved_accounts(uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_tabbyfin_android_bridge_fn_func_stays_signed_in(uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_tabbyfin_android_bridge_fn_func_network_changed(`unmetered`: Byte,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_func_start(`with`: RustBuffer.ByValue,`phone`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_func_system_volume_changed(`percent`: Double,uniffi_out_err: Pointer, 
+    ): Unit
     external fun ffi_tabbyfin_android_bridge_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun ffi_tabbyfin_android_bridge_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: Pointer, 
@@ -906,7 +1112,28 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 }
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_func_device_id() and 0xFFFF) != 20414) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_func_saved_accounts() and 0xFFFF) != 9217) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_func_stays_signed_in() and 0xFFFF) != 14885) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_func_network_changed() and 0xFFFF) != 56857) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_func_start() and 0xFFFF) != 44774) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_func_system_volume_changed() and 0xFFFF) != 20575) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_cancel_request() and 0xFFFF) != 55437) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_open_session() and 0xFFFF) != 57637) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_probe_server() and 0xFFFF) != 30080) {
@@ -916,6 +1143,75 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_androidbridge_sign_in_with_password() and 0xFFFF) != 23975) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_end() and 0xFFFF) != 63776) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_restore_resume() and 0xFFFF) != 2805) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_clear_resume() and 0xFFFF) != 6850) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_enqueue() and 0xFFFF) != 49782) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_favorites() and 0xFFFF) != 10782) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_home() and 0xFFFF) != 18760) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_item_children() and 0xFFFF) != 39771) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_item_page() and 0xFFFF) != 51846) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_library() and 0xFFFF) != 47953) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_library_filters() and 0xFFFF) != 35225) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_person() and 0xFFFF) != 22922) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_search() and 0xFFFF) != 58073) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_set_favorite() and 0xFFFF) != 53428) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_set_watched() and 0xFFFF) != 12320) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_play() and 0xFFFF) != 36516) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_play_all() and 0xFFFF) != 54222) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_player() and 0xFFFF) != 3802) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_sessionlistener_on_player() and 0xFFFF) != 3493) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_sessionlistener_on_subtitles() and 0xFFFF) != 8959) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_sessionlistener_on_event() and 0xFFFF) != 55687) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_phone_set_system_volume() and 0xFFFF) != 51101) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_phone_downloads_notice() and 0xFFFF) != 27601) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_phone_multicast_lock() and 0xFFFF) != 53720) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_constructor_androidbridge_new() and 0xFFFF) != 55237) {
@@ -1056,7 +1352,38 @@ object UniffiWithHandle
  *
  * @suppress
  * */
-object NoHandle
+object NoHandle// Magic number for the Rust proxy to call using the same mechanism as every other method,
+// to free the callback once it's dropped by Rust.
+internal const val IDX_CALLBACK_FREE = 0
+// Callback return codes
+internal const val UNIFFI_CALLBACK_SUCCESS = 0
+internal const val UNIFFI_CALLBACK_ERROR = 1
+internal const val UNIFFI_CALLBACK_UNEXPECTED_ERROR = 2
+
+/**
+ * @suppress
+ */
+public abstract class FfiConverterCallbackInterface<CallbackInterface: Any>: FfiConverter<CallbackInterface, Long> {
+    internal val handleMap = UniffiHandleMap<CallbackInterface>()
+
+    internal fun drop(handle: Long) {
+        handleMap.remove(handle)
+    }
+
+    override fun lift(value: Long): CallbackInterface {
+        return handleMap.get(value)
+    }
+
+    override fun read(buf: ByteBuffer) = lift(buf.getLong())
+
+    override fun lower(value: CallbackInterface) = handleMap.insert(value)
+
+    override fun allocationSize(value: CallbackInterface) = 8UL
+
+    override fun write(value: CallbackInterface, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
 /**
  * The cleaner interface for Object finalization code to run.
  * This is the entry point to any implementation that we're using.
@@ -1125,6 +1452,79 @@ private class AndroidSystemCleanable(
 /**
  * @suppress
  */
+public object FfiConverterUByte: FfiConverter<UByte, Byte> {
+    override fun lift(value: Byte): UByte {
+        return value.toUByte()
+    }
+
+    fun lift(value: Int): UByte {
+        return value.toUByte()
+    }
+
+    override fun read(buf: ByteBuffer): UByte {
+        return lift(buf.get())
+    }
+
+    override fun lower(value: UByte): Byte {
+        return value.toByte()
+    }
+
+    override fun allocationSize(value: UByte) = 1UL
+
+    override fun write(value: UByte, buf: ByteBuffer) {
+        buf.put(value.toByte())
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterUInt: FfiConverter<UInt, Int> {
+    override fun lift(value: Int): UInt {
+        return value.toUInt()
+    }
+
+    override fun read(buf: ByteBuffer): UInt {
+        return lift(buf.getInt())
+    }
+
+    override fun lower(value: UInt): Int {
+        return value.toInt()
+    }
+
+    override fun allocationSize(value: UInt) = 4UL
+
+    override fun write(value: UInt, buf: ByteBuffer) {
+        buf.putInt(value.toInt())
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterInt: FfiConverter<Int, Int> {
+    override fun lift(value: Int): Int {
+        return value
+    }
+
+    override fun read(buf: ByteBuffer): Int {
+        return buf.getInt()
+    }
+
+    override fun lower(value: Int): Int {
+        return value
+    }
+
+    override fun allocationSize(value: Int) = 4UL
+
+    override fun write(value: Int, buf: ByteBuffer) {
+        buf.putInt(value)
+    }
+}
+
+/**
+ * @suppress
+ */
 public object FfiConverterULong: FfiConverter<ULong, Long> {
     override fun lift(value: Long): ULong {
         return value.toULong()
@@ -1142,6 +1542,75 @@ public object FfiConverterULong: FfiConverter<ULong, Long> {
 
     override fun write(value: ULong, buf: ByteBuffer) {
         buf.putLong(value.toLong())
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterLong: FfiConverter<Long, Long> {
+    override fun lift(value: Long): Long {
+        return value
+    }
+
+    override fun read(buf: ByteBuffer): Long {
+        return buf.getLong()
+    }
+
+    override fun lower(value: Long): Long {
+        return value
+    }
+
+    override fun allocationSize(value: Long) = 8UL
+
+    override fun write(value: Long, buf: ByteBuffer) {
+        buf.putLong(value)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterFloat: FfiConverter<Float, Float> {
+    override fun lift(value: Float): Float {
+        return value
+    }
+
+    override fun read(buf: ByteBuffer): Float {
+        return buf.getFloat()
+    }
+
+    override fun lower(value: Float): Float {
+        return value
+    }
+
+    override fun allocationSize(value: Float) = 4UL
+
+    override fun write(value: Float, buf: ByteBuffer) {
+        buf.putFloat(value)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterDouble: FfiConverter<Double, Double> {
+    override fun lift(value: Double): Double {
+        return value
+    }
+
+    override fun read(buf: ByteBuffer): Double {
+        return buf.getDouble()
+    }
+
+    override fun lower(value: Double): Double {
+        return value
+    }
+
+    override fun allocationSize(value: Double) = 8UL
+
+    override fun write(value: Double, buf: ByteBuffer) {
+        buf.putDouble(value)
     }
 }
 
@@ -1222,6 +1691,25 @@ public object FfiConverterString: FfiConverter<String, RustBuffer.ByValue> {
         val byteBuf = toUtf8(value)
         buf.putInt(byteBuf.limit())
         buf.put(byteBuf)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
+    override fun read(buf: ByteBuffer): ByteArray {
+        val len = buf.getInt()
+        val byteArr = ByteArray(len)
+        buf.get(byteArr)
+        return byteArr
+    }
+    override fun allocationSize(value: ByteArray): ULong {
+        return 4UL + value.size.toULong()
+    }
+    override fun write(value: ByteArray, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        buf.put(value)
     }
 }
 
@@ -1336,6 +1824,11 @@ public interface AndroidBridgeInterface {
      * — every async call must pair with this in the shell's cleanup path.
      */
     fun `cancelRequest`(`requestId`: kotlin.ULong): kotlin.Boolean
+    
+    /**
+     * Starts the engine for a signed-in session. `None` for a handle that isn't one.
+     */
+    fun `openSession`(`sessionHandle`: kotlin.ULong, `listener`: SessionListener): LiveSession?
     
     /**
      * Probes a server address and returns the mirrored server info plus the
@@ -1538,6 +2031,24 @@ open class AndroidBridge: Disposable, AutoCloseable, AndroidBridgeInterface
 
     
     /**
+     * Starts the engine for a signed-in session. `None` for a handle that isn't one.
+     */override fun `openSession`(`sessionHandle`: kotlin.ULong, `listener`: SessionListener): LiveSession? {
+            return FfiConverterOptionalTypeLiveSession.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_androidbridge_open_session(
+        it,
+        
+        FfiConverterULong.lower(`sessionHandle`),
+        FfiConverterTypeSessionListener.lower(`listener`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Probes a server address and returns the mirrored server info plus the
      * opaque handle of the bridge-owned client sign-in continues with.
      *
@@ -1682,6 +2193,1692 @@ public object FfiConverterTypeAndroidBridge: FfiConverter<AndroidBridge, Long> {
 }
 
 
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * See the module's words. Dropping the last reference, or [`LiveSession::end`], ends it.
+ */
+public interface LiveSessionInterface {
+    
+    /**
+     * Ends what the session does here and on the server, and waits a little for the server to
+     * hear it. Nothing is told to the listener after.
+     */
+    fun `end`()
+    
+    /**
+     * Undoes *Remove from Continue Watching*.
+     */
+    fun `restoreResume`(`itemId`: kotlin.String, `name`: kotlin.String, `positionTicks`: kotlin.Long)
+    
+    /**
+     * Takes it out of Continue Watching. The listener hears of it, with a way back.
+     */
+    suspend fun `clearResume`(`id`: kotlin.String)
+    
+    /**
+     * Plays it after what's playing, or after everything queued.
+     */
+    suspend fun `enqueue`(`id`: kotlin.String, `next`: kotlin.Boolean)
+    
+    /**
+     * The user's favourites, a row for each kind there is.
+     */
+    suspend fun `favorites`(): SearchPage
+    
+    suspend fun `home`(): HomePage
+    
+    /**
+     * A season's episodes, or one page (from 0) of what a collection or a playlist holds.
+     */
+    suspend fun `itemChildren`(`id`: kotlin.String, `page`: kotlin.UInt): List<Card>
+    
+    suspend fun `itemPage`(`id`: kotlin.String): ItemPage
+    
+    /**
+     * One page of a library or folder, from the item at `start`.
+     */
+    suspend fun `library`(`query`: LibraryQuery, `start`: kotlin.UInt): LibraryPage
+    
+    /**
+     * What a library's filters can be set to. Nothing for one that takes none.
+     */
+    suspend fun `libraryFilters`(`id`: kotlin.String): LibraryFilters
+    
+    /**
+     * What someone acted in or made.
+     */
+    suspend fun `person`(`id`: kotlin.String): LibraryPage
+    
+    suspend fun `search`(`term`: kotlin.String): SearchPage
+    
+    fun `setFavorite`(`id`: kotlin.String, `favorite`: kotlin.Boolean)
+    
+    fun `setWatched`(`id`: kotlin.String, `watched`: kotlin.Boolean)
+    
+    suspend fun `play`(`request`: PlayRequest)
+    
+    /**
+     * Plays these one after the other.
+     */
+    suspend fun `playAll`(`itemIds`: List<kotlin.String>)
+    
+    fun `player`(`command`: PlayerCommand)
+    
+    companion object
+}
+
+/**
+ * See the module's words. Dropping the last reference, or [`LiveSession::end`], ends it.
+ */
+open class LiveSession: Disposable, AutoCloseable, LiveSessionInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_tabbyfin_android_bridge_fn_free_livesession(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_clone_livesession(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+    
+    /**
+     * Ends what the session does here and on the server, and waits a little for the server to
+     * hear it. Nothing is told to the listener after.
+     */override fun `end`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_end(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Undoes *Remove from Continue Watching*.
+     */override fun `restoreResume`(`itemId`: kotlin.String, `name`: kotlin.String, `positionTicks`: kotlin.Long)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_restore_resume(
+        it,
+        
+        FfiConverterString.lower(`itemId`),
+        FfiConverterString.lower(`name`),
+        FfiConverterLong.lower(`positionTicks`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Takes it out of Continue Watching. The listener hears of it, with a way back.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `clearResume`(`id`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_clear_resume(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
+
+    
+    /**
+     * Plays it after what's playing, or after everything queued.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `enqueue`(`id`: kotlin.String, `next`: kotlin.Boolean) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_enqueue(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+        FfiConverterBoolean.lower(`next`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
+
+    
+    /**
+     * The user's favourites, a row for each kind there is.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `favorites`() : SearchPage {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_favorites(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeSearchPage.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `home`() : HomePage {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_home(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeHomePage.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
+
+    
+    /**
+     * A season's episodes, or one page (from 0) of what a collection or a playlist holds.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `itemChildren`(`id`: kotlin.String, `page`: kotlin.UInt) : List<Card> {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_item_children(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+        FfiConverterUInt.lower(`page`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeCard.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `itemPage`(`id`: kotlin.String) : ItemPage {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_item_page(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeItemPage.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
+
+    
+    /**
+     * One page of a library or folder, from the item at `start`.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `library`(`query`: LibraryQuery, `start`: kotlin.UInt) : LibraryPage {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_library(
+                uniffiHandle,
+                
+        FfiConverterTypeLibraryQuery.lower(`query`),
+        FfiConverterUInt.lower(`start`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeLibraryPage.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
+
+    
+    /**
+     * What a library's filters can be set to. Nothing for one that takes none.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `libraryFilters`(`id`: kotlin.String) : LibraryFilters {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_library_filters(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeLibraryFilters.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
+
+    
+    /**
+     * What someone acted in or made.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `person`(`id`: kotlin.String) : LibraryPage {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_person(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeLibraryPage.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `search`(`term`: kotlin.String) : SearchPage {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_search(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`term`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeSearchPage.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
+
+    override fun `setFavorite`(`id`: kotlin.String, `favorite`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_set_favorite(
+        it,
+        
+        FfiConverterString.lower(`id`),
+        FfiConverterBoolean.lower(`favorite`),_status)
+}
+    }
+    
+    
+
+    override fun `setWatched`(`id`: kotlin.String, `watched`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_set_watched(
+        it,
+        
+        FfiConverterString.lower(`id`),
+        FfiConverterBoolean.lower(`watched`),_status)
+}
+    }
+    
+    
+
+    
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `play`(`request`: PlayRequest) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_play(
+                uniffiHandle,
+                
+        FfiConverterTypePlayRequest.lower(`request`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
+
+    
+    /**
+     * Plays these one after the other.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `playAll`(`itemIds`: List<kotlin.String>) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_play_all(
+                uniffiHandle,
+                
+        FfiConverterSequenceString.lower(`itemIds`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
+
+    override fun `player`(`command`: PlayerCommand)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_player(
+        it,
+        
+        FfiConverterTypePlayerCommand.lower(`command`),_status)
+}
+    }
+    
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLiveSession: FfiConverter<LiveSession, Long> {
+    override fun lower(value: LiveSession): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): LiveSession {
+        return LiveSession(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): LiveSession {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: LiveSession) = 8UL
+
+    override fun write(value: LiveSession, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * What Kotlin does for the engine. Called on the engine's threads.
+ */
+public interface Phone {
+    
+    /**
+     * Sets the media volume, in percent. A change by any means comes back through
+     * [`system_volume_changed`].
+     */
+    fun `setSystemVolume`(`percent`: kotlin.Double)
+    
+    /**
+     * Shows or updates the notice that keeps downloads running in the background, or with
+     * `None` takes it away.
+     */
+    fun `downloadsNotice`(`notice`: DownloadsNotice?)
+    
+    /**
+     * Holds or lets go of the Wi-Fi multicast lock that finding cast devices needs.
+     */
+    fun `multicastLock`(`held`: kotlin.Boolean)
+    
+    companion object
+}
+
+/**
+ * What Kotlin does for the engine. Called on the engine's threads.
+ */
+open class PhoneImpl: Disposable, AutoCloseable, Phone
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_tabbyfin_android_bridge_fn_free_phone(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_clone_phone(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+    
+    /**
+     * Sets the media volume, in percent. A change by any means comes back through
+     * [`system_volume_changed`].
+     */override fun `setSystemVolume`(`percent`: kotlin.Double)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_phone_set_system_volume(
+        it,
+        
+        FfiConverterDouble.lower(`percent`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Shows or updates the notice that keeps downloads running in the background, or with
+     * `None` takes it away.
+     */override fun `downloadsNotice`(`notice`: DownloadsNotice?)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_phone_downloads_notice(
+        it,
+        
+        FfiConverterOptionalTypeDownloadsNotice.lower(`notice`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Holds or lets go of the Wi-Fi multicast lock that finding cast devices needs.
+     */override fun `multicastLock`(`held`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_phone_multicast_lock(
+        it,
+        
+        FfiConverterBoolean.lower(`held`),_status)
+}
+    }
+    
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfacePhone {
+    internal object `setSystemVolume`: UniffiCallbackInterfacePhoneMethod0 {
+        override fun callback(`uniffiHandle`: Long,`percent`: Double,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypePhone.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`setSystemVolume`(
+                    FfiConverterDouble.lift(`percent`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `downloadsNotice`: UniffiCallbackInterfacePhoneMethod1 {
+        override fun callback(`uniffiHandle`: Long,`notice`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypePhone.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`downloadsNotice`(
+                    FfiConverterOptionalTypeDownloadsNotice.lift(`notice`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `multicastLock`: UniffiCallbackInterfacePhoneMethod2 {
+        override fun callback(`uniffiHandle`: Long,`held`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypePhone.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`multicastLock`(
+                    FfiConverterBoolean.lift(`held`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypePhone.handleMap.remove(handle)
+        }
+    }
+
+    internal object uniffiClone: UniffiCallbackInterfaceClone {
+        override fun callback(handle: Long): Long {
+            return FfiConverterTypePhone.handleMap.clone(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfacePhone.UniffiByValue(
+        uniffiFree,
+        uniffiClone,
+        `setSystemVolume`,
+        `downloadsNotice`,
+        `multicastLock`,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_tabbyfin_android_bridge_fn_init_callback_vtable_phone(vtable)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePhone: FfiConverter<Phone, Long> {
+    internal val handleMap = UniffiHandleMap<Phone>()
+
+    override fun lower(value: Phone): Long {
+        if (value is PhoneImpl) {
+             // Rust-implemented object.  Clone the handle and return it
+            return value.uniffiCloneHandle()
+         } else {
+            // Kotlin object, generate a new vtable handle and return that.
+            return handleMap.insert(value)
+         }
+    }
+
+    override fun lift(value: Long): Phone {
+        if ((value and 1.toLong()) == 0.toLong()) {
+            // Rust-generated handle, construct a new class that uses the handle to implement the
+            // interface
+            return PhoneImpl(UniffiWithHandle, value)
+        } else {
+            // Kotlin-generated handle, get the object from the handle map
+            return handleMap.remove(value)
+        }
+    }
+
+    override fun read(buf: ByteBuffer): Phone {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: Phone) = 8UL
+
+    override fun write(value: Phone, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * What the session tells the shell, on the session's own thread: hand it on, don't work there.
+ */
+public interface SessionListener {
+    
+    /**
+     * What plays, whenever something about it changed. The position isn't told as it runs on:
+     * it's `position_ms` as of this call. `None` once nothing plays.
+     */
+    fun `onPlayer`(`state`: PlayerState?)
+    
+    /**
+     * The subtitles to show now, for a player that leaves drawing them to the shell.
+     */
+    fun `onSubtitles`(`subtitles`: Subtitles)
+    
+    fun `onEvent`(`event`: SessionEvent)
+    
+    companion object
+}
+
+/**
+ * What the session tells the shell, on the session's own thread: hand it on, don't work there.
+ */
+open class SessionListenerImpl: Disposable, AutoCloseable, SessionListener
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_tabbyfin_android_bridge_fn_free_sessionlistener(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_clone_sessionlistener(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+    
+    /**
+     * What plays, whenever something about it changed. The position isn't told as it runs on:
+     * it's `position_ms` as of this call. `None` once nothing plays.
+     */override fun `onPlayer`(`state`: PlayerState?)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_sessionlistener_on_player(
+        it,
+        
+        FfiConverterOptionalTypePlayerState.lower(`state`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The subtitles to show now, for a player that leaves drawing them to the shell.
+     */override fun `onSubtitles`(`subtitles`: Subtitles)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_sessionlistener_on_subtitles(
+        it,
+        
+        FfiConverterTypeSubtitles.lower(`subtitles`),_status)
+}
+    }
+    
+    
+
+    override fun `onEvent`(`event`: SessionEvent)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_sessionlistener_on_event(
+        it,
+        
+        FfiConverterTypeSessionEvent.lower(`event`),_status)
+}
+    }
+    
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfaceSessionListener {
+    internal object `onPlayer`: UniffiCallbackInterfaceSessionListenerMethod0 {
+        override fun callback(`uniffiHandle`: Long,`state`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeSessionListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onPlayer`(
+                    FfiConverterOptionalTypePlayerState.lift(`state`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `onSubtitles`: UniffiCallbackInterfaceSessionListenerMethod1 {
+        override fun callback(`uniffiHandle`: Long,`subtitles`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeSessionListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onSubtitles`(
+                    FfiConverterTypeSubtitles.lift(`subtitles`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `onEvent`: UniffiCallbackInterfaceSessionListenerMethod2 {
+        override fun callback(`uniffiHandle`: Long,`event`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeSessionListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onEvent`(
+                    FfiConverterTypeSessionEvent.lift(`event`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypeSessionListener.handleMap.remove(handle)
+        }
+    }
+
+    internal object uniffiClone: UniffiCallbackInterfaceClone {
+        override fun callback(handle: Long): Long {
+            return FfiConverterTypeSessionListener.handleMap.clone(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfaceSessionListener.UniffiByValue(
+        uniffiFree,
+        uniffiClone,
+        `onPlayer`,
+        `onSubtitles`,
+        `onEvent`,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_tabbyfin_android_bridge_fn_init_callback_vtable_sessionlistener(vtable)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSessionListener: FfiConverter<SessionListener, Long> {
+    internal val handleMap = UniffiHandleMap<SessionListener>()
+
+    override fun lower(value: SessionListener): Long {
+        if (value is SessionListenerImpl) {
+             // Rust-implemented object.  Clone the handle and return it
+            return value.uniffiCloneHandle()
+         } else {
+            // Kotlin object, generate a new vtable handle and return that.
+            return handleMap.insert(value)
+         }
+    }
+
+    override fun lift(value: Long): SessionListener {
+        if ((value and 1.toLong()) == 0.toLong()) {
+            // Rust-generated handle, construct a new class that uses the handle to implement the
+            // interface
+            return SessionListenerImpl(UniffiWithHandle, value)
+        } else {
+            // Kotlin-generated handle, get the object from the handle map
+            return handleMap.remove(value)
+        }
+    }
+
+    override fun read(buf: ByteBuffer): SessionListener {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: SessionListener) = 8UL
+
+    override fun write(value: SessionListener, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+
+/**
+ * An item as a card or a hero shows it. The texts are in the app's language. The pictures'
+ * addresses carry no token: the server gives pictures to anyone.
+ */
+data class Card (
+    var `id`: kotlin.String
+    , 
+    var `kind`: CardKind
+    , 
+    var `title`: kotlin.String
+    , 
+    /**
+     * The line under the title: the year, or an episode's number and name.
+     */
+    var `line`: kotlin.String
+    , 
+    var `overview`: kotlin.String?
+    , 
+    var `poster`: kotlin.String?
+    , 
+    var `landscape`: kotlin.String?
+    , 
+    var `backdrop`: kotlin.String?
+    , 
+    /**
+     * The title as the item's own lettering, on a clear ground.
+     */
+    var `logo`: kotlin.String?
+    , 
+    /**
+     * The poster's blurhash, to show while it loads.
+     */
+    var `blurHash`: kotlin.String?
+    , 
+    /**
+     * The year, how long it is, its age rating and up to two genres: what a hero says of it.
+     */
+    var `facts`: List<kotlin.String>
+    , 
+    /**
+     * Where it resumes from, while it's under way.
+     */
+    var `resumeMs`: kotlin.ULong?
+    , 
+    /**
+     * "12m left", while it's under way.
+     */
+    var `left`: kotlin.String?
+    , 
+    /**
+     * How far it's been watched, 0 to 1, while it's under way.
+     */
+    var `progress`: kotlin.Float?
+    , 
+    var `watched`: kotlin.Boolean
+    , 
+    var `favorite`: kotlin.Boolean
+    , 
+    /**
+     * Episodes still to watch, in a show or a season.
+     */
+    var `unwatched`: kotlin.UInt
+    , 
+    /**
+     * An unwatched episode: its picture and overview give the story away.
+     */
+    var `spoiler`: kotlin.Boolean
+    , 
+    /**
+     * It plays by itself, rather than opening on what's in it.
+     */
+    var `playable`: kotlin.Boolean
+    , 
+    var `seriesId`: kotlin.String?
+    , 
+    var `seasonId`: kotlin.String?
+    , 
+    var `index`: kotlin.Int?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCard: FfiConverterRustBuffer<Card> {
+    override fun read(buf: ByteBuffer): Card {
+        return Card(
+            FfiConverterString.read(buf),
+            FfiConverterTypeCardKind.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterOptionalULong.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalFloat.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Card) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterTypeCardKind.allocationSize(value.`kind`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterString.allocationSize(value.`line`) +
+            FfiConverterOptionalString.allocationSize(value.`overview`) +
+            FfiConverterOptionalString.allocationSize(value.`poster`) +
+            FfiConverterOptionalString.allocationSize(value.`landscape`) +
+            FfiConverterOptionalString.allocationSize(value.`backdrop`) +
+            FfiConverterOptionalString.allocationSize(value.`logo`) +
+            FfiConverterOptionalString.allocationSize(value.`blurHash`) +
+            FfiConverterSequenceString.allocationSize(value.`facts`) +
+            FfiConverterOptionalULong.allocationSize(value.`resumeMs`) +
+            FfiConverterOptionalString.allocationSize(value.`left`) +
+            FfiConverterOptionalFloat.allocationSize(value.`progress`) +
+            FfiConverterBoolean.allocationSize(value.`watched`) +
+            FfiConverterBoolean.allocationSize(value.`favorite`) +
+            FfiConverterUInt.allocationSize(value.`unwatched`) +
+            FfiConverterBoolean.allocationSize(value.`spoiler`) +
+            FfiConverterBoolean.allocationSize(value.`playable`) +
+            FfiConverterOptionalString.allocationSize(value.`seriesId`) +
+            FfiConverterOptionalString.allocationSize(value.`seasonId`) +
+            FfiConverterOptionalInt.allocationSize(value.`index`)
+    )
+
+    override fun write(value: Card, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterTypeCardKind.write(value.`kind`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterString.write(value.`line`, buf)
+            FfiConverterOptionalString.write(value.`overview`, buf)
+            FfiConverterOptionalString.write(value.`poster`, buf)
+            FfiConverterOptionalString.write(value.`landscape`, buf)
+            FfiConverterOptionalString.write(value.`backdrop`, buf)
+            FfiConverterOptionalString.write(value.`logo`, buf)
+            FfiConverterOptionalString.write(value.`blurHash`, buf)
+            FfiConverterSequenceString.write(value.`facts`, buf)
+            FfiConverterOptionalULong.write(value.`resumeMs`, buf)
+            FfiConverterOptionalString.write(value.`left`, buf)
+            FfiConverterOptionalFloat.write(value.`progress`, buf)
+            FfiConverterBoolean.write(value.`watched`, buf)
+            FfiConverterBoolean.write(value.`favorite`, buf)
+            FfiConverterUInt.write(value.`unwatched`, buf)
+            FfiConverterBoolean.write(value.`spoiler`, buf)
+            FfiConverterBoolean.write(value.`playable`, buf)
+            FfiConverterOptionalString.write(value.`seriesId`, buf)
+            FfiConverterOptionalString.write(value.`seasonId`, buf)
+            FfiConverterOptionalInt.write(value.`index`, buf)
+    }
+}
+
+
+
+data class ChapterMark (
+    var `name`: kotlin.String?
+    , 
+    var `startMs`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeChapterMark: FfiConverterRustBuffer<ChapterMark> {
+    override fun read(buf: ByteBuffer): ChapterMark {
+        return ChapterMark(
+            FfiConverterOptionalString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ChapterMark) = (
+            FfiConverterOptionalString.allocationSize(value.`name`) +
+            FfiConverterULong.allocationSize(value.`startMs`)
+    )
+
+    override fun write(value: ChapterMark, buf: ByteBuffer) {
+            FfiConverterOptionalString.write(value.`name`, buf)
+            FfiConverterULong.write(value.`startMs`, buf)
+    }
+}
+
+
 
 /**
  * The coded failure carried by a [`RestoreOutcome`] classification: the same
@@ -1735,6 +3932,830 @@ public object FfiConverterTypeCodedFailure: FfiConverterRustBuffer<CodedFailure>
             FfiConverterString.write(value.`code`, buf)
             FfiConverterString.write(value.`messageId`, buf)
             FfiConverterMapStringString.write(value.`args`, buf)
+    }
+}
+
+
+
+data class DownloadsNotice (
+    var `title`: kotlin.String
+    , 
+    var `text`: kotlin.String
+    , 
+    /**
+     * From 0 to 1; `None` while it isn't known.
+     */
+    var `progress`: kotlin.Float?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDownloadsNotice: FfiConverterRustBuffer<DownloadsNotice> {
+    override fun read(buf: ByteBuffer): DownloadsNotice {
+        return DownloadsNotice(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalFloat.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DownloadsNotice) = (
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterString.allocationSize(value.`text`) +
+            FfiConverterOptionalFloat.allocationSize(value.`progress`)
+    )
+
+    override fun write(value: DownloadsNotice, buf: ByteBuffer) {
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterString.write(value.`text`, buf)
+            FfiConverterOptionalFloat.write(value.`progress`, buf)
+    }
+}
+
+
+
+data class HomePage (
+    var `hero`: List<Card>
+    , 
+    /**
+     * Only the rows with something in them.
+     */
+    var `shelves`: List<Shelf>
+    , 
+    var `libraries`: List<LibraryInfo>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeHomePage: FfiConverterRustBuffer<HomePage> {
+    override fun read(buf: ByteBuffer): HomePage {
+        return HomePage(
+            FfiConverterSequenceTypeCard.read(buf),
+            FfiConverterSequenceTypeShelf.read(buf),
+            FfiConverterSequenceTypeLibraryInfo.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: HomePage) = (
+            FfiConverterSequenceTypeCard.allocationSize(value.`hero`) +
+            FfiConverterSequenceTypeShelf.allocationSize(value.`shelves`) +
+            FfiConverterSequenceTypeLibraryInfo.allocationSize(value.`libraries`)
+    )
+
+    override fun write(value: HomePage, buf: ByteBuffer) {
+            FfiConverterSequenceTypeCard.write(value.`hero`, buf)
+            FfiConverterSequenceTypeShelf.write(value.`shelves`, buf)
+            FfiConverterSequenceTypeLibraryInfo.write(value.`libraries`, buf)
+    }
+}
+
+
+
+data class ItemPage (
+    var `card`: Card
+    , 
+    var `score`: kotlin.Float?
+    , 
+    var `tagline`: kotlin.String?
+    , 
+    var `genres`: List<kotlin.String>
+    , 
+    var `studios`: List<kotlin.String>
+    , 
+    var `cast`: List<Person>
+    , 
+    var `sources`: List<Source>
+    , 
+    /**
+     * What Play plays on a show or a season.
+     */
+    var `upNext`: Card?
+    , 
+    /**
+     * A show's seasons; on a season's page, the ones beside it.
+     */
+    var `seasons`: List<Card>
+    , 
+    /**
+     * The season `children` belongs to.
+     */
+    var `seasonId`: kotlin.String?
+    , 
+    /**
+     * Episodes, or what a collection or a playlist holds.
+     */
+    var `children`: List<Card>
+    , 
+    /**
+     * How many of those there are in all; ask `item_children` for the rest.
+     */
+    var `childrenTotal`: kotlin.UInt
+    , 
+    var `extras`: List<Card>
+    , 
+    var `similar`: List<Card>
+    , 
+    var `trailerUrl`: kotlin.String?
+    , 
+    var `canDownload`: kotlin.Boolean
+    , 
+    var `canDelete`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeItemPage: FfiConverterRustBuffer<ItemPage> {
+    override fun read(buf: ByteBuffer): ItemPage {
+        return ItemPage(
+            FfiConverterTypeCard.read(buf),
+            FfiConverterOptionalFloat.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceTypePerson.read(buf),
+            FfiConverterSequenceTypeSource.read(buf),
+            FfiConverterOptionalTypeCard.read(buf),
+            FfiConverterSequenceTypeCard.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterSequenceTypeCard.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterSequenceTypeCard.read(buf),
+            FfiConverterSequenceTypeCard.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ItemPage) = (
+            FfiConverterTypeCard.allocationSize(value.`card`) +
+            FfiConverterOptionalFloat.allocationSize(value.`score`) +
+            FfiConverterOptionalString.allocationSize(value.`tagline`) +
+            FfiConverterSequenceString.allocationSize(value.`genres`) +
+            FfiConverterSequenceString.allocationSize(value.`studios`) +
+            FfiConverterSequenceTypePerson.allocationSize(value.`cast`) +
+            FfiConverterSequenceTypeSource.allocationSize(value.`sources`) +
+            FfiConverterOptionalTypeCard.allocationSize(value.`upNext`) +
+            FfiConverterSequenceTypeCard.allocationSize(value.`seasons`) +
+            FfiConverterOptionalString.allocationSize(value.`seasonId`) +
+            FfiConverterSequenceTypeCard.allocationSize(value.`children`) +
+            FfiConverterUInt.allocationSize(value.`childrenTotal`) +
+            FfiConverterSequenceTypeCard.allocationSize(value.`extras`) +
+            FfiConverterSequenceTypeCard.allocationSize(value.`similar`) +
+            FfiConverterOptionalString.allocationSize(value.`trailerUrl`) +
+            FfiConverterBoolean.allocationSize(value.`canDownload`) +
+            FfiConverterBoolean.allocationSize(value.`canDelete`)
+    )
+
+    override fun write(value: ItemPage, buf: ByteBuffer) {
+            FfiConverterTypeCard.write(value.`card`, buf)
+            FfiConverterOptionalFloat.write(value.`score`, buf)
+            FfiConverterOptionalString.write(value.`tagline`, buf)
+            FfiConverterSequenceString.write(value.`genres`, buf)
+            FfiConverterSequenceString.write(value.`studios`, buf)
+            FfiConverterSequenceTypePerson.write(value.`cast`, buf)
+            FfiConverterSequenceTypeSource.write(value.`sources`, buf)
+            FfiConverterOptionalTypeCard.write(value.`upNext`, buf)
+            FfiConverterSequenceTypeCard.write(value.`seasons`, buf)
+            FfiConverterOptionalString.write(value.`seasonId`, buf)
+            FfiConverterSequenceTypeCard.write(value.`children`, buf)
+            FfiConverterUInt.write(value.`childrenTotal`, buf)
+            FfiConverterSequenceTypeCard.write(value.`extras`, buf)
+            FfiConverterSequenceTypeCard.write(value.`similar`, buf)
+            FfiConverterOptionalString.write(value.`trailerUrl`, buf)
+            FfiConverterBoolean.write(value.`canDownload`, buf)
+            FfiConverterBoolean.write(value.`canDelete`, buf)
+    }
+}
+
+
+
+data class LibraryFilters (
+    var `genres`: List<kotlin.String>
+    , 
+    var `tags`: List<kotlin.String>
+    , 
+    var `ratings`: List<kotlin.String>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLibraryFilters: FfiConverterRustBuffer<LibraryFilters> {
+    override fun read(buf: ByteBuffer): LibraryFilters {
+        return LibraryFilters(
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LibraryFilters) = (
+            FfiConverterSequenceString.allocationSize(value.`genres`) +
+            FfiConverterSequenceString.allocationSize(value.`tags`) +
+            FfiConverterSequenceString.allocationSize(value.`ratings`)
+    )
+
+    override fun write(value: LibraryFilters, buf: ByteBuffer) {
+            FfiConverterSequenceString.write(value.`genres`, buf)
+            FfiConverterSequenceString.write(value.`tags`, buf)
+            FfiConverterSequenceString.write(value.`ratings`, buf)
+    }
+}
+
+
+
+data class LibraryInfo (
+    var `id`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    /**
+     * It takes the genre, year and rating filters.
+     */
+    var `filters`: kotlin.Boolean
+    , 
+    var `picture`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLibraryInfo: FfiConverterRustBuffer<LibraryInfo> {
+    override fun read(buf: ByteBuffer): LibraryInfo {
+        return LibraryInfo(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LibraryInfo) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterBoolean.allocationSize(value.`filters`) +
+            FfiConverterOptionalString.allocationSize(value.`picture`)
+    )
+
+    override fun write(value: LibraryInfo, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterBoolean.write(value.`filters`, buf)
+            FfiConverterOptionalString.write(value.`picture`, buf)
+    }
+}
+
+
+
+data class LibraryPage (
+    var `name`: kotlin.String
+    , 
+    var `cards`: List<Card>
+    , 
+    /**
+     * How many there are in all, past this page.
+     */
+    var `total`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLibraryPage: FfiConverterRustBuffer<LibraryPage> {
+    override fun read(buf: ByteBuffer): LibraryPage {
+        return LibraryPage(
+            FfiConverterString.read(buf),
+            FfiConverterSequenceTypeCard.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LibraryPage) = (
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterSequenceTypeCard.allocationSize(value.`cards`) +
+            FfiConverterUInt.allocationSize(value.`total`)
+    )
+
+    override fun write(value: LibraryPage, buf: ByteBuffer) {
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterSequenceTypeCard.write(value.`cards`, buf)
+            FfiConverterUInt.write(value.`total`, buf)
+    }
+}
+
+
+
+/**
+ * What a library or folder lists. The keys are the config's: see `sort_keys` and the like.
+ */
+data class LibraryQuery (
+    var `id`: kotlin.String
+    , 
+    /**
+     * `name`, `added`, `released`, `rating`, `runtime` or `random`.
+     */
+    var `sort`: kotlin.String
+    , 
+    var `descending`: kotlin.Boolean
+    , 
+    /**
+     * `all`, `unwatched`, `watched` or `in-progress`.
+     */
+    var `progress`: kotlin.String
+    , 
+    var `genre`: kotlin.String?
+    , 
+    var `tag`: kotlin.String?
+    , 
+    var `rating`: kotlin.String?
+    , 
+    var `year`: kotlin.String?
+    , 
+    /**
+     * `4k`, `hd` or `sd`.
+     */
+    var `resolution`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLibraryQuery: FfiConverterRustBuffer<LibraryQuery> {
+    override fun read(buf: ByteBuffer): LibraryQuery {
+        return LibraryQuery(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LibraryQuery) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`sort`) +
+            FfiConverterBoolean.allocationSize(value.`descending`) +
+            FfiConverterString.allocationSize(value.`progress`) +
+            FfiConverterOptionalString.allocationSize(value.`genre`) +
+            FfiConverterOptionalString.allocationSize(value.`tag`) +
+            FfiConverterOptionalString.allocationSize(value.`rating`) +
+            FfiConverterOptionalString.allocationSize(value.`year`) +
+            FfiConverterOptionalString.allocationSize(value.`resolution`)
+    )
+
+    override fun write(value: LibraryQuery, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`sort`, buf)
+            FfiConverterBoolean.write(value.`descending`, buf)
+            FfiConverterString.write(value.`progress`, buf)
+            FfiConverterOptionalString.write(value.`genre`, buf)
+            FfiConverterOptionalString.write(value.`tag`, buf)
+            FfiConverterOptionalString.write(value.`rating`, buf)
+            FfiConverterOptionalString.write(value.`year`, buf)
+            FfiConverterOptionalString.write(value.`resolution`, buf)
+    }
+}
+
+
+
+data class NoticeAction (
+    var `label`: kotlin.String
+    , 
+    var `does`: NoticeDoes
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeNoticeAction: FfiConverterRustBuffer<NoticeAction> {
+    override fun read(buf: ByteBuffer): NoticeAction {
+        return NoticeAction(
+            FfiConverterString.read(buf),
+            FfiConverterTypeNoticeDoes.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: NoticeAction) = (
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterTypeNoticeDoes.allocationSize(value.`does`)
+    )
+
+    override fun write(value: NoticeAction, buf: ByteBuffer) {
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterTypeNoticeDoes.write(value.`does`, buf)
+    }
+}
+
+
+
+/**
+ * Someone in an item's cast or crew.
+ */
+data class Person (
+    var `id`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    /**
+     * Who they play, or what they did.
+     */
+    var `role`: kotlin.String?
+    , 
+    var `picture`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePerson: FfiConverterRustBuffer<Person> {
+    override fun read(buf: ByteBuffer): Person {
+        return Person(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Person) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterOptionalString.allocationSize(value.`role`) +
+            FfiConverterOptionalString.allocationSize(value.`picture`)
+    )
+
+    override fun write(value: Person, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterOptionalString.write(value.`role`, buf)
+            FfiConverterOptionalString.write(value.`picture`, buf)
+    }
+}
+
+
+
+data class PlayRequest (
+    var `itemId`: kotlin.String
+    , 
+    /**
+     * Where to start; `None` starts at the beginning.
+     */
+    var `startMs`: kotlin.ULong?
+    , 
+    var `sourceId`: kotlin.String?
+    , 
+    var `audio`: kotlin.Int?
+    , 
+    /**
+     * -1 for none; `None` leaves it to the settings.
+     */
+    var `subtitle`: kotlin.Int?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePlayRequest: FfiConverterRustBuffer<PlayRequest> {
+    override fun read(buf: ByteBuffer): PlayRequest {
+        return PlayRequest(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalULong.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalInt.read(buf),
+            FfiConverterOptionalInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PlayRequest) = (
+            FfiConverterString.allocationSize(value.`itemId`) +
+            FfiConverterOptionalULong.allocationSize(value.`startMs`) +
+            FfiConverterOptionalString.allocationSize(value.`sourceId`) +
+            FfiConverterOptionalInt.allocationSize(value.`audio`) +
+            FfiConverterOptionalInt.allocationSize(value.`subtitle`)
+    )
+
+    override fun write(value: PlayRequest, buf: ByteBuffer) {
+            FfiConverterString.write(value.`itemId`, buf)
+            FfiConverterOptionalULong.write(value.`startMs`, buf)
+            FfiConverterOptionalString.write(value.`sourceId`, buf)
+            FfiConverterOptionalInt.write(value.`audio`, buf)
+            FfiConverterOptionalInt.write(value.`subtitle`, buf)
+    }
+}
+
+
+
+data class PlayerState (
+    var `item`: Card
+    , 
+    var `positionMs`: kotlin.ULong
+    , 
+    /**
+     * The position is the player's rather than a guess from before it opened.
+     */
+    var `positionKnown`: kotlin.Boolean
+    , 
+    var `durationMs`: kotlin.ULong?
+    , 
+    var `paused`: kotlin.Boolean
+    , 
+    var `loading`: kotlin.Boolean
+    , 
+    var `speed`: kotlin.Double
+    , 
+    var `volume`: kotlin.Double
+    , 
+    var `muted`: kotlin.Boolean
+    , 
+    var `sources`: List<Track>
+    , 
+    /**
+     * Among `sources`.
+     */
+    var `source`: kotlin.Int
+    , 
+    var `audioTracks`: List<Track>
+    , 
+    var `audio`: kotlin.Int?
+    , 
+    var `subtitleTracks`: List<Track>
+    , 
+    var `subtitle`: kotlin.Int
+    , 
+    var `secondSubtitleTracks`: List<Track>
+    , 
+    var `secondSubtitle`: kotlin.Int
+    , 
+    var `subtitleDelay`: kotlin.Double
+    , 
+    var `audioDelay`: kotlin.Double
+    , 
+    var `subtitleScale`: kotlin.Double
+    , 
+    var `subtitlePosition`: kotlin.UByte
+    , 
+    var `shape`: Shape
+    , 
+    var `chapters`: List<ChapterMark>
+    , 
+    var `skip`: Skip?
+    , 
+    /**
+     * Offer going back to the start: it began here.
+     */
+    var `resumedFromMs`: kotlin.ULong?
+    , 
+    var `next`: Card?
+    , 
+    /**
+     * It's near enough its end to show what's next.
+     */
+    var `showNext`: kotlin.Boolean
+    , 
+    /**
+     * `next` starts by itself at the end.
+     */
+    var `autoplays`: kotlin.Boolean
+    , 
+    var `canPrevious`: kotlin.Boolean
+    , 
+    var `canNext`: kotlin.Boolean
+    , 
+    var `queue`: List<Card>
+    , 
+    var `repeat`: Repeat
+    , 
+    var `shuffle`: kotlin.Boolean
+    , 
+    var `sleepLeftMs`: kotlin.ULong?
+    , 
+    var `sleepAtEnd`: kotlin.Boolean
+    , 
+    var `sleepOffered`: kotlin.Boolean
+    , 
+    var `transcoding`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePlayerState: FfiConverterRustBuffer<PlayerState> {
+    override fun read(buf: ByteBuffer): PlayerState {
+        return PlayerState(
+            FfiConverterTypeCard.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalULong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeTrack.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterSequenceTypeTrack.read(buf),
+            FfiConverterOptionalInt.read(buf),
+            FfiConverterSequenceTypeTrack.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterSequenceTypeTrack.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterUByte.read(buf),
+            FfiConverterTypeShape.read(buf),
+            FfiConverterSequenceTypeChapterMark.read(buf),
+            FfiConverterOptionalTypeSkip.read(buf),
+            FfiConverterOptionalULong.read(buf),
+            FfiConverterOptionalTypeCard.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeCard.read(buf),
+            FfiConverterTypeRepeat.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalULong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PlayerState) = (
+            FfiConverterTypeCard.allocationSize(value.`item`) +
+            FfiConverterULong.allocationSize(value.`positionMs`) +
+            FfiConverterBoolean.allocationSize(value.`positionKnown`) +
+            FfiConverterOptionalULong.allocationSize(value.`durationMs`) +
+            FfiConverterBoolean.allocationSize(value.`paused`) +
+            FfiConverterBoolean.allocationSize(value.`loading`) +
+            FfiConverterDouble.allocationSize(value.`speed`) +
+            FfiConverterDouble.allocationSize(value.`volume`) +
+            FfiConverterBoolean.allocationSize(value.`muted`) +
+            FfiConverterSequenceTypeTrack.allocationSize(value.`sources`) +
+            FfiConverterInt.allocationSize(value.`source`) +
+            FfiConverterSequenceTypeTrack.allocationSize(value.`audioTracks`) +
+            FfiConverterOptionalInt.allocationSize(value.`audio`) +
+            FfiConverterSequenceTypeTrack.allocationSize(value.`subtitleTracks`) +
+            FfiConverterInt.allocationSize(value.`subtitle`) +
+            FfiConverterSequenceTypeTrack.allocationSize(value.`secondSubtitleTracks`) +
+            FfiConverterInt.allocationSize(value.`secondSubtitle`) +
+            FfiConverterDouble.allocationSize(value.`subtitleDelay`) +
+            FfiConverterDouble.allocationSize(value.`audioDelay`) +
+            FfiConverterDouble.allocationSize(value.`subtitleScale`) +
+            FfiConverterUByte.allocationSize(value.`subtitlePosition`) +
+            FfiConverterTypeShape.allocationSize(value.`shape`) +
+            FfiConverterSequenceTypeChapterMark.allocationSize(value.`chapters`) +
+            FfiConverterOptionalTypeSkip.allocationSize(value.`skip`) +
+            FfiConverterOptionalULong.allocationSize(value.`resumedFromMs`) +
+            FfiConverterOptionalTypeCard.allocationSize(value.`next`) +
+            FfiConverterBoolean.allocationSize(value.`showNext`) +
+            FfiConverterBoolean.allocationSize(value.`autoplays`) +
+            FfiConverterBoolean.allocationSize(value.`canPrevious`) +
+            FfiConverterBoolean.allocationSize(value.`canNext`) +
+            FfiConverterSequenceTypeCard.allocationSize(value.`queue`) +
+            FfiConverterTypeRepeat.allocationSize(value.`repeat`) +
+            FfiConverterBoolean.allocationSize(value.`shuffle`) +
+            FfiConverterOptionalULong.allocationSize(value.`sleepLeftMs`) +
+            FfiConverterBoolean.allocationSize(value.`sleepAtEnd`) +
+            FfiConverterBoolean.allocationSize(value.`sleepOffered`) +
+            FfiConverterBoolean.allocationSize(value.`transcoding`)
+    )
+
+    override fun write(value: PlayerState, buf: ByteBuffer) {
+            FfiConverterTypeCard.write(value.`item`, buf)
+            FfiConverterULong.write(value.`positionMs`, buf)
+            FfiConverterBoolean.write(value.`positionKnown`, buf)
+            FfiConverterOptionalULong.write(value.`durationMs`, buf)
+            FfiConverterBoolean.write(value.`paused`, buf)
+            FfiConverterBoolean.write(value.`loading`, buf)
+            FfiConverterDouble.write(value.`speed`, buf)
+            FfiConverterDouble.write(value.`volume`, buf)
+            FfiConverterBoolean.write(value.`muted`, buf)
+            FfiConverterSequenceTypeTrack.write(value.`sources`, buf)
+            FfiConverterInt.write(value.`source`, buf)
+            FfiConverterSequenceTypeTrack.write(value.`audioTracks`, buf)
+            FfiConverterOptionalInt.write(value.`audio`, buf)
+            FfiConverterSequenceTypeTrack.write(value.`subtitleTracks`, buf)
+            FfiConverterInt.write(value.`subtitle`, buf)
+            FfiConverterSequenceTypeTrack.write(value.`secondSubtitleTracks`, buf)
+            FfiConverterInt.write(value.`secondSubtitle`, buf)
+            FfiConverterDouble.write(value.`subtitleDelay`, buf)
+            FfiConverterDouble.write(value.`audioDelay`, buf)
+            FfiConverterDouble.write(value.`subtitleScale`, buf)
+            FfiConverterUByte.write(value.`subtitlePosition`, buf)
+            FfiConverterTypeShape.write(value.`shape`, buf)
+            FfiConverterSequenceTypeChapterMark.write(value.`chapters`, buf)
+            FfiConverterOptionalTypeSkip.write(value.`skip`, buf)
+            FfiConverterOptionalULong.write(value.`resumedFromMs`, buf)
+            FfiConverterOptionalTypeCard.write(value.`next`, buf)
+            FfiConverterBoolean.write(value.`showNext`, buf)
+            FfiConverterBoolean.write(value.`autoplays`, buf)
+            FfiConverterBoolean.write(value.`canPrevious`, buf)
+            FfiConverterBoolean.write(value.`canNext`, buf)
+            FfiConverterSequenceTypeCard.write(value.`queue`, buf)
+            FfiConverterTypeRepeat.write(value.`repeat`, buf)
+            FfiConverterBoolean.write(value.`shuffle`, buf)
+            FfiConverterOptionalULong.write(value.`sleepLeftMs`, buf)
+            FfiConverterBoolean.write(value.`sleepAtEnd`, buf)
+            FfiConverterBoolean.write(value.`sleepOffered`, buf)
+            FfiConverterBoolean.write(value.`transcoding`, buf)
     }
 }
 
@@ -1845,6 +4866,42 @@ public object FfiConverterTypeSavedAccount: FfiConverterRustBuffer<SavedAccount>
             FfiConverterString.write(value.`userId`, buf)
             FfiConverterString.write(value.`username`, buf)
             FfiConverterOptionalString.write(value.`serverName`, buf)
+    }
+}
+
+
+
+data class SearchPage (
+    /**
+     * Films, shows, episodes, people: only those with a match.
+     */
+    var `shelves`: List<Shelf>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSearchPage: FfiConverterRustBuffer<SearchPage> {
+    override fun read(buf: ByteBuffer): SearchPage {
+        return SearchPage(
+            FfiConverterSequenceTypeShelf.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SearchPage) = (
+            FfiConverterSequenceTypeShelf.allocationSize(value.`shelves`)
+    )
+
+    override fun write(value: SearchPage, buf: ByteBuffer) {
+            FfiConverterSequenceTypeShelf.write(value.`shelves`, buf)
     }
 }
 
@@ -2019,6 +5076,306 @@ public object FfiConverterTypeSessionInfo: FfiConverterRustBuffer<SessionInfo> {
 
 
 
+/**
+ * A titled row of cards.
+ */
+data class Shelf (
+    var `title`: kotlin.String
+    , 
+    var `cards`: List<Card>
+    , 
+    /**
+     * The library its title opens, if there's one.
+     */
+    var `library`: LibraryInfo?
+    , 
+    /**
+     * Shown as wide pictures rather than posters.
+     */
+    var `landscape`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeShelf: FfiConverterRustBuffer<Shelf> {
+    override fun read(buf: ByteBuffer): Shelf {
+        return Shelf(
+            FfiConverterString.read(buf),
+            FfiConverterSequenceTypeCard.read(buf),
+            FfiConverterOptionalTypeLibraryInfo.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Shelf) = (
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterSequenceTypeCard.allocationSize(value.`cards`) +
+            FfiConverterOptionalTypeLibraryInfo.allocationSize(value.`library`) +
+            FfiConverterBoolean.allocationSize(value.`landscape`)
+    )
+
+    override fun write(value: Shelf, buf: ByteBuffer) {
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterSequenceTypeCard.write(value.`cards`, buf)
+            FfiConverterOptionalTypeLibraryInfo.write(value.`library`, buf)
+            FfiConverterBoolean.write(value.`landscape`, buf)
+    }
+}
+
+
+
+/**
+ * An intro, a recap or the like, to offer skipping.
+ */
+data class Skip (
+    var `label`: kotlin.String
+    , 
+    var `toMs`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSkip: FfiConverterRustBuffer<Skip> {
+    override fun read(buf: ByteBuffer): Skip {
+        return Skip(
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Skip) = (
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterULong.allocationSize(value.`toMs`)
+    )
+
+    override fun write(value: Skip, buf: ByteBuffer) {
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterULong.write(value.`toMs`, buf)
+    }
+}
+
+
+
+/**
+ * A version of an item: a file to play.
+ */
+data class Source (
+    var `id`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    var `audio`: List<Track>
+    , 
+    var `subtitles`: List<Track>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSource: FfiConverterRustBuffer<Source> {
+    override fun read(buf: ByteBuffer): Source {
+        return Source(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceTypeTrack.read(buf),
+            FfiConverterSequenceTypeTrack.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Source) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterSequenceTypeTrack.allocationSize(value.`audio`) +
+            FfiConverterSequenceTypeTrack.allocationSize(value.`subtitles`)
+    )
+
+    override fun write(value: Source, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterSequenceTypeTrack.write(value.`audio`, buf)
+            FfiConverterSequenceTypeTrack.write(value.`subtitles`, buf)
+    }
+}
+
+
+
+data class Start (
+    /**
+     * The app's private files, where the config and the log go.
+     */
+    var `filesDir`: kotlin.String
+    , 
+    /**
+     * The app's own folder on shared storage, for downloads.
+     */
+    var `externalDir`: kotlin.String?
+    , 
+    /**
+     * The phone's model, which the server shows as the device's name.
+     */
+    var `deviceName`: kotlin.String
+    , 
+    /**
+     * The phone's languages as tags, the preferred first.
+     */
+    var `languages`: List<kotlin.String>
+    , 
+    /**
+     * The media volume, in percent.
+     */
+    var `volume`: kotlin.Double
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeStart: FfiConverterRustBuffer<Start> {
+    override fun read(buf: ByteBuffer): Start {
+        return Start(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterDouble.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Start) = (
+            FfiConverterString.allocationSize(value.`filesDir`) +
+            FfiConverterOptionalString.allocationSize(value.`externalDir`) +
+            FfiConverterString.allocationSize(value.`deviceName`) +
+            FfiConverterSequenceString.allocationSize(value.`languages`) +
+            FfiConverterDouble.allocationSize(value.`volume`)
+    )
+
+    override fun write(value: Start, buf: ByteBuffer) {
+            FfiConverterString.write(value.`filesDir`, buf)
+            FfiConverterOptionalString.write(value.`externalDir`, buf)
+            FfiConverterString.write(value.`deviceName`, buf)
+            FfiConverterSequenceString.write(value.`languages`, buf)
+            FfiConverterDouble.write(value.`volume`, buf)
+    }
+}
+
+
+
+data class Subtitles (
+    var `shown`: List<Subtitle>
+    , 
+    /**
+     * The video's width over its height, 0 when unknown. A picture's place is in the video's
+     * rectangle, which may be smaller than the view.
+     */
+    var `aspect`: kotlin.Float
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSubtitles: FfiConverterRustBuffer<Subtitles> {
+    override fun read(buf: ByteBuffer): Subtitles {
+        return Subtitles(
+            FfiConverterSequenceTypeSubtitle.read(buf),
+            FfiConverterFloat.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Subtitles) = (
+            FfiConverterSequenceTypeSubtitle.allocationSize(value.`shown`) +
+            FfiConverterFloat.allocationSize(value.`aspect`)
+    )
+
+    override fun write(value: Subtitles, buf: ByteBuffer) {
+            FfiConverterSequenceTypeSubtitle.write(value.`shown`, buf)
+            FfiConverterFloat.write(value.`aspect`, buf)
+    }
+}
+
+
+
+/**
+ * An audio or subtitle track, by the stream index the server knows it by; -1 is no subtitles.
+ */
+data class Track (
+    var `index`: kotlin.Int
+    , 
+    var `label`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTrack: FfiConverterRustBuffer<Track> {
+    override fun read(buf: ByteBuffer): Track {
+        return Track(
+            FfiConverterInt.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Track) = (
+            FfiConverterInt.allocationSize(value.`index`) +
+            FfiConverterString.allocationSize(value.`label`)
+    )
+
+    override fun write(value: Track, buf: ByteBuffer) {
+            FfiConverterInt.write(value.`index`, buf)
+            FfiConverterString.write(value.`label`, buf)
+    }
+}
+
+
+
 
 
 /**
@@ -2101,6 +5458,846 @@ public object FfiConverterTypeBridgeError : FfiConverterRustBuffer<BridgeExcepti
     }
 
 }
+
+
+
+
+enum class CardKind {
+    
+    MOVIE,
+    SERIES,
+    SEASON,
+    EPISODE,
+    COLLECTION,
+    PLAYLIST,
+    PERSON,
+    /**
+     * A library or a folder in one.
+     */
+    FOLDER,
+    OTHER;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCardKind: FfiConverterRustBuffer<CardKind> {
+    override fun read(buf: ByteBuffer) = try {
+        CardKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: CardKind) = 4UL
+
+    override fun write(value: CardKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+sealed class NoticeDoes {
+    
+    data class OpenUrl(
+        val `url`: kotlin.String) : NoticeDoes()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Hand it back to [`LiveSession::restore_resume`].
+     */
+    data class RestoreResume(
+        val `itemId`: kotlin.String, 
+        val `name`: kotlin.String, 
+        val `positionTicks`: kotlin.Long) : NoticeDoes()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeNoticeDoes : FfiConverterRustBuffer<NoticeDoes>{
+    override fun read(buf: ByteBuffer): NoticeDoes {
+        return when(buf.getInt()) {
+            1 -> NoticeDoes.OpenUrl(
+                FfiConverterString.read(buf),
+                )
+            2 -> NoticeDoes.RestoreResume(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterLong.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: NoticeDoes): ULong = when(value) {
+        is NoticeDoes.OpenUrl -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`url`)
+            )
+        }
+        is NoticeDoes.RestoreResume -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`itemId`)
+                + FfiConverterString.allocationSize(value.`name`)
+                + FfiConverterLong.allocationSize(value.`positionTicks`)
+            )
+        }
+    }
+
+    override fun write(value: NoticeDoes, buf: ByteBuffer) {
+        when(value) {
+            is NoticeDoes.OpenUrl -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`url`, buf)
+                Unit
+            }
+            is NoticeDoes.RestoreResume -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`itemId`, buf)
+                FfiConverterString.write(value.`name`, buf)
+                FfiConverterLong.write(value.`positionTicks`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+
+enum class NoticeKind {
+    
+    INFO,
+    SUCCESS,
+    ERROR;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeNoticeKind: FfiConverterRustBuffer<NoticeKind> {
+    override fun read(buf: ByteBuffer) = try {
+        NoticeKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: NoticeKind) = 4UL
+
+    override fun write(value: NoticeKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+sealed class PlayerCommand {
+    
+    object TogglePause : PlayerCommand()
+    
+    
+    data class SetPaused(
+        val `paused`: kotlin.Boolean) : PlayerCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class SeekTo(
+        val `positionMs`: kotlin.ULong) : PlayerCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class SeekBy(
+        val `seconds`: kotlin.Double) : PlayerCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    object Next : PlayerCommand()
+    
+    
+    object Previous : PlayerCommand()
+    
+    
+    object StartOver : PlayerCommand()
+    
+    
+    object Stop : PlayerCommand()
+    
+    
+    data class SetAudio(
+        val `index`: kotlin.Int) : PlayerCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * -1 for none.
+     */
+    data class SetSubtitle(
+        val `index`: kotlin.Int) : PlayerCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * -1 for none.
+     */
+    data class SetSecondSubtitle(
+        val `index`: kotlin.Int) : PlayerCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * By its place in [`PlayerState::sources`].
+     */
+    data class SetSource(
+        val `index`: kotlin.Int) : PlayerCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class SetSpeed(
+        val `speed`: kotlin.Double) : PlayerCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class SetVolume(
+        val `volume`: kotlin.Double) : PlayerCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class SetSubtitleDelay(
+        val `seconds`: kotlin.Double) : PlayerCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class SetAudioDelay(
+        val `seconds`: kotlin.Double) : PlayerCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class SetSubtitleScale(
+        val `scale`: kotlin.Double) : PlayerCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class SetSubtitlePosition(
+        val `percent`: kotlin.UByte) : PlayerCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class SetShape(
+        val `shape`: io.github.lgpy.tabbyfin.bridge.Shape) : PlayerCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class SetRepeat(
+        val `repeat`: io.github.lgpy.tabbyfin.bridge.Repeat) : PlayerCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class SetShuffle(
+        val `on`: kotlin.Boolean) : PlayerCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class SetSleep(
+        val `sleep`: io.github.lgpy.tabbyfin.bridge.Sleep?) : PlayerCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Doesn't play what's next at the end.
+     */
+    object CancelNext : PlayerCommand()
+    
+    
+    /**
+     * Plays what's queued at `index` now.
+     */
+    data class QueueJump(
+        val `index`: kotlin.UInt) : PlayerCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class QueueRemove(
+        val `index`: kotlin.UInt) : PlayerCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class QueueMove(
+        val `index`: kotlin.UInt, 
+        val `by`: kotlin.Int) : PlayerCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    object QueueClear : PlayerCommand()
+    
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePlayerCommand : FfiConverterRustBuffer<PlayerCommand>{
+    override fun read(buf: ByteBuffer): PlayerCommand {
+        return when(buf.getInt()) {
+            1 -> PlayerCommand.TogglePause
+            2 -> PlayerCommand.SetPaused(
+                FfiConverterBoolean.read(buf),
+                )
+            3 -> PlayerCommand.SeekTo(
+                FfiConverterULong.read(buf),
+                )
+            4 -> PlayerCommand.SeekBy(
+                FfiConverterDouble.read(buf),
+                )
+            5 -> PlayerCommand.Next
+            6 -> PlayerCommand.Previous
+            7 -> PlayerCommand.StartOver
+            8 -> PlayerCommand.Stop
+            9 -> PlayerCommand.SetAudio(
+                FfiConverterInt.read(buf),
+                )
+            10 -> PlayerCommand.SetSubtitle(
+                FfiConverterInt.read(buf),
+                )
+            11 -> PlayerCommand.SetSecondSubtitle(
+                FfiConverterInt.read(buf),
+                )
+            12 -> PlayerCommand.SetSource(
+                FfiConverterInt.read(buf),
+                )
+            13 -> PlayerCommand.SetSpeed(
+                FfiConverterDouble.read(buf),
+                )
+            14 -> PlayerCommand.SetVolume(
+                FfiConverterDouble.read(buf),
+                )
+            15 -> PlayerCommand.SetSubtitleDelay(
+                FfiConverterDouble.read(buf),
+                )
+            16 -> PlayerCommand.SetAudioDelay(
+                FfiConverterDouble.read(buf),
+                )
+            17 -> PlayerCommand.SetSubtitleScale(
+                FfiConverterDouble.read(buf),
+                )
+            18 -> PlayerCommand.SetSubtitlePosition(
+                FfiConverterUByte.read(buf),
+                )
+            19 -> PlayerCommand.SetShape(
+                FfiConverterTypeShape.read(buf),
+                )
+            20 -> PlayerCommand.SetRepeat(
+                FfiConverterTypeRepeat.read(buf),
+                )
+            21 -> PlayerCommand.SetShuffle(
+                FfiConverterBoolean.read(buf),
+                )
+            22 -> PlayerCommand.SetSleep(
+                FfiConverterOptionalTypeSleep.read(buf),
+                )
+            23 -> PlayerCommand.CancelNext
+            24 -> PlayerCommand.QueueJump(
+                FfiConverterUInt.read(buf),
+                )
+            25 -> PlayerCommand.QueueRemove(
+                FfiConverterUInt.read(buf),
+                )
+            26 -> PlayerCommand.QueueMove(
+                FfiConverterUInt.read(buf),
+                FfiConverterInt.read(buf),
+                )
+            27 -> PlayerCommand.QueueClear
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: PlayerCommand): ULong = when(value) {
+        is PlayerCommand.TogglePause -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is PlayerCommand.SetPaused -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterBoolean.allocationSize(value.`paused`)
+            )
+        }
+        is PlayerCommand.SeekTo -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterULong.allocationSize(value.`positionMs`)
+            )
+        }
+        is PlayerCommand.SeekBy -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterDouble.allocationSize(value.`seconds`)
+            )
+        }
+        is PlayerCommand.Next -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is PlayerCommand.Previous -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is PlayerCommand.StartOver -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is PlayerCommand.Stop -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is PlayerCommand.SetAudio -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterInt.allocationSize(value.`index`)
+            )
+        }
+        is PlayerCommand.SetSubtitle -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterInt.allocationSize(value.`index`)
+            )
+        }
+        is PlayerCommand.SetSecondSubtitle -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterInt.allocationSize(value.`index`)
+            )
+        }
+        is PlayerCommand.SetSource -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterInt.allocationSize(value.`index`)
+            )
+        }
+        is PlayerCommand.SetSpeed -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterDouble.allocationSize(value.`speed`)
+            )
+        }
+        is PlayerCommand.SetVolume -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterDouble.allocationSize(value.`volume`)
+            )
+        }
+        is PlayerCommand.SetSubtitleDelay -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterDouble.allocationSize(value.`seconds`)
+            )
+        }
+        is PlayerCommand.SetAudioDelay -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterDouble.allocationSize(value.`seconds`)
+            )
+        }
+        is PlayerCommand.SetSubtitleScale -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterDouble.allocationSize(value.`scale`)
+            )
+        }
+        is PlayerCommand.SetSubtitlePosition -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUByte.allocationSize(value.`percent`)
+            )
+        }
+        is PlayerCommand.SetShape -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeShape.allocationSize(value.`shape`)
+            )
+        }
+        is PlayerCommand.SetRepeat -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeRepeat.allocationSize(value.`repeat`)
+            )
+        }
+        is PlayerCommand.SetShuffle -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterBoolean.allocationSize(value.`on`)
+            )
+        }
+        is PlayerCommand.SetSleep -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalTypeSleep.allocationSize(value.`sleep`)
+            )
+        }
+        is PlayerCommand.CancelNext -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is PlayerCommand.QueueJump -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`index`)
+            )
+        }
+        is PlayerCommand.QueueRemove -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`index`)
+            )
+        }
+        is PlayerCommand.QueueMove -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`index`)
+                + FfiConverterInt.allocationSize(value.`by`)
+            )
+        }
+        is PlayerCommand.QueueClear -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: PlayerCommand, buf: ByteBuffer) {
+        when(value) {
+            is PlayerCommand.TogglePause -> {
+                buf.putInt(1)
+                Unit
+            }
+            is PlayerCommand.SetPaused -> {
+                buf.putInt(2)
+                FfiConverterBoolean.write(value.`paused`, buf)
+                Unit
+            }
+            is PlayerCommand.SeekTo -> {
+                buf.putInt(3)
+                FfiConverterULong.write(value.`positionMs`, buf)
+                Unit
+            }
+            is PlayerCommand.SeekBy -> {
+                buf.putInt(4)
+                FfiConverterDouble.write(value.`seconds`, buf)
+                Unit
+            }
+            is PlayerCommand.Next -> {
+                buf.putInt(5)
+                Unit
+            }
+            is PlayerCommand.Previous -> {
+                buf.putInt(6)
+                Unit
+            }
+            is PlayerCommand.StartOver -> {
+                buf.putInt(7)
+                Unit
+            }
+            is PlayerCommand.Stop -> {
+                buf.putInt(8)
+                Unit
+            }
+            is PlayerCommand.SetAudio -> {
+                buf.putInt(9)
+                FfiConverterInt.write(value.`index`, buf)
+                Unit
+            }
+            is PlayerCommand.SetSubtitle -> {
+                buf.putInt(10)
+                FfiConverterInt.write(value.`index`, buf)
+                Unit
+            }
+            is PlayerCommand.SetSecondSubtitle -> {
+                buf.putInt(11)
+                FfiConverterInt.write(value.`index`, buf)
+                Unit
+            }
+            is PlayerCommand.SetSource -> {
+                buf.putInt(12)
+                FfiConverterInt.write(value.`index`, buf)
+                Unit
+            }
+            is PlayerCommand.SetSpeed -> {
+                buf.putInt(13)
+                FfiConverterDouble.write(value.`speed`, buf)
+                Unit
+            }
+            is PlayerCommand.SetVolume -> {
+                buf.putInt(14)
+                FfiConverterDouble.write(value.`volume`, buf)
+                Unit
+            }
+            is PlayerCommand.SetSubtitleDelay -> {
+                buf.putInt(15)
+                FfiConverterDouble.write(value.`seconds`, buf)
+                Unit
+            }
+            is PlayerCommand.SetAudioDelay -> {
+                buf.putInt(16)
+                FfiConverterDouble.write(value.`seconds`, buf)
+                Unit
+            }
+            is PlayerCommand.SetSubtitleScale -> {
+                buf.putInt(17)
+                FfiConverterDouble.write(value.`scale`, buf)
+                Unit
+            }
+            is PlayerCommand.SetSubtitlePosition -> {
+                buf.putInt(18)
+                FfiConverterUByte.write(value.`percent`, buf)
+                Unit
+            }
+            is PlayerCommand.SetShape -> {
+                buf.putInt(19)
+                FfiConverterTypeShape.write(value.`shape`, buf)
+                Unit
+            }
+            is PlayerCommand.SetRepeat -> {
+                buf.putInt(20)
+                FfiConverterTypeRepeat.write(value.`repeat`, buf)
+                Unit
+            }
+            is PlayerCommand.SetShuffle -> {
+                buf.putInt(21)
+                FfiConverterBoolean.write(value.`on`, buf)
+                Unit
+            }
+            is PlayerCommand.SetSleep -> {
+                buf.putInt(22)
+                FfiConverterOptionalTypeSleep.write(value.`sleep`, buf)
+                Unit
+            }
+            is PlayerCommand.CancelNext -> {
+                buf.putInt(23)
+                Unit
+            }
+            is PlayerCommand.QueueJump -> {
+                buf.putInt(24)
+                FfiConverterUInt.write(value.`index`, buf)
+                Unit
+            }
+            is PlayerCommand.QueueRemove -> {
+                buf.putInt(25)
+                FfiConverterUInt.write(value.`index`, buf)
+                Unit
+            }
+            is PlayerCommand.QueueMove -> {
+                buf.putInt(26)
+                FfiConverterUInt.write(value.`index`, buf)
+                FfiConverterInt.write(value.`by`, buf)
+                Unit
+            }
+            is PlayerCommand.QueueClear -> {
+                buf.putInt(27)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+
+enum class Repeat {
+    
+    OFF,
+    ALL,
+    ONE;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRepeat: FfiConverterRustBuffer<Repeat> {
+    override fun read(buf: ByteBuffer) = try {
+        Repeat.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: Repeat) = 4UL
+
+    override fun write(value: Repeat, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
 
 
 
@@ -2271,6 +6468,459 @@ public object FfiConverterTypeRestoreOutcome : FfiConverterRustBuffer<RestoreOut
 
 
 
+sealed class SessionEvent {
+    
+    /**
+     * Say this in passing.
+     */
+    data class Notice(
+        val `kind`: io.github.lgpy.tabbyfin.bridge.NoticeKind, 
+        val `title`: kotlin.String?, 
+        val `text`: kotlin.String, 
+        val `action`: io.github.lgpy.tabbyfin.bridge.NoticeAction?) : SessionEvent()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * What the user watched or marked changed: what's on screen should be asked for again.
+     */
+    object UserData : SessionEvent()
+    
+    
+    /**
+     * The token was refused: back to signing in.
+     */
+    object Expired : SessionEvent()
+    
+    
+    object PlaybackStarted : SessionEvent()
+    
+    
+    object PlaybackEnded : SessionEvent()
+    
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSessionEvent : FfiConverterRustBuffer<SessionEvent>{
+    override fun read(buf: ByteBuffer): SessionEvent {
+        return when(buf.getInt()) {
+            1 -> SessionEvent.Notice(
+                FfiConverterTypeNoticeKind.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterOptionalTypeNoticeAction.read(buf),
+                )
+            2 -> SessionEvent.UserData
+            3 -> SessionEvent.Expired
+            4 -> SessionEvent.PlaybackStarted
+            5 -> SessionEvent.PlaybackEnded
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: SessionEvent): ULong = when(value) {
+        is SessionEvent.Notice -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeNoticeKind.allocationSize(value.`kind`)
+                + FfiConverterOptionalString.allocationSize(value.`title`)
+                + FfiConverterString.allocationSize(value.`text`)
+                + FfiConverterOptionalTypeNoticeAction.allocationSize(value.`action`)
+            )
+        }
+        is SessionEvent.UserData -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is SessionEvent.Expired -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is SessionEvent.PlaybackStarted -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is SessionEvent.PlaybackEnded -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: SessionEvent, buf: ByteBuffer) {
+        when(value) {
+            is SessionEvent.Notice -> {
+                buf.putInt(1)
+                FfiConverterTypeNoticeKind.write(value.`kind`, buf)
+                FfiConverterOptionalString.write(value.`title`, buf)
+                FfiConverterString.write(value.`text`, buf)
+                FfiConverterOptionalTypeNoticeAction.write(value.`action`, buf)
+                Unit
+            }
+            is SessionEvent.UserData -> {
+                buf.putInt(2)
+                Unit
+            }
+            is SessionEvent.Expired -> {
+                buf.putInt(3)
+                Unit
+            }
+            is SessionEvent.PlaybackStarted -> {
+                buf.putInt(4)
+                Unit
+            }
+            is SessionEvent.PlaybackEnded -> {
+                buf.putInt(5)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+
+enum class Shape {
+    
+    FIT,
+    FILL,
+    STRETCH,
+    WIDESCREEN,
+    STANDARD;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeShape: FfiConverterRustBuffer<Shape> {
+    override fun read(buf: ByteBuffer) = try {
+        Shape.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: Shape) = 4UL
+
+    override fun write(value: Shape, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+sealed class Sleep {
+    
+    data class Minutes(
+        val `minutes`: kotlin.UInt) : Sleep()
+        
+    {
+        
+
+        companion object
+    }
+    
+    object EndOfItem : Sleep()
+    
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSleep : FfiConverterRustBuffer<Sleep>{
+    override fun read(buf: ByteBuffer): Sleep {
+        return when(buf.getInt()) {
+            1 -> Sleep.Minutes(
+                FfiConverterUInt.read(buf),
+                )
+            2 -> Sleep.EndOfItem
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: Sleep): ULong = when(value) {
+        is Sleep.Minutes -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`minutes`)
+            )
+        }
+        is Sleep.EndOfItem -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: Sleep, buf: ByteBuffer) {
+        when(value) {
+            is Sleep.Minutes -> {
+                buf.putInt(1)
+                FfiConverterUInt.write(value.`minutes`, buf)
+                Unit
+            }
+            is Sleep.EndOfItem -> {
+                buf.putInt(2)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+sealed class Subtitle {
+    
+    data class Text(
+        val `text`: kotlin.String) : Subtitle()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * A picture, `width` by `height`, four bytes a pixel (red, green, blue, alpha), placed at
+     * these fractions of the video. A `high` of 0 keeps the picture's own shape.
+     */
+    data class Picture(
+        val `width`: kotlin.UInt, 
+        val `height`: kotlin.UInt, 
+        val `rgba`: kotlin.ByteArray, 
+        val `left`: kotlin.Float, 
+        val `top`: kotlin.Float, 
+        val `wide`: kotlin.Float, 
+        val `high`: kotlin.Float) : Subtitle()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSubtitle : FfiConverterRustBuffer<Subtitle>{
+    override fun read(buf: ByteBuffer): Subtitle {
+        return when(buf.getInt()) {
+            1 -> Subtitle.Text(
+                FfiConverterString.read(buf),
+                )
+            2 -> Subtitle.Picture(
+                FfiConverterUInt.read(buf),
+                FfiConverterUInt.read(buf),
+                FfiConverterByteArray.read(buf),
+                FfiConverterFloat.read(buf),
+                FfiConverterFloat.read(buf),
+                FfiConverterFloat.read(buf),
+                FfiConverterFloat.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: Subtitle): ULong = when(value) {
+        is Subtitle.Text -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`text`)
+            )
+        }
+        is Subtitle.Picture -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`width`)
+                + FfiConverterUInt.allocationSize(value.`height`)
+                + FfiConverterByteArray.allocationSize(value.`rgba`)
+                + FfiConverterFloat.allocationSize(value.`left`)
+                + FfiConverterFloat.allocationSize(value.`top`)
+                + FfiConverterFloat.allocationSize(value.`wide`)
+                + FfiConverterFloat.allocationSize(value.`high`)
+            )
+        }
+    }
+
+    override fun write(value: Subtitle, buf: ByteBuffer) {
+        when(value) {
+            is Subtitle.Text -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`text`, buf)
+                Unit
+            }
+            is Subtitle.Picture -> {
+                buf.putInt(2)
+                FfiConverterUInt.write(value.`width`, buf)
+                FfiConverterUInt.write(value.`height`, buf)
+                FfiConverterByteArray.write(value.`rgba`, buf)
+                FfiConverterFloat.write(value.`left`, buf)
+                FfiConverterFloat.write(value.`top`, buf)
+                FfiConverterFloat.write(value.`wide`, buf)
+                FfiConverterFloat.write(value.`high`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalInt: FfiConverterRustBuffer<kotlin.Int?> {
+    override fun read(buf: ByteBuffer): kotlin.Int? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterInt.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.Int?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterInt.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.Int?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterInt.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalULong: FfiConverterRustBuffer<kotlin.ULong?> {
+    override fun read(buf: ByteBuffer): kotlin.ULong? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterULong.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.ULong?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterULong.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.ULong?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterULong.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalFloat: FfiConverterRustBuffer<kotlin.Float?> {
+    override fun read(buf: ByteBuffer): kotlin.Float? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterFloat.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.Float?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterFloat.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.Float?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterFloat.write(value, buf)
+        }
+    }
+}
+
+
+
 
 /**
  * @suppress
@@ -2297,6 +6947,542 @@ public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?>
         } else {
             buf.put(1)
             FfiConverterString.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeLiveSession: FfiConverterRustBuffer<LiveSession?> {
+    override fun read(buf: ByteBuffer): LiveSession? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeLiveSession.read(buf)
+    }
+
+    override fun allocationSize(value: LiveSession?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeLiveSession.allocationSize(value)
+        }
+    }
+
+    override fun write(value: LiveSession?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeLiveSession.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeCard: FfiConverterRustBuffer<Card?> {
+    override fun read(buf: ByteBuffer): Card? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeCard.read(buf)
+    }
+
+    override fun allocationSize(value: Card?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeCard.allocationSize(value)
+        }
+    }
+
+    override fun write(value: Card?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeCard.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeDownloadsNotice: FfiConverterRustBuffer<DownloadsNotice?> {
+    override fun read(buf: ByteBuffer): DownloadsNotice? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDownloadsNotice.read(buf)
+    }
+
+    override fun allocationSize(value: DownloadsNotice?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDownloadsNotice.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DownloadsNotice?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDownloadsNotice.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeLibraryInfo: FfiConverterRustBuffer<LibraryInfo?> {
+    override fun read(buf: ByteBuffer): LibraryInfo? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeLibraryInfo.read(buf)
+    }
+
+    override fun allocationSize(value: LibraryInfo?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeLibraryInfo.allocationSize(value)
+        }
+    }
+
+    override fun write(value: LibraryInfo?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeLibraryInfo.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeNoticeAction: FfiConverterRustBuffer<NoticeAction?> {
+    override fun read(buf: ByteBuffer): NoticeAction? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeNoticeAction.read(buf)
+    }
+
+    override fun allocationSize(value: NoticeAction?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeNoticeAction.allocationSize(value)
+        }
+    }
+
+    override fun write(value: NoticeAction?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeNoticeAction.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypePlayerState: FfiConverterRustBuffer<PlayerState?> {
+    override fun read(buf: ByteBuffer): PlayerState? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypePlayerState.read(buf)
+    }
+
+    override fun allocationSize(value: PlayerState?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypePlayerState.allocationSize(value)
+        }
+    }
+
+    override fun write(value: PlayerState?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypePlayerState.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeSkip: FfiConverterRustBuffer<Skip?> {
+    override fun read(buf: ByteBuffer): Skip? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeSkip.read(buf)
+    }
+
+    override fun allocationSize(value: Skip?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeSkip.allocationSize(value)
+        }
+    }
+
+    override fun write(value: Skip?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeSkip.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeSleep: FfiConverterRustBuffer<Sleep?> {
+    override fun read(buf: ByteBuffer): Sleep? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeSleep.read(buf)
+    }
+
+    override fun allocationSize(value: Sleep?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeSleep.allocationSize(value)
+        }
+    }
+
+    override fun write(value: Sleep?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeSleep.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.String>> {
+    override fun read(buf: ByteBuffer): List<kotlin.String> {
+        val len = buf.getInt()
+        return List<kotlin.String>(len) {
+            FfiConverterString.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.String>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterString.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.String>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterString.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeCard: FfiConverterRustBuffer<List<Card>> {
+    override fun read(buf: ByteBuffer): List<Card> {
+        val len = buf.getInt()
+        return List<Card>(len) {
+            FfiConverterTypeCard.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<Card>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeCard.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<Card>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeCard.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeChapterMark: FfiConverterRustBuffer<List<ChapterMark>> {
+    override fun read(buf: ByteBuffer): List<ChapterMark> {
+        val len = buf.getInt()
+        return List<ChapterMark>(len) {
+            FfiConverterTypeChapterMark.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<ChapterMark>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeChapterMark.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<ChapterMark>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeChapterMark.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeLibraryInfo: FfiConverterRustBuffer<List<LibraryInfo>> {
+    override fun read(buf: ByteBuffer): List<LibraryInfo> {
+        val len = buf.getInt()
+        return List<LibraryInfo>(len) {
+            FfiConverterTypeLibraryInfo.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<LibraryInfo>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeLibraryInfo.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<LibraryInfo>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeLibraryInfo.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypePerson: FfiConverterRustBuffer<List<Person>> {
+    override fun read(buf: ByteBuffer): List<Person> {
+        val len = buf.getInt()
+        return List<Person>(len) {
+            FfiConverterTypePerson.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<Person>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePerson.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<Person>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePerson.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeSavedAccount: FfiConverterRustBuffer<List<SavedAccount>> {
+    override fun read(buf: ByteBuffer): List<SavedAccount> {
+        val len = buf.getInt()
+        return List<SavedAccount>(len) {
+            FfiConverterTypeSavedAccount.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<SavedAccount>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSavedAccount.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<SavedAccount>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSavedAccount.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeShelf: FfiConverterRustBuffer<List<Shelf>> {
+    override fun read(buf: ByteBuffer): List<Shelf> {
+        val len = buf.getInt()
+        return List<Shelf>(len) {
+            FfiConverterTypeShelf.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<Shelf>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeShelf.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<Shelf>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeShelf.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeSource: FfiConverterRustBuffer<List<Source>> {
+    override fun read(buf: ByteBuffer): List<Source> {
+        val len = buf.getInt()
+        return List<Source>(len) {
+            FfiConverterTypeSource.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<Source>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSource.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<Source>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSource.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeTrack: FfiConverterRustBuffer<List<Track>> {
+    override fun read(buf: ByteBuffer): List<Track> {
+        val len = buf.getInt()
+        return List<Track>(len) {
+            FfiConverterTypeTrack.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<Track>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeTrack.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<Track>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeTrack.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeSubtitle: FfiConverterRustBuffer<List<Subtitle>> {
+    override fun read(buf: ByteBuffer): List<Subtitle> {
+        val len = buf.getInt()
+        return List<Subtitle>(len) {
+            FfiConverterTypeSubtitle.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<Subtitle>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSubtitle.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<Subtitle>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSubtitle.write(it, buf)
         }
     }
 }
@@ -2346,5 +7532,85 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
 
 
 
+
+        /**
+         * This install's id, by which the server knows its sign-ins.
+         */ fun `deviceId`(): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_func_device_id(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * The accounts signed in before: the one used last first.
+         */ fun `savedAccounts`(): List<SavedAccount> {
+            return FfiConverterSequenceTypeSavedAccount.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_func_saved_accounts(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * Whether the last session was left signed in, so opening the app goes back to it.
+         */ fun `staysSignedIn`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_func_stays_signed_in(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * Whether the network is unmetered, for downloads that wait for Wi-Fi.
+         */ fun `networkChanged`(`unmetered`: kotlin.Boolean)
+        = 
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_func_network_changed(
+    
+        
+        FfiConverterBoolean.lower(`unmetered`),_status)
+}
+    
+    
+
+        /**
+         * Starts the app: call it once, before anything else here, with no other thread of the app's
+         * running yet.
+         */ fun `start`(`with`: Start, `phone`: Phone)
+        = 
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_func_start(
+    
+        
+        FfiConverterTypeStart.lower(`with`),
+        FfiConverterTypePhone.lower(`phone`),_status)
+}
+    
+    
+
+        /**
+         * The media volume changed, by its keys or anything else.
+         */ fun `systemVolumeChanged`(`percent`: kotlin.Double)
+        = 
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_func_system_volume_changed(
+    
+        
+        FfiConverterDouble.lower(`percent`),_status)
+}
+    
+    
 
 

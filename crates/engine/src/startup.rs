@@ -1,5 +1,7 @@
 //! What a shell's `main` does before its window: the player's own process, and the log.
 
+use std::path::Path;
+
 use tabbyfin_core::config;
 use tracing_subscriber::fmt::FormatFields;
 use tracing_subscriber::fmt::format::{DefaultFields, Writer};
@@ -88,4 +90,41 @@ impl<'writer> FormatFields<'writer> for PlainFields {
     ) -> std::fmt::Result {
         DefaultFields::new().format_fields(writer, fields)
     }
+}
+
+/// Points the config, the log, the downloads and mpv's fonts at a phone app's folders, which
+/// `directories` knows nothing of. `external` is the app's own folder on shared storage, with
+/// the room for films; without one, downloads go in `files` too. Call it before any other thread
+/// of the app's starts.
+pub fn use_folders(files: &Path, external: Option<&Path>) {
+    // libass (mpv's subtitles) finds the system's fonts through fontconfig, which has no
+    // configuration on Android: point it at one listing them, as Findroid does.
+    let fonts = files.join("fonts.conf");
+    if let Err(err) = std::fs::write(&fonts, fonts_conf(&files.join("fontconfig-cache"))) {
+        eprintln!("couldn't write {}: {err}", fonts.display());
+    }
+    // SAFETY: the caller starts no thread before this; nothing reads them meanwhile.
+    unsafe {
+        std::env::set_var("TABBYFIN_CONFIG_DIR", files);
+        std::env::set_var("FONTCONFIG_FILE", &fonts);
+        if let Some(external) = external {
+            std::env::set_var("TABBYFIN_DOWNLOADS_DIR", external.join("downloads"));
+        }
+    }
+}
+
+/// A fontconfig configuration for the system's fonts on Android, with its cache in `cache`.
+fn fonts_conf(cache: &Path) -> String {
+    format!(
+        r#"<fontconfig>
+    <dir>/system/fonts/</dir>
+    <dir>/product/fonts/</dir>
+    <cachedir>{}</cachedir>
+    <alias><family>serif</family><prefer><family>Noto Serif</family></prefer></alias>
+    <alias><family>sans-serif</family><prefer><family>Roboto</family><family>Noto Sans</family></prefer></alias>
+    <alias><family>monospace</family><prefer><family>Droid Sans Mono</family></prefer></alias>
+</fontconfig>
+"#,
+        cache.display()
+    )
 }

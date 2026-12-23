@@ -1,4 +1,5 @@
-"""Writes the Rune shell's icons: the Material Symbols the egui app draws, as SVG paths.
+"""Writes the shells' icons: the Material Symbols the egui app draws, as SVG paths, for the Rune
+shell (Rust) and the Android app (Kotlin).
 
     python dev/rune_icons.py
 
@@ -17,6 +18,7 @@ from fontTools.ttLib import TTFont
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "crates/rune-shell/src/ui/icons.rs"
+KOTLIN = ROOT / "android/app/src/main/java/io/github/lgpy/tabbyfin/ui/Icons.kt"
 CRATE = "egui_material_icons-0.9.0"
 
 FILLED = """
@@ -49,6 +51,32 @@ def paths(font_file, names, codepoints):
         yield name, pen.getCommands()
 
 
+def kotlin(symbols):
+    out = [
+        "// The icons: Material Symbols Rounded (Google, Apache-2.0), as the desktop draws them.",
+        "// Written by dev/rune_icons.py; add a name there, not here.",
+        "package io.github.lgpy.tabbyfin.ui",
+        "",
+        "import androidx.compose.ui.graphics.Color",
+        "import androidx.compose.ui.graphics.SolidColor",
+        "import androidx.compose.ui.graphics.vector.ImageVector",
+        "import androidx.compose.ui.graphics.vector.addPathNodes",
+        "import androidx.compose.ui.unit.dp",
+        "",
+        "private fun symbol(name: String, path: String): Lazy<ImageVector> = lazy(LazyThreadSafetyMode.NONE) {",
+        "    ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)",
+        "        .addPath(addPathNodes(path), fill = SolidColor(Color.Black))",
+        "        .build()",
+        "}",
+        "",
+        "object Icons {",
+    ]
+    for name, path in symbols:
+        const = "".join(word.capitalize() for word in name.split("_"))
+        out.append(f'    val {const} by symbol("{name}", "{path}")')
+    return "\n".join(out + ["}"]) + "\n"
+
+
 def main():
     found = sorted(Path.home().glob(f".cargo/registry/src/*/{CRATE}"))
     if not found:
@@ -72,12 +100,13 @@ def main():
     ]
     filled = paths(crate / "MaterialSymbolsRounded_Filled-Regular.ttf", FILLED, codepoints)
     outline = paths(crate / "MaterialSymbolsRounded-Regular.ttf", OUTLINE, codepoints)
-    for suffix, found in (("", filled), ("_outline", outline)):
-        for name, path in found:
-            const = re.sub(r"\W", "_", name + suffix).upper()
-            out.append(f'\npub static {const}: Icon = symbol(\n    "{name}{suffix}",\n    r#"<path d="{path}" fill="currentColor"/>"#,\n);')
+    symbols = [(name + suffix, path) for suffix, found in (("", filled), ("_outline", outline)) for name, path in found]
+    for name, path in symbols:
+        const = re.sub(r"\W", "_", name).upper()
+        out.append(f'\npub static {const}: Icon = symbol(\n    "{name}",\n    r#"<path d="{path}" fill="currentColor"/>"#,\n);')
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text("\n".join(out) + "\n", encoding="utf-8", newline="\n")
+    KOTLIN.write_text(kotlin(symbols), encoding="utf-8", newline="\n")
     print(f"{OUT.relative_to(ROOT)}: {len(FILLED) + len(OUTLINE)} icons, {OUT.stat().st_size} bytes")
 
 

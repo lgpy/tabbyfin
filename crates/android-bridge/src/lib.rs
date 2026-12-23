@@ -66,16 +66,22 @@
 //!   in a later slice (crates/i18n is untouched here); all ids mapped from
 //!   core already exist in the catalogs.
 
+mod accounts;
 mod api;
 mod dto;
 mod error;
+mod live;
+mod phone;
 mod requests;
 mod runtime;
 mod store;
 
+pub use accounts::*;
 pub use api::AndroidBridge;
 pub use dto::{CodedFailure, RestoreOutcome, RestoreResult, SavedAccount, ServerInfo, SessionInfo};
 pub use error::BridgeError;
+pub use live::*;
+pub use phone::*;
 
 // Generates the FFI scaffolding from the proc-macro metadata. The namespace
 // defaults to the crate name; the Kotlin package and library name are set in

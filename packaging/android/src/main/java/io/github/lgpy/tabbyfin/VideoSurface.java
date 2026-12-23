@@ -1,6 +1,7 @@
 package io.github.lgpy.tabbyfin;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.pm.ActivityInfo;
 import android.provider.Settings;
 import android.view.Gravity;
@@ -61,7 +62,8 @@ final class VideoSurface implements SurfaceHolder.Callback {
      * successor starts), the new player is handed the surface that exists, since no
      * `surfaceCreated` is coming for it.
      */
-    static void show(Activity activity) {
+    static void show(Context context) {
+        Activity activity = (Activity) context;
         VideoSurface.activity = activity;
         activity.runOnUiThread(() -> {
             // A new player starts at Fit, with no video size yet and no fixed buffer left over.

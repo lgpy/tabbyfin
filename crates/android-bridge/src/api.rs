@@ -43,6 +43,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::dto::{CodedFailure, RestoreOutcome, RestoreResult, SavedAccount, ServerInfo, SessionInfo};
 use crate::error::BridgeError;
+use crate::live::{LiveSession, SessionListener};
 use crate::requests::{CancelReason, Registration, RequestRegistry};
 use crate::runtime;
 use crate::store::platform_credential_store;
@@ -146,7 +147,7 @@ impl AndroidBridge {
     /// The address may omit the scheme (HTTPS is tried first, then plain HTTP
     /// — core `server_probe::candidates`). Probe progress (ServerStarting) is
     /// traced, not yet exported — the subscriber surface is a later slice.
-    async fn probe_server(&self, request_id: u64, address: String) -> Result<ServerInfo, BridgeError> {
+    pub async fn probe_server(&self, request_id: u64, address: String) -> Result<ServerInfo, BridgeError> {
         let Registration { cancel_rx, generation } = self.requests.register(request_id)?;
         let client_info = self.client_info.clone();
         let state = Arc::clone(&self.state);
@@ -194,7 +195,7 @@ impl AndroidBridge {
     /// A newer sign-in/restore supersedes this one IN THE BRIDGE (see the
     /// module doc): this request then completes with the coded "superseded"
     /// error and never commits.
-    async fn sign_in_with_password(
+    pub async fn sign_in_with_password(
         &self,
         request_id: u64,
         client_handle: u64,
@@ -295,7 +296,7 @@ impl AndroidBridge {
     /// Token policy stays with the shell: an [`RestoreOutcome::Expired`]
     /// result means the shell must remove the token (a `forget_account`
     /// export is a later slice); the bridge does not delete it here.
-    async fn restore_session(&self, request_id: u64, account: SavedAccount) -> Result<RestoreResult, BridgeError> {
+    pub async fn restore_session(&self, request_id: u64, account: SavedAccount) -> Result<RestoreResult, BridgeError> {
         let account_key = config::account_key(&account.server_id, &account.user_id);
         let Some(token) = self.credentials.load(&account_key) else {
             return Ok(RestoreResult {
@@ -387,8 +388,19 @@ impl AndroidBridge {
     /// Kotlin coroutine cancellation does NOT cancel Rust work (UniFFI drops
     /// the export future; the work stops only via the listener-gone backstop)
     /// — every async call must pair with this in the shell's cleanup path.
-    fn cancel_request(&self, request_id: u64) -> bool {
+    pub fn cancel_request(&self, request_id: u64) -> bool {
         self.requests.cancel(request_id)
+    }
+
+    /// Starts the engine for a signed-in session. `None` for a handle that isn't one.
+    pub fn open_session(&self, session_handle: u64, listener: Arc<dyn SessionListener>) -> Option<Arc<LiveSession>> {
+        let session = {
+            let state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.sessions.get(&session_handle)?.clone()
+        };
+        // It's the account to come back to.
+        session::persist_account(&session);
+        Some(LiveSession::open(session, listener))
     }
 }
 
@@ -488,7 +500,7 @@ impl AndroidBridge {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::HashMap;
     use std::sync::Mutex as StdMutex;
     use std::time::{Duration, Instant};
@@ -509,7 +521,7 @@ mod tests {
     /// An in-memory `CredentialStore` fake — the host stand-in for the
     /// Android Keystore store (a later slice).
     #[derive(Default)]
-    struct FakeStore {
+    pub(crate) struct FakeStore {
         tokens: StdMutex<HashMap<String, String>>,
     }
 

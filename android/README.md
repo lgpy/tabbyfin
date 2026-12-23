@@ -1,37 +1,7 @@
-# android/ — minimal offline Gradle host for the `tabbyfin-android-bridge` UniFFI cdylib
+# The Android app
 
-A minimal Android app slice (sign-in screen + saved-session restore + cancel /
-overlap exposure) that hosts the Rust `tabbyfin-android-bridge` cdylib through
-its checked-in UniFFI Kotlin bindings.
-**Fully offline**: every coordinate is already in this machine's caches; build
-with `--offline` everywhere. No emulator run is claimed by this slice.
-
-```
-android/
-├── settings.gradle.kts          AGP 9.5.0 (built-in Kotlin; no external Kotlin plugin)
-├── build.gradle.kts
-├── gradle.properties
-├── local.properties             NOT committed (machine-specific sdk.dir)
-├── tooling/
-│   └── fluent_strings.py        host-only Fluent -> strings.xml generator (+ --check)
-└── app/
-    ├── build.gradle.kts         compileSdk 36, minSdk 26, targetSdk 36, Java 17
-    └── src/main/
-        ├── AndroidManifest.xml  INTERNET, usesCleartextTraffic, allowBackup=false
-        ├── java/io/github/lgpy/tabbyfin/bridge/NdkContext.kt   JNI init contract
-        ├── java/io/github/lgpy/tabbyfin/slice/                 TabbyfinApp, MainActivity,
-        │                                                      SavedAccountStore
-        ├── java/io/github/lgpy/tabbyfin/slice/StringArgs.kt    GENERATED (do not edit)
-        ├── res/values/strings.xml                              GENERATED (en)
-        ├── res/values-es/strings.xml                           GENERATED
-        ├── res/values-pt-rPT/strings.xml                       GENERATED
-        └── jniLibs/<abi>/libtabbyfin_android_bridge.so         NOT committed (built below)
-```
-
-The UniFFI bindings themselves are **not copied**: `app/build.gradle.kts` adds
-`../../crates/android-bridge/bindings/kotlin` as a source directory, so the
-Rust-side freshness test (`crates/android-bridge/tests/bindings_freshness.rs`)
-remains the single source of truth. Do not edit the bindings.
+Compose over the Rust core (`crates/android-bridge`). How it's put together and how a page is
+written: `docs/android-shell.md`. This is how it's built.
 
 ## 1. Build the native library (both ABIs) — host, offline
 
@@ -122,51 +92,19 @@ PATH="/c/Users/lgpy/AppData/Local/mise/installs/gradle/9.8.2/gradle-9.8.2/bin:$P
 If any coordinate is NOT in the cache, STOP — do not fetch; report the exact
 missing coordinate. Version drift outside this table means a network fetch.
 
-## 4. Boundaries of this slice (honest limits)
+Needed once online: Compose, Coil and Media3's session library. After that `--offline` works.
 
-- **Emulator only.** Sign-in, restore on cold launch, cancel (sign-in and
-  restore) and supersession were run on the shared `pixel` AVD (API 36) against
-  the kiri dev server; see docs/RUNE_PORT.md. No physical device has run it.
-- **minSdk 26–33 JNA Cleaner path unproven**: the bindings use
-  `android.system.SystemCleaner` on API >= 34 and fall back to
-  `com.sun.jna.internal.Cleaner` below; every spike run was API 36. API 26–33
-  devices exercise the unproven fallback.
-- Sign-in + restore only: no browse, playback, settings, account picker, or
-  sign-out UI. Rotation recreates the Activity (in-flight requests are
-  cancelled via `cancelRequest` in `onDestroy`; production handles
-  `configChanges` differently).
-- **Restore policy** (mirrors egui `finish_restore`, crates/app/src/app.rs):
-  the SavedAccount metadata (never a token — the bridge owns the credential
-  store) is persisted after a successful sign-in and after a successful
-  restore; on cold launch `restoreSession` runs before the sign-in form is
-  shown. `Restored` -> signed-in state; `MissingToken` -> prefilled sign-in
-  with NO error message (core's `core_error()` is `None` for it, so egui
-  renders none either); `Expired`/`Unreachable`/`Failed` -> prefilled sign-in
-  with the coded message, account record kept. **Token removal on `Expired`
-  is not possible from this shell yet** (no `forget_account` bridge export;
-  the bridge does not delete the token either), so an expired token is
-  re-tried on every cold launch until a fresh sign-in overwrites it.
-- **Overlap UX choice**: SIGN IN stays enabled while a sign-in is in flight
-  (each tap a fresh requestId) so the bridge's slot supersession is
-  exercisable from the UI — the older request completes coded `superseded`
-  and only the newer commits. This is a verification-slice choice, not
-  production UX; a production screen would disable the button during flight
-  or gate overlap behind a debug affordance. Completions are fenced by
-  request id (monotonic), so a stale request can never overwrite a newer
-  result on screen.
-- **Cancel** cancels every in-flight request (same pattern as `onDestroy`);
-  each completes with the coded `cancelled` error, rendered like any coded
-  error.
-- **Log lines** (tag `TabbyfinSlice`) exist so emulator verification can
-  prove `restoreSession`/cancel/supersession actually ran; they carry only
-  request ids and static machine codes/outcome labels — never tokens,
-  passwords, account keys or urls.
-- `tr()` looks resources up by name via `Resources.getIdentifier` (reflection);
-  a later slice can generate direct `R` references instead.
-- Plural calling convention (quantity arg + format args, see
-  `StringArgs.pluralSelector`) is generated but not yet exercised by any screen.
-- The app label "Tabbyfin" is a hardcoded proper noun, as in production
-  `packaging/android`; every other user-visible string is generated. The one
-  catalog id added by this slice is `login-restoring` (the in-flight restore
-  message; no existing id expressed it), added to all three Fluent catalogs
-  and regenerated.
+After changing the bridge's exports, write the Kotlin bindings again (section 1's library has to be
+rebuilt too):
+
+```sh
+cargo +1.99.0 build -p tabbyfin-android-bridge
+cargo +1.99.0 run -p tabbyfin-android-bridge --bin uniffi-bindgen -- \
+  target/debug/tabbyfin_android_bridge.dll crates/android-bridge/bindings/kotlin
+```
+
+## 4. Not proven yet
+
+- No physical phone has run it, only the shared `pixel` emulator (API 36, x86_64).
+- API 26–33: the bindings use `SystemCleaner` from 34 and JNA's cleaner below, which no run has
+  exercised.
