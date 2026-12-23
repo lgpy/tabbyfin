@@ -16,7 +16,6 @@ import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
 import io.github.lgpy.tabbyfin.Accounts
 import io.github.lgpy.tabbyfin.Playing
 import io.github.lgpy.tabbyfin.R
@@ -48,8 +47,8 @@ val LocalPictureInPicture = staticCompositionLocalOf<PictureInPicture> { error("
 /**
  * The system picture-in-picture of the playing video: offers it when a video plays so Android 12
  * and newer enter by themselves when the user leaves the app (and onUserLeaveHint before),
- * sets the aspect, source rect hint and the back, play/pause and forward buttons, pauses when
- * the user closes the picture, and closes it when playback ends.
+ * sets the aspect, source rect hint and the back, play/pause and forward buttons,
+ * closes it when playback ends, and pauses the video when neither it nor the app is on screen.
  */
 class PictureInPicture(
     private val activity: ComponentActivity,
@@ -62,7 +61,6 @@ class PictureInPicture(
     private var playing: Playing? = null
     private var system: SystemState? = null
     private var watch: Job? = null
-    private var closing = false
     private var applied: String? = null
     private var receiverOn = false
 
@@ -136,17 +134,16 @@ class PictureInPicture(
         if (system?.pipAspect != null && !now.state.paused) enter()
     }
 
+    /**
+     * The app can't be seen any more: it was left with no picture, the picture was closed or the
+     * phone was locked. A video pauses; music and what's cast to a TV play on.
+     */
+    fun onHidden() {
+        if (system?.pipAspect != null) currentSigned()?.live?.player(PlayerCommand.SetPaused(paused = true))
+    }
+
     fun onModeChanged(inPicture: Boolean) {
         active.value = inPicture
-        if (!inPicture) {
-            // Closing the picture stops the activity before it comes out; opening the app again
-            // resumes it first, which is how the two are told apart.
-            val dismissed = !closing && !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-            closing = false
-            if (dismissed) {
-                currentSigned()?.let { it.live.player(PlayerCommand.SetPaused(paused = true)) }
-            }
-        }
         applyParams()
     }
 
@@ -158,7 +155,6 @@ class PictureInPicture(
     }
 
     private fun close() {
-        closing = true
         activity.moveTaskToBack(true)
     }
 

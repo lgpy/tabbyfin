@@ -24,6 +24,9 @@ import okio.Path.Companion.toOkioPath
 
 /** Starts the Rust side with the process, and holds the one bridge to it. */
 class TabbyfinApp : Application(), SingletonImageLoader.Factory {
+    /** Whether the app can be seen: its window, or the picture-in-picture. */
+    var onScreen = false
+
     lateinit var bridge: AndroidBridge
         private set
 

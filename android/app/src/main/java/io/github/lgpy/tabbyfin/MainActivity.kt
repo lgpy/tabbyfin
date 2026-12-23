@@ -91,8 +91,8 @@ class MainActivity : ComponentActivity() {
         val accounts = (application as TabbyfinApp).accounts
         pip = PictureInPicture(this, accounts)
         pip.start()
-        // Back at Home leaves the app in the background rather than closing it, so playback and
-        // its media session carry on; a page's own BackHandler takes its presses first.
+        // Back at Home leaves the app in the background rather than closing it, so music, a
+        // cast and downloads carry on; a page's own BackHandler takes its presses first.
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 moveTaskToBack(true)
@@ -134,8 +134,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        (application as TabbyfinApp).onScreen = true
         val signed = ((application as TabbyfinApp).accounts.standing.value as? Standing.SignedIn)?.signed
         if (signed?.playing?.value != null) PlaybackService.start(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        (application as TabbyfinApp).onScreen = false
+        pip.onHidden()
     }
 
     override fun onUserLeaveHint() {

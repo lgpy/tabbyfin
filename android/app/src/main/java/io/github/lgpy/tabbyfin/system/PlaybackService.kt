@@ -64,7 +64,10 @@ class PlaybackService : MediaSessionService() {
         audio = AudioFocus(
             this,
             pause = { send(PlayerCommand.SetPaused(paused = true)) },
-            resume = { send(PlayerCommand.SetPaused(paused = false)) },
+            resume = {
+                // A video waits for the app to be seen again (PictureInPicture.onHidden).
+                if (app.onScreen || system?.pipAspect == null) send(PlayerCommand.SetPaused(paused = false))
+            },
         )
         val view = SessionPlayer(::send)
         player = view
