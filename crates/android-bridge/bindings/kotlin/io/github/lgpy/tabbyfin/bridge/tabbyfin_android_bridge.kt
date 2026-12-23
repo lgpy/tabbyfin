@@ -816,10 +816,6 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_func_stays_signed_in(
     ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_func_offline_session_info(
-    ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_func_open_offline_session(
-    ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_func_network_changed(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_func_start(
@@ -839,24 +835,6 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_end(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_restore_resume(
-    ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_cancel_download(
-    ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_download(
-    ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_download_info(
-    ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_download_sheet(
-    ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_downloads(
-    ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_pause_download(
-    ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_remove_download(
-    ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_resume_download(
-    ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_retry_download(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_clear_resume(
     ): Int
@@ -882,11 +860,17 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_set_watched(
     ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_next_shape(
+    ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_play(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_play_all(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_player(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_trickplay_sheet(
+    ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_trickplay_slot(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_sessionlistener_on_player(
     ): Int
@@ -949,24 +933,6 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_restore_resume(`ptr`: Long,`itemId`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`positionTicks`: Long,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_cancel_download(`ptr`: Long,`itemId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
-    ): Unit
-    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_download(`ptr`: Long,`itemId`: RustBuffer.ByValue,`mediaSourceId`: RustBuffer.ByValue,
-    ): Long
-    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_download_info(`ptr`: Long,`itemId`: RustBuffer.ByValue,
-    ): Long
-    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_download_sheet(`ptr`: Long,`itemId`: RustBuffer.ByValue,
-    ): Long
-    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_downloads(`ptr`: Long,
-    ): Long
-    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_pause_download(`ptr`: Long,`itemId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
-    ): Unit
-    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_remove_download(`ptr`: Long,`itemId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
-    ): Unit
-    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_resume_download(`ptr`: Long,`itemId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
-    ): Unit
-    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_retry_download(`ptr`: Long,`itemId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
-    ): Unit
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_clear_resume(`ptr`: Long,`id`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_enqueue(`ptr`: Long,`id`: RustBuffer.ByValue,`next`: Byte,
@@ -991,12 +957,18 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_set_watched(`ptr`: Long,`id`: RustBuffer.ByValue,`watched`: Byte,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_next_shape(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_play(`ptr`: Long,`request`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_play_all(`ptr`: Long,`itemIds`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_player(`ptr`: Long,`command`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_trickplay_sheet(`ptr`: Long,`sheet`: Int,
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_trickplay_slot(`ptr`: Long,`positionMs`: Long,
+    ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_clone_sessionlistener(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_free_sessionlistener(`handle`: Long,uniffi_out_err: Pointer, 
@@ -1027,10 +999,6 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_tabbyfin_android_bridge_fn_func_stays_signed_in(uniffi_out_err: Pointer, 
     ): Byte
-    external fun uniffi_tabbyfin_android_bridge_fn_func_offline_session_info(`account`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
-    ): RustBuffer.ByValue
-    external fun uniffi_tabbyfin_android_bridge_fn_func_open_offline_session(`account`: RustBuffer.ByValue,`listener`: Long,uniffi_out_err: Pointer, 
-    ): RustBuffer.ByValue
     external fun uniffi_tabbyfin_android_bridge_fn_func_network_changed(`unmetered`: Byte,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_tabbyfin_android_bridge_fn_func_start(`with`: RustBuffer.ByValue,`phone`: Long,uniffi_out_err: Pointer, 
@@ -1165,12 +1133,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_func_stays_signed_in() and 0xFFFF) != 14885) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_func_offline_session_info() and 0xFFFF) != 9443) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_func_open_offline_session() and 0xFFFF) != 22893) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_func_network_changed() and 0xFFFF) != 56857) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1199,33 +1161,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_restore_resume() and 0xFFFF) != 2805) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_cancel_download() and 0xFFFF) != 55706) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_download() and 0xFFFF) != 61956) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_download_info() and 0xFFFF) != 20193) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_download_sheet() and 0xFFFF) != 63455) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_downloads() and 0xFFFF) != 50405) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_pause_download() and 0xFFFF) != 47449) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_remove_download() and 0xFFFF) != 30012) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_resume_download() and 0xFFFF) != 52549) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_retry_download() and 0xFFFF) != 9731) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_clear_resume() and 0xFFFF) != 6850) {
@@ -1264,6 +1199,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_set_watched() and 0xFFFF) != 12320) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_next_shape() and 0xFFFF) != 4309) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_play() and 0xFFFF) != 36516) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1271,6 +1209,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_player() and 0xFFFF) != 3802) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_trickplay_sheet() and 0xFFFF) != 58464) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_trickplay_slot() and 0xFFFF) != 60548) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_sessionlistener_on_player() and 0xFFFF) != 3493) {
@@ -2381,40 +2325,6 @@ public interface LiveSessionInterface {
      */
     fun `restoreResume`(`itemId`: kotlin.String, `name`: kotlin.String, `positionTicks`: kotlin.Long)
     
-    fun `cancelDownload`(`itemId`: kotlin.String)
-    
-    /**
-     * Queues `item_id` for download, with the chosen version when one was picked.
-     */
-    suspend fun `download`(`itemId`: kotlin.String, `mediaSourceId`: kotlin.String?)
-    
-    /**
-     * What the item page's Download control says for `item_id`.
-     */
-    suspend fun `downloadInfo`(`itemId`: kotlin.String): DownloadInfo
-    
-    /**
-     * The DownloadSheet's choices for `item_id`: its versions, or a show's or season's
-     * episodes, and where its download stands.
-     */
-    suspend fun `downloadSheet`(`itemId`: kotlin.String): DownloadOptions
-    
-    /**
-     * What's downloaded and on its way, in the queue's order.
-     */
-    suspend fun `downloads`(): Downloads
-    
-    fun `pauseDownload`(`itemId`: kotlin.String)
-    
-    /**
-     * Removes a download, or every episode of a show or season when given its id.
-     */
-    fun `removeDownload`(`itemId`: kotlin.String)
-    
-    fun `resumeDownload`(`itemId`: kotlin.String)
-    
-    fun `retryDownload`(`itemId`: kotlin.String)
-    
     /**
      * Takes it out of Continue Watching. The listener hears of it, with a way back.
      */
@@ -2460,6 +2370,11 @@ public interface LiveSessionInterface {
     
     fun `setWatched`(`id`: kotlin.String, `watched`: kotlin.Boolean)
     
+    /**
+     * Cycles the picture to the next aspect mode.
+     */
+    fun `nextShape`()
+    
     suspend fun `play`(`request`: PlayRequest)
     
     /**
@@ -2468,6 +2383,18 @@ public interface LiveSessionInterface {
     suspend fun `playAll`(`itemIds`: List<kotlin.String>)
     
     fun `player`(`command`: PlayerCommand)
+    
+    /**
+     * The JPEG sheet `sheet` of the playing version's trickplay tiles. Empty when the version
+     * has none or its sheets are over the budget.
+     */
+    suspend fun `trickplaySheet`(`sheet`: kotlin.UInt): kotlin.ByteArray
+    
+    /**
+     * Which trickplay sheet and tile the preview at `position_ms` shows, if the playing
+     * version has tiles that fit the shell's budget.
+     */
+    suspend fun `trickplaySlot`(`positionMs`: kotlin.ULong): TrickplaySlot?
     
     companion object
 }
@@ -2610,176 +2537,6 @@ open class LiveSession: Disposable, AutoCloseable, LiveSessionInterface
         FfiConverterString.lower(`itemId`),
         FfiConverterString.lower(`name`),
         FfiConverterLong.lower(`positionTicks`),_status)
-}
-    }
-    
-    
-
-    override fun `cancelDownload`(`itemId`: kotlin.String)
-        = 
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_cancel_download(
-        it,
-        
-        FfiConverterString.lower(`itemId`),_status)
-}
-    }
-    
-    
-
-    
-    /**
-     * Queues `item_id` for download, with the chosen version when one was picked.
-     */
-    @Throws(BridgeException::class)
-    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-    override suspend fun `download`(`itemId`: kotlin.String, `mediaSourceId`: kotlin.String?) {
-        return uniffiRustCallAsync(
-        callWithHandle { uniffiHandle ->
-            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_download(
-                uniffiHandle,
-                
-        FfiConverterString.lower(`itemId`),
-        FfiConverterOptionalString.lower(`mediaSourceId`),
-            )
-        },
-        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_void(future, callback, continuation) },
-        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_void(future, continuation) },
-        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_void(future) },
-        // lift function
-        { },
-        
-        // Error FFI converter
-        BridgeException.ErrorHandler,
-    )
-    }
-
-    
-    /**
-     * What the item page's Download control says for `item_id`.
-     */
-    @Throws(BridgeException::class)
-    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-    override suspend fun `downloadInfo`(`itemId`: kotlin.String) : DownloadInfo {
-        return uniffiRustCallAsync(
-        callWithHandle { uniffiHandle ->
-            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_download_info(
-                uniffiHandle,
-                
-        FfiConverterString.lower(`itemId`),
-            )
-        },
-        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
-        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
-        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
-        // lift function
-        { FfiConverterTypeDownloadInfo.lift(it) },
-        // Error FFI converter
-        BridgeException.ErrorHandler,
-    )
-    }
-
-    
-    /**
-     * The DownloadSheet's choices for `item_id`: its versions, or a show's or season's
-     * episodes, and where its download stands.
-     */
-    @Throws(BridgeException::class)
-    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-    override suspend fun `downloadSheet`(`itemId`: kotlin.String) : DownloadOptions {
-        return uniffiRustCallAsync(
-        callWithHandle { uniffiHandle ->
-            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_download_sheet(
-                uniffiHandle,
-                
-        FfiConverterString.lower(`itemId`),
-            )
-        },
-        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
-        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
-        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
-        // lift function
-        { FfiConverterTypeDownloadOptions.lift(it) },
-        // Error FFI converter
-        BridgeException.ErrorHandler,
-    )
-    }
-
-    
-    /**
-     * What's downloaded and on its way, in the queue's order.
-     */
-    @Throws(BridgeException::class)
-    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-    override suspend fun `downloads`() : Downloads {
-        return uniffiRustCallAsync(
-        callWithHandle { uniffiHandle ->
-            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_downloads(
-                uniffiHandle,
-                
-            )
-        },
-        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
-        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
-        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
-        // lift function
-        { FfiConverterTypeDownloads.lift(it) },
-        // Error FFI converter
-        BridgeException.ErrorHandler,
-    )
-    }
-
-    override fun `pauseDownload`(`itemId`: kotlin.String)
-        = 
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_pause_download(
-        it,
-        
-        FfiConverterString.lower(`itemId`),_status)
-}
-    }
-    
-    
-
-    
-    /**
-     * Removes a download, or every episode of a show or season when given its id.
-     */override fun `removeDownload`(`itemId`: kotlin.String)
-        = 
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_remove_download(
-        it,
-        
-        FfiConverterString.lower(`itemId`),_status)
-}
-    }
-    
-    
-
-    override fun `resumeDownload`(`itemId`: kotlin.String)
-        = 
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_resume_download(
-        it,
-        
-        FfiConverterString.lower(`itemId`),_status)
-}
-    }
-    
-    
-
-    override fun `retryDownload`(`itemId`: kotlin.String)
-        = 
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_retry_download(
-        it,
-        
-        FfiConverterString.lower(`itemId`),_status)
 }
     }
     
@@ -3058,6 +2815,21 @@ open class LiveSession: Disposable, AutoCloseable, LiveSessionInterface
     
 
     
+    /**
+     * Cycles the picture to the next aspect mode.
+     */override fun `nextShape`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_next_shape(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
     @Throws(BridgeException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `play`(`request`: PlayRequest) {
@@ -3118,6 +2890,58 @@ open class LiveSession: Disposable, AutoCloseable, LiveSessionInterface
     }
     
     
+
+    
+    /**
+     * The JPEG sheet `sheet` of the playing version's trickplay tiles. Empty when the version
+     * has none or its sheets are over the budget.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `trickplaySheet`(`sheet`: kotlin.UInt) : kotlin.ByteArray {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_trickplay_sheet(
+                uniffiHandle,
+                
+        FfiConverterUInt.lower(`sheet`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterByteArray.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
+
+    
+    /**
+     * Which trickplay sheet and tile the preview at `position_ms` shows, if the playing
+     * version has tiles that fit the shell's budget.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `trickplaySlot`(`positionMs`: kotlin.ULong) : TrickplaySlot? {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_trickplay_slot(
+                uniffiHandle,
+                
+        FfiConverterULong.lower(`positionMs`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterOptionalTypeTrickplaySlot.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
 
     
 
@@ -4218,518 +4042,6 @@ public object FfiConverterTypeCodedFailure: FfiConverterRustBuffer<CodedFailure>
 
 
 
-data class DownloadEpisode (
-    var `id`: kotlin.String
-    , 
-    var `title`: kotlin.String
-    , 
-    /**
-     * "S1:E2", or empty when the server gives no numbering.
-     */
-    var `label`: kotlin.String
-    , 
-    var `canDownload`: kotlin.Boolean
-    , 
-    var `phase`: DownloadPhase?
-    , 
-    var `status`: kotlin.String
-    , 
-    var `message`: kotlin.String?
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeDownloadEpisode: FfiConverterRustBuffer<DownloadEpisode> {
-    override fun read(buf: ByteBuffer): DownloadEpisode {
-        return DownloadEpisode(
-            FfiConverterString.read(buf),
-            FfiConverterString.read(buf),
-            FfiConverterString.read(buf),
-            FfiConverterBoolean.read(buf),
-            FfiConverterOptionalTypeDownloadPhase.read(buf),
-            FfiConverterString.read(buf),
-            FfiConverterOptionalString.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DownloadEpisode) = (
-            FfiConverterString.allocationSize(value.`id`) +
-            FfiConverterString.allocationSize(value.`title`) +
-            FfiConverterString.allocationSize(value.`label`) +
-            FfiConverterBoolean.allocationSize(value.`canDownload`) +
-            FfiConverterOptionalTypeDownloadPhase.allocationSize(value.`phase`) +
-            FfiConverterString.allocationSize(value.`status`) +
-            FfiConverterOptionalString.allocationSize(value.`message`)
-    )
-
-    override fun write(value: DownloadEpisode, buf: ByteBuffer) {
-            FfiConverterString.write(value.`id`, buf)
-            FfiConverterString.write(value.`title`, buf)
-            FfiConverterString.write(value.`label`, buf)
-            FfiConverterBoolean.write(value.`canDownload`, buf)
-            FfiConverterOptionalTypeDownloadPhase.write(value.`phase`, buf)
-            FfiConverterString.write(value.`status`, buf)
-            FfiConverterOptionalString.write(value.`message`, buf)
-    }
-}
-
-
-
-data class DownloadInfo (
-    var `offer`: DownloadOffer?
-    , 
-    var `phase`: DownloadPhase?
-    , 
-    var `canDownload`: kotlin.Boolean
-    , 
-    /**
-     * The item's short download state ("Download", "Downloading", "Downloaded").
-     */
-    var `label`: kotlin.String
-    , 
-    /**
-     * The longer state, with progress or failure.
-     */
-    var `detail`: kotlin.String
-    , 
-    /**
-     * Drawn as a toggle that's on once the file is here; None while it's on its way.
-     */
-    var `on`: kotlin.Boolean?
-    , 
-    var `fraction`: kotlin.Float?
-    , 
-    var `childrenDone`: kotlin.UInt
-    , 
-    var `childrenPending`: kotlin.UInt
-    , 
-    var `childrenFailed`: kotlin.UInt
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeDownloadInfo: FfiConverterRustBuffer<DownloadInfo> {
-    override fun read(buf: ByteBuffer): DownloadInfo {
-        return DownloadInfo(
-            FfiConverterOptionalTypeDownloadOffer.read(buf),
-            FfiConverterOptionalTypeDownloadPhase.read(buf),
-            FfiConverterBoolean.read(buf),
-            FfiConverterString.read(buf),
-            FfiConverterString.read(buf),
-            FfiConverterOptionalBoolean.read(buf),
-            FfiConverterOptionalFloat.read(buf),
-            FfiConverterUInt.read(buf),
-            FfiConverterUInt.read(buf),
-            FfiConverterUInt.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DownloadInfo) = (
-            FfiConverterOptionalTypeDownloadOffer.allocationSize(value.`offer`) +
-            FfiConverterOptionalTypeDownloadPhase.allocationSize(value.`phase`) +
-            FfiConverterBoolean.allocationSize(value.`canDownload`) +
-            FfiConverterString.allocationSize(value.`label`) +
-            FfiConverterString.allocationSize(value.`detail`) +
-            FfiConverterOptionalBoolean.allocationSize(value.`on`) +
-            FfiConverterOptionalFloat.allocationSize(value.`fraction`) +
-            FfiConverterUInt.allocationSize(value.`childrenDone`) +
-            FfiConverterUInt.allocationSize(value.`childrenPending`) +
-            FfiConverterUInt.allocationSize(value.`childrenFailed`)
-    )
-
-    override fun write(value: DownloadInfo, buf: ByteBuffer) {
-            FfiConverterOptionalTypeDownloadOffer.write(value.`offer`, buf)
-            FfiConverterOptionalTypeDownloadPhase.write(value.`phase`, buf)
-            FfiConverterBoolean.write(value.`canDownload`, buf)
-            FfiConverterString.write(value.`label`, buf)
-            FfiConverterString.write(value.`detail`, buf)
-            FfiConverterOptionalBoolean.write(value.`on`, buf)
-            FfiConverterOptionalFloat.write(value.`fraction`, buf)
-            FfiConverterUInt.write(value.`childrenDone`, buf)
-            FfiConverterUInt.write(value.`childrenPending`, buf)
-            FfiConverterUInt.write(value.`childrenFailed`, buf)
-    }
-}
-
-
-
-data class DownloadOptions (
-    var `itemId`: kotlin.String
-    , 
-    var `kind`: CardKind
-    , 
-    var `canDownload`: kotlin.Boolean
-    , 
-    var `offer`: DownloadOffer?
-    , 
-    var `phase`: DownloadPhase?
-    , 
-    var `detail`: kotlin.String
-    , 
-    var `status`: kotlin.String
-    , 
-    var `message`: kotlin.String?
-    , 
-    /**
-     * "3 episodes downloaded. Download the rest", when some of a show's are here.
-     */
-    var `note`: kotlin.String
-    , 
-    var `versions`: List<DownloadVersion>
-    , 
-    var `seasons`: List<DownloadSeason>
-    , 
-    var `childrenDone`: kotlin.UInt
-    , 
-    var `childrenPending`: kotlin.UInt
-    , 
-    var `childrenFailed`: kotlin.UInt
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeDownloadOptions: FfiConverterRustBuffer<DownloadOptions> {
-    override fun read(buf: ByteBuffer): DownloadOptions {
-        return DownloadOptions(
-            FfiConverterString.read(buf),
-            FfiConverterTypeCardKind.read(buf),
-            FfiConverterBoolean.read(buf),
-            FfiConverterOptionalTypeDownloadOffer.read(buf),
-            FfiConverterOptionalTypeDownloadPhase.read(buf),
-            FfiConverterString.read(buf),
-            FfiConverterString.read(buf),
-            FfiConverterOptionalString.read(buf),
-            FfiConverterString.read(buf),
-            FfiConverterSequenceTypeDownloadVersion.read(buf),
-            FfiConverterSequenceTypeDownloadSeason.read(buf),
-            FfiConverterUInt.read(buf),
-            FfiConverterUInt.read(buf),
-            FfiConverterUInt.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DownloadOptions) = (
-            FfiConverterString.allocationSize(value.`itemId`) +
-            FfiConverterTypeCardKind.allocationSize(value.`kind`) +
-            FfiConverterBoolean.allocationSize(value.`canDownload`) +
-            FfiConverterOptionalTypeDownloadOffer.allocationSize(value.`offer`) +
-            FfiConverterOptionalTypeDownloadPhase.allocationSize(value.`phase`) +
-            FfiConverterString.allocationSize(value.`detail`) +
-            FfiConverterString.allocationSize(value.`status`) +
-            FfiConverterOptionalString.allocationSize(value.`message`) +
-            FfiConverterString.allocationSize(value.`note`) +
-            FfiConverterSequenceTypeDownloadVersion.allocationSize(value.`versions`) +
-            FfiConverterSequenceTypeDownloadSeason.allocationSize(value.`seasons`) +
-            FfiConverterUInt.allocationSize(value.`childrenDone`) +
-            FfiConverterUInt.allocationSize(value.`childrenPending`) +
-            FfiConverterUInt.allocationSize(value.`childrenFailed`)
-    )
-
-    override fun write(value: DownloadOptions, buf: ByteBuffer) {
-            FfiConverterString.write(value.`itemId`, buf)
-            FfiConverterTypeCardKind.write(value.`kind`, buf)
-            FfiConverterBoolean.write(value.`canDownload`, buf)
-            FfiConverterOptionalTypeDownloadOffer.write(value.`offer`, buf)
-            FfiConverterOptionalTypeDownloadPhase.write(value.`phase`, buf)
-            FfiConverterString.write(value.`detail`, buf)
-            FfiConverterString.write(value.`status`, buf)
-            FfiConverterOptionalString.write(value.`message`, buf)
-            FfiConverterString.write(value.`note`, buf)
-            FfiConverterSequenceTypeDownloadVersion.write(value.`versions`, buf)
-            FfiConverterSequenceTypeDownloadSeason.write(value.`seasons`, buf)
-            FfiConverterUInt.write(value.`childrenDone`, buf)
-            FfiConverterUInt.write(value.`childrenPending`, buf)
-            FfiConverterUInt.write(value.`childrenFailed`, buf)
-    }
-}
-
-
-
-data class DownloadRow (
-    var `id`: kotlin.String
-    , 
-    var `card`: Card
-    , 
-    /**
-     * The title as a row says it: an episode carries its series and number.
-     */
-    var `title`: kotlin.String
-    , 
-    /**
-     * The poster saved with the download, which needs no server, unless spoilers hide it.
-     */
-    var `posterPath`: kotlin.String?
-    , 
-    /**
-     * The server's picture while the download is on its way.
-     */
-    var `picture`: kotlin.String?
-    , 
-    /**
-     * For an episode, its show and season, so a run of one show's rows can share a heading.
-     */
-    var `group`: kotlin.String?
-    , 
-    /**
-     * The quality and size ("1080p · 3.1 GB"), whichever are known.
-     */
-    var `detail`: kotlin.String
-    , 
-    /**
-     * Where it stands in the row's words.
-     */
-    var `status`: kotlin.String
-    , 
-    /**
-     * Why it failed, when it did.
-     */
-    var `message`: kotlin.String?
-    , 
-    var `phase`: DownloadPhase
-    , 
-    /**
-     * A running download's progress, 0 to 1; none for any other state.
-     */
-    var `fraction`: kotlin.Float?
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeDownloadRow: FfiConverterRustBuffer<DownloadRow> {
-    override fun read(buf: ByteBuffer): DownloadRow {
-        return DownloadRow(
-            FfiConverterString.read(buf),
-            FfiConverterTypeCard.read(buf),
-            FfiConverterString.read(buf),
-            FfiConverterOptionalString.read(buf),
-            FfiConverterOptionalString.read(buf),
-            FfiConverterOptionalString.read(buf),
-            FfiConverterString.read(buf),
-            FfiConverterString.read(buf),
-            FfiConverterOptionalString.read(buf),
-            FfiConverterTypeDownloadPhase.read(buf),
-            FfiConverterOptionalFloat.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DownloadRow) = (
-            FfiConverterString.allocationSize(value.`id`) +
-            FfiConverterTypeCard.allocationSize(value.`card`) +
-            FfiConverterString.allocationSize(value.`title`) +
-            FfiConverterOptionalString.allocationSize(value.`posterPath`) +
-            FfiConverterOptionalString.allocationSize(value.`picture`) +
-            FfiConverterOptionalString.allocationSize(value.`group`) +
-            FfiConverterString.allocationSize(value.`detail`) +
-            FfiConverterString.allocationSize(value.`status`) +
-            FfiConverterOptionalString.allocationSize(value.`message`) +
-            FfiConverterTypeDownloadPhase.allocationSize(value.`phase`) +
-            FfiConverterOptionalFloat.allocationSize(value.`fraction`)
-    )
-
-    override fun write(value: DownloadRow, buf: ByteBuffer) {
-            FfiConverterString.write(value.`id`, buf)
-            FfiConverterTypeCard.write(value.`card`, buf)
-            FfiConverterString.write(value.`title`, buf)
-            FfiConverterOptionalString.write(value.`posterPath`, buf)
-            FfiConverterOptionalString.write(value.`picture`, buf)
-            FfiConverterOptionalString.write(value.`group`, buf)
-            FfiConverterString.write(value.`detail`, buf)
-            FfiConverterString.write(value.`status`, buf)
-            FfiConverterOptionalString.write(value.`message`, buf)
-            FfiConverterTypeDownloadPhase.write(value.`phase`, buf)
-            FfiConverterOptionalFloat.write(value.`fraction`, buf)
-    }
-}
-
-
-
-data class DownloadSeason (
-    /**
-     * Empty for a single season's own page; a show groups its episodes by season.
-     */
-    var `title`: kotlin.String
-    , 
-    var `episodes`: List<DownloadEpisode>
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeDownloadSeason: FfiConverterRustBuffer<DownloadSeason> {
-    override fun read(buf: ByteBuffer): DownloadSeason {
-        return DownloadSeason(
-            FfiConverterString.read(buf),
-            FfiConverterSequenceTypeDownloadEpisode.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DownloadSeason) = (
-            FfiConverterString.allocationSize(value.`title`) +
-            FfiConverterSequenceTypeDownloadEpisode.allocationSize(value.`episodes`)
-    )
-
-    override fun write(value: DownloadSeason, buf: ByteBuffer) {
-            FfiConverterString.write(value.`title`, buf)
-            FfiConverterSequenceTypeDownloadEpisode.write(value.`episodes`, buf)
-    }
-}
-
-
-
-data class DownloadVersion (
-    var `id`: kotlin.String
-    , 
-    var `name`: kotlin.String
-    , 
-    /**
-     * Quality, runtime and size, whichever are known.
-     */
-    var `detail`: kotlin.String
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeDownloadVersion: FfiConverterRustBuffer<DownloadVersion> {
-    override fun read(buf: ByteBuffer): DownloadVersion {
-        return DownloadVersion(
-            FfiConverterString.read(buf),
-            FfiConverterString.read(buf),
-            FfiConverterString.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DownloadVersion) = (
-            FfiConverterString.allocationSize(value.`id`) +
-            FfiConverterString.allocationSize(value.`name`) +
-            FfiConverterString.allocationSize(value.`detail`)
-    )
-
-    override fun write(value: DownloadVersion, buf: ByteBuffer) {
-            FfiConverterString.write(value.`id`, buf)
-            FfiConverterString.write(value.`name`, buf)
-            FfiConverterString.write(value.`detail`, buf)
-    }
-}
-
-
-
-data class Downloads (
-    /**
-     * False for a session opened from downloads while the server can't be reached.
-     */
-    var `online`: kotlin.Boolean
-    , 
-    var `entries`: List<DownloadRow>
-    , 
-    /**
-     * "4 items · 9.6 GB on this device · 212 GB free"; empty when there are no downloads.
-     */
-    var `summary`: kotlin.String
-    , 
-    var `takenBytes`: kotlin.ULong
-    , 
-    var `freeBytes`: kotlin.ULong?
-    , 
-    var `spaceFraction`: kotlin.Float?
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeDownloads: FfiConverterRustBuffer<Downloads> {
-    override fun read(buf: ByteBuffer): Downloads {
-        return Downloads(
-            FfiConverterBoolean.read(buf),
-            FfiConverterSequenceTypeDownloadRow.read(buf),
-            FfiConverterString.read(buf),
-            FfiConverterULong.read(buf),
-            FfiConverterOptionalULong.read(buf),
-            FfiConverterOptionalFloat.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: Downloads) = (
-            FfiConverterBoolean.allocationSize(value.`online`) +
-            FfiConverterSequenceTypeDownloadRow.allocationSize(value.`entries`) +
-            FfiConverterString.allocationSize(value.`summary`) +
-            FfiConverterULong.allocationSize(value.`takenBytes`) +
-            FfiConverterOptionalULong.allocationSize(value.`freeBytes`) +
-            FfiConverterOptionalFloat.allocationSize(value.`spaceFraction`)
-    )
-
-    override fun write(value: Downloads, buf: ByteBuffer) {
-            FfiConverterBoolean.write(value.`online`, buf)
-            FfiConverterSequenceTypeDownloadRow.write(value.`entries`, buf)
-            FfiConverterString.write(value.`summary`, buf)
-            FfiConverterULong.write(value.`takenBytes`, buf)
-            FfiConverterOptionalULong.write(value.`freeBytes`, buf)
-            FfiConverterOptionalFloat.write(value.`spaceFraction`, buf)
-    }
-}
-
-
-
 data class DownloadsNotice (
     var `title`: kotlin.String
     , 
@@ -5329,6 +4641,16 @@ public object FfiConverterTypePlayRequest: FfiConverterRustBuffer<PlayRequest> {
 data class PlayerState (
     var `item`: Card
     , 
+    /**
+     * The item's own name, or an episode's name (the card names its series).
+     */
+    var `title`: kotlin.String
+    , 
+    /**
+     * An episode's series and number beside the title.
+     */
+    var `aside`: kotlin.String?
+    , 
     var `positionMs`: kotlin.ULong
     , 
     /**
@@ -5379,7 +4701,34 @@ data class PlayerState (
     , 
     var `chapters`: List<ChapterMark>
     , 
+    /**
+     * The chapter playing, for the clock.
+     */
+    var `currentChapter`: kotlin.String?
+    , 
+    /**
+     * How many milliseconds have been buffered, once the player reported it.
+     */
+    var `bufferedMs`: kotlin.ULong?
+    , 
     var `skip`: Skip?
+    , 
+    /**
+     * A segment set to skip that starts now, skipped automatically; not in a group.
+     */
+    var `autoSkip`: Skip?
+    , 
+    /**
+     * The user's subtitle colour and frame, from the config.
+     */
+    var `subtitleColor`: SubtitleColor
+    , 
+    var `subtitleFrame`: SubtitleFrame
+    , 
+    /**
+     * The clock opens showing the time left.
+     */
+    var `showRemainingTime`: kotlin.Boolean
     , 
     /**
      * Offer going back to the start: it began here.
@@ -5387,6 +4736,16 @@ data class PlayerState (
     var `resumedFromMs`: kotlin.ULong?
     , 
     var `next`: Card?
+    , 
+    /**
+     * The next item's name for the up-next card.
+     */
+    var `nextLabel`: kotlin.String?
+    , 
+    /**
+     * Where the up-next card comes up, as a time in the item.
+     */
+    var `upNextFromMs`: kotlin.ULong?
     , 
     /**
      * It's near enough its end to show what's next.
@@ -5401,6 +4760,17 @@ data class PlayerState (
     var `canPrevious`: kotlin.Boolean
     , 
     var `canNext`: kotlin.Boolean
+    , 
+    var `previousTip`: kotlin.String?
+    , 
+    var `nextTip`: kotlin.String?
+    , 
+    var `seekStepSeconds`: kotlin.Double
+    , 
+    /**
+     * The playing version's trickplay tiles, when the server has any.
+     */
+    var `trickplay`: Trickplay?
     , 
     var `queue`: List<Card>
     , 
@@ -5432,6 +4802,8 @@ public object FfiConverterTypePlayerState: FfiConverterRustBuffer<PlayerState> {
     override fun read(buf: ByteBuffer): PlayerState {
         return PlayerState(
             FfiConverterTypeCard.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalULong.read(buf),
@@ -5454,13 +4826,25 @@ public object FfiConverterTypePlayerState: FfiConverterRustBuffer<PlayerState> {
             FfiConverterUByte.read(buf),
             FfiConverterTypeShape.read(buf),
             FfiConverterSequenceTypeChapterMark.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalULong.read(buf),
             FfiConverterOptionalTypeSkip.read(buf),
+            FfiConverterOptionalTypeSkip.read(buf),
+            FfiConverterTypeSubtitleColor.read(buf),
+            FfiConverterTypeSubtitleFrame.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterOptionalULong.read(buf),
             FfiConverterOptionalTypeCard.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalULong.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterOptionalTypeTrickplay.read(buf),
             FfiConverterSequenceTypeCard.read(buf),
             FfiConverterTypeRepeat.read(buf),
             FfiConverterBoolean.read(buf),
@@ -5473,6 +4857,8 @@ public object FfiConverterTypePlayerState: FfiConverterRustBuffer<PlayerState> {
 
     override fun allocationSize(value: PlayerState) = (
             FfiConverterTypeCard.allocationSize(value.`item`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterOptionalString.allocationSize(value.`aside`) +
             FfiConverterULong.allocationSize(value.`positionMs`) +
             FfiConverterBoolean.allocationSize(value.`positionKnown`) +
             FfiConverterOptionalULong.allocationSize(value.`durationMs`) +
@@ -5495,13 +4881,25 @@ public object FfiConverterTypePlayerState: FfiConverterRustBuffer<PlayerState> {
             FfiConverterUByte.allocationSize(value.`subtitlePosition`) +
             FfiConverterTypeShape.allocationSize(value.`shape`) +
             FfiConverterSequenceTypeChapterMark.allocationSize(value.`chapters`) +
+            FfiConverterOptionalString.allocationSize(value.`currentChapter`) +
+            FfiConverterOptionalULong.allocationSize(value.`bufferedMs`) +
             FfiConverterOptionalTypeSkip.allocationSize(value.`skip`) +
+            FfiConverterOptionalTypeSkip.allocationSize(value.`autoSkip`) +
+            FfiConverterTypeSubtitleColor.allocationSize(value.`subtitleColor`) +
+            FfiConverterTypeSubtitleFrame.allocationSize(value.`subtitleFrame`) +
+            FfiConverterBoolean.allocationSize(value.`showRemainingTime`) +
             FfiConverterOptionalULong.allocationSize(value.`resumedFromMs`) +
             FfiConverterOptionalTypeCard.allocationSize(value.`next`) +
+            FfiConverterOptionalString.allocationSize(value.`nextLabel`) +
+            FfiConverterOptionalULong.allocationSize(value.`upNextFromMs`) +
             FfiConverterBoolean.allocationSize(value.`showNext`) +
             FfiConverterBoolean.allocationSize(value.`autoplays`) +
             FfiConverterBoolean.allocationSize(value.`canPrevious`) +
             FfiConverterBoolean.allocationSize(value.`canNext`) +
+            FfiConverterOptionalString.allocationSize(value.`previousTip`) +
+            FfiConverterOptionalString.allocationSize(value.`nextTip`) +
+            FfiConverterDouble.allocationSize(value.`seekStepSeconds`) +
+            FfiConverterOptionalTypeTrickplay.allocationSize(value.`trickplay`) +
             FfiConverterSequenceTypeCard.allocationSize(value.`queue`) +
             FfiConverterTypeRepeat.allocationSize(value.`repeat`) +
             FfiConverterBoolean.allocationSize(value.`shuffle`) +
@@ -5513,6 +4911,8 @@ public object FfiConverterTypePlayerState: FfiConverterRustBuffer<PlayerState> {
 
     override fun write(value: PlayerState, buf: ByteBuffer) {
             FfiConverterTypeCard.write(value.`item`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterOptionalString.write(value.`aside`, buf)
             FfiConverterULong.write(value.`positionMs`, buf)
             FfiConverterBoolean.write(value.`positionKnown`, buf)
             FfiConverterOptionalULong.write(value.`durationMs`, buf)
@@ -5535,13 +4935,25 @@ public object FfiConverterTypePlayerState: FfiConverterRustBuffer<PlayerState> {
             FfiConverterUByte.write(value.`subtitlePosition`, buf)
             FfiConverterTypeShape.write(value.`shape`, buf)
             FfiConverterSequenceTypeChapterMark.write(value.`chapters`, buf)
+            FfiConverterOptionalString.write(value.`currentChapter`, buf)
+            FfiConverterOptionalULong.write(value.`bufferedMs`, buf)
             FfiConverterOptionalTypeSkip.write(value.`skip`, buf)
+            FfiConverterOptionalTypeSkip.write(value.`autoSkip`, buf)
+            FfiConverterTypeSubtitleColor.write(value.`subtitleColor`, buf)
+            FfiConverterTypeSubtitleFrame.write(value.`subtitleFrame`, buf)
+            FfiConverterBoolean.write(value.`showRemainingTime`, buf)
             FfiConverterOptionalULong.write(value.`resumedFromMs`, buf)
             FfiConverterOptionalTypeCard.write(value.`next`, buf)
+            FfiConverterOptionalString.write(value.`nextLabel`, buf)
+            FfiConverterOptionalULong.write(value.`upNextFromMs`, buf)
             FfiConverterBoolean.write(value.`showNext`, buf)
             FfiConverterBoolean.write(value.`autoplays`, buf)
             FfiConverterBoolean.write(value.`canPrevious`, buf)
             FfiConverterBoolean.write(value.`canNext`, buf)
+            FfiConverterOptionalString.write(value.`previousTip`, buf)
+            FfiConverterOptionalString.write(value.`nextTip`, buf)
+            FfiConverterDouble.write(value.`seekStepSeconds`, buf)
+            FfiConverterOptionalTypeTrickplay.write(value.`trickplay`, buf)
             FfiConverterSequenceTypeCard.write(value.`queue`, buf)
             FfiConverterTypeRepeat.write(value.`repeat`, buf)
             FfiConverterBoolean.write(value.`shuffle`, buf)
@@ -5930,7 +5342,17 @@ public object FfiConverterTypeShelf: FfiConverterRustBuffer<Shelf> {
  * An intro, a recap or the like, to offer skipping.
  */
 data class Skip (
+    /**
+     * The skip button's label.
+     */
     var `label`: kotlin.String
+    , 
+    /**
+     * The notice's words after it skipped by itself.
+     */
+    var `skippedLabel`: kotlin.String
+    , 
+    var `fromMs`: kotlin.ULong
     , 
     var `toMs`: kotlin.ULong
     
@@ -5950,17 +5372,23 @@ public object FfiConverterTypeSkip: FfiConverterRustBuffer<Skip> {
     override fun read(buf: ByteBuffer): Skip {
         return Skip(
             FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
         )
     }
 
     override fun allocationSize(value: Skip) = (
             FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterString.allocationSize(value.`skippedLabel`) +
+            FfiConverterULong.allocationSize(value.`fromMs`) +
             FfiConverterULong.allocationSize(value.`toMs`)
     )
 
     override fun write(value: Skip, buf: ByteBuffer) {
             FfiConverterString.write(value.`label`, buf)
+            FfiConverterString.write(value.`skippedLabel`, buf)
+            FfiConverterULong.write(value.`fromMs`, buf)
             FfiConverterULong.write(value.`toMs`, buf)
     }
 }
@@ -6169,6 +5597,128 @@ public object FfiConverterTypeTrack: FfiConverterRustBuffer<Track> {
 
 
 
+/**
+ * The tile set of the playing version, for the seek bar's preview thumbnails.
+ */
+data class Trickplay (
+    var `width`: kotlin.UInt
+    , 
+    var `height`: kotlin.UInt
+    , 
+    var `tileWidth`: kotlin.UInt
+    , 
+    var `tileHeight`: kotlin.UInt
+    , 
+    var `thumbnailCount`: kotlin.UInt
+    , 
+    var `intervalMs`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTrickplay: FfiConverterRustBuffer<Trickplay> {
+    override fun read(buf: ByteBuffer): Trickplay {
+        return Trickplay(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Trickplay) = (
+            FfiConverterUInt.allocationSize(value.`width`) +
+            FfiConverterUInt.allocationSize(value.`height`) +
+            FfiConverterUInt.allocationSize(value.`tileWidth`) +
+            FfiConverterUInt.allocationSize(value.`tileHeight`) +
+            FfiConverterUInt.allocationSize(value.`thumbnailCount`) +
+            FfiConverterULong.allocationSize(value.`intervalMs`)
+    )
+
+    override fun write(value: Trickplay, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`width`, buf)
+            FfiConverterUInt.write(value.`height`, buf)
+            FfiConverterUInt.write(value.`tileWidth`, buf)
+            FfiConverterUInt.write(value.`tileHeight`, buf)
+            FfiConverterUInt.write(value.`thumbnailCount`, buf)
+            FfiConverterULong.write(value.`intervalMs`, buf)
+    }
+}
+
+
+
+/**
+ * The sheet to fetch and the tile's rectangle in it, in pixels.
+ */
+data class TrickplaySlot (
+    var `sheet`: kotlin.UInt
+    , 
+    var `slot`: kotlin.UInt
+    , 
+    var `leftPx`: kotlin.UInt
+    , 
+    var `topPx`: kotlin.UInt
+    , 
+    var `widthPx`: kotlin.UInt
+    , 
+    var `heightPx`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTrickplaySlot: FfiConverterRustBuffer<TrickplaySlot> {
+    override fun read(buf: ByteBuffer): TrickplaySlot {
+        return TrickplaySlot(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TrickplaySlot) = (
+            FfiConverterUInt.allocationSize(value.`sheet`) +
+            FfiConverterUInt.allocationSize(value.`slot`) +
+            FfiConverterUInt.allocationSize(value.`leftPx`) +
+            FfiConverterUInt.allocationSize(value.`topPx`) +
+            FfiConverterUInt.allocationSize(value.`widthPx`) +
+            FfiConverterUInt.allocationSize(value.`heightPx`)
+    )
+
+    override fun write(value: TrickplaySlot, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`sheet`, buf)
+            FfiConverterUInt.write(value.`slot`, buf)
+            FfiConverterUInt.write(value.`leftPx`, buf)
+            FfiConverterUInt.write(value.`topPx`, buf)
+            FfiConverterUInt.write(value.`widthPx`, buf)
+            FfiConverterUInt.write(value.`heightPx`, buf)
+    }
+}
+
+
+
 
 
 /**
@@ -6290,79 +5840,6 @@ public object FfiConverterTypeCardKind: FfiConverterRustBuffer<CardKind> {
     override fun allocationSize(value: CardKind) = 4UL
 
     override fun write(value: CardKind, buf: ByteBuffer) {
-        buf.putInt(value.ordinal + 1)
-    }
-}
-
-
-
-
-
-
-enum class DownloadOffer {
-    
-    DOWNLOAD,
-    CANCEL,
-    REMOVE,
-    RETRY;
-
-    
-
-
-    companion object
-}
-
-
-/**
- * @suppress
- */
-public object FfiConverterTypeDownloadOffer: FfiConverterRustBuffer<DownloadOffer> {
-    override fun read(buf: ByteBuffer) = try {
-        DownloadOffer.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
-
-    override fun allocationSize(value: DownloadOffer) = 4UL
-
-    override fun write(value: DownloadOffer, buf: ByteBuffer) {
-        buf.putInt(value.ordinal + 1)
-    }
-}
-
-
-
-
-
-
-enum class DownloadPhase {
-    
-    QUEUED,
-    PAUSED,
-    DOWNLOADING,
-    DONE,
-    FAILED;
-
-    
-
-
-    companion object
-}
-
-
-/**
- * @suppress
- */
-public object FfiConverterTypeDownloadPhase: FfiConverterRustBuffer<DownloadPhase> {
-    override fun read(buf: ByteBuffer) = try {
-        DownloadPhase.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
-
-    override fun allocationSize(value: DownloadPhase) = 4UL
-
-    override fun write(value: DownloadPhase, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -7725,6 +7202,80 @@ public object FfiConverterTypeSubtitle : FfiConverterRustBuffer<Subtitle>{
 
 
 
+/**
+ * The text subtitles' colour from the user's settings.
+ */
+
+enum class SubtitleColor {
+    
+    WHITE,
+    YELLOW;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSubtitleColor: FfiConverterRustBuffer<SubtitleColor> {
+    override fun read(buf: ByteBuffer) = try {
+        SubtitleColor.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: SubtitleColor) = 4UL
+
+    override fun write(value: SubtitleColor, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * How text subtitles are outlined or boxed, from the user's settings.
+ */
+
+enum class SubtitleFrame {
+    
+    OUTLINE,
+    BOX;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSubtitleFrame: FfiConverterRustBuffer<SubtitleFrame> {
+    override fun read(buf: ByteBuffer) = try {
+        SubtitleFrame.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: SubtitleFrame) = 4UL
+
+    override fun write(value: SubtitleFrame, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 
 /**
  * @suppress
@@ -7815,38 +7366,6 @@ public object FfiConverterOptionalFloat: FfiConverterRustBuffer<kotlin.Float?> {
         } else {
             buf.put(1)
             FfiConverterFloat.write(value, buf)
-        }
-    }
-}
-
-
-
-
-/**
- * @suppress
- */
-public object FfiConverterOptionalBoolean: FfiConverterRustBuffer<kotlin.Boolean?> {
-    override fun read(buf: ByteBuffer): kotlin.Boolean? {
-        if (buf.get().toInt() == 0) {
-            return null
-        }
-        return FfiConverterBoolean.read(buf)
-    }
-
-    override fun allocationSize(value: kotlin.Boolean?): ULong {
-        if (value == null) {
-            return 1UL
-        } else {
-            return 1UL + FfiConverterBoolean.allocationSize(value)
-        }
-    }
-
-    override fun write(value: kotlin.Boolean?, buf: ByteBuffer) {
-        if (value == null) {
-            buf.put(0)
-        } else {
-            buf.put(1)
-            FfiConverterBoolean.write(value, buf)
         }
     }
 }
@@ -8081,38 +7600,6 @@ public object FfiConverterOptionalTypePlayerState: FfiConverterRustBuffer<Player
 /**
  * @suppress
  */
-public object FfiConverterOptionalTypeSessionInfo: FfiConverterRustBuffer<SessionInfo?> {
-    override fun read(buf: ByteBuffer): SessionInfo? {
-        if (buf.get().toInt() == 0) {
-            return null
-        }
-        return FfiConverterTypeSessionInfo.read(buf)
-    }
-
-    override fun allocationSize(value: SessionInfo?): ULong {
-        if (value == null) {
-            return 1UL
-        } else {
-            return 1UL + FfiConverterTypeSessionInfo.allocationSize(value)
-        }
-    }
-
-    override fun write(value: SessionInfo?, buf: ByteBuffer) {
-        if (value == null) {
-            buf.put(0)
-        } else {
-            buf.put(1)
-            FfiConverterTypeSessionInfo.write(value, buf)
-        }
-    }
-}
-
-
-
-
-/**
- * @suppress
- */
 public object FfiConverterOptionalTypeSkip: FfiConverterRustBuffer<Skip?> {
     override fun read(buf: ByteBuffer): Skip? {
         if (buf.get().toInt() == 0) {
@@ -8145,28 +7632,28 @@ public object FfiConverterOptionalTypeSkip: FfiConverterRustBuffer<Skip?> {
 /**
  * @suppress
  */
-public object FfiConverterOptionalTypeDownloadOffer: FfiConverterRustBuffer<DownloadOffer?> {
-    override fun read(buf: ByteBuffer): DownloadOffer? {
+public object FfiConverterOptionalTypeTrickplay: FfiConverterRustBuffer<Trickplay?> {
+    override fun read(buf: ByteBuffer): Trickplay? {
         if (buf.get().toInt() == 0) {
             return null
         }
-        return FfiConverterTypeDownloadOffer.read(buf)
+        return FfiConverterTypeTrickplay.read(buf)
     }
 
-    override fun allocationSize(value: DownloadOffer?): ULong {
+    override fun allocationSize(value: Trickplay?): ULong {
         if (value == null) {
             return 1UL
         } else {
-            return 1UL + FfiConverterTypeDownloadOffer.allocationSize(value)
+            return 1UL + FfiConverterTypeTrickplay.allocationSize(value)
         }
     }
 
-    override fun write(value: DownloadOffer?, buf: ByteBuffer) {
+    override fun write(value: Trickplay?, buf: ByteBuffer) {
         if (value == null) {
             buf.put(0)
         } else {
             buf.put(1)
-            FfiConverterTypeDownloadOffer.write(value, buf)
+            FfiConverterTypeTrickplay.write(value, buf)
         }
     }
 }
@@ -8177,28 +7664,28 @@ public object FfiConverterOptionalTypeDownloadOffer: FfiConverterRustBuffer<Down
 /**
  * @suppress
  */
-public object FfiConverterOptionalTypeDownloadPhase: FfiConverterRustBuffer<DownloadPhase?> {
-    override fun read(buf: ByteBuffer): DownloadPhase? {
+public object FfiConverterOptionalTypeTrickplaySlot: FfiConverterRustBuffer<TrickplaySlot?> {
+    override fun read(buf: ByteBuffer): TrickplaySlot? {
         if (buf.get().toInt() == 0) {
             return null
         }
-        return FfiConverterTypeDownloadPhase.read(buf)
+        return FfiConverterTypeTrickplaySlot.read(buf)
     }
 
-    override fun allocationSize(value: DownloadPhase?): ULong {
+    override fun allocationSize(value: TrickplaySlot?): ULong {
         if (value == null) {
             return 1UL
         } else {
-            return 1UL + FfiConverterTypeDownloadPhase.allocationSize(value)
+            return 1UL + FfiConverterTypeTrickplaySlot.allocationSize(value)
         }
     }
 
-    override fun write(value: DownloadPhase?, buf: ByteBuffer) {
+    override fun write(value: TrickplaySlot?, buf: ByteBuffer) {
         if (value == null) {
             buf.put(0)
         } else {
             buf.put(1)
-            FfiConverterTypeDownloadPhase.write(value, buf)
+            FfiConverterTypeTrickplaySlot.write(value, buf)
         }
     }
 }
@@ -8315,118 +7802,6 @@ public object FfiConverterSequenceTypeChapterMark: FfiConverterRustBuffer<List<C
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeChapterMark.write(it, buf)
-        }
-    }
-}
-
-
-
-
-/**
- * @suppress
- */
-public object FfiConverterSequenceTypeDownloadEpisode: FfiConverterRustBuffer<List<DownloadEpisode>> {
-    override fun read(buf: ByteBuffer): List<DownloadEpisode> {
-        val len = buf.getInt()
-        return List<DownloadEpisode>(len) {
-            FfiConverterTypeDownloadEpisode.read(buf)
-        }
-    }
-
-    override fun allocationSize(value: List<DownloadEpisode>): ULong {
-        val sizeForLength = 4UL
-        val sizeForItems = value.map { FfiConverterTypeDownloadEpisode.allocationSize(it) }.sum()
-        return sizeForLength + sizeForItems
-    }
-
-    override fun write(value: List<DownloadEpisode>, buf: ByteBuffer) {
-        buf.putInt(value.size)
-        value.iterator().forEach {
-            FfiConverterTypeDownloadEpisode.write(it, buf)
-        }
-    }
-}
-
-
-
-
-/**
- * @suppress
- */
-public object FfiConverterSequenceTypeDownloadRow: FfiConverterRustBuffer<List<DownloadRow>> {
-    override fun read(buf: ByteBuffer): List<DownloadRow> {
-        val len = buf.getInt()
-        return List<DownloadRow>(len) {
-            FfiConverterTypeDownloadRow.read(buf)
-        }
-    }
-
-    override fun allocationSize(value: List<DownloadRow>): ULong {
-        val sizeForLength = 4UL
-        val sizeForItems = value.map { FfiConverterTypeDownloadRow.allocationSize(it) }.sum()
-        return sizeForLength + sizeForItems
-    }
-
-    override fun write(value: List<DownloadRow>, buf: ByteBuffer) {
-        buf.putInt(value.size)
-        value.iterator().forEach {
-            FfiConverterTypeDownloadRow.write(it, buf)
-        }
-    }
-}
-
-
-
-
-/**
- * @suppress
- */
-public object FfiConverterSequenceTypeDownloadSeason: FfiConverterRustBuffer<List<DownloadSeason>> {
-    override fun read(buf: ByteBuffer): List<DownloadSeason> {
-        val len = buf.getInt()
-        return List<DownloadSeason>(len) {
-            FfiConverterTypeDownloadSeason.read(buf)
-        }
-    }
-
-    override fun allocationSize(value: List<DownloadSeason>): ULong {
-        val sizeForLength = 4UL
-        val sizeForItems = value.map { FfiConverterTypeDownloadSeason.allocationSize(it) }.sum()
-        return sizeForLength + sizeForItems
-    }
-
-    override fun write(value: List<DownloadSeason>, buf: ByteBuffer) {
-        buf.putInt(value.size)
-        value.iterator().forEach {
-            FfiConverterTypeDownloadSeason.write(it, buf)
-        }
-    }
-}
-
-
-
-
-/**
- * @suppress
- */
-public object FfiConverterSequenceTypeDownloadVersion: FfiConverterRustBuffer<List<DownloadVersion>> {
-    override fun read(buf: ByteBuffer): List<DownloadVersion> {
-        val len = buf.getInt()
-        return List<DownloadVersion>(len) {
-            FfiConverterTypeDownloadVersion.read(buf)
-        }
-    }
-
-    override fun allocationSize(value: List<DownloadVersion>): ULong {
-        val sizeForLength = 4UL
-        val sizeForItems = value.map { FfiConverterTypeDownloadVersion.allocationSize(it) }.sum()
-        return sizeForLength + sizeForItems
-    }
-
-    override fun write(value: List<DownloadVersion>, buf: ByteBuffer) {
-        buf.putInt(value.size)
-        value.iterator().forEach {
-            FfiConverterTypeDownloadVersion.write(it, buf)
         }
     }
 }
@@ -8707,37 +8082,6 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     UniffiLib.uniffi_tabbyfin_android_bridge_fn_func_stays_signed_in(
     
         _status)
-}
-    )
-    }
-    
-
-        /**
-         * The account of an offline session that can be opened: only when it has downloads to show and
-         * a saved session from its last online launch. None otherwise.
-         */ fun `offlineSessionInfo`(`account`: SavedAccount): SessionInfo? {
-            return FfiConverterOptionalTypeSessionInfo.lift(
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_tabbyfin_android_bridge_fn_func_offline_session_info(
-    
-        
-        FfiConverterTypeSavedAccount.lower(`account`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Opens a session for `account` without the server: its downloads play from disk and its
-         * queue waits for the next online sign-in. None when there is nothing to open.
-         */ fun `openOfflineSession`(`account`: SavedAccount, `listener`: SessionListener): LiveSession? {
-            return FfiConverterOptionalTypeLiveSession.lift(
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_tabbyfin_android_bridge_fn_func_open_offline_session(
-    
-        
-        FfiConverterTypeSavedAccount.lower(`account`),
-        FfiConverterTypeSessionListener.lower(`listener`),_status)
 }
     )
     }

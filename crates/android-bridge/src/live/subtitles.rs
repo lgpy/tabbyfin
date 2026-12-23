@@ -2,6 +2,20 @@
 
 use player::{Cue, Cues};
 
+/// The text subtitles' colour from the user's settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SubtitleColor {
+    White,
+    Yellow,
+}
+
+/// How text subtitles are outlined or boxed, from the user's settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SubtitleFrame {
+    Outline,
+    Box,
+}
+
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct Subtitles {
     pub shown: Vec<Subtitle>,
