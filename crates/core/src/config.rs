@@ -423,11 +423,24 @@ fn project_dirs() -> Option<ProjectDirs> {
     ProjectDirs::from("", "", "tabbyfin")
 }
 
+/// The folder everything goes under instead of the platform's: `TABBYFIN_CONFIG_DIR`. Tests that
+/// don't set it get a temporary one, so none of them can touch the developer's own settings.
+fn own_dir() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("TABBYFIN_CONFIG_DIR") {
+        return Some(PathBuf::from(dir));
+    }
+    // Never in a release, whatever features it was built with.
+    if cfg!(all(debug_assertions, any(test, feature = "test-support"))) {
+        return Some(std::env::temp_dir().join(format!("tabbyfin-tests-{}", std::process::id())));
+    }
+    None
+}
+
 /// The config folder. `TABBYFIN_CONFIG_DIR` overrides it, e.g. so test runs
 /// (`dev/win-run.sh`) don't touch the real sign-in.
 pub fn dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os("TABBYFIN_CONFIG_DIR") {
-        return PathBuf::from(dir);
+    if let Some(dir) = own_dir() {
+        return dir;
     }
     project_dirs()
         .map(|d| d.config_dir().to_path_buf())
@@ -437,8 +450,8 @@ pub fn dir() -> PathBuf {
 /// Log files. Under the config folder when `TABBYFIN_CONFIG_DIR` is set, so test runs keep
 /// their logs to themselves; otherwise the platform's local data dir.
 pub fn log_dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os("TABBYFIN_CONFIG_DIR") {
-        return PathBuf::from(dir).join("logs");
+    if let Some(dir) = own_dir() {
+        return dir.join("logs");
     }
     project_dirs()
         .map(|d| d.data_local_dir().join("logs"))
@@ -449,8 +462,8 @@ pub fn log_dir() -> PathBuf {
 /// The image cache. Under the config folder when `TABBYFIN_CONFIG_DIR` is set, so test runs
 /// don't fill the real cache.
 pub fn cache_dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os("TABBYFIN_CONFIG_DIR") {
-        return PathBuf::from(dir).join("cache");
+    if let Some(dir) = own_dir() {
+        return dir.join("cache");
     }
     project_dirs()
         .map(|d| d.cache_dir().to_path_buf())
@@ -467,8 +480,8 @@ pub fn downloads_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("TABBYFIN_DOWNLOADS_DIR") {
         return PathBuf::from(dir);
     }
-    if let Some(dir) = std::env::var_os("TABBYFIN_CONFIG_DIR") {
-        return PathBuf::from(dir).join("downloads");
+    if let Some(dir) = own_dir() {
+        return dir.join("downloads");
     }
     project_dirs()
         .map(|d| d.data_local_dir().join("downloads"))
@@ -497,7 +510,7 @@ static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 /// Writes `text` aside and renames it over `path`, so a crash mid-write can't leave half a file
 /// (which would read as unreadable). Caller holds `WRITE_LOCK`.
 fn write_atomic_locked(path: &std::path::Path, text: &str) -> anyhow::Result<()> {
-    std::fs::create_dir_all(dir()).context("creating config dir")?;
+    std::fs::create_dir_all(path.parent().unwrap_or(path)).context("creating config dir")?;
     let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("config.toml");
     let seq = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
     let temp = path.with_file_name(format!(".{name}.{}.{seq}.tmp", std::process::id()));
@@ -854,49 +867,36 @@ impl Config {
 
     /// Drains the SETTINGS_WRITE slot to `config.toml`.
     fn drain_settings_stores_locked() -> anyhow::Result<()> {
-        Self::drain_store_locked(&SETTINGS_WRITE, &path())
+        Self::drain_store_locked(&SETTINGS_WRITE)
     }
 
     /// Drains the SIGN_INS_WRITE slot to `accounts.toml`.
     fn drain_sign_ins_stores_locked() -> anyhow::Result<()> {
-        Self::drain_store_locked(&SIGN_INS_WRITE, &sign_ins_path())
+        Self::drain_store_locked(&SIGN_INS_WRITE)
     }
 
-    fn drain_store_locked(
-        slot: &'static std::sync::Mutex<Option<StoreWrite>>,
-        path: &std::path::Path,
-    ) -> anyhow::Result<()> {
+    fn drain_store_locked(slot: &'static std::sync::Mutex<Option<StoreWrite>>) -> anyhow::Result<()> {
         loop {
             let next = {
                 let mut guard = slot.lock().unwrap_or_else(|err| err.into_inner());
                 let Some(write) = guard.as_mut() else {
                     return Ok(());
                 };
-                let pending = write.pending.take();
-                let inflight = write.inflight.take();
-                match (pending, inflight) {
-                    (Some((pv, pt)), Some((iv, it))) => {
-                        if pv >= iv {
-                            Some((pv, pt, false))
-                        } else {
-                            Some((iv, it, true))
-                        }
-                    }
-                    (Some((v, text)), None) => Some((v, text, false)),
-                    (None, Some((v, text))) => Some((v, text, true)),
-                    (None, None) => None,
+                match (write.pending.take(), write.inflight.take()) {
+                    (Some(pending), Some(inflight)) if inflight.version > pending.version => (inflight, true),
+                    (Some(pending), _) => (pending, false),
+                    (None, Some(inflight)) => (inflight, true),
+                    (None, None) => return Ok(()),
                 }
             };
-            let Some((version, text, from_inflight)) = next else {
-                return Ok(());
-            };
-            if let Err(err) = write_atomic_locked(path, &text) {
+            let (snapshot, from_inflight) = next;
+            if let Err(err) = write_atomic_locked(&snapshot.path, &snapshot.text) {
                 let mut guard = slot.lock().unwrap_or_else(|err| err.into_inner());
                 if let Some(write) = guard.as_mut() {
                     if from_inflight {
-                        write.inflight = Some((version, text));
+                        write.inflight = Some(snapshot);
                     } else {
-                        write.pending = Some((version, text));
+                        write.pending = Some(snapshot);
                     }
                 }
                 return Err(err);
@@ -942,9 +942,17 @@ impl Config {
 /// One file's writer state behind the `store` methods: the newest text waiting to be written,
 /// the snapshot a writer has taken and is trying to write, and whether a writer is out.
 struct StoreWrite {
-    pending: Option<(u64, String)>,
-    inflight: Option<(u64, String)>,
+    pending: Option<Snapshot>,
+    inflight: Option<Snapshot>,
     writing: bool,
+}
+
+/// What a file is to hold, and which file that was when it was stored: tests change the folder.
+#[derive(Clone)]
+struct Snapshot {
+    version: u64,
+    path: PathBuf,
+    text: String,
 }
 
 static SETTINGS_WRITE: std::sync::Mutex<Option<StoreWrite>> = std::sync::Mutex::new(None);
@@ -967,7 +975,7 @@ fn store_text(
             inflight: None,
             writing: false,
         });
-        write.pending = Some((version, text));
+        write.pending = Some(Snapshot { version, path, text });
         if write.writing {
             return;
         }
@@ -976,7 +984,7 @@ fn store_text(
     crate::runtime::detach(async move {
         loop {
             // Take the newest pending text, and stop once nothing is left to write.
-            let (version, text) = {
+            let snapshot = {
                 let mut guard = slot.lock().unwrap_or_else(|err| err.into_inner());
                 match guard.as_mut().and_then(|write| {
                     let taken = write.pending.take()?;
@@ -992,8 +1000,9 @@ fn store_text(
                     }
                 }
             };
+            let version = snapshot.version;
+            let path = snapshot.path.clone();
             let write = tokio::task::spawn_blocking({
-                let path = path.clone();
                 move || -> anyhow::Result<()> {
                     let _guard = lock_writes();
                     // A newer store or synchronous save superseded this snapshot before it
@@ -1001,14 +1010,17 @@ fn store_text(
                     if generation.load(Ordering::SeqCst) != version {
                         return Ok(());
                     }
-                    write_atomic_locked(&path, &text)
+                    write_atomic_locked(&snapshot.path, &snapshot.text)
                 }
             })
             .await;
             {
                 let mut guard = slot.lock().unwrap_or_else(|err| err.into_inner());
                 if let Some(write) = guard.as_mut()
-                    && write.inflight.as_ref().is_some_and(|(v, _)| *v == version)
+                    && write
+                        .inflight
+                        .as_ref()
+                        .is_some_and(|inflight| inflight.version == version)
                 {
                     write.inflight = None;
                 }

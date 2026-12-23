@@ -1083,6 +1083,8 @@ impl PlaybackManager {
             return done;
         }
         let (mut volume, adjustments) = (self.volume, self.adjustments);
+        #[cfg(any(test, feature = "test-support"))]
+        let saving = crate::testing::Saving::new();
         // Subscription delivery intentionally survives retire_all; only Finished or sender drop
         // ends this drain, so the final volume and report cannot be truncated by retirement.
         runtime::detach(async move {
@@ -1096,6 +1098,11 @@ impl PlaybackManager {
                         _ => {}
                     }
                 }
+            }
+            #[cfg(any(test, feature = "test-support"))]
+            if !saving.has_config_dir() {
+                let _ = done_tx.send(());
+                return;
             }
             save_preferences(volume, adjustments);
             let _ = done_tx.send(());
@@ -4801,6 +4808,7 @@ mod tests {
     }
 
     fn manager() -> PlaybackManager {
+        crate::testing::assert_config_dir();
         let client = jellyfin::Client::new("http://localhost:1/", crate::session::client_info("test")).expect("client");
         PlaybackManager::new(&Wake::default(), client, "account".into())
     }
@@ -4879,6 +4887,7 @@ mod tests {
 
     #[test]
     fn next_moves_past_the_same_item_queued_twice_in_a_row() {
+        let _config = crate::testing::ConfigDir::new("playback-next-moves-past-the-same-item-queued-twi");
         // Play all on [A, A, B]: A plays with [A, B] waiting.
         let mut manager = manager();
         manager.queue.push_last(["a", "b"].map(item).into());
@@ -4894,6 +4903,7 @@ mod tests {
 
     #[test]
     fn playing_something_else_moves_or_drops_the_queue() {
+        let _config = crate::testing::ConfigDir::new("playback-playing-something-else-moves-or-drops-th");
         let mut manager = playing_a_season();
         manager.advance_queue(&item("b"), &PlayOptions::default());
         assert_eq!(queued(&manager), ["c", "d"], "the queue's front moves it on");
@@ -4912,6 +4922,7 @@ mod tests {
 
     #[test]
     fn a_reconnect_keeps_the_tracks_switched_during_playback() {
+        let _config = crate::testing::ConfigDir::new("playback-a-reconnect-keeps-the-tracks-switched-du");
         let mut manager = manager();
         manager.start_for_test(item("a"), source());
         let started = PlayOptions {
@@ -5439,6 +5450,7 @@ mod tests {
 
     #[test]
     fn a_stop_is_remembered_for_its_session_only() {
+        let _config = crate::testing::ConfigDir::new("playback-a-stop-is-remembered-for-its-session-onl");
         let mut manager = manager();
         manager.start_for_test(item("a"), source());
         let first = manager.generation();

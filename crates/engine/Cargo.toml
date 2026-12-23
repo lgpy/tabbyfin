@@ -57,9 +57,10 @@ zbus = { version = "5", default-features = false, features = ["tokio"] }
 
 [features]
 # `testing.rs` and the test-only helpers on the services, for the shells' own tests.
-test-support = ["dep:wiremock"]
+test-support = ["dep:wiremock", "tabbyfin-core/test-support"]
 
 [dev-dependencies]
+tabbyfin-core = { workspace = true, features = ["test-support"] }
 wiremock = "0.6.5"
 # The scripted Chromecast the casting tests cast to, on loopback.
 cast = { workspace = true, features = ["fake-device"] }

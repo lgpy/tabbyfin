@@ -4,8 +4,9 @@
 
 use std::future::Future;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use jellyfin::Client;
 use jellyfin::models::{AuthenticationResult, PublicSystemInfo};
@@ -86,6 +87,31 @@ impl ConfigDir {
     }
 }
 
+/// Sessions stopped but still finishing in the background, which ends with saving the volume.
+static SAVING: AtomicUsize = AtomicUsize::new(0);
+
+/// One of them. A [`ConfigDir`] waits for them all before it goes: a save landing later would be
+/// in the next test's directory, or in the developer's own config.
+pub(crate) struct Saving;
+
+impl Saving {
+    pub(crate) fn new() -> Self {
+        SAVING.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+
+    /// Whether a save would land in a test's directory rather than the developer's own config.
+    pub(crate) fn has_config_dir(&self) -> bool {
+        std::env::var_os("TABBYFIN_CONFIG_DIR").is_some()
+    }
+}
+
+impl Drop for Saving {
+    fn drop(&mut self) {
+        SAVING.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// Fails a test that is about to build services without a [`ConfigDir`]: they load and save the
 /// config, which would otherwise be the developer's own. It asks the calling thread, which is the
 /// test's own: the variable would be set whenever any other test holds a directory.
@@ -99,6 +125,11 @@ pub fn assert_config_dir() {
 
 impl Drop for ConfigDir {
     fn drop(&mut self) {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while SAVING.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        tabbyfin_core::config::Config::flush_stores();
         HOLDS_CONFIG_DIR.with(|holds| holds.set(false));
         // SAFETY: see `new`; the guard is still held here.
         unsafe { std::env::remove_var("TABBYFIN_CONFIG_DIR") };
