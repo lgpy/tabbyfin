@@ -9,6 +9,7 @@ use tabbyfin_core::browse::{Position, Section};
 use tabbyfin_core::config::HomeSettings;
 use tabbyfin_core::hero::{CROSSFADE, Crossfade, HeroSize, Turn, select};
 use tabbyfin_core::home::{Home, Latest};
+use tabbyfin_core::item_menu;
 use tabbyfin_core::runtime::Task;
 use tabbyfin_i18n::tr;
 
@@ -18,8 +19,8 @@ use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme;
 use crate::ui::{
-    BACKDROP_W, LANDSCAPE_W, Link, Round, SIDE, Shape, Shelf, ShelfScroll, empty, genres, hero_name, hero_picture,
-    icons, item_card_playing, loading, meta_line, place_key, place_of, progress_bar, shelf,
+    BACKDROP_W, LANDSCAPE_W, Link, Round, SIDE, Shape, Shelf, ShelfScroll, empty, hero_name, hero_picture, icons,
+    item_card_playing, loading, meta_line, place_key, place_of, progress_bar, shelf,
 };
 
 const CONTINUE_SCALE: f32 = 214. / LANDSCAPE_W;
@@ -292,12 +293,16 @@ impl HomePage {
         let size = HeroSize::for_window(scene.height);
         let shown = self.turn.index() % data.hero.len();
         let item = &data.hero[shown];
-        // Ask for the next one's picture, so its turn doesn't start on a blank.
+        // Ask for the others' pictures, the next one first, so a turn doesn't start on a blank.
         if data.hero.len() > 1 {
-            let next = &data.hero[(shown + 1) % data.hero.len()];
-            if let Some(request) = next.backdrop_image() {
-                scene.pictures.load_ahead(&request.fill_width(BACKDROP_W));
-            }
+            let requests: Vec<_> = (1..data.hero.len())
+                .filter_map(|offset| {
+                    data.hero[(shown + offset) % data.hero.len()]
+                        .backdrop_image()
+                        .map(|request| request.fill_width(BACKDROP_W))
+                })
+                .collect();
+            scene.pictures.preload(&requests);
         }
         let opened = item.clone();
         let action_key = |index| place_key(Position { section: HERO, index });
@@ -326,7 +331,7 @@ impl HomePage {
             .max_w((scene.width - 2. * SIDE).max(1.))
             .gap(10.)
             .child(hero_name(scene, item, 44., item.name.clone()))
-            .child(meta_line(look, item, true, genres(item)))
+            .child(meta_line(look, item, true, hero_genres(item)))
             .children(item.overview.as_ref().filter(|words| !words.is_empty()).map(|words| {
                 text(words.clone())
                     .font(look.text(theme::BASE))
@@ -346,14 +351,22 @@ impl HomePage {
                     .build(look)
                     .on_press(move |state: &mut State, tx: &mut Tx| state.open_item(&opened, tx)),
             );
-        hero = hero.child(
-            el().pin(Some(0.), Some(0.), Some(0.), Some(0.))
-                .opacity(through)
-                .offset(0., 12. * (1. - through))
-                .instant_changes()
-                .child(words)
-                .child(actions),
-        );
+        let mut front = el()
+            .pin(Some(0.), Some(0.), Some(0.), Some(0.))
+            .opacity(through)
+            .offset(0., 12. * (1. - through))
+            .instant_changes()
+            .child(words)
+            .child(actions);
+        if let Some(fraction) = item_menu::progress(item) {
+            front = front.child(progress_bar(fraction, 300., 4.).key("hero-progress").pin(
+                Some(SIDE),
+                Some(size.actions + 44. + 14.),
+                None,
+                None,
+            ));
+        }
+        hero = hero.child(front);
         if data.hero.len() > 1 {
             let bars = data.hero.iter().enumerate().map(|(index, item)| {
                 let on = index == shown;
@@ -394,6 +407,11 @@ impl HomePage {
         }
         hero
     }
+}
+
+/// An item's genres, at most two, for the hero's meta line.
+fn hero_genres(item: &BaseItemDto) -> Option<String> {
+    (!item.genres.is_empty()).then(|| item.genres.iter().take(2).cloned().collect::<Vec<_>>().join(", "))
 }
 
 /// A Latest shelf, its title leading to the library it's from, newest first. `start` is how many
