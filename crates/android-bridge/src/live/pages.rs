@@ -5,16 +5,15 @@ use jellyfin::{Client, ItemsQuery};
 use tabbyfin_core::config::{Config, LibraryView};
 use tabbyfin_core::item_menu::Mark;
 use tabbyfin_core::{hero, home, library_query};
-use tabbyfin_engine::{item_page, tracks};
+use tabbyfin_engine::{
+    favorites as engine_favorites, item_page, person as engine_person, search as engine_search, tracks,
+};
 use tabbyfin_i18n::tr;
 
 use super::LiveSession;
 use super::cards::{Card, Person};
+use super::find;
 use crate::error::BridgeError;
-
-/// How many of each kind a search shows.
-const SEARCH_LIMIT: u32 = 24;
-const CARD_FIELDS: &[ItemField] = &[ItemField::PrimaryImageAspectRatio, ItemField::CanDownload];
 
 /// A titled row of cards.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -85,12 +84,6 @@ pub struct LibraryFilters {
     pub genres: Vec<String>,
     pub tags: Vec<String>,
     pub ratings: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct SearchPage {
-    /// Films, shows, episodes, people: only those with a match.
-    pub shelves: Vec<Shelf>,
 }
 
 /// An audio or subtitle track, by the stream index the server knows it by; -1 is no subtitles.
@@ -236,68 +229,30 @@ impl LiveSession {
         })
     }
 
-    /// The user's favourites, a row for each kind there is.
-    pub async fn favorites(&self) -> Result<SearchPage, BridgeError> {
-        let mut shelves = Vec::new();
-        for (title, kind) in [
-            (tr!("favorites-films"), BaseItemKind::Movie),
-            (tr!("favorites-shows"), BaseItemKind::Series),
-            (tr!("favorites-episodes"), BaseItemKind::Episode),
-        ] {
-            let page = self.listing(title, library_query::favorites(kind)).await?;
-            shelves.push(shelf(page, kind));
-        }
-        shelves.retain(|shelf| !shelf.cards.is_empty());
-        Ok(SearchPage { shelves })
+    /// The user's favorites, a shelf for each kind there is.
+    pub async fn favorites(&self) -> Result<find::FavoritesData, BridgeError> {
+        let client = self.client.clone();
+        let favorites = self.ask(async move { engine_favorites::load(&client).await }).await?;
+        self.keep(favorites.kinds.iter().flat_map(|of_kind| of_kind.items.iter()));
+        Ok(find::favorites_data(&self.client, &favorites))
     }
 
-    pub async fn search(&self, term: String) -> Result<SearchPage, BridgeError> {
-        let term = term.trim().to_owned();
-        if term.is_empty() {
-            return Ok(SearchPage { shelves: Vec::new() });
-        }
-        let query = |kind| ItemsQuery {
-            search_term: Some(term.clone()),
-            include_item_types: vec![kind],
-            recursive: true,
-            fields: CARD_FIELDS.to_vec(),
-            limit: Some(SEARCH_LIMIT),
-            ..ItemsQuery::default()
-        };
-        let people = async {
-            let (client, term) = (self.client.clone(), term.clone());
-            let people = self
-                .ask(async move { client.persons(&term, SEARCH_LIMIT).await })
-                .await?;
-            Ok(self.page(tr!("search-kind-people"), &people.items, people.total_record_count))
-        };
-        let (movies, shows, episodes, people) = tokio::try_join!(
-            self.listing(tr!("search-movies"), query(BaseItemKind::Movie)),
-            self.listing(tr!("search-shows"), query(BaseItemKind::Series)),
-            self.listing(tr!("search-kind-episodes"), query(BaseItemKind::Episode)),
-            people,
-        )?;
-        let mut shelves = vec![
-            shelf(movies, BaseItemKind::Movie),
-            shelf(shows, BaseItemKind::Series),
-            shelf(episodes, BaseItemKind::Episode),
-            shelf(people, BaseItemKind::Person),
-        ];
-        shelves.retain(|shelf| !shelf.cards.is_empty());
-        Ok(SearchPage { shelves })
+    /// Films, shows, episodes and people matching `term`, grouped by kind.
+    pub async fn search(&self, term: String) -> Result<find::SearchResults, BridgeError> {
+        let client = self.client.clone();
+        let found = self
+            .ask(async move { engine_search::search(&client, &term).await })
+            .await?;
+        self.keep(&found.items);
+        Ok(find::search_results(&self.client, &found))
     }
 
-    /// What someone acted in or made.
-    pub async fn person(&self, id: String) -> Result<LibraryPage, BridgeError> {
-        let person = self.item(&id).await?;
-        let query = ItemsQuery {
-            person_ids: vec![id],
-            include_item_types: vec![BaseItemKind::Movie, BaseItemKind::Series],
-            recursive: true,
-            fields: CARD_FIELDS.to_vec(),
-            ..ItemsQuery::default()
-        };
-        self.listing(person.name, query).await
+    /// A person: who they are, the first page of their works, and why those failed if they did.
+    pub async fn person(&self, id: String) -> Result<find::PersonProfile, BridgeError> {
+        let client = self.client.clone();
+        let loaded = self.ask(async move { engine_person::load(client, id).await }).await?;
+        self.keep(std::iter::once(&loaded.person).chain(&loaded.works));
+        Ok(find::person_profile(&self.client, &loaded))
     }
 
     pub async fn item_page(&self, id: String) -> Result<ItemPage, BridgeError> {
@@ -402,15 +357,6 @@ impl LiveSession {
             // Some of the server's lists leave the total out.
             total: total.max(items.len() as u32),
         }
-    }
-}
-
-fn shelf(page: LibraryPage, kind: BaseItemKind) -> Shelf {
-    Shelf {
-        title: page.name,
-        cards: page.cards,
-        library: None,
-        landscape: kind == BaseItemKind::Episode,
     }
 }
 

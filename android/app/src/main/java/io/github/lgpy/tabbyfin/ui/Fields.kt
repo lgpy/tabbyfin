@@ -25,6 +25,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -54,6 +56,7 @@ fun Field(
     keyboard: KeyboardType = if (password) KeyboardType.Password else KeyboardType.Text,
     action: ImeAction = ImeAction.Next,
     onAction: (() -> Unit)? = null,
+    focusRequester: FocusRequester? = null,
 ) {
     val look = look
     val touches = remember { MutableInteractionSource() }
@@ -64,7 +67,10 @@ fun Field(
         BasicTextField(
             value,
             onChange,
-            Modifier.fillMaxWidth().semantics { contentDescription = label },
+            Modifier
+                .fillMaxWidth()
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                .semantics { contentDescription = label },
             enabled = enabled,
             singleLine = true,
             textStyle = Type.base.copy(color = look.ink),

@@ -53,7 +53,7 @@ fn a_search_lists_only_the_kinds_with_a_match() {
     server.json_value("GET", "/Persons", &json!({"Items": [], "TotalRecordCount": 0}));
     let (live, _events) = open(&server);
     let found = block_on(async move { live.search("film".into()).await }).unwrap();
-    assert_eq!(found.shelves.len(), 3, "films, shows and episodes, and no people");
+    assert_eq!(found.shelves.len(), 1, "the film's kind; the empty kinds are left out");
     let card = &found.shelves[0].cards[0];
     assert_eq!((card.title.as_str(), card.line.as_str()), ("A Film", "2001"));
     assert_eq!(card.progress, Some(0.5));
