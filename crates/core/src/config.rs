@@ -594,9 +594,13 @@ impl Config {
     }
 
     /// Loads with an explicit locale provider, for deterministic shells and tests. The provider
-    /// is consulted only when the saved track-language knowledge is missing.
+    /// is consulted only when the saved track-language knowledge is missing. A background store
+    /// still pending is written first, so what was just saved is what's read.
     pub fn load_with<I: IntoIterator<Item = String>>(locales: impl FnOnce() -> I) -> Self {
         let _guard = lock_writes();
+        if let Err(err) = Self::drain_stores_locked() {
+            tracing::warn!("failed to save config: {err:#}");
+        }
         Self::load_locked(locales)
     }
 
