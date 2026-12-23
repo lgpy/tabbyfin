@@ -301,9 +301,18 @@ pub fn set_brightness(value: f32) {
 /// A JNI global reference to an `android.view.Surface`, as an address: what mpv takes as `wid`.
 pub(crate) type SurfaceRef = i64;
 
-/// Told when the video surface comes (`Some`) and goes (`None`). It must stop drawing into a
-/// surface before returning from `None`; the reference is deleted after.
-type Sink = Arc<dyn Fn(Option<SurfaceRef>) + Send + Sync>;
+/// What happens to the video surface, on the UI thread.
+#[derive(Clone, Copy)]
+pub(crate) enum SurfaceChange {
+    Here(SurfaceRef),
+    /// Its size in pixels, after it comes and whenever it changes (turning the phone,
+    /// picture-in-picture).
+    Sized(i32, i32),
+    /// The player must stop drawing into it before returning; the reference is deleted after.
+    Gone,
+}
+
+type Sink = Arc<dyn Fn(SurfaceChange) + Send + Sync>;
 
 /// The player the surface goes to (one at a time), and the reference it was last given.
 static SINK: Mutex<Option<Sink>> = Mutex::new(None);
@@ -318,14 +327,14 @@ static TOKENS: AtomicU64 = AtomicU64::new(1);
 /// skipped to the next item is dropped only after its successor has started, and two can't draw
 /// into one surface). Returns the token [`hide_surface`] needs: only the player that showed the
 /// surface last may hide it.
-pub(crate) fn show_surface(sink: impl Fn(Option<SurfaceRef>) + Send + Sync + 'static) -> Result<u64> {
+pub(crate) fn show_surface(sink: impl Fn(SurfaceChange) + Send + Sync + 'static) -> Result<u64> {
     let (_, activity) = context()?;
     // The previous player's sink is told the surface is gone before the new one takes it, with no
     // lock held: it's a player's callback, it can take its time (Media3 waits on its own thread to
     // let go), and it can call back in here.
     let old = lock(&SINK).replace(Arc::new(sink));
     if let Some(old) = old {
-        old(None);
+        old(SurfaceChange::Gone);
     }
     let token = TOKENS.fetch_add(1, Ordering::Relaxed);
     // Held across the call into Java: a show and a hide reach the UI thread in the order they were
@@ -365,12 +374,19 @@ unsafe fn register_natives(env: *mut JNIEnv, class: jclass) -> Result<()> {
     if REGISTERED.get().is_some() {
         return Ok(());
     }
-    let methods = [jni_sys::JNINativeMethod {
-        name: c"nativeSurface".as_ptr() as *mut _,
-        signature: c"(Landroid/view/Surface;)V".as_ptr() as *mut _,
-        fnPtr: native_surface as *mut c_void,
-    }];
-    // SAFETY: the signature matches `native_surface`.
+    let methods = [
+        jni_sys::JNINativeMethod {
+            name: c"nativeSurface".as_ptr() as *mut _,
+            signature: c"(Landroid/view/Surface;)V".as_ptr() as *mut _,
+            fnPtr: native_surface as *mut c_void,
+        },
+        jni_sys::JNINativeMethod {
+            name: c"nativeSurfaceSize".as_ptr() as *mut _,
+            signature: c"(II)V".as_ptr() as *mut _,
+            fnPtr: native_surface_size as *mut c_void,
+        },
+    ];
+    // SAFETY: the signatures match the functions.
     unsafe {
         ((**env).v1_1.RegisterNatives)(env, class, methods.as_ptr(), methods.len() as jint);
         check(env, "RegisterNatives(VideoSurface)")?;
@@ -400,10 +416,22 @@ extern "system" fn native_surface(env: *mut JNIEnv, _class: jclass, surface: job
     // (a JNI call, for Media3, which can wait on its own thread) and mustn't stop the UI thread's
     // next surface event or a player swapping its sink.
     if let Some(sink) = lock(&SINK).clone() {
-        sink((new != 0).then_some(new));
+        sink(if new == 0 {
+            SurfaceChange::Gone
+        } else {
+            SurfaceChange::Here(new)
+        });
     }
     let old = std::mem::replace(&mut *lock(&CURRENT), new);
     if old != 0 {
         unsafe { (f.v1_1.DeleteGlobalRef)(env, old as jobject) };
+    }
+}
+
+/// The surface has this size now. On the UI thread.
+extern "system" fn native_surface_size(_env: *mut JNIEnv, _class: jclass, width: jint, height: jint) {
+    // Cloned out, as in `native_surface`.
+    if let Some(sink) = lock(&SINK).clone() {
+        sink(SurfaceChange::Sized(width, height));
     }
 }

@@ -19,7 +19,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use crate::android::{self, SurfaceRef, check, load_class, with_env};
+use crate::android::{self, SurfaceChange, check, load_class, with_env};
 use crate::libmpv::VideoOutput;
 use crate::{Cue, CueImage, Cues, EndReason, Error, PlayerEvent, Result};
 
@@ -150,8 +150,13 @@ impl Media3Player {
         // ExoPlayer draws into the video surface whenever it exists, and lets go of it before
         // the surface goes.
         let sink = bridge.clone();
-        let surface = match android::show_surface(move |surface: Option<SurfaceRef>| {
-            let surface = surface.map_or(ptr::null_mut(), |s| s as jobject);
+        let surface = match android::show_surface(move |change| {
+            let surface = match change {
+                SurfaceChange::Here(surface) => surface as jobject,
+                SurfaceChange::Gone => ptr::null_mut(),
+                // ExoPlayer watches the size itself.
+                SurfaceChange::Sized(..) => return,
+            };
             if let Err(err) = sink.call(c"surface", c"(Landroid/view/Surface;)V", &[jvalue { l: surface }]) {
                 tracing::warn!("Media3 and the video surface: {err}");
             }

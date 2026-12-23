@@ -48,8 +48,11 @@ object VideoSurface : SurfaceHolder.Callback {
     fun show(@Suppress("UNUSED_PARAMETER") context: Context) = onMain {
         forget()
         player = true
-        val surface = view?.holder?.surface
-        if (surface != null && surface.isValid) nativeSurface(surface)
+        val holder = view?.holder
+        if (holder != null && holder.surface.isValid) {
+            nativeSurface(holder.surface)
+            nativeSurfaceSize(holder.surfaceFrame.width(), holder.surfaceFrame.height())
+        }
     }
 
     /** The player the surface was shown for ended. */
@@ -76,11 +79,17 @@ object VideoSurface : SurfaceHolder.Callback {
     @JvmStatic
     private external fun nativeSurface(surface: Surface?)
 
+    /** The surface's size now: mpv has to be told, or its picture is squashed into the new shape. */
+    @JvmStatic
+    private external fun nativeSurfaceSize(width: Int, height: Int)
+
     override fun surfaceCreated(holder: SurfaceHolder) {
         if (player) nativeSurface(holder.surface)
     }
 
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        if (player) nativeSurfaceSize(width, height)
+    }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         if (player) nativeSurface(null)

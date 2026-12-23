@@ -76,8 +76,10 @@ final class VideoSurface implements SurfaceHolder.Callback {
             }
             applyBufferSize();
             relayout();
-            Surface surface = shown.view.getHolder().getSurface();
-            if (surface.isValid()) nativeSurface(surface);
+            SurfaceHolder holder = shown.view.getHolder();
+            if (!holder.getSurface().isValid()) return;
+            nativeSurface(holder.getSurface());
+            nativeSurfaceSize(holder.getSurfaceFrame().width(), holder.getSurfaceFrame().height());
         });
     }
 
@@ -294,7 +296,9 @@ final class VideoSurface implements SurfaceHolder.Callback {
     }
 
     @Override
-    public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {}
+    public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+        nativeSurfaceSize(width, height);
+    }
 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
@@ -303,4 +307,7 @@ final class VideoSurface implements SurfaceHolder.Callback {
 
     /** The surface exists, or (null) is going away: the player stops drawing before this returns. */
     private static native void nativeSurface(Surface surface);
+
+    /** The surface's size now: mpv has to be told, or its picture is squashed into the new shape. */
+    private static native void nativeSurfaceSize(int width, int height);
 }
