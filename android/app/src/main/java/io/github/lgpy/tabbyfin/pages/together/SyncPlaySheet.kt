@@ -162,6 +162,8 @@ fun SyncPlaySheet(
                 IconMessage(Icons.Groups, stringResource(R.string.shell_syncplay_empty))
             } else {
                 Overline(stringResource(R.string.shell_syncplay_join_section))
+            }
+            if (state.groups.isNotEmpty()) {
                 for (group in state.groups) {
                     AvatarRow(
                         group.avatars,
