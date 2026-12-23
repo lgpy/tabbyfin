@@ -42,6 +42,8 @@ pub use screens::{Screen, State, spec};
 
 /// The production entry: platform capabilities, the interface's language, then the window.
 pub fn run() {
+    // The first task otherwise builds the core's Tokio runtime inside a button press.
+    std::thread::spawn(|| tabbyfin_core::runtime::detach(async {}));
     set_platform_caps(PlatformCaps::DESKTOP);
     tabbyfin_i18n::apply(system());
     rune::run(spec());
