@@ -114,11 +114,12 @@ enum PendingPlay {
     FromHere,
 }
 
-/// What a row's *Play from here* plays: the loaded entries, or the rest fetched from \`from\`.
+/// What a row's *Play from here* plays: these items, or the open playlist from an entry on. A row
+/// holds only its place, since every row holding what follows it would copy the list each time.
 #[derive(Clone, Debug)]
 pub(super) enum RowPlay {
     Entries(Vec<BaseItemDto>),
-    Rest { from: usize },
+    From(usize),
 }
 
 type ChildrenRequest = (u64, usize, jellyfin::Result<Vec<BaseItemDto>>);
@@ -519,7 +520,27 @@ impl ItemPage {
         Some(new_selection)
     }
 
-    pub(super) fn play_from_here_rest(&mut self, from: usize, requests: &Requests) {
+    /// Plays a playlist from its entry at `from`, fetching the rest first when some of it isn't
+    /// loaded.
+    fn play_from(&mut self, from: usize, requests: &Requests, services: &mut Services) {
+        if let Load::Loaded(data) = &self.data
+            && !data
+                .children_paged
+                .as_ref()
+                .is_some_and(|paged| paged.missing_after(from))
+        {
+            let items: Vec<BaseItemDto> = (from..data.children_total())
+                .filter_map(|index| data.child_at(index))
+                .filter(|item| is_playable(item))
+                .cloned()
+                .collect();
+            if items.is_empty() {
+                services.toast(Toast::info(tr!("item-nothing-to-play")));
+            } else {
+                services.play_from_here(items);
+            }
+            return;
+        }
         let client = requests.client.clone();
         let id = self.id.clone();
         let task = requests.spawn(async move { data::all_children(&client, BaseItemKind::Playlist, &id, from).await });
@@ -761,9 +782,9 @@ pub(super) fn row_menu(item: BaseItemDto, play: RowPlay) -> impl Fn(&State) -> V
                                 browser.services.play_from_here(items);
                             }
                         }
-                        RowPlay::Rest { from } => {
-                            if let Some((page, requests, _)) = state.page_mut::<ItemPage>() {
-                                page.play_from_here_rest(*from, requests);
+                        RowPlay::From(from) => {
+                            if let Some((page, requests, services)) = state.page_mut::<ItemPage>() {
+                                page.play_from(*from, requests, services);
                             }
                         }
                     },
@@ -1138,7 +1159,7 @@ impl Page for ItemPage {
                         .child(children::posters(scene, loaded, self.columns.get().max(1), slots.children).mt(-54.));
                 }
                 BaseItemKind::Playlist if loaded.children_total() > 0 => {
-                    page = page.child(children::playlist_rows(scene, self, loaded, slots.children).mt(-24.));
+                    page = page.child(children::playlist_rows(scene, loaded, slots.children).mt(-24.));
                 }
                 _ => {}
             }
