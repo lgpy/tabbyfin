@@ -66,7 +66,8 @@ pub fn run() {
     // The first task otherwise builds the core's Tokio runtime inside a button press.
     std::thread::spawn(|| tabbyfin_core::runtime::detach(async {}));
     set_platform_caps(PlatformCaps::DESKTOP);
-    tabbyfin_i18n::apply(system());
+    let config = Config::load();
+    tabbyfin_i18n::apply(config.language.unwrap_or_else(system));
     #[cfg(windows)]
     rune::set_app_icon_resource(1);
     let app = rune::App::new(spec())
@@ -75,7 +76,7 @@ pub fn run() {
         .on_placement(screens::moved)
         .on_close(screens::quit)
         .on_quit(screens::quit);
-    let app = match window::launch(&Config::load()) {
+    let app = match window::launch(&config) {
         Some(placement) => app.window_placement(placement),
         None => app.centered(),
     };

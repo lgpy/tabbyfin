@@ -378,6 +378,7 @@ impl State {
             AppEvent::ToggleFullscreen => tx.toggle_full_screen(),
             AppEvent::AppearanceChanged => {
                 self.config = Config::load();
+                tabbyfin_i18n::apply(self.config.language.unwrap_or_else(crate::system));
                 if let Some(browser) = &mut self.browser {
                     browser.restyle(&self.config);
                 }

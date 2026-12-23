@@ -42,11 +42,11 @@ impl Appearance {
             ThemePreference::Light => false,
             ThemePreference::Dark => true,
         };
-        let scale = self
-            .text_size
-            .map_or_else(|| cx.system_text_scale(), |percent| f32::from(percent) / 100.);
+        let system_scale = cx.system_text_scale().clamp(0.75, 2.);
+        let scale = self.text_size.map_or(system_scale, |percent| f32::from(percent) / 100.);
         Look {
             still: self.still,
+            system_scale,
             ..Look::new(dark, scale.clamp(0.75, 2.))
         }
     }
@@ -59,6 +59,8 @@ pub struct Look {
     dark: bool,
     /// Animations are off.
     pub still: bool,
+    /// The operating system's text scale, independent of the chosen text size.
+    system_scale: f32,
     pub backdrop_top: Color,
     pub backdrop_bottom: Color,
     pub surface: Color,
@@ -125,6 +127,7 @@ impl Look {
                 scale,
                 dark: true,
                 still: false,
+                system_scale: scale,
                 backdrop_top: Color::srgb(0x0e0b16),
                 backdrop_bottom: Color::srgb(0x1d1633),
                 surface: Color::srgb(0x1a1526),
@@ -155,6 +158,7 @@ impl Look {
                 scale,
                 dark: false,
                 still: false,
+                system_scale: scale,
                 backdrop_top: Color::srgb(0xfcfaff),
                 backdrop_bottom: Color::srgb(0xeee6fa),
                 surface: Color::srgb(0xffffff),
@@ -192,6 +196,11 @@ impl Look {
     pub fn glow_at(self, falloff: f32) -> Color {
         let alpha = if self.dark { 77. } else { 97. } / 255.;
         Color::srgb(0xc396e7).alpha(alpha * falloff.clamp(0., 1.))
+    }
+
+    /// The operating system's text scale, as Settings shows it while following the system.
+    pub fn system_scale(self) -> f32 {
+        self.system_scale
     }
 
     /// Body text at `size` points, scaled by the text size setting.
