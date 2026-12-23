@@ -538,6 +538,16 @@ impl ItemPage {
         }));
     }
 
+    fn cycle_version(&mut self) {
+        let Load::Loaded(data) = &self.data else {
+            return;
+        };
+        let count = data.item.media_sources.len();
+        if count > 1 {
+            self.version = (self.version + 1) % count;
+        }
+    }
+
     fn adjust_version(&mut self, forward: bool) {
         let Load::Loaded(data) = &self.data else {
             return;
@@ -693,7 +703,10 @@ pub(super) fn more_menu(item: BaseItemDto) -> impl Fn(&State) -> Vec<Entry> + 's
     move |state| {
         let mut entries = super::item_menu::item_menu(&item)(state);
         let label = tr!("item-media-info");
-        if !entries.iter().any(|entry| entry.label() == Some(label.as_str())) {
+        if is_playable(&item)
+            && !item.media_sources.is_empty()
+            && !entries.iter().any(|entry| entry.label() == Some(label.as_str()))
+        {
             let chosen = item.clone();
             entries.push(Entry::Item(
                 Item::new("item-media-info", label, move |state: &mut State, _: &mut Tx| {
@@ -711,7 +724,7 @@ pub(super) fn row_menu(item: BaseItemDto, play: RowPlay) -> impl Fn(&State) -> V
     move |state| {
         let mut entries = super::item_menu::item_menu(&item)(state);
         let label = tr!("item-play-from-here");
-        if !entries.iter().any(|entry| entry.label() == Some(label.as_str())) {
+        if is_playable(&item) && !entries.iter().any(|entry| entry.label() == Some(label.as_str())) {
             let play = play.clone();
             entries.push(Entry::Item(
                 Item::new(
@@ -1017,8 +1030,14 @@ impl Page for ItemPage {
                 Key::Delete => {
                     return self.children_key_entry(focused, EntryAction::Remove, work);
                 }
-                Key::Left | Key::Right if focused.is_some_and(|position| position.section == self.slots().pickers) => {
-                    self.adjust_version(event.key == Key::Right);
+                Key::Left | Key::Right | Key::Enter
+                    if focused.is_some_and(|position| position.section == self.slots().pickers) =>
+                {
+                    if event.key == Key::Enter {
+                        self.cycle_version();
+                    } else {
+                        self.adjust_version(event.key == Key::Right);
+                    }
                     return true;
                 }
                 _ => {}
@@ -1076,26 +1095,25 @@ impl Page for ItemPage {
         }
         if show_page {
             let episodes = self.episodes_state();
-            page = page.child(series::body(
-                scene,
-                loaded,
-                self.open_season.as_ref(),
-                episodes,
-                slots,
-                episode_columns,
-            ));
+            page = page.child(
+                series::body(
+                    scene,
+                    loaded,
+                    self.open_season.as_ref(),
+                    episodes,
+                    slots,
+                    episode_columns,
+                )
+                .mt(-24.),
+            );
         } else {
             match loaded.item.kind {
                 BaseItemKind::BoxSet if loaded.children_total() > 0 => {
-                    page = page.child(children::posters(
-                        scene,
-                        loaded,
-                        self.columns.get().max(1),
-                        slots.children,
-                    ));
+                    page = page
+                        .child(children::posters(scene, loaded, self.columns.get().max(1), slots.children).mt(-54.));
                 }
                 BaseItemKind::Playlist if loaded.children_total() > 0 => {
-                    page = page.child(children::playlist_rows(scene, self, loaded, slots.children));
+                    page = page.child(children::playlist_rows(scene, self, loaded, slots.children).mt(-24.));
                 }
                 _ => {}
             }

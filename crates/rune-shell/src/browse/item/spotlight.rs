@@ -137,15 +137,16 @@ pub(super) fn top(scene: Scene, data: &ItemData, actions: &[ItemAction], version
             );
         }
         BaseItemKind::Episode => {
-            if let (Some(series), Some(id)) = (&item.series_name, &item.series_id) {
-                let id = id.clone();
-                words = words.child(
-                    text(series.to_uppercase())
-                        .key("series")
-                        .font(look.text(theme::XS))
-                        .color(look.brand)
+            if let Some(series) = &item.series_name {
+                let mut overline = text(series.to_uppercase())
+                    .key("series")
+                    .font(look.text(theme::XS))
+                    .color(look.brand)
+                    .label(series.clone());
+                if let Some(id) = &item.series_id {
+                    let id = id.clone();
+                    overline = overline
                         .role("link")
-                        .label(series.clone())
                         .focusable(true)
                         .press_on_return()
                         .focus_ring(2., 3., look.brand)
@@ -154,8 +155,9 @@ pub(super) fn top(scene: Scene, data: &ItemData, actions: &[ItemAction], version
                             if let Some(browser) = state.browser_mut() {
                                 browser.open_id(id.clone(), tx);
                             }
-                        }),
-                );
+                        });
+                }
+                words = words.child(overline);
             }
         }
         _ => {}
@@ -165,7 +167,6 @@ pub(super) fn top(scene: Scene, data: &ItemData, actions: &[ItemAction], version
         BaseItemKind::Playlist => Some(playlist_meta(data)),
         _ => genres(item),
     };
-    let show_runtime = !matches!(item.kind, BaseItemKind::BoxSet | BaseItemKind::Playlist);
     words = words
         // The room of the tallest logo, the name at its bottom, so what's under it stays put.
         .child(
@@ -174,7 +175,7 @@ pub(super) fn top(scene: Scene, data: &ItemData, actions: &[ItemAction], version
                 .justify_end()
                 .child(hero_name(scene, item, NAME_SIZE, name)),
         )
-        .child(hero_meta(look, item, runtime, show_runtime, tail));
+        .child(hero_meta(look, item, runtime, true, tail));
     if !matches!(item.kind, BaseItemKind::BoxSet | BaseItemKind::Playlist) {
         if let Some(tagline) = item.taglines.first() {
             words = words.child(
@@ -489,6 +490,8 @@ pub(super) fn version_picker(scene: Scene, item: &BaseItemDto, version: usize, s
         .child(
             select(look, key, tr!("item-version"), name)
                 .w(VERSION_W)
+                .h(28.)
+                .no_press_on_return()
                 .on_press(move |state: &mut State| {
                     state.toggle_menu(&menu_key, version_menu(item_id.clone(), source_list.clone()));
                 }),
@@ -502,27 +505,25 @@ fn version_menu(item_id: String, sources: Vec<MediaSourceInfo>) -> impl Fn(&Stat
             .page::<ItemPage>()
             .filter(|page| page.id == item_id)
             .map_or(0, |page| page.version.min(sources.len().saturating_sub(1)));
-        sources
-            .iter()
-            .enumerate()
-            .map(|(index, source)| {
-                let id = item_id.clone();
-                Entry::Item(
-                    Item::new(
-                        format!("version-{index}"),
-                        version_label(source, index),
-                        move |state, _| {
-                            if let Some((page, _, _)) = state.page_mut::<ItemPage>()
-                                && page.id == id
-                            {
-                                page.version = index;
-                            }
-                        },
-                    )
-                    .checked(index == current),
+        let mut entries = vec![Entry::Heading(tr!("item-version"))];
+        entries.extend(sources.iter().enumerate().map(|(index, source)| {
+            let id = item_id.clone();
+            Entry::Item(
+                Item::new(
+                    format!("version-{index}"),
+                    version_label(source, index),
+                    move |state, _| {
+                        if let Some((page, _, _)) = state.page_mut::<ItemPage>()
+                            && page.id == id
+                        {
+                            page.version = index;
+                        }
+                    },
                 )
-            })
-            .collect()
+                .checked(index == current),
+            )
+        }));
+        entries
     }
 }
 

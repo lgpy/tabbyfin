@@ -194,7 +194,7 @@ fn playlist_row(scene: Scene, data: &ItemData, item: &BaseItemDto, index: usize,
         ),
     };
     let mut line = row()
-        .key(key)
+        .key(key.clone())
         .w_full()
         .min_h(ENTRY_H)
         .shrink_by(0.)
@@ -203,6 +203,7 @@ fn playlist_row(scene: Scene, data: &ItemData, item: &BaseItemDto, index: usize,
         .items_center()
         .radius(theme::RADIUS)
         .hover_group()
+        .group_focus_within(key)
         .hover_fill(look.inset_hover)
         .role("button")
         .label(heading)

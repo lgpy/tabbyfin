@@ -4,6 +4,8 @@ use jellyfin::ImageRequest;
 use jellyfin::models::{BaseItemDto, BaseItemKind, BaseItemPerson, ChapterInfo, ImageType};
 use rune::{El, Tx, col, el, icon, row, text};
 use tabbyfin_core::browse::Position;
+use tabbyfin_core::item_menu;
+use tabbyfin_engine::item_menu::is_played;
 use tabbyfin_engine::playback::PlayOptions;
 use tabbyfin_i18n::item_text::{card_text, kind_label, landscape_image, timestamp};
 use tabbyfin_i18n::tr;
@@ -253,6 +255,26 @@ pub(super) fn extras_shelf(scene: Scene, data: &ItemData, scroll: &ShelfScroll, 
         let hidden = scene.hides(extra);
         let request = landscape_image(extra).filter(|_| !hidden);
         let (title, subtitle) = card_text(extra);
+        let mut image = picture(scene, request.as_ref(), LANDSCAPE_W, CARD_H, theme::RADIUS);
+        if let Some(fraction) = item_menu::progress(extra) {
+            image = image.child(crate::ui::progress_bar(fraction, LANDSCAPE_W - 20., 5.).pin(
+                Some(10.),
+                None,
+                None,
+                Some(10.),
+            ));
+        }
+        if is_played(extra) {
+            image = image.child(
+                el().pin(None, Some(8.), Some(8.), None)
+                    .size(16., 16.)
+                    .center()
+                    .shrink_by(0.)
+                    .radius(8.)
+                    .fill(look.brand)
+                    .child(icon(&icons::CHECK, 12.).color(look.brand_foreground)),
+            );
+        }
         let opened = extra.clone();
         col()
             .key(place_key(at))
@@ -271,7 +293,7 @@ pub(super) fn extras_shelf(scene: Scene, data: &ItemData, scroll: &ShelfScroll, 
                     services.play(&opened, PlayOptions::default());
                 }
             })
-            .child(picture(scene, request.as_ref(), LANDSCAPE_W, CARD_H, theme::RADIUS))
+            .child(image)
             .child(
                 text(title)
                     .font(look.text(theme::SM))

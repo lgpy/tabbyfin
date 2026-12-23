@@ -783,10 +783,20 @@ async fn a_movie_loads_its_actions_versions_media_info_and_plays_the_chosen_vers
     app.press("media-info-close");
     app.wait_gone("media-info-close");
 
-    // The version picker steps with Left and Right.
+    // The version picker steps with Left and Right, cycles with Enter, and its menu picks one.
     app.focus("at-1-0");
     assert_eq!(app.focused().as_deref(), Some("at-1-0"));
     app.key(Key::Right);
+    app.settle();
+    assert_eq!(app.page().version, 1);
+    app.key(Key::Enter);
+    app.settle();
+    assert_eq!(app.page().version, 0, "Enter cycles the version");
+    app.press("at-1-0");
+    app.wait_for("version-1");
+    assert!(app.rt.find("version-0").is_some());
+    app.press("version-1");
+    app.wait_gone("version-1");
     app.settle();
     assert_eq!(app.page().version, 1);
 
@@ -805,6 +815,125 @@ async fn a_movie_loads_its_actions_versions_media_info_and_plays_the_chosen_vers
             break;
         }
         assert!(Instant::now() < deadline, "timed out waiting for PlaybackInfo");
+        app.rt.step_headless(0.016);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[tokio::test]
+async fn a_playlist_plays_all_and_toggles_an_entry_without_opening_it() {
+    let mut app = app("playlist-actions").await;
+    app.serv.items.lock().unwrap().insert(
+        "playlist".into(),
+        json!({
+            "Id": "playlist",
+            "Name": "My List",
+            "Type": "Playlist",
+            "CanDelete": true,
+            "UserData": { "Played": false, "PlaybackPositionTicks": 0, "IsFavorite": false }
+        }),
+    );
+    app.serv.playlists.lock().unwrap().insert(
+        "playlist".into(),
+        ["a", "b"]
+            .into_iter()
+            .map(|id| {
+                json!({
+                    "Id": id,
+                    "Name": id.to_uppercase(),
+                    "Type": "Movie",
+                    "PlaylistItemId": id,
+                })
+            })
+            .collect(),
+    );
+    app.open("playlist");
+    app.wait_for("hero-name");
+    app.wait_for("at-2-0");
+
+    // Watched on an entry toggles it without opening its page.
+    app.press("playlist-watched-0");
+    app.settle();
+    assert_eq!(app.page().id, "playlist");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let requests = app.requests().await;
+        if requests
+            .iter()
+            .any(|request| request.url.path() == "/UserPlayedItems/a")
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for the mark");
+        app.rt.step_headless(0.016);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    // Play all starts the first entry; Shuffle starts one of them.
+    app.wait("the refresh after the mark", |rt| rt.state.settled());
+    app.press("at-0-0");
+    app.wait("Play all", |rt| rt.state.settled());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let before = loop {
+        let requests = app.requests().await;
+        let all: Vec<&wiremock::Request> = requests
+            .iter()
+            .filter(|request| {
+                request.method.as_str() == "POST"
+                    && request.url.path().starts_with("/Items/")
+                    && request.url.path().ends_with("/PlaybackInfo")
+            })
+            .collect();
+        if all.iter().any(|request| request.url.path() == "/Items/a/PlaybackInfo") {
+            break all.len();
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for Play all");
+        app.rt.step_headless(0.016);
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    app.press("at-0-1");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let requests = app.requests().await;
+        let all = requests
+            .iter()
+            .filter(|request| {
+                request.method.as_str() == "POST"
+                    && request.url.path().starts_with("/Items/")
+                    && request.url.path().ends_with("/PlaybackInfo")
+            })
+            .count();
+        if all > before {
+            break;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for Shuffle");
+        app.rt.step_headless(0.016);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[tokio::test]
+async fn an_episodes_play_disc_plays_it_without_opening_its_page() {
+    let mut app = app("show-play").await;
+    app.open("129db440ee6554a42e5d8f1350516bab");
+    app.wait_for("shelf-seasons");
+    app.wait_for("at-1-2");
+    let next = match &app.page().data {
+        Load::Loaded(data) => data.up_next.as_ref().expect("a next episode").id.clone(),
+        _ => panic!("loaded"),
+    };
+    app.press(&format!("episode-play-{next}"));
+    assert_eq!(app.page().id, "129db440ee6554a42e5d8f1350516bab");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let requests = app.requests().await;
+        if requests
+            .iter()
+            .any(|request| request.url.path() == format!("/Items/{next}/PlaybackInfo"))
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for the episode");
         app.rt.step_headless(0.016);
         std::thread::sleep(Duration::from_millis(5));
     }

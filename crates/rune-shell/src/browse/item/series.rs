@@ -159,6 +159,9 @@ pub(super) fn body(
     episode_columns: usize,
 ) -> El {
     let look = scene.look;
+    if open.is_none() {
+        return col().w_full();
+    }
     let mut body = col().w_full().shrink_by(0.).px(SIDE).gap(GRID_GAP);
     let seasons = data.seasons();
     if !seasons.is_empty() {
@@ -308,15 +311,9 @@ fn episode_card(
     let still_h = width * 9. / 16.;
     let request = landscape_image(episode).filter(|_| !hidden);
     let mut still = picture(scene, request.as_ref(), width, still_h, theme::RADIUS).focus_ring(2.5, 2., look.brand);
-    if next {
-        still = still.outline(2.5, 1.5, look.brand);
-    }
-    if let Some(fraction) = item_menu::progress(episode) {
-        still = still.child(progress_bar(fraction, (width - 20.).max(1.), 5.).pin(Some(10.), None, None, Some(10.)));
-    }
     if is_played(episode) {
         still = still.child(
-            el().pin(Some(8.), Some(8.), None, None)
+            el().pin(None, Some(8.), Some(8.), None)
                 .size(16., 16.)
                 .center()
                 .shrink_by(0.)
@@ -326,24 +323,30 @@ fn episode_card(
         );
     }
     if next {
-        still = still.child(
-            el().pin(Some((width - 48.) / 2.), Some((still_h - 48.) / 2.), None, None)
-                .size(48., 48.)
-                .shrink_by(0.)
-                .center()
-                .radius(24.)
-                .fill(look.brand)
-                .role("button")
-                .label(tr!("item-play-episode", episode = title(episode)))
-                .focusable(true)
-                .press_on_return()
-                .cursor(rune::Cursor::Pointer)
-                .on_press({
-                    let episode = episode.clone();
-                    move |state: &mut State| super::play_episode(state, &episode)
-                })
-                .child(icon(&icons::PLAY_ARROW, 28.).color(look.brand_foreground)),
-        );
+        still = still
+            .outline(2.5, 1.5, look.brand)
+            .children(item_menu::progress(episode).map(|fraction| {
+                progress_bar(fraction, (width - 20.).max(1.), 5.).pin(Some(10.), None, None, Some(10.))
+            }))
+            .child(
+                el().key(format!("episode-play-{}", episode.id))
+                    .pin(Some((width - 48.) / 2.), Some((still_h - 48.) / 2.), None, None)
+                    .size(48., 48.)
+                    .shrink_by(0.)
+                    .center()
+                    .radius(24.)
+                    .fill(look.brand)
+                    .role("button")
+                    .label(tr!("item-play-episode", episode = title(episode)))
+                    .focusable(true)
+                    .press_on_return()
+                    .cursor(rune::Cursor::Pointer)
+                    .on_press({
+                        let episode = episode.clone();
+                        move |state: &mut State| super::play_episode(state, &episode)
+                    })
+                    .child(icon(&icons::PLAY_ARROW, 28.).color(look.brand_foreground)),
+            );
     }
     let watched_key = format!("episode-watched-{}", episode.id);
     let watched = crate::ui::Round::new(
@@ -363,10 +366,7 @@ fn episode_card(
         let played = is_played(episode);
         move |state: &mut State| super::toggle_played(state, id.clone(), !played)
     });
-    let still = crate::ui::menu_anchor(
-        still.child(el().pin(None, Some(8.), Some(8.), None).child(watched)),
-        super::row_menu(episode.clone(), super::RowPlay::Entries(rest)),
-    );
+    let still = still.child(el().pin(Some(8.), Some(8.), None, None).child(watched));
     let heading = title(episode);
     let length = episode.run_time_ticks.map(runtime_text).unwrap_or_default();
     let mut name_line = row().w_full().items_center().gap(8.).child(
@@ -396,7 +396,7 @@ fn episode_card(
         })
         .child(still)
         .child(name_line);
-    match episode.overview.as_ref().filter(|words| !words.is_empty() && !hidden) {
+    let card = match episode.overview.as_ref().filter(|words| !words.is_empty() && !hidden) {
         Some(overview) => card.child(
             text(overview.clone())
                 .font(look.text(theme::SM))
@@ -405,7 +405,8 @@ fn episode_card(
                 .w_full(),
         ),
         None => card,
-    }
+    };
+    crate::ui::menu_anchor(card, super::row_menu(episode.clone(), super::RowPlay::Entries(rest)))
 }
 
 /// The card's title: its number and name, or its name where Jellyfin only numbered it.

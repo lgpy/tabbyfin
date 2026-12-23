@@ -57,6 +57,7 @@ impl Dialog for MediaInfo {
                 row().w_full().pt(20.).justify_end().child(
                     Button::brand("media-info-close", tr!("player-close"))
                         .build(look)
+                        .default_button()
                         .on_press(|state: &mut State| state.close_dialog()),
                 ),
             )
