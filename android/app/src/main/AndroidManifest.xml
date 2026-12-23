@@ -8,6 +8,11 @@
     <!-- Casting: Android drops multicast packets unless the app holds a Wi-Fi multicast lock
          while it looks for devices. -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Downloads: the service that keeps the process alive while Rust fetches files, its
+         notification (POST_NOTIFICATIONS on Android 13+). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
@@ -40,5 +45,21 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Downloads: spends the process's time in the foreground, with a progress notification,
+             while Rust downloads files on its own threads (the work itself is Rust's).
+             stopWithTask: the downloads stop with the app, rather than carrying on unseen. -->
+        <service
+            android:name=".DownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:stopWithTask="true" />
+
+        <!-- Follows the foreground activity before the first download, so the notification
+             permission can be asked for from it when downloads start. -->
+        <provider
+            android:name=".DownloadTracker"
+            android:authorities="${applicationId}.downloads"
+            android:exported="false" />
     </application>
 </manifest>

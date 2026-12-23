@@ -59,7 +59,12 @@ class PhoneServices(private val context: Context) : Phone {
     }
 
     override fun downloadsNotice(notice: DownloadsNotice?) {
-        // The downloads' foreground service comes with their page.
+        if (notice == null) {
+            DownloadService.hide(context)
+        } else {
+            val progress = notice.progress?.let { (it * 1000f).roundToInt() } ?: -1
+            DownloadService.show(context, notice.title, notice.text, progress)
+        }
     }
 
     override fun multicastLock(held: Boolean) {
