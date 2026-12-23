@@ -9,8 +9,6 @@
 use egui::Id;
 use jellyfin::models::BaseItemDto;
 
-pub use tabbyfin_core::item_menu::is_spoiler;
-
 fn key() -> Id {
     Id::unique("spoiler_protection")
 }

@@ -126,7 +126,7 @@ fun HeroFrame(picture: @Composable (Modifier) -> Unit, modifier: Modifier = Modi
 
 /** What a hero's main button takes of its row: what's left on a phone, its own width on a tablet. */
 @Composable
-fun RowScope.heroAction(): Modifier = if (wide) Modifier.widthIn(min = 200.dp) else Modifier.weight(1f)
+fun RowScope.heroAction(): Modifier = if (wide) Modifier.widthIn(min = 200.dp, max = 340.dp) else Modifier.weight(1f)
 
 /** An item's name as its own lettering, or written out. */
 @Composable

@@ -208,7 +208,7 @@ private fun WideSettings(navigator: Navigator, first: SettingsSection) {
     val controllers = rememberSettingsControllers(signed, remember(found) { found.toSet() }, settings)
     val save = rememberDeviceSave()
     val title = stringResource(R.string.settings_title)
-    val top = topRoom()
+    val top = topRoom() + 8.dp
     val bottom = pageEnd()
     val rows = rememberLazyListState()
     LaunchedEffect(key) { rows.scrollToItem(0) }
