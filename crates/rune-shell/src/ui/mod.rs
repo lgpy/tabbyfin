@@ -26,7 +26,7 @@ pub use button::{Button, Ready, Round};
 pub use cards::*;
 pub use choice::{Mark, Slider, Step, filter_pill, pill, segmented, select, stepper, switch, tabs, tag, toggle_row};
 pub use dialog::{Confirm, Dialog, Polled, dialog_buttons, dialog_heading};
-pub use field::{input, input_box, labelled, search_box};
+pub use field::{input, input_box, labelled, placeholder, search_box, secret};
 pub use layers::{Layers, menu_anchor};
 pub use menu::{Entry, Item, menu_panel};
 pub use rows::{account_row, avatar, handles, list_block, list_row, number_slot, section_title, setting_row};
