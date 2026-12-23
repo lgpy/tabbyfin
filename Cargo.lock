@@ -5922,6 +5922,7 @@ dependencies = [
  "anyhow",
  "jellyfin",
  "keyring",
+ "libc",
  "player",
  "rune",
  "serde_json",

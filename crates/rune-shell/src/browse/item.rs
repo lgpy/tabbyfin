@@ -1,589 +1,1135 @@
-//! An item's page: its hero, then what it holds (a show's seasons and the open one's episodes, a
-//! collection's or a playlist's items), its cast, and more like it.
+//! An item's page: its hero and actions, the version picker, a show's season line and episodes,
+//! a collection's posters, a playlist's entries, chapters, cast, extras and "More like this".
+//!
+//! The page follows the egui app's Spotlight layout: what it shows stays up while new data
+//! loads, marks are applied at once and taken back when the server refuses them, and a
+//! playlist's entries move and remove on screen ahead of the server.
 
-use jellyfin::models::{BaseItemDto, BaseItemKind, BaseItemPerson, ImageType, ItemField};
-use jellyfin::{Client, ImageRequest, ItemsQuery};
-use rune::{Cursor, El, Tx, col, el, icon, row, text};
+mod children;
+mod data;
+mod localtime;
+mod media_info;
+mod series;
+mod shelves;
+mod spotlight;
+
+#[cfg(test)]
+mod tests;
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
+use std::time::Duration;
+
+use jellyfin::Ticks;
+use jellyfin::models::{BaseItemDto, BaseItemKind};
+use rune::{El, Key, KeyEvent, Tx, Waker, col, el, row};
+use tabbyfin_core::CoreError;
 use tabbyfin_core::browse::{Position, Section};
-use tabbyfin_core::item_menu;
+use tabbyfin_core::item_menu::Mark;
 use tabbyfin_core::runtime::Task;
-use tabbyfin_i18n::item_text::{episode_label, kind_label, landscape_image, poster_image, runtime_text};
+use tabbyfin_engine::item_menu::{PlaylistEdit, is_favorite, is_playable, is_played, resume_point};
+use tabbyfin_engine::playback::PlayOptions;
+use tabbyfin_engine::services::Services;
+use tabbyfin_engine::toast::{Kind, Toast};
 use tabbyfin_i18n::tr;
 
-use super::play::play_button;
+use self::data::{CHILDREN_PAGE, ItemAction, ItemData, load};
 use super::{Load, Page, Requests, Work, failure};
 use crate::scene::Scene;
 use crate::screens::State;
-use crate::theme::{self, Look};
-use crate::ui::{
-    POSTER_W, SIDE, Shape, Shelf, ShelfScroll, genres, hero_name, hero_picture, icons, item_card, loading, meta_line,
-    picture, place_key, progress_bar, shelf,
-};
+use crate::ui::{Button, Entry, Item, ShelfScroll, icons, loading, notice, place_key, place_of};
 
-const HERO_H: f32 = 520.;
-const HERO_FADE: f32 = 200.;
-/// Where the words start: under the bar.
-const WORDS_TOP: f32 = 104.;
-const NAME: f32 = 48.;
-const POSTER_SCALE: f32 = 112. / POSTER_W;
-const SIMILAR_LIMIT: u32 = 12;
-const FACE: f32 = 88.;
-const FIELDS: &[ItemField] = &[
-    ItemField::Overview,
-    ItemField::Genres,
-    ItemField::People,
-    ItemField::Taglines,
-];
-const CARD_FIELDS: &[ItemField] = &[ItemField::PrimaryImageAspectRatio, ItemField::CanDownload];
-/// The page's sections, as the cursor walks them.
-const SEASONS: usize = 0;
-const EPISODES: usize = 1;
-const CHILDREN: usize = 2;
-const SIMILAR: usize = 3;
+/// How many sections the cursor walks; their slots are laid out by [`Slots`].
+const SECTION_COUNT: usize = 8;
+
+/// Where the page's sections sit in the cursor's walk. A show's page keeps its seasons and
+/// episodes in the first two sections, as it always has.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Slots {
+    pub actions: usize,
+    pub pickers: usize,
+    pub chapters: usize,
+    pub children: usize,
+    pub episodes: usize,
+    pub people: usize,
+    pub similar: usize,
+    pub extras: usize,
+}
+
+impl Slots {
+    fn of(show_page: bool) -> Self {
+        if show_page {
+            Self {
+                children: 0,
+                episodes: 1,
+                actions: 2,
+                pickers: 3,
+                chapters: 4,
+                people: 5,
+                similar: 6,
+                extras: 7,
+            }
+        } else {
+            Self {
+                actions: 0,
+                pickers: 1,
+                children: 2,
+                episodes: 3,
+                chapters: 4,
+                people: 5,
+                similar: 6,
+                extras: 7,
+            }
+        }
+    }
+}
+
+/// The open season's episodes as the page draws them.
+pub(super) enum Episodes<'a> {
+    Loading,
+    Loaded(&'a [BaseItemDto]),
+    Failed(&'a CoreError),
+}
+
+/// A season opened on a show's page, and its episodes once loaded.
+pub(super) struct OpenSeason {
+    pub id: String,
+    pub name: String,
+    pub episodes: Load<Vec<BaseItemDto>>,
+}
+
+/// What a playlist entry's buttons, Alt+Up, Alt+Down and Delete do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum EntryAction {
+    Up,
+    Down,
+    Remove,
+}
+
+/// A play waiting for pages not loaded yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PendingPlay {
+    All { shuffle: bool },
+    FromHere,
+}
+
+/// What a row's *Play from here* plays: the loaded entries, or the rest fetched from \`from\`.
+#[derive(Clone, Debug)]
+pub(super) enum RowPlay {
+    Entries(Vec<BaseItemDto>),
+    Rest { from: usize },
+}
+
+type ChildrenRequest = (u64, usize, jellyfin::Result<Vec<BaseItemDto>>);
 
 pub struct ItemPage {
     id: String,
-    data: Load<Details>,
-    loading: Option<Task<jellyfin::Result<Details>>>,
-    /// Another season's episodes on their way, and its place among the seasons.
-    season: Option<(usize, Task<jellyfin::Result<Vec<BaseItemDto>>>)>,
-    seasons: ShelfScroll,
-    children: ShelfScroll,
-    cast: ShelfScroll,
-    similar: ShelfScroll,
+    data: Load<ItemData>,
+    loading: Option<Task<jellyfin::Result<ItemData>>>,
+    wake: Waker,
+    children_requests: Vec<Task<ChildrenRequest>>,
+    children_pages_requested: HashSet<usize>,
+    children_failed: HashSet<usize>,
+    children_error: Option<CoreError>,
+    refresh_failed: Option<CoreError>,
+    children_visible: HashSet<usize>,
+    wanted: RefCell<HashSet<usize>>,
+    children_generation: u64,
+    play_request: Option<(PendingPlay, Task<jellyfin::Result<Vec<BaseItemDto>>>)>,
+    version: usize,
+    open_season: Option<OpenSeason>,
+    episodes_task: Option<(String, Task<jellyfin::Result<Vec<BaseItemDto>>>)>,
+    marks_seen: Option<u64>,
+    synced_subtitle: Option<String>,
+    can_search_subtitles: Cell<bool>,
+    columns: Cell<usize>,
+    episode_columns: Cell<usize>,
+    chapters_scroll: ShelfScroll,
+    cast_scroll: ShelfScroll,
+    similar_scroll: ShelfScroll,
+    extras_scroll: ShelfScroll,
 }
 
-#[derive(Debug, Default)]
-struct Details {
-    item: BaseItemDto,
-    seasons: Vec<BaseItemDto>,
-    /// The season whose episodes are shown.
-    open: usize,
-    episodes: Vec<BaseItemDto>,
-    children: Vec<BaseItemDto>,
-    similar: Vec<BaseItemDto>,
-}
-
-/// The season a show opens on: the first with something left to watch, specials last.
-fn season_to_open(seasons: &[BaseItemDto]) -> usize {
-    let left = |season: &BaseItemDto| {
-        season
-            .user_data
-            .as_ref()
-            .and_then(|data| data.unplayed_item_count)
-            .is_some_and(|count| count > 0)
-    };
-    let regular = |season: &BaseItemDto| season.index_number != Some(0);
-    seasons
-        .iter()
-        .position(|season| regular(season) && left(season))
-        .or_else(|| seasons.iter().position(regular))
-        .unwrap_or(0)
-}
-
-async fn episodes(client: &Client, series: &str, season: &str) -> jellyfin::Result<Vec<BaseItemDto>> {
-    Ok(client
-        .episodes(series, Some(season), &[ItemField::Overview])
-        .await?
-        .items)
-}
-
-async fn load(client: Client, id: String) -> jellyfin::Result<Details> {
-    let item = client.item(&id, FIELDS).await?;
-    let mut details = Details::default();
-    match item.kind {
-        BaseItemKind::Series => {
-            details.seasons = client.seasons(&id, CARD_FIELDS).await?.items;
-            details.open = season_to_open(&details.seasons);
-            if let Some(season) = details.seasons.get(details.open) {
-                details.episodes = episodes(&client, &id, &season.id).await?;
-            }
-        }
-        BaseItemKind::Season => {
-            if let Some(series) = &item.series_id {
-                details.episodes = episodes(&client, series, &id).await?;
-            }
-        }
-        BaseItemKind::Playlist => details.children = client.playlist_items(&id, CARD_FIELDS).await?.items,
-        BaseItemKind::BoxSet => {
-            let query = ItemsQuery {
-                parent_id: Some(id.clone()),
-                fields: CARD_FIELDS.to_vec(),
-                ..Default::default()
-            };
-            details.children = client.items(&query).await?.items;
-        }
-        _ => {}
-    }
-    if matches!(item.kind, BaseItemKind::Movie | BaseItemKind::Series) {
-        // A nicety: the page is whole without it.
-        details.similar = client
-            .similar(&id, SIMILAR_LIMIT, CARD_FIELDS)
-            .await
-            .inspect_err(|err| tracing::warn!("couldn't get what's like an item: {err}"))
-            .map(|result| result.items)
-            .unwrap_or_default();
-    }
-    details.item = item;
-    Ok(details)
+/// Turns a structured failure into the page's words.
+pub(super) fn describe_error(error: &CoreError) -> String {
+    tabbyfin_engine::session::describe_core_error(error)
 }
 
 impl ItemPage {
-    pub fn new(id: String, requests: &Requests) -> Self {
+    fn base(id: String, wake: Waker) -> Self {
         Self {
-            data: Load::Loading,
-            loading: Some(requests.spawn(load(requests.client.clone(), id.clone()))),
+            loading: None,
             id,
-            season: None,
-            seasons: ShelfScroll::default(),
-            children: ShelfScroll::default(),
-            cast: ShelfScroll::default(),
-            similar: ShelfScroll::default(),
+            data: Load::Loading,
+            wake,
+            children_requests: Vec::new(),
+            children_pages_requested: HashSet::new(),
+            children_failed: HashSet::new(),
+            children_error: None,
+            refresh_failed: None,
+            children_visible: HashSet::new(),
+            wanted: RefCell::default(),
+            children_generation: 0,
+            play_request: None,
+            version: 0,
+            open_season: None,
+            episodes_task: None,
+            marks_seen: None,
+            synced_subtitle: None,
+            can_search_subtitles: Cell::new(false),
+            columns: Cell::new(1),
+            episode_columns: Cell::new(1),
+            chapters_scroll: ShelfScroll::default(),
+            cast_scroll: ShelfScroll::default(),
+            similar_scroll: ShelfScroll::default(),
+            extras_scroll: ShelfScroll::default(),
         }
     }
+
+    pub fn new(id: String, requests: &Requests) -> Self {
+        let mut page = Self::base(id.clone(), requests.wake.clone());
+        page.loading = Some(requests.spawn(load(requests.client.clone(), id)));
+        page
+    }
+
+    #[cfg(test)]
+    fn loaded_for_test(id: &str, data: ItemData, marks_seen: u64) -> Self {
+        let mut page = Self::base(id.to_owned(), std::sync::Arc::new(|| {}));
+        page.data = Load::Loaded(data);
+        page.marks_seen = Some(marks_seen);
+        page
+    }
+
+    fn start_load(&mut self, requests: &Requests) {
+        self.loading = Some(requests.spawn(load(requests.client.clone(), self.id.clone())));
+    }
+
+    fn show_page(&self) -> bool {
+        matches!(&self.data, Load::Loaded(data) if series::heads(data.item.kind))
+    }
+
+    fn slots(&self) -> Slots {
+        Slots::of(self.show_page())
+    }
+
+    fn actions(&self, data: &ItemData) -> Vec<ItemAction> {
+        data::hero_actions(&data.item, data.up_next.as_ref(), self.can_search_subtitles.get())
+    }
+
+    /// The open season's episodes, once loaded.
+    fn open_episodes(&self) -> &[BaseItemDto] {
+        match self.episodes_state() {
+            Episodes::Loaded(episodes) => episodes,
+            Episodes::Loading | Episodes::Failed(_) => &[],
+        }
+    }
+
+    fn episodes_state(&self) -> Episodes<'_> {
+        let Load::Loaded(data) = &self.data else {
+            return Episodes::Loading;
+        };
+        if data.item.kind == BaseItemKind::Season
+            && self.open_season.as_ref().is_some_and(|open| open.id == data.item.id)
+        {
+            return Episodes::Loaded(&data.children);
+        }
+        match self.open_season.as_ref().map(|open| &open.episodes) {
+            Some(Load::Loaded(episodes)) => Episodes::Loaded(episodes),
+            Some(Load::Failed(error)) => Episodes::Failed(error),
+            _ => Episodes::Loading,
+        }
+    }
+
+    fn children_section(&self, data: &ItemData) -> Section {
+        if series::heads(data.item.kind) {
+            return Section::row(data.seasons().len());
+        }
+        match data.item.kind {
+            BaseItemKind::BoxSet => Section::grid(data.children_total(), self.columns.get().max(1)),
+            BaseItemKind::Playlist => Section::grid(data.children_total(), 1),
+            _ => Section::row(0),
+        }
+    }
+
+    /// Opens \`season\`'s episodes in the season line, without closing it if it's already open.
+    pub(super) fn open_season_episodes(&mut self, season: &BaseItemDto, requests: &Requests) {
+        if self.open_season.as_ref().is_some_and(|open| open.id == season.id) {
+            return;
+        }
+        let own = matches!(
+            &self.data,
+            Load::Loaded(data) if data.item.kind == BaseItemKind::Season && season.id == data.item.id
+        );
+        self.open_season = Some(OpenSeason {
+            id: season.id.clone(),
+            name: season.name.clone(),
+            episodes: if own { Load::Loaded(Vec::new()) } else { Load::Loading },
+        });
+        if own {
+            self.episodes_task = None;
+        } else {
+            self.load_episodes(requests);
+        }
+    }
+
+    fn load_episodes(&mut self, requests: &Requests) {
+        let Some(open_id) = self.open_season.as_ref().map(|open| open.id.clone()) else {
+            return;
+        };
+        let Load::Loaded(data) = &self.data else {
+            return;
+        };
+        let series_id = match data.item.kind {
+            BaseItemKind::Season => data
+                .series
+                .as_ref()
+                .map(|series| series.id.clone())
+                .or_else(|| data.item.series_id.clone())
+                .unwrap_or_else(|| data.item.id.clone()),
+            _ => data.item.id.clone(),
+        };
+        let client = requests.client.clone();
+        let asked = open_id.clone();
+        let task = requests.spawn(async move { data::season_episodes(&client, &series_id, &asked).await });
+        if let Some(open) = &mut self.open_season {
+            open.episodes = Load::Loading;
+        }
+        self.episodes_task = Some((open_id, task));
+    }
+
+    fn reload_open_episodes(&mut self, requests: &Requests) {
+        let own = self.open_season.as_ref().is_some_and(|open| {
+            matches!(&self.data, Load::Loaded(data) if data.item.kind == BaseItemKind::Season && open.id == data.item.id)
+        });
+        if own {
+            self.episodes_task = None;
+        } else {
+            self.load_episodes(requests);
+        }
+    }
+
+    /// Opens the season the show starts on: a season's page its own, a series' the one its next
+    /// episode is in (or the first).
+    fn open_season_for_page(&mut self, preloaded: Option<(String, String, Vec<BaseItemDto>)>, requests: &Requests) {
+        let Load::Loaded(data) = &self.data else {
+            return;
+        };
+        if self.open_season.is_some() {
+            self.reload_open_episodes(requests);
+            return;
+        }
+        match data.item.kind {
+            BaseItemKind::Season => {
+                self.open_season = Some(OpenSeason {
+                    id: data.item.id.clone(),
+                    name: data.item.name.clone(),
+                    episodes: Load::Loaded(Vec::new()),
+                });
+            }
+            BaseItemKind::Series => {
+                if let Some((id, name, episodes)) = preloaded {
+                    self.open_season = Some(OpenSeason {
+                        id,
+                        name,
+                        episodes: Load::Loaded(episodes),
+                    });
+                } else if let Some(season) = data.children.first() {
+                    let season = season.clone();
+                    self.open_season_episodes(&season, requests);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Plays the item, a series' or season's next episode, or from \`start\` with the chosen
+    /// version and a synced subtitle.
+    pub(super) fn play(&self, start: Option<Ticks>, services: &mut Services) {
+        let Load::Loaded(data) = &self.data else {
+            return;
+        };
+        let item = data.up_next.clone().unwrap_or_else(|| data.item.clone());
+        let media_source_id = spotlight::selected_version_id(&data.item, self.version).map(str::to_owned);
+        let downloaded = matches!(
+            services.downloads.state(&item.id),
+            Some(tabbyfin_engine::downloads::DownloadState::Done { .. })
+        );
+        let options = super::play::play_options(
+            &item,
+            media_source_id,
+            start,
+            self.synced_subtitle.as_deref(),
+            downloaded,
+        );
+        services.play(&item, options);
+    }
+
+    fn set_played(&mut self, item_id: String, played: bool, services: &mut Services) {
+        self.mark(item_id, Mark::Played(played), services);
+    }
+
+    /// Marks an item watched or favorite on screen right away, then on the server.
+    pub(super) fn mark(&mut self, item_id: String, change: Mark, services: &mut Services) {
+        self.show_mark(&item_id, change, false);
+        services.mark(item_id, change);
+    }
+
+    /// Shows \`change\` on each copy of the item on the page, or with \`undo\` takes it back from
+    /// those still showing it.
+    fn show_mark(&mut self, item_id: &str, change: Mark, undo: bool) -> bool {
+        let Self { data, open_season, .. } = self;
+        let Load::Loaded(data) = data else {
+            return false;
+        };
+        let episodes = match open_season.as_mut().map(|season| &mut season.episodes) {
+            Some(Load::Loaded(episodes)) => Some(episodes),
+            _ => None,
+        };
+        let ItemData {
+            item,
+            children,
+            seasons,
+            children_paged,
+            ..
+        } = data;
+        let paged = children_paged
+            .iter_mut()
+            .flat_map(|paged| paged.slots.iter_mut().flatten());
+        let mut changed = false;
+        for target in std::iter::once(item)
+            .chain(children.iter_mut())
+            .chain(seasons.iter_mut())
+            .chain(episodes.into_iter().flatten())
+            .chain(paged)
+            .filter(|target| target.id == item_id)
+        {
+            if !undo {
+                change.apply(target);
+                changed = true;
+            } else if change.shown_on(target) {
+                change.undone().apply(target);
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    fn take_back_refused_marks(&mut self, refused: &tabbyfin_engine::item_actions::RefusedMarks) -> bool {
+        let Some(seen) = self.marks_seen else {
+            return false;
+        };
+        let refusals: Vec<(String, Mark)> = refused
+            .after(seen)
+            .map(|entry| (entry.item_id.clone(), entry.mark))
+            .collect();
+        self.marks_seen = Some(refused.sequence());
+        let mut changed = false;
+        for (item_id, mark) in refusals.into_iter().rev() {
+            changed |= self.show_mark(&item_id, mark, true);
+        }
+        changed
+    }
+
+    /// Moves or removes a playlist entry on screen, ready to be sent to the server.
+    fn move_entry(
+        &mut self,
+        index: usize,
+        action: EntryAction,
+        selected: Option<Position>,
+    ) -> Option<(PlaylistEdit, Option<Position>)> {
+        let children = self.slots().children;
+        let Load::Loaded(data) = &mut self.data else {
+            return None;
+        };
+        if data.item.kind != BaseItemKind::Playlist {
+            return None;
+        }
+        let paged = data.children_paged.as_mut()?;
+        if index >= paged.total {
+            return None;
+        }
+        let entry_id = paged.slots.get(index)?.as_ref()?.playlist_item_id.clone()?;
+        let len = paged.total;
+        let to = match action {
+            EntryAction::Up if index > 0 => index - 1,
+            EntryAction::Down if index + 1 < len => index + 1,
+            EntryAction::Up | EntryAction::Down => return None,
+            EntryAction::Remove => {
+                paged.slots.remove(index);
+                paged.total -= 1;
+                let len = paged.total;
+                let new_selection = (selected
+                    == Some(Position {
+                        section: children,
+                        index,
+                    })
+                    && len > 0)
+                    .then_some(Position {
+                        section: children,
+                        index: index.min(len - 1),
+                    });
+                return Some((PlaylistEdit::Remove { entry_id }, new_selection));
+            }
+        };
+        let entry = paged.slots.remove(index);
+        paged.slots.insert(to, entry);
+        let new_selection = (selected
+            == Some(Position {
+                section: children,
+                index,
+            }))
+        .then_some(Position {
+            section: children,
+            index: to,
+        });
+        Some((PlaylistEdit::Move { entry_id, to }, new_selection))
+    }
+
+    /// Moves or removes a playlist entry on screen and queues the change.
+    pub(super) fn edit_entry(
+        &mut self,
+        index: usize,
+        action: EntryAction,
+        selected: Option<Position>,
+        services: &mut Services,
+    ) -> Option<Option<Position>> {
+        let (edit, new_selection) = self.move_entry(index, action, selected)?;
+        services.edit_playlist(self.id.clone(), edit);
+        Some(new_selection)
+    }
+
+    pub(super) fn play_from_here_rest(&mut self, from: usize, requests: &Requests) {
+        let client = requests.client.clone();
+        let id = self.id.clone();
+        let task = requests.spawn(async move { data::all_children(&client, BaseItemKind::Playlist, &id, from).await });
+        self.play_request = Some((PendingPlay::FromHere, task));
+    }
+
+    fn retry_notice(&mut self, requests: &Requests) {
+        if self.refresh_failed.take().is_some() {
+            self.start_load(requests);
+        }
+        self.children_error = None;
+        let failed: Vec<usize> = self.children_failed.drain().collect();
+        for page in failed {
+            self.children_pages_requested.remove(&page);
+            self.request_children_page(page, requests);
+        }
+    }
+
+    fn request_children_page(&mut self, page: usize, requests: &Requests) {
+        if !self.children_pages_requested.insert(page) {
+            return;
+        }
+        let kind = match &self.data {
+            Load::Loaded(data) if data.children_paged.is_some() => Some(data.item.kind),
+            _ => None,
+        };
+        let Some(kind) = kind else {
+            self.children_pages_requested.remove(&page);
+            return;
+        };
+        let id = self.id.clone();
+        let client = requests.client.clone();
+        let generation = self.children_generation;
+        self.children_requests.push(requests.spawn(async move {
+            let result = data::children_page(&client, kind, &id, page).await;
+            (generation, page, result)
+        }));
+    }
+
+    fn cycle_version(&mut self) {
+        let Load::Loaded(data) = &self.data else {
+            return;
+        };
+        let count = data.item.media_sources.len();
+        if count > 1 {
+            self.version = (self.version + 1) % count;
+        }
+    }
+
+    fn adjust_version(&mut self, forward: bool) {
+        let Load::Loaded(data) = &self.data else {
+            return;
+        };
+        let count = data.item.media_sources.len();
+        if count > 1 {
+            self.version = if forward {
+                (self.version + 1).min(count - 1)
+            } else {
+                self.version.saturating_sub(1)
+            };
+        }
+    }
+
+    fn children_key_toggle(&mut self, position: Option<Position>, services: &mut Services) -> bool {
+        let Some(position) = position else {
+            return false;
+        };
+        let slots = self.slots();
+        if position.section == slots.episodes {
+            let Some(episode) = self.open_episodes().get(position.index) else {
+                return false;
+            };
+            let (id, played) = (episode.id.clone(), is_played(episode));
+            self.set_played(id, !played, services);
+            return true;
+        }
+        if position.section != slots.children {
+            return false;
+        }
+        let Load::Loaded(data) = &self.data else {
+            return false;
+        };
+        let target = if series::heads(data.item.kind) {
+            data.seasons().get(position.index)
+        } else {
+            data.child_at(position.index)
+        };
+        let Some(target) = target else {
+            return false;
+        };
+        let (id, played) = (target.id.clone(), is_played(target));
+        self.set_played(id, !played, services);
+        true
+    }
+
+    fn children_key_entry(&mut self, position: Option<Position>, action: EntryAction, work: &mut Work) -> bool {
+        let Some(position) = position else {
+            return false;
+        };
+        let slots = self.slots();
+        if position.section != slots.children {
+            return false;
+        }
+        let Load::Loaded(data) = &self.data else {
+            return false;
+        };
+        if data.item.kind != BaseItemKind::Playlist {
+            return false;
+        }
+        match self.edit_entry(position.index, action, Some(position), work.services) {
+            Some(new_selection) => {
+                if let Some(position) = new_selection {
+                    work.tx.focus(place_key(position), true);
+                }
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn run_action(&mut self, action: ItemAction, requests: &Requests, services: &mut Services, tx: &mut Tx) {
+        match action {
+            ItemAction::More => return,
+            ItemAction::Resume(position) => {
+                self.play(Some(position), services);
+                return;
+            }
+            ItemAction::PlayFromStart | ItemAction::Play => {
+                self.play(None, services);
+                return;
+            }
+            _ => {}
+        }
+        let Load::Loaded(data) = &self.data else {
+            return;
+        };
+        match action {
+            ItemAction::TogglePlayed => {
+                let (item_id, played) = (data.item.id.clone(), is_played(&data.item));
+                self.set_played(item_id, !played, services);
+            }
+            ItemAction::ToggleFavorite => {
+                let (item_id, favorite) = (data.item.id.clone(), is_favorite(&data.item));
+                self.mark(item_id, Mark::Favorite(!favorite), services);
+            }
+            ItemAction::Download => {
+                if let Some(offer) = services.downloads.offer(&data.item) {
+                    let item = data.item.clone();
+                    let source = spotlight::selected_source(&data.item, self.version).map(|source| source.id.clone());
+                    services.download_source(offer, &item, source);
+                }
+            }
+            ItemAction::PlayAll | ItemAction::Shuffle => {
+                if data.children_paged.as_ref().is_some_and(|paged| paged.missing_after(0)) {
+                    let shuffle = matches!(action, ItemAction::Shuffle);
+                    let client = requests.client.clone();
+                    let kind = data.item.kind;
+                    let id = data.item.id.clone();
+                    let task = requests.spawn(async move { data::all_children(&client, kind, &id, 0).await });
+                    self.play_request = Some((PendingPlay::All { shuffle }, task));
+                    return;
+                }
+                let mut items: Vec<BaseItemDto> = data
+                    .loaded_children()
+                    .into_iter()
+                    .filter(|child| is_playable(child))
+                    .cloned()
+                    .collect();
+                if matches!(action, ItemAction::Shuffle) {
+                    tabbyfin_core::shuffle(&mut items);
+                }
+                if items.is_empty() {
+                    services.toast(Toast::info(tr!("item-nothing-to-play")));
+                } else {
+                    services.play_all(items);
+                }
+            }
+            ItemAction::Trailer => {
+                if let Some(trailer) = data
+                    .extras
+                    .iter()
+                    .find(|extra| extra.kind == BaseItemKind::Trailer)
+                    .cloned()
+                {
+                    services.play(&trailer, PlayOptions::default());
+                } else if let Some(trailer) = data.item.remote_trailers.first() {
+                    let _ = tx.open_url(&trailer.url);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn view_loading(scene: Scene) -> El {
+        el().w_full().h(scene.height).child(loading(scene.look))
+    }
+}
+
+/// What the More button's menu lists: the item's own actions, with *Media info* added where the
+/// item has a version to describe.
+pub(super) fn more_menu(item: BaseItemDto) -> impl Fn(&State) -> Vec<Entry> + 'static {
+    move |state| {
+        let mut entries = super::item_menu::item_menu(&item)(state);
+        let label = tr!("item-media-info");
+        if is_playable(&item)
+            && !item.media_sources.is_empty()
+            && !entries.iter().any(|entry| entry.label() == Some(label.as_str()))
+        {
+            let chosen = item.clone();
+            entries.push(Entry::Item(
+                Item::new("item-media-info", label, move |state: &mut State, _: &mut Tx| {
+                    state.open_media_info(&chosen);
+                })
+                .icon(&icons::INFO),
+            ));
+        }
+        entries
+    }
+}
+
+/// A row's context menu: its item's menu, with *Play from here* for a list.
+pub(super) fn row_menu(item: BaseItemDto, play: RowPlay) -> impl Fn(&State) -> Vec<Entry> + 'static {
+    move |state| {
+        let mut entries = super::item_menu::item_menu(&item)(state);
+        let label = tr!("item-play-from-here");
+        if is_playable(&item) && !entries.iter().any(|entry| entry.label() == Some(label.as_str())) {
+            let play = play.clone();
+            entries.push(Entry::Item(
+                Item::new(
+                    "item-play-from-here",
+                    label,
+                    move |state: &mut State, _: &mut Tx| match &play {
+                        RowPlay::Entries(items) => {
+                            let items: Vec<BaseItemDto> =
+                                items.iter().filter(|item| is_playable(item)).cloned().collect();
+                            if items.is_empty() {
+                                state.toast(Toast::info(tr!("item-nothing-to-play")));
+                            } else if let Some(browser) = state.browser_mut() {
+                                browser.services.play_from_here(items);
+                            }
+                        }
+                        RowPlay::Rest { from } => {
+                            if let Some((page, requests, _)) = state.page_mut::<ItemPage>() {
+                                page.play_from_here_rest(*from, requests);
+                            }
+                        }
+                    },
+                )
+                .icon(&icons::PLAYLIST_PLAY),
+            ));
+        }
+        entries
+    }
+}
+
+pub(super) fn run_action(state: &mut State, action: ItemAction, tx: &mut Tx) {
+    if let Some((page, requests, services)) = state.page_mut::<ItemPage>() {
+        page.run_action(action, requests, services, tx);
+    }
+}
+
+pub(super) fn play_page(state: &mut State, start: Option<Ticks>) {
+    if let Some((page, _, services)) = state.page_mut::<ItemPage>() {
+        page.play(start, services);
+    }
+}
+
+pub(super) fn play_episode(state: &mut State, episode: &BaseItemDto) {
+    if let Some((_, _, services)) = state.page_mut::<ItemPage>() {
+        services.play(
+            episode,
+            PlayOptions {
+                start: resume_point(episode).map(Duration::from),
+                ..Default::default()
+            },
+        );
+    }
+}
+
+pub(super) fn toggle_played(state: &mut State, item_id: String, played: bool) {
+    if let Some((page, _, services)) = state.page_mut::<ItemPage>() {
+        page.set_played(item_id, played, services);
+    }
+}
+
+fn notice_row(scene: Scene, message: String) -> El {
+    let look = scene.look;
+    row()
+        .w_full()
+        .px(crate::ui::SIDE)
+        .gap(12.)
+        .items_center()
+        .child(
+            col()
+                .grow(1.)
+                .min_w(0.)
+                .child(notice(look, Kind::Error, message).key("item-notice")),
+        )
+        .child(
+            Button::quiet("notice-retry", tr!("widget-retry"))
+                .compact()
+                .build(look)
+                .on_press(|state: &mut State| {
+                    if let Some((page, requests, _)) = state.page_mut::<ItemPage>() {
+                        page.retry_notice(requests);
+                    }
+                }),
+        )
 }
 
 impl Page for ItemPage {
     fn loading(&self) -> bool {
-        self.loading.is_some() || self.season.is_some()
+        self.loading.is_some()
+            || self.episodes_task.is_some()
+            || !self.children_requests.is_empty()
+            || self.play_request.is_some()
     }
 
     fn reload(&mut self, requests: &Requests) {
         *self = Self::new(self.id.clone(), requests);
     }
 
+    fn refresh(&mut self, requests: &Requests) {
+        self.start_load(requests);
+    }
+
     fn poll(&mut self, work: &mut Work) -> bool {
         let mut changed = false;
+        if self.marks_seen.is_none() {
+            self.marks_seen = Some(work.services.refused_marks.sequence());
+        }
         if let Some(result) = self.loading.as_mut().and_then(Task::poll) {
             self.loading = None;
-            self.data = match result {
-                Ok(details) => Load::Loaded(details),
-                Err(error) => Load::Failed(work.failed(error)),
-            };
-            changed = true;
-        }
-        if let Some((open, task)) = &mut self.season
-            && let Some(result) = task.poll()
-        {
-            let open = *open;
-            self.season = None;
-            match (result, &mut self.data) {
-                (Ok(episodes), Load::Loaded(details)) => {
-                    details.open = open;
-                    details.episodes = episodes;
+            if !work.services.playlist_edits_pending(&self.id) {
+                match result {
+                    Ok(mut details) => {
+                        let preloaded = details.preloaded.take();
+                        let kind = details.item.kind;
+                        self.refresh_failed = None;
+                        self.children_generation += 1;
+                        self.children_requests.clear();
+                        self.children_pages_requested.clear();
+                        self.children_failed.clear();
+                        self.children_error = None;
+                        self.children_visible.clear();
+                        self.wanted.borrow_mut().clear();
+                        self.data = Load::Loaded(details);
+                        if series::heads(kind) {
+                            self.open_season_for_page(preloaded, work.requests);
+                        }
+                        changed = true;
+                    }
+                    Err(error) => {
+                        let error = work.failed(error);
+                        if matches!(self.data, Load::Loaded(_)) {
+                            self.refresh_failed = Some(error);
+                        } else {
+                            self.data = Load::Failed(error);
+                        }
+                        changed = true;
+                    }
                 }
-                (Ok(_), _) => {}
-                (Err(error), data) => *data = Load::Failed(work.failed(error)),
+            }
+        }
+        {
+            let mut arrived = Vec::new();
+            let mut failed = Vec::new();
+            let mut still_pending = Vec::new();
+            for mut task in std::mem::take(&mut self.children_requests) {
+                match task.poll() {
+                    Some((generation, page, Ok(items))) => {
+                        if generation == self.children_generation {
+                            arrived.push((page, items));
+                        }
+                    }
+                    Some((generation, page, Err(error))) => {
+                        if generation == self.children_generation {
+                            failed.push((page, error));
+                        }
+                    }
+                    None => still_pending.push(task),
+                }
+            }
+            self.children_requests = still_pending;
+            let had_arrived = !arrived.is_empty();
+            for (page, items) in arrived {
+                self.children_failed.remove(&page);
+                if let Load::Loaded(data) = &mut self.data
+                    && let Some(paged) = data.children_paged.as_mut()
+                {
+                    let start = page * CHILDREN_PAGE as usize;
+                    for (offset, item) in items.into_iter().enumerate() {
+                        if let Some(slot) = paged.slots.get_mut(start + offset) {
+                            *slot = Some(item);
+                        }
+                    }
+                }
+                changed = true;
+            }
+            let had_failed = !failed.is_empty();
+            for (page, error) in failed {
+                let error = work.failed(error);
+                tracing::warn!(page, "couldn't load the item's children page: {error:?}");
+                self.children_error = Some(error);
+                self.children_failed.insert(page);
+                self.children_pages_requested.remove(&page);
+                changed = true;
+            }
+            if had_arrived && !had_failed && self.children_failed.is_empty() {
+                self.children_error = None;
+            }
+        }
+        if let Some((pending, result)) = self
+            .play_request
+            .as_mut()
+            .and_then(|(pending, task)| task.poll().map(|result| (*pending, result)))
+        {
+            self.play_request = None;
+            match result {
+                Ok(items) => {
+                    let mut items: Vec<BaseItemDto> = items.into_iter().filter(is_playable).collect();
+                    if pending == (PendingPlay::All { shuffle: true }) {
+                        tabbyfin_core::shuffle(&mut items);
+                    }
+                    if items.is_empty() {
+                        work.services.toast(Toast::info(tr!("item-nothing-to-play")));
+                    } else {
+                        match pending {
+                            PendingPlay::All { .. } => work.services.play_all(items),
+                            PendingPlay::FromHere => work.services.play_from_here(items),
+                        }
+                    }
+                }
+                Err(error) => {
+                    let message = work.services.handle_error(&error);
+                    work.services.toast(Toast::info(message));
+                }
             }
             changed = true;
+        }
+        let answered = self
+            .episodes_task
+            .as_mut()
+            .and_then(|(season, task)| task.poll().map(|result| (season.clone(), result)));
+        if let Some((season, result)) = answered {
+            self.episodes_task = None;
+            if let Some(open) = &mut self.open_season
+                && open.id == season
+            {
+                open.episodes = match result {
+                    Ok(episodes) => Load::Loaded(episodes),
+                    Err(error) => Load::Failed(work.failed(error)),
+                };
+            }
+            changed = true;
+        }
+        changed |= self.take_back_refused_marks(&work.services.refused_marks);
+        let visible = std::mem::take(&mut *self.wanted.borrow_mut());
+        let total = match &self.data {
+            Load::Loaded(data) => data.children_paged.as_ref().map(|paged| paged.total),
+            _ => None,
+        };
+        match total.filter(|total| *total > 0) {
+            Some(total) => {
+                let previous = std::mem::take(&mut self.children_visible);
+                for page in visible {
+                    self.children_visible.insert(page);
+                    let start = page * CHILDREN_PAGE as usize;
+                    let end = (start + CHILDREN_PAGE as usize).min(total);
+                    if start >= end {
+                        continue;
+                    }
+                    let filled = match &self.data {
+                        Load::Loaded(data) => data.children_paged.as_ref().is_some_and(|paged| {
+                            paged
+                                .slots
+                                .get(start..end)
+                                .is_some_and(|slots| slots.iter().all(|slot| slot.is_some()))
+                        }),
+                        _ => false,
+                    };
+                    if filled {
+                        continue;
+                    }
+                    if self.children_failed.contains(&page) && previous.contains(&page) {
+                        continue;
+                    }
+                    self.children_failed.remove(&page);
+                    self.request_children_page(page, work.requests);
+                }
+            }
+            None => self.children_visible.clear(),
         }
         changed
     }
 
     fn sections(&self) -> Vec<Section> {
-        let Load::Loaded(details) = &self.data else {
+        let Load::Loaded(data) = &self.data else {
             return Vec::new();
         };
-        vec![
-            Section::row(details.seasons.len()),
-            Section::grid(details.episodes.len(), 1),
-            Section::row(details.children.len()),
-            Section::row(details.similar.len()),
-        ]
+        let slots = self.slots();
+        let actions = self.actions(data);
+        let episodes = self.open_episodes().len();
+        let show = series::heads(data.item.kind);
+        let mut sections = vec![Section::row(0); SECTION_COUNT];
+        sections[slots.actions] = Section::row(actions.len());
+        sections[slots.pickers] = Section::grid(usize::from(!show && data.item.media_sources.len() > 1), 1);
+        sections[slots.chapters] = Section::row(shelves::chapters(&data.item).len());
+        sections[slots.children] = self.children_section(data);
+        sections[slots.episodes] = if show {
+            Section::grid(episodes, self.episode_columns.get().max(1))
+        } else {
+            Section::row(0)
+        };
+        sections[slots.people] = Section::row(data.item.people.len());
+        sections[slots.similar] = Section::row(data.similar.len());
+        sections[slots.extras] = Section::row(data.extras.len());
+        sections
+    }
+
+    fn on_key(&mut self, event: &KeyEvent, work: &mut Work) -> bool {
+        let mods = event.mods;
+        let focused = work.tx.focused().and_then(place_of);
+        if mods.is_empty() {
+            match &event.key {
+                Key::Text(typed) if typed.eq_ignore_ascii_case("w") => {
+                    return self.children_key_toggle(focused, work.services);
+                }
+                Key::Delete => {
+                    return self.children_key_entry(focused, EntryAction::Remove, work);
+                }
+                Key::Left | Key::Right | Key::Enter
+                    if focused.is_some_and(|position| position.section == self.slots().pickers) =>
+                {
+                    if event.key == Key::Enter {
+                        self.cycle_version();
+                    } else {
+                        self.adjust_version(event.key == Key::Right);
+                    }
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        if mods.alt && !mods.shift && !mods.cmd && !mods.ctrl && !mods.logo {
+            match event.key {
+                Key::Up => return self.children_key_entry(focused, EntryAction::Up, work),
+                Key::Down => return self.children_key_entry(focused, EntryAction::Down, work),
+                _ => {}
+            }
+        }
+        false
     }
 
     fn view(&self, _state: &State, scene: Scene) -> El {
-        let details = match &self.data {
-            Load::Loading => return el().w_full().h(scene.height).child(loading(scene.look)),
+        self.can_search_subtitles
+            .set(scene.services.session.user.can_manage_subtitles());
+        let loaded = match &self.data {
+            Load::Loading => return Self::view_loading(scene),
             Load::Failed(error) => return failure(scene.look, scene.height, error),
-            Load::Loaded(details) => details,
+            Load::Loaded(data) => data,
         };
-        let mut page = col()
-            .w_full()
-            .shrink_by(0.)
-            .pb(32.)
-            .gap(24.)
-            .child(hero(scene, details));
-        if !details.seasons.is_empty() {
-            page = page.child(self.season_line(scene, details));
+        let slots = self.slots();
+        let actions = self.actions(loaded);
+        let version = self.version;
+        let inner_w = (scene.width - 2. * crate::ui::SIDE).max(1.);
+        if loaded.item.kind == BaseItemKind::BoxSet {
+            self.columns.set(children::collection_columns(inner_w));
         }
-        if !details.episodes.is_empty() {
-            let heading = details
-                .seasons
-                .get(details.open)
-                .map_or_else(|| tr!("item-episodes"), |season| season.name.clone());
+        let episode_columns = if series::heads(loaded.item.kind) {
+            let columns = series::episode_columns(inner_w);
+            self.episode_columns.set(columns);
+            columns
+        } else {
+            1
+        };
+        let show_page = series::heads(loaded.item.kind);
+        let mut page = col().w_full().shrink_by(0.).pb(32.).gap(24.);
+        page = page.child(if show_page {
+            series::hero(scene, loaded, &actions, slots.actions)
+        } else {
+            spotlight::top(scene, loaded, &actions, version, slots.actions)
+        });
+        let notice = match (&self.refresh_failed, &self.children_error) {
+            (Some(error), _) => Some(tr!("page-refresh-failed", message = describe_error(error))),
+            (None, Some(error)) => Some(tr!("item-subload-failed", message = describe_error(error))),
+            (None, None) => None,
+        };
+        if let Some(message) = notice {
+            page = page.child(notice_row(scene, message));
+        }
+        if !show_page && loaded.item.media_sources.len() > 1 {
+            page = page.child(spotlight::version_picker(scene, &loaded.item, version, slots.pickers));
+        }
+        if show_page {
+            let episodes = self.episodes_state();
             page = page.child(
-                col()
-                    .w_full()
-                    .px(SIDE)
-                    .gap(8.)
-                    .child(
-                        text(heading)
-                            .key("season-name")
-                            .font(scene.look.text(theme::XXL))
-                            .color(scene.look.ink),
-                    )
-                    .children(
-                        details
-                            .episodes
-                            .iter()
-                            .enumerate()
-                            .map(|(index, episode)| episode_row(scene, episode, index)),
-                    ),
+                series::body(
+                    scene,
+                    loaded,
+                    self.open_season.as_ref(),
+                    episodes,
+                    slots,
+                    episode_columns,
+                )
+                .mt(-24.),
             );
+        } else {
+            match loaded.item.kind {
+                BaseItemKind::BoxSet if loaded.children_total() > 0 => {
+                    page = page
+                        .child(children::posters(scene, loaded, self.columns.get().max(1), slots.children).mt(-54.));
+                }
+                BaseItemKind::Playlist if loaded.children_total() > 0 => {
+                    page = page.child(children::playlist_rows(scene, self, loaded, slots.children).mt(-24.));
+                }
+                _ => {}
+            }
         }
-        let posters = |items: &[BaseItemDto], section| {
-            items
-                .iter()
-                .enumerate()
-                .map(|(index, item)| item_card(scene, item, Shape::Poster, POSTER_SCALE, Position { section, index }))
-                .collect::<Vec<_>>()
-        };
-        if !details.children.is_empty() {
-            let title = match details.item.kind {
-                BaseItemKind::Playlist => tr!("item-playlist"),
-                _ => super::count_text(None, details.children.len()),
-            };
-            let cards = posters(&details.children, CHILDREN);
-            page = page.child(shelf(
-                scene,
-                Shelf {
-                    key: "shelf-children",
-                    title,
-                    link: None,
-                    scroll: &self.children,
-                    width: scene.width,
-                    gap: 21.,
-                },
-                cards,
-            ));
+        if let Some(el) = shelves::chapters_shelf(scene, loaded, &self.chapters_scroll, slots.chapters) {
+            page = page.child(el);
         }
-        if !details.item.people.is_empty() {
-            let faces = details.item.people.iter().map(|person| face(scene, person));
-            let title = tr!("item-cast-and-crew");
-            page = page.child(shelf(
-                scene,
-                Shelf {
-                    key: "shelf-cast",
-                    title,
-                    link: None,
-                    scroll: &self.cast,
-                    width: scene.width,
-                    gap: 8.,
-                },
-                faces,
-            ));
+        if let Some(el) = shelves::people_shelf(scene, loaded, &self.cast_scroll, slots.people) {
+            page = page.child(el);
         }
-        if !details.similar.is_empty() {
-            let cards = posters(&details.similar, SIMILAR);
-            let title = tr!("item-more-like-this");
-            page = page.child(shelf(
-                scene,
-                Shelf {
-                    key: "shelf-similar",
-                    title,
-                    link: None,
-                    scroll: &self.similar,
-                    width: scene.width,
-                    gap: 18.,
-                },
-                cards,
-            ));
+        if let Some(el) = shelves::similar_shelf(scene, loaded, &self.similar_scroll, slots.similar) {
+            page = page.child(el);
+        }
+        if let Some(el) = shelves::extras_shelf(scene, loaded, &self.extras_scroll, slots.extras) {
+            page = page.child(el);
         }
         page
-    }
-}
-
-impl ItemPage {
-    /// Shows another season's episodes; the open one's stay until they arrive.
-    fn open_season(&mut self, index: usize, requests: &Requests) {
-        let Load::Loaded(details) = &self.data else {
-            return;
-        };
-        let Some(season) = details.seasons.get(index) else {
-            return;
-        };
-        if index == details.open {
-            self.season = None;
-            return;
-        }
-        let (client, series, season) = (requests.client.clone(), self.id.clone(), season.id.clone());
-        let task = requests.spawn(async move { episodes(&client, &series, &season).await });
-        self.season = Some((index, task));
-    }
-
-    fn season_line(&self, scene: Scene, details: &Details) -> El {
-        let look = scene.look;
-        // The season just picked is marked at once, before its episodes arrive.
-        let open = self.season.as_ref().map_or(details.open, |(index, _)| *index);
-        let seasons = details.seasons.iter().enumerate().map(|(index, season)| {
-            let on = index == open;
-            let request = poster_image(season);
-            let mut poster = picture(scene, request.as_ref(), 64., 96., 8.).focus_ring(2., 4., look.brand);
-            if on {
-                poster = poster.outline(2.5, 1.5, look.brand);
-            } else {
-                poster = poster.child(
-                    el().pin(Some(0.), Some(0.), Some(0.), Some(0.))
-                        .radius(8.)
-                        .fill(look.backdrop_top.alpha(0.35))
-                        .group_opacity(1., 0.),
-                );
-            }
-            col()
-                .key(place_key(Position {
-                    section: SEASONS,
-                    index,
-                }))
-                .w(76.)
-                .shrink_by(0.)
-                .gap(6.)
-                .items_center()
-                .hover_group()
-                .role("button")
-                .label(season.name.clone())
-                .a11y_selected(on)
-                .focusable(true)
-                .press_on_return()
-                .cursor(Cursor::Pointer)
-                .on_press(move |state: &mut State| {
-                    if let Some((page, requests, _)) = state.page_mut::<ItemPage>() {
-                        page.open_season(index, requests);
-                    }
-                })
-                .child(poster)
-                .child(
-                    text(season.name.clone())
-                        .font(look.text(theme::XS))
-                        .color(if on { look.ink } else { look.ink_muted })
-                        .truncate()
-                        .max_w(76.),
-                )
-        });
-        shelf(
-            scene,
-            Shelf {
-                key: "shelf-seasons",
-                title: tr!("item-seasons"),
-                link: None,
-                scroll: &self.seasons,
-                width: scene.width,
-                gap: 8.,
-            },
-            seasons,
-        )
-    }
-}
-
-fn hero(scene: Scene, details: &Details) -> El {
-    let look = scene.look;
-    let item = &details.item;
-    let words_w = (scene.width - 2. * SIDE).max(1.);
-    let name = match item.kind {
-        BaseItemKind::Episode => [episode_label(item), item.name.clone()]
-            .into_iter()
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · "),
-        _ => item.name.clone(),
-    };
-    let mut words = col()
-        .pin(Some(SIDE), Some(WORDS_TOP), None, None)
-        .w(words_w)
-        .items_start()
-        .gap(10.);
-    if let (Some(series), Some(id)) = (&item.series_name, &item.series_id) {
-        let id = id.clone();
-        words = words.child(
-            text(series.to_uppercase())
-                .key("series")
-                .font(look.text(theme::XS))
-                .color(look.brand)
-                .role("link")
-                .label(series.clone())
-                .focusable(true)
-                .press_on_return()
-                .focus_ring(2., 3., look.brand)
-                .cursor(Cursor::Pointer)
-                .on_press(move |state: &mut State, tx: &mut Tx| {
-                    if let Some(browser) = state.browser_mut() {
-                        browser.open_id(id.clone(), tx);
-                    }
-                }),
-        );
-    }
-    let show = item.kind == BaseItemKind::Series;
-    let tail = [
-        show.then(|| tr!("item-season-count", count = details.seasons.len())),
-        genres(item),
-    ]
-    .into_iter()
-    .flatten()
-    .collect::<Vec<_>>()
-    .join(" · ");
-    words = words
-        // The room of the tallest logo, the name at its bottom, so what's under it stays put.
-        .child(col().min_h(97.).justify_end().child(hero_name(scene, item, NAME, name)))
-        .child(meta_line(look, item, !show, Some(tail)));
-    if let Some(tagline) = item.taglines.first() {
-        words = words.child(
-            text(tagline.clone())
-                .font(look.text(theme::BASE))
-                .color(look.ink_muted)
-                .truncate()
-                .max_w(520_f32.min(words_w)),
-        );
-    }
-    if let Some(overview) = item
-        .overview
-        .as_ref()
-        .filter(|words| !words.is_empty() && !scene.hides(item))
-    {
-        words = words.child(
-            text(overview.clone())
-                .key("overview")
-                .font(look.text(theme::BASE))
-                .color(look.ink)
-                .max_lines(3)
-                .w(520_f32.min(words_w)),
-        );
-    }
-    if let Some(fraction) = item_menu::progress(item) {
-        words = words.child(progress_bar(fraction, 300., 4.));
-    }
-    words = words.children(play_button(scene, "play".into(), item));
-    el().w_full()
-        .h(HERO_H)
-        .shrink_by(0.)
-        .child(hero_picture(scene, item, HERO_H, HERO_FADE))
-        .child(words)
-}
-
-/// An episode in a season's list: its still, name, runtime and summary.
-fn episode_row(scene: Scene, episode: &BaseItemDto, index: usize) -> El {
-    let look: Look = scene.look;
-    let hidden = scene.hides(episode);
-    let request = landscape_image(episode).filter(|_| !hidden);
-    let mut still = picture(scene, request.as_ref(), 160., 90., 6.);
-    if let Some(fraction) = item_menu::progress(episode) {
-        still = still.child(progress_bar(fraction, 144., 4.).pin(Some(8.), None, None, Some(8.)));
-    }
-    let heading = match episode.index_number {
-        Some(number) => format!("{number}. {}", episode.name),
-        None => episode.name.clone(),
-    };
-    let mut words = col().grow(1.).min_w(0.).gap(4.).child(
-        text(heading.clone())
-            .font(look.text(theme::BASE))
-            .color(look.ink)
-            .truncate()
-            .w_full(),
-    );
-    if let Some(ticks) = episode.run_time_ticks.filter(|ticks| ticks.0 > 0) {
-        words = words.child(
-            text(runtime_text(ticks))
-                .font(look.text(theme::SM))
-                .color(look.ink_muted),
-        );
-    }
-    if let Some(overview) = episode.overview.as_ref().filter(|words| !words.is_empty() && !hidden) {
-        words = words.child(
-            text(overview.clone())
-                .font(look.text(theme::SM))
-                .color(look.ink_muted)
-                .max_lines(2)
-                .w_full(),
-        );
-    }
-    let opened = episode.clone();
-    let mut line = row()
-        .key(place_key(Position {
-            section: EPISODES,
-            index,
-        }))
-        .w_full()
-        .padding(10.)
-        .gap(14.)
-        .items_center()
-        .radius(theme::RADIUS)
-        .fill(look.inset)
-        .hover_fill(look.inset_hover)
-        .role("button")
-        .label(heading)
-        .focusable(true)
-        .press_on_return()
-        .focus_ring(2., 0., look.brand)
-        .cursor(Cursor::Pointer)
-        .on_press(move |state: &mut State, tx: &mut Tx| state.open_item(&opened, tx))
-        .child(still)
-        .child(words);
-    if item_menu::is_played(episode) {
-        line = line.child(icon(&icons::CHECK, 20.).color(look.brand));
-    }
-    line
-}
-
-/// A cast or crew member: their photo in a circle or their initials on their pastel, their name
-/// and part under it.
-fn face(scene: Scene, person: &BaseItemPerson) -> El {
-    let look = scene.look;
-    let request = person
-        .primary_image_tag
-        .clone()
-        .map(|tag| ImageRequest::new(&person.id, ImageType::Primary, Some(tag)));
-    let photo = if request.is_some() {
-        picture(scene, request.as_ref(), FACE, FACE, FACE / 2.)
-    } else {
-        let initials: String = person
-            .name
-            .split_whitespace()
-            .filter_map(|word| word.chars().next())
-            .take(2)
-            .collect();
-        el().size(FACE, FACE)
-            .center()
-            .radius(FACE / 2.)
-            .fill(theme::avatar(&person.name))
-            .child(text(initials).font(look.text(theme::XL)).color(theme::avatar_ink()))
-    };
-    let part = match (&person.role, person.kind.as_deref()) {
-        (Some(role), _) if !role.is_empty() => role.clone(),
-        (_, Some("Actor") | None) => String::new(),
-        (_, Some(kind)) => kind_label(kind),
-    };
-    let line = |words: String, size, ink| text(words).font(look.text(size)).color(ink).truncate().max_w(108.);
-    col()
-        .w(108.)
-        .shrink_by(0.)
-        .gap(4.)
-        .items_center()
-        .child(photo)
-        .child(line(person.name.clone(), theme::SM, look.ink))
-        .child(line(part, theme::XS, look.ink_muted))
-}
-
-#[cfg(test)]
-mod tests {
-    use jellyfin::models::UserItemDataDto;
-
-    use super::*;
-
-    fn season(number: i32, left: u32) -> BaseItemDto {
-        BaseItemDto {
-            index_number: Some(number),
-            user_data: Some(UserItemDataDto {
-                unplayed_item_count: Some(left),
-                ..Default::default()
-            }),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn a_show_opens_on_the_season_with_something_left() {
-        assert_eq!(season_to_open(&[season(0, 4), season(1, 0), season(2, 3)]), 2);
-        assert_eq!(season_to_open(&[season(0, 4), season(1, 0)]), 1, "all watched");
-        assert_eq!(season_to_open(&[season(0, 4)]), 0, "only specials");
-        assert_eq!(season_to_open(&[]), 0);
     }
 }

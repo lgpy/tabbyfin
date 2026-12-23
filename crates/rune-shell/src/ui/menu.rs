@@ -27,6 +27,16 @@ pub enum Entry {
     Separator,
 }
 
+impl Entry {
+    /// The label of a row, or nothing for a heading or separator.
+    pub fn label(&self) -> Option<&str> {
+        match self {
+            Entry::Item(item) => Some(&item.label),
+            Entry::Heading(_) | Entry::Separator => None,
+        }
+    }
+}
+
 /// A row that does something, or that is one of the choices.
 #[must_use]
 pub struct Item {
