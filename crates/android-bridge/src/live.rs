@@ -38,8 +38,13 @@ use tabbyfin_engine::wake::Wake;
 use tokio::sync::oneshot;
 
 pub use cards::{Card, CardKind, Person};
-pub use pages::{HomePage, ItemPage, LibraryInfo, LibraryPage, LibraryQuery, SearchPage, Shelf, Source, Track};
+pub use find::{
+    FavoritesData, FavoritesGrid, FavoritesKind, FavoritesProgress, FavoritesQuery, FavoritesShelf, FavoritesSort,
+    FavoritesView, PersonProfile, PersonWorks, SearchGroup, SearchKind, SearchKindCount, SearchPerson, SearchResults,
+};
+pub use pages::{HomePage, ItemPage, LibraryInfo, LibraryPage, LibraryQuery, Shelf, Source, Track};
 pub use player::{PlayRequest, PlayerCommand, PlayerState};
+pub use playlists::{Playlist, PlaylistAddOutcome, PlaylistChoice, PlaylistEntries, PlaylistEntry, QueueSnapshot};
 pub use subtitles::{Subtitle, Subtitles};
 
 use crate::error::BridgeError;

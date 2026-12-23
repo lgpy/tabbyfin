@@ -4,6 +4,7 @@
 //! platform services and render the state and events exposed here.
 
 pub mod audio;
+pub mod avatar;
 pub mod browse;
 pub mod cast;
 pub mod config;
@@ -22,12 +23,14 @@ pub mod library_query;
 pub mod live;
 pub mod local_queue;
 pub mod markers;
+pub mod person;
 pub mod pip;
 pub mod playback;
 pub mod quick_connect;
 pub mod remote;
 pub mod request_slot;
 pub mod runtime;
+pub mod search;
 pub mod server_probe;
 pub mod session;
 mod shuffle;

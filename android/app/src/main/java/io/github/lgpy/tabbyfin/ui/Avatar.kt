@@ -11,30 +11,53 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.lgpy.tabbyfin.bridge.avatarColour
 
-/** The pastels behind an account's initial, from the desktop's theme tokens. */
-private val AVATARS = listOf(
+/** The pastels behind a person's initials, the same ones the other shells pick from. */
+private val Pastels = listOf(
     Color(0xffc396e7),
     Color(0xff9a8ee9),
     Color(0xffec9ab0),
     Color(0xff8fd3b6),
     Color(0xfff2b48c),
 )
-private val AVATAR_INK = Color(0xff1d1230)
+private val PastelInk = Color(0xff1d1230)
+
+/** A person's picture, or their initials on the pastel their name picks. */
+@Composable
+fun Avatar(
+    picture: String?,
+    initials: String,
+    index: Int,
+    modifier: Modifier = Modifier,
+    shape: Shape = Shapes.card,
+    textStyle: TextStyle = Type.xl,
+) {
+    Box(modifier.clip(shape), contentAlignment = Alignment.Center) {
+        if (picture != null) {
+            Picture(picture, Modifier.matchParentSize(), scale = ContentScale.Crop)
+        } else {
+            Box(Modifier.matchParentSize().background(Pastels[Math.floorMod(index, Pastels.size)]))
+            Text(initials, color = PastelInk, style = textStyle)
+        }
+    }
+}
 
 /** A person as a pastel circle with their initial: decoration, named by the row around it. */
 @Composable
-fun Avatar(name: String, modifier: Modifier = Modifier, size: Dp = 36.dp, style: TextStyle = Type.base) {
+fun Avatar(
+    name: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 36.dp,
+    style: TextStyle = if (size >= 36.dp) Type.base else Type.xs,
+) {
     val initial = remember(name) { name.trim().firstOrNull()?.uppercase() ?: "?" }
-    val colour = remember(name) { AVATARS[Math.floorMod(name.hashCode(), AVATARS.size)] }
-    Box(
-        modifier.size(size).clip(CircleShape).background(colour).clearAndSetSemantics {},
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(initial, color = AVATAR_INK, style = style)
-    }
+    val colour = remember(name) { avatarColour(name).toInt() }
+    Avatar(null, initial, colour, modifier.size(size).clearAndSetSemantics {}, CircleShape, style)
 }

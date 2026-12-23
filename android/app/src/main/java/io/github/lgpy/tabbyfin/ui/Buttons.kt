@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -139,17 +140,22 @@ fun Pill(
     icon: ImageVector? = null,
     /** At its end: a menu's arrow, a cross that clears it. */
     trailing: ImageVector? = null,
+    enabled: Boolean = true,
 ) {
     val look = look
     val ink = if (chosen) look.brandForeground else look.ink
     Row(
         modifier
+            .alpha(if (enabled) 1f else 0.45f)
             .minimumInteractiveComponentSize()
             .clip(CircleShape)
             .background(if (chosen) look.brand else look.surface)
             .then(if (chosen) Modifier else Modifier.border(1.dp, look.surfaceBorder, CircleShape))
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { selected = chosen }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics {
+                selected = chosen
+                if (!enabled) disabled()
+            }
             .heightIn(min = 36.dp)
             .padding(horizontal = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
