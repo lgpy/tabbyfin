@@ -5916,6 +5916,7 @@ dependencies = [
  "anyhow",
  "jellyfin",
  "keyring",
+ "libc",
  "player",
  "rune",
  "serde_json",
@@ -5925,6 +5926,7 @@ dependencies = [
  "tabbyfin-i18n",
  "tokio",
  "tracing",
+ "windows",
  "wiremock",
 ]
 
