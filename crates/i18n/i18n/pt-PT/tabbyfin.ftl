@@ -756,6 +756,7 @@ bridge-error-credentials-unavailable = Não é possível guardar as credenciais 
 bridge-error-dropped = O pedido terminou sem resposta.
 bridge-error-duplicate-request = Já existe um pedido em curso com o ID { $request_id }.
 bridge-error-unknown-client = Cliente desconhecido { $client_handle }. Ligue-se ao servidor antes de iniciar sessão.
+bridge-error-unknown-session = Este início de sessão já não está aberto. Inicie sessão novamente.
 
 login-cancel = Cancelar
 login-use-another-server = Usar outro servidor
@@ -777,6 +778,9 @@ login-quick-connect-expired = O código do Quick Connect expirou. Tente novament
 login-reconnect = A sessão será retomada automaticamente assim que o servidor responder.
 login-restoring = A iniciar sessão novamente…
 login-remove-account = Remover esta conta
+login-forget-title = Esquecer esta conta?
+login-forget-note = O início de sessão guardado será removido deste telefone. Terá de iniciar sessão novamente para a usar aqui.
+login-forget-action = Esquecer conta
 login-server-address = Endereço do servidor
 login-other-server = Ou ligue-se a outro servidor
 login-found-servers = Servidores encontrados na sua rede

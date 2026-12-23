@@ -38,6 +38,19 @@ pub struct ServerInfo {
     pub version: String,
     /// The normalized base URL of the server.
     pub url: String,
+    /// The host the server line shows: plain HTTP keeps its scheme.
+    pub host: String,
+    /// The address named no scheme and only plain HTTP answered, so the user must say yes before
+    /// credentials are typed.
+    pub unencrypted: bool,
+}
+
+/// A server found on the local network by discovery.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DiscoveredServerInfo {
+    pub address: String,
+    pub id: String,
+    pub name: String,
 }
 
 /// A signed-in session's mirrored identity. Contains no token.
@@ -72,12 +85,47 @@ pub struct SavedAccount {
     /// The server's display name; missing in configs from before multiple
     /// accounts.
     pub server_name: Option<String>,
+    /// The credential identity `"{server_id}/{user_id}"` (core
+    /// `SavedServer::credential_account`). Not the token.
+    pub account_key: String,
+}
+
+/// What choosing a saved account should do to the session parked behind
+/// the sign-in form (core `session::AccountUse`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum AccountUse {
+    /// The selected account is the parked one; return to that existing session.
+    ResumeParked,
+    /// End the current and parked sessions and restore the selected account.
+    Switch,
+}
+
+/// Which existing sessions a forgotten account occupies (core
+/// `session::AccountForget`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct AccountForget {
+    pub was_current: bool,
+    pub was_parked: bool,
+}
+
+
+
+
+/// The result of authorising another device's Quick Connect code.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum AuthoriseOutcome {
+    /// The other device is signed in.
+    Done,
+    /// Quick Connect is turned off on this server.
+    Off,
+    /// The request failed; the shell renders the coded message.
+    Failed { error: CodedFailure },
 }
 
 /// The coded failure carried by a [`RestoreOutcome`] classification: the same
 /// three fields as [`crate::error::BridgeError::Coded`], as a record so it can
 /// ride inside an enum payload.
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CodedFailure {
     /// Stable machine code, e.g. "unauthorized", "connect". Never localized.
     pub code: String,

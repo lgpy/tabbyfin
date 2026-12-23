@@ -33,20 +33,47 @@
 //! (commit path only); no path takes them in reverse, so no deadlock.
 
 use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use jellyfin::models::PublicSystemInfo;
 use jellyfin::{Client, ClientInfo};
+use tabbyfin_core::config::SavedServer;
+use tabbyfin_core::credentials::Credentials;
+use tabbyfin_core::quick_connect::{self, QuickConnectAuthorization, QuickConnectProgress};
+use tabbyfin_core::server_probe::ProbeProgress;
 use tabbyfin_core::session::{self, RestoreFailure, Session};
 use tabbyfin_core::{CoreError, CredentialStore, RequestSlot, SlotOwner, config, server_probe};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::dto::{CodedFailure, RestoreOutcome, RestoreResult, SavedAccount, ServerInfo, SessionInfo};
+use crate::dto::{
+    AuthoriseOutcome, CodedFailure, DiscoveredServerInfo, RestoreOutcome, RestoreResult, SavedAccount, ServerInfo,
+    SessionInfo,
+};
 use crate::error::BridgeError;
 use crate::live::{LiveSession, SessionListener};
 use crate::requests::{CancelReason, Registration, RequestRegistry};
 use crate::runtime;
 use crate::store::platform_credential_store;
+
+/// What a sign-in form's running request reports before it finishes.
+#[uniffi::export(with_foreign)]
+pub trait AccountListener: Send + Sync {
+    /// The probe reached a server that is still starting up.
+    fn on_server_starting(&self);
+
+    /// The Quick Connect code to show and wait for approval.
+    fn on_quick_connect_code(&self, code: String);
+}
+
+struct QuietListener;
+
+impl AccountListener for QuietListener {
+    fn on_server_starting(&self) {}
+
+    fn on_quick_connect_code(&self, _: String) {}
+}
 
 /// A probed server: the bridge-owned client plus the public info the probe
 /// validated, which sign-in needs.
@@ -105,56 +132,51 @@ pub struct AndroidBridge {
     client_info: ClientInfo,
 }
 
-impl AndroidBridge {
-    /// Rust-side constructor with an injected credential store; host tests use
-    /// this. The exported constructor (`new`) wires the platform store.
-    pub fn with_store(credentials: Arc<dyn CredentialStore>, device_name: String, device_id: String) -> Arc<Self> {
-        Arc::new(Self {
-            state: Arc::new(Mutex::new(State::new())),
-            slot: Arc::new(RequestSlot::new()),
-            requests: Arc::new(RequestRegistry::default()),
-            credentials,
-            client_info: ClientInfo {
-                client: "Tabbyfin".into(),
-                device: device_name,
-                device_id,
-                version: env!("CARGO_PKG_VERSION").into(),
-            },
-        })
-    }
-}
+type Authenticate = Pin<Box<dyn Future<Output = Result<Session, CoreError>> + Send>>;
 
-#[uniffi::export]
 impl AndroidBridge {
-    /// Creates the bridge. On Android this wires the Keystore-backed
-    /// credential store (`store.rs`): Kotlin must have called
-    /// `NdkContext.initOnce(applicationContext)` first — without it the
-    /// store degrades to a loudly-failing placeholder (coded errors + error
-    /// logs), never a silent no-op. Host tests inject a store via
-    /// `with_store` instead.
-    ///
-    /// `device_name`/`device_id` identify this install to the server (sent
-    /// with every request in the MediaBrowser authorization header); the
-    /// Android slice passes the device model and a stored per-install UUID.
-    #[uniffi::constructor]
-    fn new(device_name: String, device_id: String) -> Arc<Self> {
-        Self::with_store(platform_credential_store(), device_name, device_id)
+    /// The bridge-owned client and probed info for a handle, rejected before
+    /// registering a request when it's unknown.
+    fn probed(&self, client_handle: u64) -> Result<(Client, PublicSystemInfo), BridgeError> {
+        let state = self.state.lock().unwrap();
+        state
+            .clients
+            .get(&client_handle)
+            .map(|probed| (probed.client.clone(), probed.info.clone()))
+            .ok_or_else(|| {
+                BridgeError::coded("unknown_client", "bridge-error-unknown-client")
+                    .with_arg("client_handle", &client_handle.to_string())
+            })
     }
 
-    /// Probes a server address and returns the mirrored server info plus the
-    /// opaque handle of the bridge-owned client sign-in continues with.
-    ///
-    /// The address may omit the scheme (HTTPS is tried first, then plain HTTP
-    /// — core `server_probe::candidates`). Probe progress (ServerStarting) is
-    /// traced, not yet exported — the subscriber surface is a later slice.
-    pub async fn probe_server(&self, request_id: u64, address: String) -> Result<ServerInfo, BridgeError> {
+    /// The bridge-owned authenticated client for a session handle.
+    fn session_client(&self, session_handle: u64) -> Result<Client, BridgeError> {
+        let state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state
+            .sessions
+            .get(&session_handle)
+            .map(|session| session.client.clone())
+            .ok_or_else(|| {
+                BridgeError::coded("unknown_session", "bridge-error-unknown-session")
+                    .with_arg("session_handle", &session_handle.to_string())
+            })
+    }
+
+    async fn probe(
+        &self,
+        request_id: u64,
+        address: String,
+        listener: Arc<dyn AccountListener>,
+    ) -> Result<ServerInfo, BridgeError> {
         let Registration { cancel_rx, generation } = self.requests.register(request_id)?;
         let client_info = self.client_info.clone();
         let state = Arc::clone(&self.state);
         let (result_tx, mut result_rx) = mpsc::channel(1);
         let work = async move {
             let (client, server) = server_probe::probe(server_probe::candidates(&address), client_info, |progress| {
-                tracing::debug!(?progress, "server probe progress");
+                if progress == ProbeProgress::ServerStarting {
+                    listener.on_server_starting();
+                }
             })
             .await
             .map_err(BridgeError::from)?;
@@ -168,6 +190,8 @@ impl AndroidBridge {
                 // The probe validated the version is present and supported.
                 version: server.version.clone().unwrap_or_default(),
                 url: client.base_url().to_string(),
+                host: server_probe::server_host(client.base_url()),
+                unencrypted: server_probe::asks_before_http(&address, client.base_url()),
             };
             state.clients.insert(handle, ProbedServer { client, info: server });
             Ok(server_info)
@@ -183,38 +207,17 @@ impl AndroidBridge {
         recv_result(&mut result_rx).await
     }
 
-    /// Authenticates on a probed client and installs the session as current.
-    ///
-    /// The password is used only for the request and never appears in errors,
-    /// logs or DTOs. On success the token is stored bridge-side in the
-    /// platform credential store under the session's account key (best-effort:
-    /// a degraded store does not fail the sign-in, mirroring the legacy
-    /// `raw_store` semantics; the hybrid Keystore + plaintext fallback is the
-    /// Android slice).
-    ///
-    /// A newer sign-in/restore supersedes this one IN THE BRIDGE (see the
-    /// module doc): this request then completes with the coded "superseded"
-    /// error and never commits.
-    pub async fn sign_in_with_password(
+    /// Authenticates on a probed client's server, then installs and persists
+    /// the session under the shared stale-mutation fence.
+    async fn install_session(
         &self,
         request_id: u64,
         client_handle: u64,
-        username: String,
-        password: String,
+        authenticate: impl FnOnce(Client, PublicSystemInfo) -> Authenticate + Send + 'static,
     ) -> Result<SessionInfo, BridgeError> {
         // Validate BEFORE registering, so a doomed request never supersedes a
         // viable one (spike lesson).
-        let probed = {
-            let state = self.state.lock().unwrap();
-            state
-                .clients
-                .get(&client_handle)
-                .map(|probed| (probed.client.clone(), probed.info.clone()))
-        };
-        let Some((client, server)) = probed else {
-            return Err(BridgeError::coded("unknown_client", "bridge-error-unknown-client")
-                .with_arg("client_handle", &client_handle.to_string()));
-        };
+        let (client, server) = self.probed(client_handle)?;
         let Registration { cancel_rx, generation } = self.requests.register(request_id)?;
         let owner = SlotOwner { request_id, generation };
         // Claim the one logical session slot IN THE BRIDGE, superseding any
@@ -230,7 +233,7 @@ impl AndroidBridge {
         let credentials = Arc::clone(&self.credentials);
         let (result_tx, mut result_rx) = mpsc::channel(1);
         let work = async move {
-            let session = match session::sign_in_with_password(client, username, password, server).await {
+            let session = match authenticate(client, server).await {
                 Ok(session) => session,
                 Err(error) => {
                     slot.release_if_current(owner);
@@ -284,6 +287,104 @@ impl AndroidBridge {
         recv_result(&mut result_rx).await
     }
 
+    /// Rust-side constructor with an injected credential store; host tests use
+    /// this. The exported constructor (`new`) wires the platform store.
+    pub fn with_store(credentials: Arc<dyn CredentialStore>, device_name: String, device_id: String) -> Arc<Self> {
+        Arc::new(Self {
+            state: Arc::new(Mutex::new(State::new())),
+            slot: Arc::new(RequestSlot::new()),
+            requests: Arc::new(RequestRegistry::default()),
+            credentials,
+            client_info: ClientInfo {
+                client: "Tabbyfin".into(),
+                device: device_name,
+                device_id,
+                version: env!("CARGO_PKG_VERSION").into(),
+            },
+        })
+    }
+}
+
+#[uniffi::export]
+impl AndroidBridge {
+    /// Creates the bridge. On Android this wires the Keystore-backed
+    /// credential store (`store.rs`): Kotlin must have called
+    /// `NdkContext.initOnce(applicationContext)` first — without it the
+    /// store degrades to a loudly-failing placeholder (coded errors + error
+    /// logs), never a silent no-op. Host tests inject a store via
+    /// `with_store` instead.
+    ///
+    /// `device_name`/`device_id` identify this install to the server (sent
+    /// with every request in the MediaBrowser authorization header); the
+    /// Android slice passes the device model and a stored per-install UUID.
+    #[uniffi::constructor]
+    fn new(device_name: String, device_id: String) -> Arc<Self> {
+        Self::with_store(platform_credential_store(), device_name, device_id)
+    }
+
+    /// Probes a server address and returns the mirrored server info plus the
+    /// opaque handle of the bridge-owned client sign-in continues with.
+    ///
+    /// The address may omit the scheme (HTTPS is tried first, then plain HTTP
+    /// — core `server_probe::candidates`). Probe progress is traced only; see
+    /// `probe_server_listening` for the form's progress.
+    pub async fn probe_server(&self, request_id: u64, address: String) -> Result<ServerInfo, BridgeError> {
+        self.probe(request_id, address, Arc::new(QuietListener)).await
+    }
+
+    /// `probe_server`, telling the listener while the server is still starting up.
+    pub async fn probe_server_listening(
+        &self,
+        request_id: u64,
+        address: String,
+        listener: Arc<dyn AccountListener>,
+    ) -> Result<ServerInfo, BridgeError> {
+        self.probe(request_id, address, listener).await
+    }
+
+    /// Authenticates on a probed client and installs the session as current.
+    ///
+    /// The password is used only for the request and never appears in errors,
+    /// logs or DTOs. On success the token is stored bridge-side in the
+    /// platform credential store under the session's account key (best-effort:
+    /// a degraded store does not fail the sign-in, mirroring the legacy
+    /// `raw_store` semantics; the hybrid Keystore + plaintext fallback is the
+    /// Android slice).
+    ///
+    /// A newer sign-in/restore supersedes this one IN THE BRIDGE (see the
+    /// module doc): this request then completes with the coded "superseded"
+    /// error and never commits.
+    pub async fn sign_in_with_password(
+        &self,
+        request_id: u64,
+        client_handle: u64,
+        username: String,
+        password: String,
+    ) -> Result<SessionInfo, BridgeError> {
+        self.install_session(request_id, client_handle, move |client, server| {
+            Box::pin(session::sign_in_with_password(client, username, password, server))
+        })
+        .await
+    }
+
+    /// Signs in with Quick Connect: the listener hears the code to show, then
+    /// the session installs under the same token store and stale-mutation
+    /// fence as a password sign-in.
+    pub async fn sign_in_with_quick_connect(
+        &self,
+        request_id: u64,
+        client_handle: u64,
+        listener: Arc<dyn AccountListener>,
+    ) -> Result<SessionInfo, BridgeError> {
+        self.install_session(request_id, client_handle, move |client, server| {
+            Box::pin(quick_connect::sign_in(client, server, move |progress| {
+                let QuickConnectProgress::Code(code) = progress;
+                listener.on_quick_connect_code(code);
+            }))
+        })
+        .await
+    }
+
     /// Restores a saved account's session and classifies the outcome.
     ///
     /// The token is loaded bridge-side from the platform credential store —
@@ -294,8 +395,8 @@ impl AndroidBridge {
     /// call this from an IO dispatcher.
     ///
     /// Token policy stays with the shell: an [`RestoreOutcome::Expired`]
-    /// result means the shell must remove the token (a `forget_account`
-    /// export is a later slice); the bridge does not delete it here.
+    /// result means the shell must remove the token with `forget_token`; the
+    /// bridge does not delete it here.
     pub async fn restore_session(&self, request_id: u64, account: SavedAccount) -> Result<RestoreResult, BridgeError> {
         let account_key = config::account_key(&account.server_id, &account.user_id);
         let Some(token) = self.credentials.load(&account_key) else {
@@ -379,6 +480,138 @@ impl AndroidBridge {
             generation,
         ));
         recv_result(&mut result_rx).await
+    }
+
+    /// Looks for Jellyfin servers on the local network for the discovery wait.
+    pub async fn discover_servers(&self, request_id: u64) -> Result<Vec<DiscoveredServerInfo>, BridgeError> {
+        let Registration { cancel_rx, generation } = self.requests.register(request_id)?;
+        let (result_tx, mut result_rx) = mpsc::channel(1);
+        let work = async move {
+            let found = jellyfin::discover_servers(server_probe::DISCOVERY_WAIT).await;
+            Ok(found
+                .into_iter()
+                .map(|server| DiscoveredServerInfo {
+                    address: server.address,
+                    id: server.id,
+                    name: server.name,
+                })
+                .collect())
+        };
+        runtime::spawn(run_request(
+            work,
+            cancel_rx,
+            result_tx,
+            Arc::clone(&self.requests),
+            request_id,
+            generation,
+        ));
+        recv_result(&mut result_rx).await
+    }
+
+    /// Whether the server has Quick Connect turned on, for the account sheet.
+    pub async fn quick_connect_enabled(&self, request_id: u64, session_handle: u64) -> Result<bool, BridgeError> {
+        let client = self.session_client(session_handle)?;
+        let Registration { cancel_rx, generation } = self.requests.register(request_id)?;
+        let (result_tx, mut result_rx) = mpsc::channel(1);
+        let work = async move {
+            client
+                .quick_connect_enabled()
+                .await
+                .map_err(|error| BridgeError::from(CoreError::from_jellyfin(&error)))
+        };
+        runtime::spawn(run_request(
+            work,
+            cancel_rx,
+            result_tx,
+            Arc::clone(&self.requests),
+            request_id,
+            generation,
+        ));
+        recv_result(&mut result_rx).await
+    }
+
+    /// Authorises another device's Quick Connect code for the signed-in account.
+    pub async fn authorize_device(
+        &self,
+        request_id: u64,
+        session_handle: u64,
+        typed: String,
+    ) -> Result<AuthoriseOutcome, BridgeError> {
+        let client = self.session_client(session_handle)?;
+        let Registration { cancel_rx, generation } = self.requests.register(request_id)?;
+        let (result_tx, mut result_rx) = mpsc::channel(1);
+        let work = async move {
+            let outcome = match quick_connect::authorize_device(client, typed).await {
+                QuickConnectAuthorization::Done => AuthoriseOutcome::Done,
+                QuickConnectAuthorization::Off => AuthoriseOutcome::Off,
+                QuickConnectAuthorization::Failed(error) => AuthoriseOutcome::Failed {
+                    error: CodedFailure::from(error),
+                },
+            };
+            Ok(outcome)
+        };
+        runtime::spawn(run_request(
+            work,
+            cancel_rx,
+            result_tx,
+            Arc::clone(&self.requests),
+            request_id,
+            generation,
+        ));
+        recv_result(&mut result_rx).await
+    }
+
+    /// Ends the session on the server, revoking its token. Best-effort for the
+    /// shell's sign-out; local removal happens with `forget_account`.
+    pub async fn revoke_session(&self, request_id: u64, session_handle: u64) -> Result<(), BridgeError> {
+        let client = self.session_client(session_handle)?;
+        let Registration { cancel_rx, generation } = self.requests.register(request_id)?;
+        let (result_tx, mut result_rx) = mpsc::channel(1);
+        let work = async move { session::revoke_session(client).await.map_err(BridgeError::from) };
+        runtime::spawn(run_request(
+            work,
+            cancel_rx,
+            result_tx,
+            Arc::clone(&self.requests),
+            request_id,
+            generation,
+        ));
+        recv_result(&mut result_rx).await
+    }
+
+    /// Forgets a saved account: drops it from the saved accounts, deletes its
+    /// token in the ordered credential queue, and revokes any token still
+    /// stored on the server (best-effort).
+    pub fn forget_account(&self, account: SavedAccount) {
+        let saved = SavedServer::from(account);
+        let url = saved.url.clone();
+        let client_info = self.client_info.clone();
+        let credentials = Credentials::new(Arc::clone(&self.credentials));
+        session::remove_account(
+            &saved,
+            &credentials,
+            |_| {},
+            move |token| {
+                let Some(token) = token else {
+                    return;
+                };
+                runtime::spawn(async move {
+                    if let Ok(client) = Client::new(&url, client_info)
+                        && let Err(error) = session::revoke_session(client.with_token(token)).await
+                    {
+                        tracing::debug!(%error, "couldn't revoke a forgotten account's token");
+                    }
+                });
+            },
+        );
+    }
+
+    /// Deletes a saved account's token without dropping the account, for an
+    /// expired token the server refused. Waits for the ordered credential
+    /// queue so the token is gone before the shell offers sign-in again.
+    pub fn forget_token(&self, account: SavedAccount) {
+        let key = config::account_key(&account.server_id, &account.user_id);
+        Credentials::new(Arc::clone(&self.credentials)).delete(key);
     }
 
     /// Cancels one in-flight request by its caller-issued ID. Returns false
@@ -479,6 +712,9 @@ async fn recv_result<T>(result_rx: &mut mpsc::Receiver<Result<T, BridgeError>>) 
         .unwrap_or_else(|| Err(BridgeError::coded("dropped", "bridge-error-dropped")))
 }
 
+
+
+
 #[cfg(test)]
 impl AndroidBridge {
     /// Test probe: how many requests are registered right now.
@@ -505,10 +741,12 @@ pub(crate) mod tests {
     use std::sync::Mutex as StdMutex;
     use std::time::{Duration, Instant};
 
-    use wiremock::matchers::{body_partial_json, method, path};
+    use tabbyfin_engine::testing::ConfigDir;
+    use wiremock::matchers::{body_partial_json, method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
+    use crate::accounts::{current_account, saved_accounts, stays_signed_in};
     use crate::dto::RestoreOutcome;
 
     const PUBLIC_INFO: &str = include_str!("../../jellyfin/tests/fixtures/12.2/public_info.json");
@@ -573,6 +811,7 @@ pub(crate) mod tests {
             user_id: USER_ID.into(),
             username: "dev".into(),
             server_name: Some("tabbyfin dev".into()),
+            account_key: ACCOUNT_KEY.into(),
         }
     }
 
@@ -620,6 +859,11 @@ pub(crate) mod tests {
         assert_eq!(info.version, "12.2.0");
         // The normalized base URL keeps the trailing slash.
         assert_eq!(info.url, format!("{}/", server.uri()));
+        assert_eq!(info.host, "http://127.0.0.1");
+        assert!(
+            !info.unencrypted,
+            "http:// was typed out, so plain HTTP was the user's choice"
+        );
 
         let requests = server.received_requests().await.expect("the request was recorded");
         assert_eq!(requests.len(), 1);
@@ -1174,5 +1418,259 @@ pub(crate) mod tests {
         assert_eq!(bridge.in_flight_requests(), 0);
         assert!(!bridge.cancel_request(1));
         assert_eq!(bridge.committed_session_count(), 0);
+    }
+
+    /// A listener for the sign-in form's progress.
+    #[derive(Default)]
+    struct Heard {
+        starting: StdMutex<usize>,
+        codes: StdMutex<Vec<String>>,
+    }
+
+    impl AccountListener for Heard {
+        fn on_server_starting(&self) {
+            *self.starting.lock().unwrap() += 1;
+        }
+
+        fn on_quick_connect_code(&self, code: String) {
+            self.codes.lock().unwrap().push(code);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_plain_http_fallback_reports_starting_and_asks_before_credentials() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let server = MockServer::start().await;
+        let requests = Arc::new(AtomicUsize::new(0));
+        let responses = Arc::clone(&requests);
+        Mock::given(method("GET"))
+            .and(path("/System/Info/Public"))
+            .respond_with(move |_: &wiremock::Request| {
+                if responses.fetch_add(1, Ordering::SeqCst) == 0 {
+                    ResponseTemplate::new(200).set_body_json(serde_json::json!({}))
+                } else {
+                    ResponseTemplate::new(200).set_body_string(PUBLIC_INFO)
+                }
+            })
+            .mount(&server)
+            .await;
+
+        let bridge = bridge(Arc::new(FakeStore::default()));
+        let heard = Arc::new(Heard::default());
+        let address = server.uri().trim_start_matches("http://").to_owned();
+        let info = bridge
+            .probe_server_listening(1, address, Arc::clone(&heard) as Arc<dyn AccountListener>)
+            .await
+            .expect("the HTTP candidate connects after the server starts");
+        assert_eq!(*heard.starting.lock().unwrap(), 1);
+        assert!(
+            info.unencrypted,
+            "a scheme-less address that fell back to HTTP needs the warning"
+        );
+        assert_eq!(info.host, "http://127.0.0.1");
+        assert_eq!(requests.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn quick_connect_reports_the_code_and_installs_the_session() {
+        let server = MockServer::start().await;
+        mount_public_info(&server).await;
+        Mock::given(method("GET"))
+            .and(path("/QuickConnect/Enabled"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(true))
+            .mount(&server)
+            .await;
+        let pending = serde_json::json!({"Authenticated": false, "Secret": "secret", "Code": "482913"});
+        Mock::given(method("POST"))
+            .and(path("/QuickConnect/Initiate"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&pending))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/QuickConnect/Connect"))
+            .and(query_param("secret", "secret"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"Authenticated": true, "Secret": "secret", "Code": "482913"})),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/Users/AuthenticateWithQuickConnect"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(AUTHENTICATE))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let store = Arc::new(FakeStore::default());
+        let bridge = bridge(Arc::clone(&store));
+        let probed = bridge.probe_server(1, server.uri()).await.expect("the probe connects");
+        let heard = Arc::new(Heard::default());
+        let session = bridge
+            .sign_in_with_quick_connect(2, probed.client_handle, Arc::clone(&heard) as Arc<dyn AccountListener>)
+            .await
+            .expect("the approved Quick Connect signs in");
+        assert_eq!(*heard.codes.lock().unwrap(), ["482913"]);
+        assert_eq!(session.request_id, 2);
+        assert_eq!(session.account_key, ACCOUNT_KEY);
+        assert_eq!(store.stored(ACCOUNT_KEY).as_deref(), Some(FIXTURE_TOKEN));
+        let debug = format!("{session:?}");
+        assert!(!debug.contains(FIXTURE_TOKEN), "the token leaked into the DTO: {debug}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn authorising_a_device_maps_core_outcomes() {
+        let server = MockServer::start().await;
+        mount_public_info(&server).await;
+        mount_auth(&server, Duration::ZERO, None).await;
+        Mock::given(method("POST"))
+            .and(path("/QuickConnect/Authorize"))
+            .and(query_param("code", "GOOD"))
+            .respond_with(ResponseTemplate::new(204))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/QuickConnect/Authorize"))
+            .and(query_param("code", "WRONG"))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/QuickConnect/Authorize"))
+            .and(query_param("code", "OFF"))
+            .respond_with(ResponseTemplate::new(401))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/QuickConnect/Enabled"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(false))
+            .mount(&server)
+            .await;
+
+        let bridge = bridge(Arc::new(FakeStore::default()));
+        let probed = bridge.probe_server(1, server.uri()).await.expect("the probe connects");
+        let session = bridge
+            .sign_in_with_password(2, probed.client_handle, "dev".into(), "dev".into())
+            .await
+            .expect("the fixture authenticates the user");
+        let handle = session.session_handle;
+
+        assert_eq!(
+            bridge.authorize_device(3, handle, "GOOD".into()).await.unwrap(),
+            AuthoriseOutcome::Done
+        );
+        match bridge.authorize_device(4, handle, "WRONG".into()).await.unwrap() {
+            AuthoriseOutcome::Failed { error } => {
+                assert_eq!(error.code, "not-found");
+                assert_eq!(error.message_id, "shell-error-not-found");
+            }
+            other => panic!("expected Failed, got {other:?}"),
+        }
+        assert_eq!(
+            bridge.authorize_device(5, handle, "OFF".into()).await.unwrap(),
+            AuthoriseOutcome::Off
+        );
+        let err = bridge.quick_connect_enabled(6, 999).await.unwrap_err();
+        assert_eq!(coded_code(&err), "unknown_session");
+        assert_eq!(coded_message_id(&err), "bridge-error-unknown-session");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn revoking_a_session_posts_logout_with_the_session_token() {
+        let server = MockServer::start().await;
+        mount_public_info(&server).await;
+        mount_auth(&server, Duration::ZERO, None).await;
+        Mock::given(method("POST"))
+            .and(path("/Sessions/Logout"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let bridge = bridge(Arc::new(FakeStore::default()));
+        let probed = bridge.probe_server(1, server.uri()).await.expect("the probe connects");
+        let session = bridge
+            .sign_in_with_password(2, probed.client_handle, "dev".into(), "dev".into())
+            .await
+            .expect("the fixture authenticates the user");
+        bridge
+            .revoke_session(3, session.session_handle)
+            .await
+            .expect("the server revokes the token");
+        let requests = server.received_requests().await.expect("requests are recorded");
+        let logout = requests
+            .iter()
+            .find(|request| request.url.path() == "/Sessions/Logout")
+            .expect("the logout request");
+        let authorization = logout
+            .headers
+            .get("authorization")
+            .and_then(|value| value.to_str().ok())
+            .expect("the session token authenticates logout");
+        assert!(authorization.contains(FIXTURE_TOKEN), "{authorization}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn forgetting_an_account_drops_it_and_deletes_its_token() {
+        let _config = ConfigDir::new("bridge-forgetting-an-account");
+        let server = MockServer::start().await;
+        mount_public_info(&server).await;
+        let account = saved_account(&server.uri());
+
+        config::Config::update_and_store_sign_ins(|config| {
+            config.server = None;
+            config.accounts.clear();
+            config.use_account(SavedServer::from(account.clone()));
+        });
+        config::Config::flush_stores();
+        let store = Arc::new(FakeStore::default());
+        store.seed(ACCOUNT_KEY, "saved-token");
+        let bridge = bridge(Arc::clone(&store));
+
+        bridge.forget_token(account.clone());
+        Credentials::new(Arc::clone(&bridge.credentials)).flush();
+        assert_eq!(store.stored(ACCOUNT_KEY), None);
+        assert_eq!(saved_accounts().len(), 1, "an expired token keeps the saved account");
+
+        store.seed(ACCOUNT_KEY, "saved-token");
+        Mock::given(method("POST"))
+            .and(path("/Sessions/Logout"))
+            .respond_with(ResponseTemplate::new(204))
+            .mount(&server)
+            .await;
+        bridge.forget_account(account);
+        config::Config::flush_stores();
+        assert_eq!(store.stored(ACCOUNT_KEY), None);
+        assert!(saved_accounts().is_empty());
+        assert!(!stays_signed_in());
+        assert_current_gone();
+
+        // The forgotten token is revoked on the server in the background.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while server
+            .received_requests()
+            .await
+            .expect("requests are recorded")
+            .iter()
+            .all(|request| request.url.path() != "/Sessions/Logout")
+            && Instant::now() < deadline
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(
+            server
+                .received_requests()
+                .await
+                .expect("requests are recorded")
+                .iter()
+                .any(|request| request.url.path() == "/Sessions/Logout"),
+            "the forgotten token is revoked on the server"
+        );
+    }
+
+    fn assert_current_gone() {
+        assert!(current_account().is_none());
     }
 }

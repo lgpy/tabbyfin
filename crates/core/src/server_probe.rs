@@ -12,6 +12,8 @@ use crate::CoreError;
 pub const STARTUP_WAIT: Duration = Duration::from_secs(120);
 /// The delay between ServerStarting responses.
 pub const STARTUP_RETRY: Duration = Duration::from_secs(2);
+/// How long the search for servers on the local network waits for answers.
+pub const DISCOVERY_WAIT: Duration = Duration::from_millis(1500);
 
 /// The URLs to try for an address: one with a scheme; without one, HTTPS first and plain HTTP
 /// as the fallback.
@@ -21,6 +23,12 @@ pub fn candidates(input: &str) -> Vec<String> {
     } else {
         vec![format!("https://{input}"), format!("http://{input}")]
     }
+}
+
+/// Whether a probe result needs the user's say before credentials are typed: the address named
+/// no scheme (HTTPS was tried first) and only plain HTTP answered.
+pub fn asks_before_http(input: &str, base_url: &Url) -> bool {
+    candidates(input).len() > 1 && base_url.scheme() == "http"
 }
 
 /// The host the server line shows. Plain HTTP carries its scheme so an unencrypted connection is
@@ -144,6 +152,9 @@ pub async fn probe(
     Err(probe_failure(last_error.as_ref()))
 }
 
+
+
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -152,8 +163,8 @@ mod tests {
     use jellyfin::{ClientInfo, Error, MIN_SUPPORTED_VERSION, ServerVersion};
 
     use super::{
-        ProbeErrorAction, ProbeProgress, STARTUP_RETRY, STARTUP_WAIT, candidates, probe, probe_error_action,
-        probe_failure, probe_version, server_host,
+        ProbeErrorAction, ProbeProgress, STARTUP_RETRY, STARTUP_WAIT, asks_before_http, candidates, probe,
+        probe_error_action, probe_failure, probe_version, server_host,
     };
     use crate::CoreError;
 
@@ -194,6 +205,20 @@ mod tests {
             candidates("https://host/jellyfin"),
             ["https://host/jellyfin".to_owned()]
         );
+    }
+
+    #[test]
+    fn plain_http_needs_confirmation_only_when_the_address_named_no_scheme() {
+        let url = |text: &str| url::Url::parse(text).expect("the URL parses");
+        assert!(asks_before_http("192.168.1.10:8096", &url("http://192.168.1.10:8096/")));
+        assert!(!asks_before_http(
+            "http://192.168.1.10:8096",
+            &url("http://192.168.1.10:8096/")
+        ));
+        assert!(!asks_before_http(
+            "192.168.1.10:8096",
+            &url("https://192.168.1.10:8096/")
+        ));
     }
 
     #[test]

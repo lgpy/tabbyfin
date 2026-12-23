@@ -37,6 +37,8 @@ import io.github.lgpy.tabbyfin.pages.PlayerPage
 import io.github.lgpy.tabbyfin.pages.SearchPage
 import io.github.lgpy.tabbyfin.pages.SettingsPage
 import io.github.lgpy.tabbyfin.pages.SignInPage
+import io.github.lgpy.tabbyfin.pages.account.RestoringPage
+import io.github.lgpy.tabbyfin.pages.account.UnreachablePage
 import io.github.lgpy.tabbyfin.ui.Button
 import io.github.lgpy.tabbyfin.ui.Face
 import io.github.lgpy.tabbyfin.ui.Kind
@@ -63,12 +65,9 @@ private fun App(accounts: Accounts) {
     val standing by accounts.standing.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize().background(look.backdrop)) {
         when (val now = standing) {
-            is Standing.Restoring -> Loading()
+            is Standing.Restoring -> RestoringPage()
             is Standing.SignedOut -> SignInPage(accounts, now)
-            is Standing.Unreachable -> Message(now.problem) {
-                Button(stringResource(R.string.widget_retry), { accounts.restore(now.account) })
-                Button(stringResource(R.string.login_use_another_server), { accounts.signInAgain() }, kind = Kind.Quiet)
-            }
+            is Standing.Unreachable -> UnreachablePage(accounts, now)
             is Standing.SignedIn -> SignedIn(accounts, now.signed)
         }
     }
