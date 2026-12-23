@@ -17,7 +17,7 @@ use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme;
 use crate::ui::{
-    Button, LANDSCAPE_W, POSTER_W, SIDE, Shape, Shelf, ShelfScroll, empty, icons, item_card, loading, place_key,
+    Button, LANDSCAPE_W, POSTER_W, SIDE, Shape, Shelf, ShelfScroll, empty, item_card, loading, place_key,
     shelf_with_action,
 };
 
@@ -184,12 +184,11 @@ impl Page for FavoritesPage {
         match &self.data {
             Load::Loading => el().w_full().h(scene.height).child(loading(look)),
             Load::Failed(error) => failure(look, scene.height, error),
-            Load::Loaded(favorites) if favorites.shelves().is_empty() => el().w_full().h(scene.height).child(empty(
-                look,
-                "page-empty",
-                &icons::FAVORITE_OUTLINE,
-                tr!("favorites-empty"),
-            )),
+            Load::Loaded(favorites) if favorites.shelves().is_empty() => {
+                el().w_full()
+                    .h(scene.height)
+                    .child(empty(look, "page-empty", tr!("favorites-empty")))
+            }
             Load::Loaded(favorites) => page(scene, favorites, &self.scrolls),
         }
     }

@@ -297,11 +297,7 @@ impl Page for FavoritesOfPage {
             } else {
                 tr!("library-nothing-matches")
             };
-            return page.child(
-                el().w_full()
-                    .h(240.)
-                    .child(empty(look, "page-empty", &icons::MOVIE, words)),
-            );
+            return page.child(el().w_full().h(240.).child(empty(look, "page-empty", words)));
         }
         let size = (POSTER_W * scale, card_height(look, POSTER_H * scale));
         page.child(

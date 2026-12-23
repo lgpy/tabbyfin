@@ -34,6 +34,7 @@ use tabbyfin_engine::toast::{Kind, Toast};
 use tabbyfin_i18n::tr;
 
 use self::data::{CHILDREN_PAGE, ItemAction, ItemData, load};
+use super::prefetch::Loading;
 use super::{Load, Page, Requests, Work, failure};
 use crate::scene::Scene;
 use crate::screens::State;
@@ -125,7 +126,10 @@ type ChildrenRequest = (u64, usize, jellyfin::Result<Vec<BaseItemDto>>);
 pub struct ItemPage {
     id: String,
     data: Load<ItemData>,
-    loading: Option<Task<jellyfin::Result<ItemData>>>,
+    loading: Option<Loading>,
+    /// [`Self::loading`] started before the page did: it may be a while old, so its failure isn't
+    /// shown but tried again.
+    ahead: bool,
     wake: Waker,
     children_requests: Vec<Task<ChildrenRequest>>,
     children_pages_requested: HashSet<usize>,
@@ -159,6 +163,7 @@ impl ItemPage {
     fn base(id: String, wake: Waker) -> Self {
         Self {
             loading: None,
+            ahead: false,
             id,
             data: Load::Loading,
             wake,
@@ -187,8 +192,16 @@ impl ItemPage {
     }
 
     pub fn new(id: String, requests: &Requests) -> Self {
-        let mut page = Self::base(id.clone(), requests.wake.clone());
-        page.loading = Some(requests.spawn(load(requests.client.clone(), id)));
+        let mut page = Self::base(id, requests.wake.clone());
+        page.start_load(requests);
+        page
+    }
+
+    /// A page whose load started before it opened.
+    pub fn started(id: String, loading: Loading, requests: &Requests) -> Self {
+        let mut page = Self::base(id, requests.wake.clone());
+        page.loading = Some(loading);
+        page.ahead = true;
         page
     }
 
@@ -832,6 +845,10 @@ impl Page for ItemPage {
         }
         if let Some(result) = self.loading.as_mut().and_then(Task::poll) {
             self.loading = None;
+            if std::mem::take(&mut self.ahead) && result.is_err() {
+                self.start_load(work.requests);
+                return true;
+            }
             if !work.services.playlist_edits_pending(&self.id) {
                 match result {
                     Ok(mut details) => {

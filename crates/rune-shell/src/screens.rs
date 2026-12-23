@@ -42,9 +42,10 @@ use crate::browse::downloads::{Reconnect, Reconnected, offline_session};
 use crate::browse::{Browser, PlayerPage};
 use crate::credentials::KeyringFileStore;
 use crate::theme::{self, Appearance, Look};
+use crate::ui::mascot::Watch;
 use crate::ui::{
-    Button, Ready, Round, account_row, avatar, icons, input, input_box, labelled, phrase, placeholder, secret, spinner,
-    waiting,
+    Button, Ready, Round, account_row, avatar, glow, icons, input, input_box, labelled, mascot, phrase, placeholder,
+    secret, spinner, waiting,
 };
 use crate::window::{self, Window};
 
@@ -1419,7 +1420,36 @@ fn saved_account_row(look: Look, index: usize, account: &SavedServer) -> El {
 }
 
 /// Draws the sign-in screen or account picker at `look`.
-fn screen_view(state: &State, look: Look) -> El {
+/// The mascot's square over the form.
+const MASCOT_SIZE: f32 = 160.;
+/// The room between the mascot's square and the panel: its tentacles end a little above the
+/// square's bottom, so it hangs clear of the panel.
+const MASCOT_GAP: f32 = 16.;
+/// How far the glow behind the mascot reaches, and how far below its middle it's centred, so the
+/// light pools around its body and onto the panel's top.
+const GLOW_RADIUS: f32 = 360.;
+const GLOW_DROP: f32 = 30.;
+
+/// What the form's mascot does: it reads along with what's typed, but a hidden password is none
+/// of its business.
+fn watch(state: &State, cx: &Cx<State>) -> Watch {
+    let hidden = !state.password.is_revealed();
+    let mut watch = Watch {
+        puzzled: state.error.is_some() || state.unencrypted.is_some(),
+        eyes_shut: hidden && cx.caret("password").is_some(),
+        look_at: None,
+    };
+    let typed_in = ["address", "username", "password"]
+        .into_iter()
+        .filter(|key| *key != "password" || !hidden)
+        .find_map(|key| cx.caret(key));
+    if let (Some([x, y, w, h]), Some([left, top, width, height])) = (typed_in, cx.window_layout("mascot")) {
+        watch.look_at = Some([x + w / 2. - left - width / 2., y + h / 2. - top - height / 2.]);
+    }
+    watch
+}
+
+fn screen_view(state: &State, look: Look, watch: Watch, height: f32) -> El {
     let panel = match state.screen {
         Screen::Address => address_step(state, look),
         Screen::SignIn => sign_in_step(state, look),
@@ -1428,7 +1458,20 @@ fn screen_view(state: &State, look: Look) -> El {
         // The browser drew it.
         Screen::SignedIn => return el().w_full().h_full(),
     };
-    let mut content = col().key("screen-content").w_full().items_center().gap(6.).child(panel);
+    let mascot = el()
+        .key("mascot")
+        .size(MASCOT_SIZE, MASCOT_SIZE)
+        .shrink_by(0.)
+        .child(glow(look, GLOW_RADIUS, GLOW_DROP))
+        .child(mascot::watching(look, MASCOT_SIZE, watch));
+    let mut content = col()
+        .key("screen-content")
+        .w_full()
+        .items_center()
+        .gap(6.)
+        .child(mascot)
+        .child(el().h(MASCOT_GAP - 6.).shrink_by(0.))
+        .child(panel);
     if state.quick_connect_code.is_some() {
         content = content.child(
             Button::link("quick-connect-cancel", tr!("login-cancel"))
@@ -1472,7 +1515,15 @@ fn screen_view(state: &State, look: Look) -> El {
                 .items_center()
                 .px(16.)
                 .py(2.)
-                .child(content),
+                // In the window's middle; a form taller than the window starts at its top.
+                .child(
+                    col()
+                        .w_full()
+                        .min_h(height - 4.)
+                        .shrink_by(0.)
+                        .justify_center()
+                        .child(content),
+                ),
         )
 }
 
@@ -1582,7 +1633,12 @@ fn restoring_step(look: Look) -> El {
                 .h_full()
                 .center()
                 .gap(16.)
-                .child(spinner(look.brand, 44.))
+                .child(
+                    el().size(mascot::PAGE, mascot::PAGE)
+                        .shrink_by(0.)
+                        .child(glow(look, 200., 18.))
+                        .child(mascot::loader(look, mascot::PAGE)),
+                )
                 .child(
                     phrase(look, theme::BASE, look.ink_muted, tr!("login-restoring"))
                         .key("restoring")
@@ -1784,7 +1840,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         return browser.view(state, cx);
     }
     let look = Appearance::of(&state.config).look(cx);
-    let mut root = screen_view(state, look);
+    let mut root = screen_view(state, look, watch(state, cx), cx.window_size().1);
     if let Some(toasts) = state.layers.toasts_view(look) {
         root = root.child(toasts);
     }

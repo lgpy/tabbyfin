@@ -9,7 +9,8 @@ use std::rc::Rc;
 
 use jellyfin::ImageRequest;
 use jellyfin::models::BaseItemDto;
-use rune::{Color, Cursor, El, Icon, PointerKind, SurfaceFit, Tx, col, el, icon, row, text};
+use rune::image::Image;
+use rune::{Color, Cursor, El, Icon, Pixels, PointerKind, SurfaceFit, Tx, col, el, icon, row, text};
 use tabbyfin_core::browse::Position;
 use tabbyfin_core::item_menu;
 use tabbyfin_engine::downloads::DownloadState;
@@ -60,13 +61,48 @@ pub fn picture(scene: Scene, request: Option<&ImageRequest>, w: f32, h: f32, rad
         .shrink_by(0.)
         .radius(radius)
         .fill(scene.look.inset_hover);
-    // Twice the drawn width, so it's sharp on a high-DPI screen; the server doesn't upscale. The
-    // egui app asks for the same sizes, so the two share their disk cache.
-    let image = request.and_then(|request| scene.pictures.get(&request.clone().fill_width((w * 2.).ceil() as u32)));
+    let image = request.and_then(|request| scene.pictures.get(&sized(request, w)));
     match image {
         Some(image) => frame.pixels_fit(image.pixels(), SurfaceFit::Fill),
         None => frame,
     }
+}
+
+/// [`picture`] for an item's own picture: blurred while it loads, and blurred for good while
+/// spoiler protection hides it, when it isn't even asked for.
+pub fn item_picture(
+    scene: Scene,
+    item: &BaseItemDto,
+    request: Option<&ImageRequest>,
+    w: f32,
+    h: f32,
+    radius: f32,
+) -> El {
+    let shown = request.filter(|_| !scene.hides(item));
+    let frame = picture(scene, shown, w, h, radius);
+    let here = shown.is_some_and(|request| scene.pictures.has(&sized(request, w)));
+    match preview(scene, item, request) {
+        // Over the picture, not instead of it: a load no element holds is dropped.
+        Some(preview) if !here => frame.child(
+            el().pin(Some(0.), Some(0.), Some(0.), Some(0.))
+                .radius(radius)
+                .pixels_fit(&preview, SurfaceFit::Fill),
+        ),
+        _ => frame,
+    }
+}
+
+/// The blurred preview of what `request` asks for, from the item's blurhashes.
+fn preview(scene: Scene, item: &BaseItemDto, request: Option<&ImageRequest>) -> Option<Pixels> {
+    let request = request?;
+    let hash = item.blur_hash(request.image_type, request.tag.as_deref()?)?;
+    scene.pictures.preview(hash)
+}
+
+/// Twice the drawn width, so it's sharp on a high-DPI screen; the server doesn't upscale. The
+/// egui app asks for the same sizes, so the two share their disk cache.
+fn sized(request: &ImageRequest, w: f32) -> ImageRequest {
+    request.clone().fill_width((w * 2.).ceil() as u32)
 }
 
 /// How an item's card looks.
@@ -151,10 +187,9 @@ fn item_card_with(scene: Scene, item: &BaseItemDto, shape: Shape, scale: f32, at
         Shape::Continue => left_text(item),
         Shape::Poster | Shape::Landscape => card_text(item),
     };
-    let request = request.filter(|_| !scene.hides(item));
     let look = scene.look;
     let key = place_key(at);
-    let mut image = picture(scene, request.as_ref(), w, h, theme::RADIUS)
+    let mut image = item_picture(scene, item, request.as_ref(), w, h, theme::RADIUS)
         .hover_group()
         .focus_ring(2.5, 2., look.brand)
         // The page's colour over the picture, so it dims on a light theme as well as a dark one.
@@ -236,6 +271,7 @@ fn item_card_with(scene: Scene, item: &BaseItemDto, shape: Shape, scale: f32, at
         );
     }
     let clicked = item.clone();
+    let hovered = item.clone();
     // The disc reads as the target, and clicks on it play; the rest of the card opens it.
     let reach = play_radius(w, h);
     let card = col()
@@ -249,6 +285,11 @@ fn item_card_with(scene: Scene, item: &BaseItemDto, shape: Shape, scale: f32, at
         .focusable(true)
         .press_on_return()
         .cursor(Cursor::Pointer)
+        .on_hover_change(move |state: &mut State, on: bool, tx: &mut Tx| {
+            if let Some(browser) = state.browser_mut() {
+                browser.hover(&hovered, on, tx);
+            }
+        })
         .on_press(move |state: &mut State, tx: &mut Tx| {
             let on_play = play.is_some()
                 && tx.press_point().is_some_and(|point| {
@@ -424,9 +465,11 @@ pub fn hero_picture(scene: Scene, item: &BaseItemDto, h: f32, fade: f32) -> El {
     let w = scene.width;
     let veil = scene.look.backdrop_top.alpha(0.9);
     let clear = scene.look.backdrop_top.alpha(0.);
-    let image = item
-        .backdrop_image()
+    let request = item.backdrop_image();
+    let image = request
+        .clone()
         .and_then(|request| scene.pictures.get(&request.fill_width(BACKDROP_W)));
+    let here = image.as_ref().is_some_and(Image::is_ready);
     let mut frame = el()
         .pin(Some(0.), Some(0.), None, None)
         .size(w, h)
@@ -440,6 +483,12 @@ pub fn hero_picture(scene: Scene, item: &BaseItemDto, h: f32, fade: f32) -> El {
                 .pin(Some(0.), Some((h - tall) * BACKDROP_ANCHOR), None, None)
                 .size(w, tall)
                 .pixels_fit(image.pixels(), SurfaceFit::Fill),
+        );
+    }
+    if !here && let Some(preview) = preview(scene, item, request.as_ref()) {
+        frame = frame.child(
+            el().pin(Some(0.), Some(0.), Some(0.), Some(0.))
+                .pixels_fit(&preview, SurfaceFit::Fill),
         );
     }
     let solid = (VEIL_SOLID / w).min(1.);

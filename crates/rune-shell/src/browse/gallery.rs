@@ -335,7 +335,7 @@ impl Page for GalleryPage {
                 notice(look, Kind::Info, "This address isn't encrypted."),
                 el().w_full()
                     .h(180.)
-                    .child(empty(look, "nothing", &icons::MOVIE, "Nothing here yet")),
+                    .child(icon_message(look, "nothing", &icons::MOVIE, "Nothing here yet")),
                 el().w_full()
                     .h(160.)
                     .child(error(look, "failed", "Couldn't reach the server", |_, _| {})),

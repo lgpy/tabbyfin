@@ -16,12 +16,16 @@ use std::time::Instant;
 
 use jellyfin::{Client, ImageRequest};
 use rune::image::{Image, ImageError, ImageId};
-use rune::{ImageCache, Waker};
+use rune::{ImageCache, Pixels, Waker};
 use tabbyfin_core::images::{Lru, cache_path, fetch, retry_after};
 use tabbyfin_core::runtime;
 
 /// Decoded images kept in memory, in bytes, as in the egui app.
 const MEMORY_BUDGET: usize = 256 << 20;
+/// Blurred previews: they're tiny, but one per item seen adds up in a big library.
+const PREVIEW_BUDGET: usize = 4 << 20;
+/// Previews are decoded at this size and scaled up: they're blurry by design.
+const PREVIEW_SIZE: u32 = 32;
 
 pub struct Pictures {
     client: Client,
@@ -30,6 +34,8 @@ pub struct Pictures {
     /// An image arrived, or failed, since the last [`Pictures::arrived`].
     news: Arc<AtomicBool>,
     kept: RefCell<Lru<PathBuf, Image>>,
+    /// Decoded blurhashes, by hash; `None` for one that doesn't decode.
+    previews: RefCell<Lru<String, Option<Pixels>>>,
     /// Loads that failed in a row and when the last one did, for the backoff.
     failed: RefCell<HashMap<PathBuf, (u32, Instant)>>,
     /// The one asked for ahead of being shown: a load nothing holds is dropped.
@@ -52,6 +58,7 @@ impl Pictures {
             cache: ImageCache::new(wake),
             news,
             kept: RefCell::new(Lru::new(MEMORY_BUDGET)),
+            previews: RefCell::new(Lru::new(PREVIEW_BUDGET)),
             failed: RefCell::default(),
             ahead: RefCell::new(None),
             waiting: Cell::new(0),
@@ -101,6 +108,28 @@ impl Pictures {
             self.waiting.set(self.waiting.get() + 1);
         }
         Some(image)
+    }
+
+    /// Whether an image is in memory, ready to draw.
+    pub fn has(&self, request: &ImageRequest) -> bool {
+        self.kept.borrow_mut().get(&cache_path(&self.dir, request)).is_some()
+    }
+
+    /// The blurred preview a blurhash holds, or `None` if it doesn't decode.
+    pub fn preview(&self, hash: &str) -> Option<Pixels> {
+        if let Some(preview) = self.previews.borrow_mut().get(hash) {
+            return preview.clone();
+        }
+        let preview = blurhash::decode(hash, PREVIEW_SIZE, PREVIEW_SIZE, 1.)
+            .ok()
+            .map(|pixels| Pixels::from_rgba(PREVIEW_SIZE, PREVIEW_SIZE, pixels));
+        let size = preview
+            .as_ref()
+            .map_or(0, |_| (PREVIEW_SIZE * PREVIEW_SIZE * 4) as usize);
+        self.previews
+            .borrow_mut()
+            .insert(hash.to_owned(), preview.clone(), size);
+        preview
     }
 
     /// Drops loaded images from memory; they reload from disk or the server when next shown.

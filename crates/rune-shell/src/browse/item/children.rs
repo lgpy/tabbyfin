@@ -12,7 +12,9 @@ use super::{EntryAction, ItemPage, RowPlay};
 use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme::{self, Look};
-use crate::ui::{POSTER_H, POSTER_W, SIDE, Shape, card_height, handles, icons, item_card, picture, place_key};
+use crate::ui::{
+    POSTER_H, POSTER_W, SIDE, Shape, card_height, handles, icons, item_card, item_picture, picture, place_key,
+};
 
 /// Posters on a collection's page: 112 wide, 21 apart.
 const POSTER_SCALE: f32 = 112. / POSTER_W;
@@ -223,8 +225,9 @@ fn playlist_row(scene: Scene, data: &ItemData, item: &BaseItemDto, index: usize,
                 .shrink_by(0.)
                 .align(rune::Align::Center),
         )
-        .child(picture(
+        .child(item_picture(
             scene,
+            item,
             poster_image(item).as_ref(),
             ENTRY_IMAGE_W,
             ENTRY_IMAGE_H,

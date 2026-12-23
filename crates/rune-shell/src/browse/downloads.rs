@@ -29,7 +29,7 @@ use super::{Page, Requests, Work};
 use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme::{self, Look};
-use crate::ui::{Round, empty, icons, phrase, picture, place_key};
+use crate::ui::{Round, icon_message, icons, item_picture, phrase, place_key};
 
 /// How far the page keeps from the window's sides.
 const SIDE: f32 = 28.;
@@ -317,7 +317,7 @@ impl Page for DownloadsPage {
                     .w(column)
                     .shrink_by(0.)
                     .pt(24.)
-                    .child(el().w_full().h(220.).child(empty(
+                    .child(el().w_full().h(220.).child(icon_message(
                         look,
                         "page-empty",
                         &icons::DOWNLOAD,
@@ -370,8 +370,8 @@ fn download_picture(scene: Scene, item: &BaseItemDto, saved: Option<&Path>, widt
             .fill(scene.look.inset_hover)
             .pixels_fit(image.pixels(), SurfaceFit::Fill),
         None => {
-            let request = item.primary_image().filter(|_| !hidden);
-            picture(scene, request.as_ref(), width, POSTER_H, 6.)
+            let request = item.primary_image();
+            item_picture(scene, item, request.as_ref(), width, POSTER_H, 6.)
         }
     }
 }

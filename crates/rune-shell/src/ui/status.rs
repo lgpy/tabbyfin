@@ -93,8 +93,8 @@ pub fn status_dot(colour: Color) -> El {
     el().size(8., 8.).shrink_by(0.).radius(4.).fill(colour)
 }
 
-/// A page with nothing in it, and why.
-pub fn empty(look: Look, key: &str, glyph: &'static Icon, words: impl Into<String>) -> El {
+/// An empty part of a page or a panel, and why.
+pub fn icon_message(look: Look, key: &str, glyph: &'static Icon, words: impl Into<String>) -> El {
     col()
         .w_full()
         .h_full()
@@ -157,6 +157,20 @@ fn with_mascot(look: Look, mascot: El, below: Option<El>) -> El {
 /// A page on its way.
 pub fn loading(look: Look) -> El {
     with_mascot(look, mascot::loader(look, mascot::PAGE), None).key("page-loading")
+}
+
+/// A page with nothing in it, and why.
+pub fn empty(look: Look, key: &str, words: impl Into<String>) -> El {
+    with_mascot(
+        look,
+        mascot::confused(look, mascot::PAGE),
+        Some(
+            phrase(look, theme::BASE, look.ink_muted, words)
+                .key(owned(key))
+                .max_w(460.)
+                .align(rune::Align::Center),
+        ),
+    )
 }
 
 /// What failed, and another try at it.

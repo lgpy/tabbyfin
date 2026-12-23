@@ -214,12 +214,10 @@ impl Page for HomePage {
             && home.movies.items.is_empty()
             && home.shows.items.is_empty()
         {
-            return el().w_full().h(scene.height).child(empty(
-                scene.look,
-                "page-empty",
-                &icons::MOVIE,
-                tr!("library-empty"),
-            ));
+            return el()
+                .w_full()
+                .h(scene.height)
+                .child(empty(scene.look, "page-empty", tr!("library-empty")));
         }
         let mut page = col().w_full().shrink_by(0.).pb(24.).gap(SHELF_GAP);
         // The hero's flow ends where Continue Watching starts, with no gap between.

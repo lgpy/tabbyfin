@@ -14,7 +14,7 @@ use super::{PlayerPage, cancel_next, with};
 use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme;
-use crate::ui::{Round, countdown, icons, phrase, picture, popover};
+use crate::ui::{Round, countdown, icons, item_picture, phrase, popover};
 
 const UP_NEXT_W: f32 = 360.;
 const STILL_H: f32 = 168.;
@@ -85,8 +85,7 @@ impl PlayerPage {
             .then(|| playing.up_next_from().zip(playing.duration))
             .flatten()
             .map(|(from, end)| progress(playing.position, from, end));
-        // A spoiler's picture stays hidden here too.
-        let still = landscape_image(next).filter(|_| !scene.hides(next));
+        let still = landscape_image(next);
         let names = col()
             .pin(Some(0.), Some(0.), Some(0.), None)
             .h(86.)
@@ -127,7 +126,7 @@ impl PlayerPage {
                     .h(STILL_H)
                     .radius(10.)
                     .clip_rounded(10.)
-                    .child(picture(scene, still.as_ref(), UP_NEXT_W - 24., STILL_H, 10.))
+                    .child(item_picture(scene, next, still.as_ref(), UP_NEXT_W - 24., STILL_H, 10.))
                     .child(names)
                     .child(actions),
             ),

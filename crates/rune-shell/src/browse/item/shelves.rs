@@ -15,7 +15,9 @@ use super::data::ItemData;
 use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme;
-use crate::ui::{LANDSCAPE_W, POSTER_W, Shape, Shelf, ShelfScroll, icons, item_card, picture, place_key, shelf};
+use crate::ui::{
+    LANDSCAPE_W, POSTER_W, Shape, Shelf, ShelfScroll, icons, item_card, item_picture, picture, place_key, shelf,
+};
 
 /// Chapters and extras: landscape cards 260 wide.
 const CARD_H: f32 = 146.;
@@ -252,10 +254,9 @@ pub(super) fn extras_shelf(scene: Scene, data: &ItemData, scroll: &ShelfScroll, 
     let cards = data.extras.iter().enumerate().map(|(index, extra)| {
         let at = Position { section, index };
         let look = scene.look;
-        let hidden = scene.hides(extra);
-        let request = landscape_image(extra).filter(|_| !hidden);
+        let request = landscape_image(extra);
         let (title, subtitle) = card_text(extra);
-        let mut image = picture(scene, request.as_ref(), LANDSCAPE_W, CARD_H, theme::RADIUS);
+        let mut image = item_picture(scene, extra, request.as_ref(), LANDSCAPE_W, CARD_H, theme::RADIUS);
         if let Some(fraction) = item_menu::progress(extra) {
             image = image.child(crate::ui::progress_bar(fraction, LANDSCAPE_W - 20., 5.).pin(
                 Some(10.),

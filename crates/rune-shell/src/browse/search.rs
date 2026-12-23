@@ -20,8 +20,8 @@ use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme;
 use crate::ui::{
-    Button, LANDSCAPE_W, POSTER_W, SIDE, Shape, empty, icons, input, item_card, phrase, picture, pill, place_key,
-    place_of, search_box, spinner,
+    Button, LANDSCAPE_W, POSTER_W, SIDE, Shape, empty, input, item_card, phrase, picture, pill, place_key, place_of,
+    search_box, spinner,
 };
 
 /// How long the box has to be still before the search goes out.
@@ -506,12 +506,11 @@ impl Page for SearchPage {
                     .center()
                     .child(spinner(look.brand, 32.)),
                 Load::Failed(error) => failure(look, 320., error),
-                Load::Loaded(found) if Kind::All.count(found) == 0 => el().w_full().h(360.).child(empty(
-                    look,
-                    "search-no-results",
-                    &icons::SEARCH,
-                    tr!("search-no-results"),
-                )),
+                Load::Loaded(found) if Kind::All.count(found) == 0 => {
+                    el().w_full()
+                        .h(360.)
+                        .child(empty(look, "search-no-results", tr!("search-no-results")))
+                }
                 Load::Loaded(_) => self.results_content(scene),
             }
         };

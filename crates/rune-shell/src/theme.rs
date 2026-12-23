@@ -8,7 +8,6 @@ use tabbyfin_core::config::{Config, ThemePreference};
 pub const XS: f32 = 12.;
 pub const SM: f32 = 14.;
 pub const BASE: f32 = 16.;
-#[allow(dead_code, reason = "headings of pages still to come")]
 pub const LG: f32 = 18.;
 pub const XL: f32 = 20.;
 pub const XXL: f32 = 24.;
@@ -36,7 +35,10 @@ impl Appearance {
     }
 
     /// The look for this frame: the chosen theme, or the system's.
-    pub fn look<S>(self, cx: &Cx<S>) -> Look {
+    pub fn look<S>(self, cx: &mut Cx<S>) -> Look {
+        if self.still {
+            cx.reduced_motion(true);
+        }
         let dark = match self.theme {
             ThemePreference::System => cx.system_dark(),
             ThemePreference::Light => false,
@@ -45,7 +47,7 @@ impl Appearance {
         let system_scale = cx.system_text_scale().clamp(0.75, 2.);
         let scale = self.text_size.map_or(system_scale, |percent| f32::from(percent) / 100.);
         Look {
-            still: self.still,
+            still: cx.is_reduced_motion(),
             system_scale,
             ..Look::new(dark, scale.clamp(0.75, 2.))
         }

@@ -33,7 +33,7 @@ pub use field::{input, input_box, labelled, placeholder, search_box, secret};
 pub use layers::{Layers, menu_anchor};
 pub use menu::{Entry, Item, Tint, menu_panel};
 pub use rows::{account_row, avatar, handles, list_block, list_row, number_slot, section_title, setting_row};
-pub use status::{countdown, empty, error, glow, loading, notice, spinner, status_dot, waiting};
+pub use status::{countdown, empty, error, glow, icon_message, loading, notice, spinner, status_dot, waiting};
 pub use surface::{heading, popover, surface};
 
 use crate::theme::Look;

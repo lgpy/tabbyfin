@@ -21,6 +21,7 @@ mod person;
 pub(crate) mod play;
 mod player;
 mod playlists;
+mod prefetch;
 mod search;
 pub(crate) mod settings;
 mod syncplay;
@@ -50,6 +51,7 @@ use self::page::failure;
 pub use self::page::{Frame, Load, Page, Requests, Work};
 use self::person::PersonPage;
 pub use self::player::PlayerPage;
+use self::prefetch::Prefetch;
 use self::search::SearchPage;
 use self::settings::SettingsPage;
 use crate::pictures::Pictures;
@@ -93,6 +95,8 @@ pub struct Browser {
     video_ready: bool,
     /// The bar's slide away on scroll.
     bar: bar::BarState,
+    /// Item pages loading ahead of a click.
+    prefetch: Prefetch,
 }
 
 impl Browser {
@@ -149,6 +153,7 @@ impl Browser {
             woken,
             video_ready: false,
             bar: bar::BarState::new(wake),
+            prefetch: Prefetch::default(),
             requests,
             services,
         }
@@ -200,6 +205,7 @@ impl Browser {
         let mut expired = None;
         changed |= self.pictures.arrived();
         let user_data = self.services.user_data;
+        self.prefetch.tick(&self.requests, user_data);
         let mut work = Work {
             requests: &self.requests,
             services: &mut self.services,
@@ -309,8 +315,22 @@ impl Browser {
     }
 
     pub fn open_id(&mut self, id: String, tx: &mut Tx) {
-        let page = ItemPage::new(id, &self.requests);
+        let page = match self.prefetch.take(&id, self.services.user_data) {
+            Some(started) => ItemPage::started(id, started, &self.requests),
+            None => ItemPage::new(id, &self.requests),
+        };
         self.push(page, tx);
+    }
+
+    /// The pointer came onto an item's card, or left it: its page loads ahead of a click.
+    pub fn hover(&mut self, item: &BaseItemDto, on: bool, tx: &mut Tx) {
+        let has_page = !matches!(
+            item.kind,
+            BaseItemKind::CollectionFolder | BaseItemKind::UserView | BaseItemKind::Folder | BaseItemKind::Person
+        );
+        if has_page && self.services.online {
+            self.prefetch.hover(&item.id, on, tx);
+        }
     }
 
     fn open_library(&mut self, library: &BaseItemDto, newest_first: bool, tx: &mut Tx) {

@@ -17,7 +17,7 @@ use super::{Episodes, ItemAction, ItemPage, OpenSeason, Slots};
 use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme;
-use crate::ui::{SIDE, icons, picture, place_key, progress_bar};
+use crate::ui::{SIDE, icons, item_picture, place_key, progress_bar};
 
 /// Between the season line and the episode grid.
 const GRID_GAP: f32 = 24.;
@@ -224,7 +224,8 @@ pub(super) fn body(
 fn season_card(scene: Scene, season: &BaseItemDto, open: bool, at: Position) -> El {
     let look = scene.look;
     let request = poster_image(season);
-    let mut poster = picture(scene, request.as_ref(), POSTER_W, POSTER_H, 8.).focus_ring(2., 4., look.brand);
+    let mut poster =
+        item_picture(scene, season, request.as_ref(), POSTER_W, POSTER_H, 8.).focus_ring(2., 4., look.brand);
     if open {
         poster = poster.outline(2.5, 1.5, look.brand);
     } else {
@@ -309,8 +310,9 @@ fn episode_card(
     let look = scene.look;
     let hidden = scene.hides(episode);
     let still_h = width * 9. / 16.;
-    let request = landscape_image(episode).filter(|_| !hidden);
-    let mut still = picture(scene, request.as_ref(), width, still_h, theme::RADIUS).focus_ring(2.5, 2., look.brand);
+    let request = landscape_image(episode);
+    let mut still =
+        item_picture(scene, episode, request.as_ref(), width, still_h, theme::RADIUS).focus_ring(2.5, 2., look.brand);
     if is_played(episode) {
         still = still.child(
             el().pin(None, Some(8.), Some(8.), None)

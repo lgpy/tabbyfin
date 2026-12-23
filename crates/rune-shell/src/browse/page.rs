@@ -79,7 +79,6 @@ pub enum Frame {
     /// Scrolled as one, under the floating bar.
     Scrolling,
     /// Under the bar, scrolling its own parts.
-    #[allow(dead_code, reason = "Settings and search will use it")]
     Fixed,
     /// The whole window, with no bar: the player.
     Bare,

@@ -856,11 +856,7 @@ impl Page for LibraryPage {
                     .w_full()
                     .gap(16.)
                     .items_center()
-                    .child(
-                        el().w_full()
-                            .h(240.)
-                            .child(empty(look, "page-empty", &icons::MOVIE, words)),
-                    );
+                    .child(el().w_full().h(240.).child(empty(look, "page-empty", words)));
                 if query::filtered(&self.view) {
                     empty_state = empty_state.child(
                         Button::quiet("empty-clear-filters", tr!("library-filter-clear"))

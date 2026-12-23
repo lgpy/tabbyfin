@@ -129,7 +129,7 @@ fn state(dir: &ConfigDir, store: Arc<dyn PlatformStore>) -> State {
 fn runtime(state: State) -> rune::Runtime<State> {
     let mut rt = spec()
         .with_state(state)
-        .headless_runtime((480.0, 320.0), Env::new(true, 1.0));
+        .headless_runtime((960.0, 1000.0), Env::new(true, 1.0));
     rt.step_headless(0.0);
     rt
 }
