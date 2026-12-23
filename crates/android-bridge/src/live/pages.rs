@@ -12,7 +12,7 @@ use tabbyfin_i18n::tr;
 
 use super::LiveSession;
 use super::cards::{Card, Person};
-use super::find;
+use super::{find, item};
 use crate::error::BridgeError;
 
 /// A titled row of cards.
@@ -114,6 +114,16 @@ pub struct Source {
     pub name: String,
     pub audio: Vec<Track>,
     pub subtitles: Vec<Track>,
+    /// What the main button says at its right on this version.
+    pub note: item::Note,
+    /// The meta line's parts before the star and genres on this version.
+    pub meta_parts: Vec<String>,
+    /// The More sheet's header line on this version: `1995 · 2h 50m`.
+    pub sheet_detail: String,
+    /// The version's size as words, for its Download row.
+    pub size_text: Option<String>,
+    /// What Media info says of it.
+    pub media: item::MediaInfo,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -123,6 +133,7 @@ pub struct ItemPage {
     pub tagline: Option<String>,
     pub genres: Vec<String>,
     pub studios: Vec<String>,
+    pub tags: Vec<String>,
     pub cast: Vec<Person>,
     pub sources: Vec<Source>,
     /// What Play plays on a show or a season.
@@ -140,6 +151,36 @@ pub struct ItemPage {
     pub trailer_url: Option<String>,
     pub can_download: bool,
     pub can_delete: bool,
+    /// The item's own name, for the More sheet's title.
+    pub name: String,
+    /// The item's heading where its name includes the episode label (`S4:E1 · Name`).
+    pub name_text: String,
+    /// The season page's series, whose picture, logo and facts it leads with.
+    pub series: Option<Card>,
+    pub series_genres: Vec<String>,
+    /// The open season's episodes, one card each.
+    pub episodes: Vec<item::Episode>,
+    pub season_facts: Option<String>,
+    pub season_progress: Option<f32>,
+    /// A collection's or a playlist's chapters, cast, ..., as records.
+    pub chapters: Vec<item::Chapter>,
+    /// A playlist's loaded entries, with their ids for reordering and removal.
+    pub entries: Vec<item::PlaylistEntry>,
+    /// The main button, and its note on the version shown.
+    pub primary: Option<item::Primary>,
+    pub note: item::Note,
+    /// The More sheet's actions.
+    pub actions: item::SheetActions,
+    /// The picture heading the page (an episode's still, else the shown item's backdrop).
+    pub hero_picture: Option<String>,
+    pub hero_blur_hash: Option<String>,
+    /// The shown item's meta line: its parts before the star and its tail after it.
+    pub meta_parts: Vec<String>,
+    pub tail: String,
+    /// The More sheet's header line on the version shown.
+    pub sheet_detail: String,
+    /// The item's first local trailer, which plays here rather than opening `trailer_url`.
+    pub local_trailer: Option<Card>,
 }
 
 #[uniffi::export]
@@ -274,6 +315,9 @@ impl LiveSession {
     }
 
     pub async fn item_page(&self, id: String) -> Result<ItemPage, BridgeError> {
+        let can_search_subtitles = self
+            .see(|services| services.session.user.can_manage_subtitles())
+            .await?;
         let client = self.client.clone();
         let data = self.ask(item_page::load(client, id)).await?;
         self.keep(
@@ -292,7 +336,7 @@ impl LiveSession {
                 .chain(&data.seasons)
                 .chain(data.preloaded.iter().flat_map(|(_, _, episodes)| episodes)),
         );
-        Ok(page(&self.client, &data))
+        Ok(super::item::page(&self.client, &data, can_search_subtitles))
     }
 
     /// A season's episodes, or one page (from 0) of what a collection or a playlist holds.
@@ -309,7 +353,11 @@ impl LiveSession {
             })
             .await?;
         self.keep(&children);
-        Ok(Card::all(&self.client, &children))
+        let hide = Config::load().hide_spoilers.unwrap_or(false);
+        Ok(children
+            .iter()
+            .map(|child| super::item::card_of(&self.client, child, hide))
+            .collect())
     }
 
     pub fn set_watched(&self, id: String, watched: bool) {
@@ -375,51 +423,5 @@ impl LiveSession {
             // Some of the server's lists leave the total out.
             total: total.max(items.len() as u32),
         }
-    }
-}
-
-fn page(client: &Client, data: &item_page::ItemData) -> ItemPage {
-    let item = &data.item;
-    let (children, children_total): (Vec<&BaseItemDto>, usize) = match (&data.children_paged, &data.preloaded) {
-        (Some(paged), _) => (paged.slots.iter().flatten().collect(), paged.total),
-        (None, Some((_, _, episodes))) => (episodes.iter().collect(), episodes.len()),
-        // A show with no season open: its children are the seasons, told as those.
-        (None, None) if item.kind == BaseItemKind::Series => (Vec::new(), 0),
-        (None, None) => (data.children.iter().collect(), data.children.len()),
-    };
-    let seasons = match item.kind {
-        BaseItemKind::Series => &data.children,
-        _ => &data.seasons,
-    };
-    let sources = item.media_sources.iter().map(|source| {
-        let (audio, subtitles) = tracks::track_choices(source);
-        Source {
-            id: source.id.clone(),
-            name: source.name.clone().unwrap_or_default(),
-            audio: Track::all(audio),
-            subtitles: Track::all(subtitles),
-        }
-    });
-    ItemPage {
-        card: Card::of(client, item),
-        score: item.community_rating,
-        tagline: item.taglines.first().cloned(),
-        genres: item.genres.clone(),
-        studios: item.studios.iter().map(|studio| studio.name.clone()).collect(),
-        cast: item.people.iter().map(|person| Person::of(client, person)).collect(),
-        sources: sources.collect(),
-        up_next: data.up_next.as_ref().map(|next| Card::of(client, next)),
-        seasons: Card::all(client, seasons),
-        season_id: match item.kind {
-            BaseItemKind::Season => Some(item.id.clone()),
-            _ => data.preloaded.as_ref().map(|(id, _, _)| id.clone()),
-        },
-        children: children.into_iter().map(|child| Card::of(client, child)).collect(),
-        children_total: children_total as u32,
-        extras: Card::all(client, &data.extras),
-        similar: Card::all(client, &data.similar),
-        trailer_url: item.remote_trailers.first().map(|trailer| trailer.url.clone()),
-        can_download: item.can_download,
-        can_delete: item.can_delete.unwrap_or(false),
     }
 }

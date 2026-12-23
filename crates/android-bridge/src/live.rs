@@ -44,7 +44,7 @@ pub use find::{
 };
 pub use pages::{HomePage, ItemPage, LibraryInfo, LibraryPage, LibraryQuery, Shelf, Source, Track};
 pub use player::{PlayRequest, PlayerCommand, PlayerState};
-pub use playlists::{Playlist, PlaylistAddOutcome, PlaylistChoice, PlaylistEntries, PlaylistEntry, QueueSnapshot};
+pub use playlists::{Playlist, PlaylistAddOutcome, PlaylistChoice, QueueSnapshot};
 pub use subtitles::{Subtitle, Subtitles};
 
 use crate::error::BridgeError;

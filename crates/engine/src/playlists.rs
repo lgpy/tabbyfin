@@ -84,19 +84,6 @@ pub fn entry_detail(entries: u32) -> String {
     tr!("dialog-item-count", count = entries, digits = entries.to_string())
 }
 
-/// One page of a playlist's entries, with their entry ids for moving and removing.
-pub async fn entries_page(
-    client: &Client,
-    playlist_id: &str,
-    page: u32,
-) -> jellyfin::Result<(Vec<BaseItemDto>, u32)> {
-    let result = client
-        .playlist_items_page(playlist_id, &[ItemField::Overview], page.saturating_mul(CHILDREN_PAGE), CHILDREN_PAGE)
-        .await?;
-    let total = result.total_record_count.max(result.items.len() as u32);
-    Ok((result.items, total))
-}
-
 /// The user's playlists, by name.
 pub async fn load(client: &Client) -> jellyfin::Result<Vec<Existing>> {
     let query = ItemsQuery {

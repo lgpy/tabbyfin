@@ -124,6 +124,7 @@ item-no-episodes = No episodes in this season.
 item-chapters = Chapters
 item-cast-and-crew = Cast & crew
 item-extras = Extras
+item-studios = Studios
 item-more-like-this = More like this
 item-play = Play
 item-play-episode = Play { $episode }

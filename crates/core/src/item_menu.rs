@@ -66,6 +66,12 @@ pub fn is_spoiler(item: &BaseItemDto) -> bool {
     item.kind == BaseItemKind::Episode && !is_played(item) && resume_point(item).is_none()
 }
 
+/// Whether a list should hide `item`'s picture and summary: spoiler protection is on and
+/// `item` is an episode not yet watched or started.
+pub fn hides_spoiler(item: &BaseItemDto, hide_spoilers: bool) -> bool {
+    hide_spoilers && is_spoiler(item)
+}
+
 pub fn is_playable(item: &BaseItemDto) -> bool {
     matches!(
         item.kind,
@@ -120,8 +126,8 @@ mod tests {
     use jellyfin::models::BaseItemDto;
 
     use super::{
-        Mark, can_add_to_playlist, can_mark, can_queue, can_search_subtitles, first_unwatched, is_favorite,
-        is_playable, is_played, is_spoiler, progress, resume_point,
+        Mark, can_add_to_playlist, can_mark, can_queue, can_search_subtitles, first_unwatched, hides_spoiler,
+        is_favorite, is_playable, is_played, is_spoiler, progress, resume_point,
     };
 
     fn item(kind: &str, played: bool, favorite: bool, ticks: i64) -> BaseItemDto {
@@ -182,6 +188,16 @@ mod tests {
         assert!(!is_spoiler(&item("Episode", true, false, 0)));
         assert!(!is_spoiler(&item("Episode", false, false, 600_000_000)));
         assert!(!is_spoiler(&item("Movie", false, false, 0)));
+    }
+
+    #[test]
+    fn spoilers_are_hidden_only_where_the_setting_is_on() {
+        let episode = item("Episode", false, false, 0);
+        assert!(!hides_spoiler(&episode, false));
+        assert!(hides_spoiler(&episode, true));
+        assert!(!hides_spoiler(&item("Episode", true, false, 0), true), "watched");
+        assert!(!hides_spoiler(&item("Episode", false, false, 1), true), "started");
+        assert!(!hides_spoiler(&item("Movie", false, false, 0), true), "not an episode");
     }
 
     #[test]

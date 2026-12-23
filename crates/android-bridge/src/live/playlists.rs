@@ -1,11 +1,9 @@
 //! Playlists: adding to them, and changing them.
 
 use tabbyfin_core::CoreError;
-use tabbyfin_engine::item_menu::PlaylistEdit;
 use tabbyfin_engine::playlists as engine_playlists;
 
 use super::LiveSession;
-use super::cards::Card;
 use crate::error::BridgeError;
 
 /// A playlist as the chooser lists it.
@@ -49,21 +47,6 @@ impl From<engine_playlists::Outcome> for PlaylistAddOutcome {
     }
 }
 
-/// An entry of a playlist: the card and the id to move or remove it by.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct PlaylistEntry {
-    /// The entry's id; `None` when the server didn't give one, and it can't be edited.
-    pub entry_id: Option<String>,
-    pub card: Card,
-}
-
-/// One page of a playlist's entries.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct PlaylistEntries {
-    pub entries: Vec<PlaylistEntry>,
-    pub total: u32,
-}
-
 /// The queue as *Save the queue as a playlist* opens on it.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct QueueSnapshot {
@@ -90,23 +73,6 @@ impl LiveSession {
                 entries: playlist.entries,
             })
             .collect())
-    }
-
-    /// One page of a playlist's entries, from `page` (0 first), with their entry ids.
-    pub async fn playlist_entries(&self, playlist_id: String, page: u32) -> Result<PlaylistEntries, BridgeError> {
-        let client = self.client.clone();
-        let (items, total) = self
-            .ask(async move { engine_playlists::entries_page(&client, &playlist_id, page).await })
-            .await?;
-        self.keep(&items);
-        let entries = items
-            .iter()
-            .map(|item| PlaylistEntry {
-                entry_id: item.playlist_item_id.clone(),
-                card: Card::of(&self.client, item),
-            })
-            .collect();
-        Ok(PlaylistEntries { entries, total })
     }
 
     /// The chooser's lines for what's typed: matching playlists, then a new one if no playlist
@@ -214,26 +180,6 @@ impl LiveSession {
             }
             Err(err) => Err(BridgeError::from(engine_playlists::delete_error(&err, &name))),
         }
-    }
-
-    /// Moves a playlist entry to `to`. The engine sends edits in order whatever page is on top.
-    pub fn move_playlist_entry(&self, playlist_id: String, entry_id: String, to: u32) {
-        self.act(move |services| {
-            services.edit_playlist(
-                playlist_id,
-                PlaylistEdit::Move {
-                    entry_id,
-                    to: to as usize,
-                },
-            );
-        });
-    }
-
-    /// Removes a playlist entry. The engine sends edits in order whatever page is on top.
-    pub fn remove_playlist_entry(&self, playlist_id: String, entry_id: String) {
-        self.act(move |services| {
-            services.edit_playlist(playlist_id, PlaylistEdit::Remove { entry_id });
-        });
     }
 
     /// What *Save the queue as a playlist* opens on, while something plays.
@@ -520,30 +466,6 @@ mod tests {
     }
 
     #[test]
-    fn a_playlists_entries_carry_their_entry_ids() {
-        let _config = ConfigDir::new("bridge-playlists-entries");
-        let server = FixtureServer::start();
-        server.json_value(
-            "GET",
-            "/Playlists/p/Items",
-            &json!({
-                "Items": [
-                    {"Id": "film", "Name": "A Film", "Type": "Movie", "PlaylistItemId": "entry-1"},
-                    {"Id": "other", "Name": "Another", "Type": "Movie", "PlaylistItemId": "entry-2"},
-                ],
-                "TotalRecordCount": 12,
-            }),
-        );
-        let (live, _events) = open(&server);
-        let page = block_on(async move { live.playlist_entries("p".into(), 0).await }).unwrap();
-        assert_eq!(page.total, 12);
-        assert_eq!(page.entries.len(), 2);
-        assert_eq!(page.entries[0].entry_id.as_deref(), Some("entry-1"));
-        assert_eq!(page.entries[0].card.title, "A Film");
-        assert_eq!(page.entries[1].entry_id.as_deref(), Some("entry-2"));
-    }
-
-    #[test]
     fn the_queue_saves_as_a_playlist() {
         let _config = ConfigDir::new("bridge-playlists-save-queue");
         let server = FixtureServer::start();
@@ -567,20 +489,5 @@ mod tests {
             (kind, text.as_str()),
             (NoticeKind::Success, "Made the playlist Road trip.")
         );
-    }
-
-    #[test]
-    fn moving_and_removing_an_entry_go_through_the_engine() {
-        let _config = ConfigDir::new("bridge-playlists-reorder-remove");
-        let server = FixtureServer::start();
-        server.status("POST", "/Playlists/p/Items/e1/Move/1", 204);
-        server.status("DELETE", "/Playlists/p/Items", 204);
-        let (live, events) = open(&server);
-        live.move_playlist_entry("p".into(), "e1".into(), 1);
-        wait_for(&events, |event| *event == SessionEvent::UserData);
-        assert_eq!(server.requests("POST", "/Playlists/p/Items/e1/Move/1"), 1);
-        live.remove_playlist_entry("p".into(), "e2".into());
-        wait_for(&events, |event| *event == SessionEvent::UserData);
-        assert_eq!(server.requests("DELETE", "/Playlists/p/Items"), 1);
     }
 }
