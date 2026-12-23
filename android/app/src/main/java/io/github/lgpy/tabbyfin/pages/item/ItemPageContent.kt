@@ -1,0 +1,417 @@
+package io.github.lgpy.tabbyfin.pages.item
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import io.github.lgpy.tabbyfin.Gap
+import io.github.lgpy.tabbyfin.LocalNavigator
+import io.github.lgpy.tabbyfin.LocalSigned
+import io.github.lgpy.tabbyfin.R
+import io.github.lgpy.tabbyfin.Route
+import io.github.lgpy.tabbyfin.Side
+import io.github.lgpy.tabbyfin.bridge.BridgeException
+import io.github.lgpy.tabbyfin.bridge.Card
+import io.github.lgpy.tabbyfin.bridge.CardKind
+import io.github.lgpy.tabbyfin.bridge.ItemPage as ItemPageData
+import io.github.lgpy.tabbyfin.bridge.PlayRequest
+import io.github.lgpy.tabbyfin.bridge.PrimaryKind
+import io.github.lgpy.tabbyfin.pageEnd
+import io.github.lgpy.tabbyfin.pages.DownloadSheet
+import io.github.lgpy.tabbyfin.pages.ItemMenu
+import io.github.lgpy.tabbyfin.pages.PlaylistSheet
+import io.github.lgpy.tabbyfin.pages.rememberDo
+import io.github.lgpy.tabbyfin.pages.rememberPlay
+import io.github.lgpy.tabbyfin.ui.Button
+import io.github.lgpy.tabbyfin.ui.CardShelf
+import io.github.lgpy.tabbyfin.ui.Heading
+import io.github.lgpy.tabbyfin.ui.ItemCard
+import io.github.lgpy.tabbyfin.ui.Kind
+import io.github.lgpy.tabbyfin.ui.Spinner
+import io.github.lgpy.tabbyfin.ui.Type
+import io.github.lgpy.tabbyfin.ui.look
+import io.github.lgpy.tabbyfin.words
+
+/** A version's track choice is unset until the viewer picks one. */
+internal const val DEFAULT_TRACK = Int.MIN_VALUE
+
+/**
+ * An item's page on a phone: the picture band and its words, the pickers, the synopsis, then
+ * the item's own sections (seasons and episodes for a show, posters or playlist rows for a
+ * list, chapters for a film or an episode), cast, more like this and extras.
+ */
+@Composable
+fun ItemPageContent(page: ItemPageData) {
+    val look = look
+    val navigator = LocalNavigator.current
+    val signed = LocalSigned.current
+    val context = LocalContext.current
+    val links = LocalUriHandler.current
+    val run = rememberDo()
+    val playCard = rememberPlay()
+    val card = page.card
+    val kind = card.kind
+    val id = card.id
+    val isShow = kind == CardKind.SERIES || kind == CardKind.SEASON
+    val isCollection = kind == CardKind.COLLECTION
+    val isPlaylist = kind == CardKind.PLAYLIST
+
+    var version by rememberSaveable(id) { mutableIntStateOf(0) }
+    val selectedIndex = version.coerceIn(0, (page.sources.size - 1).coerceAtLeast(0))
+    val source = page.sources.getOrNull(selectedIndex)
+    var audio by rememberSaveable(id) { mutableIntStateOf(DEFAULT_TRACK) }
+    var subtitle by rememberSaveable(id) { mutableIntStateOf(DEFAULT_TRACK) }
+    val audioChoice = audio.takeUnless { it == DEFAULT_TRACK }
+    val subtitleChoice = subtitle.takeUnless { it == DEFAULT_TRACK }
+    val chooseVersion: (Int) -> Unit = {
+        version = it
+        audio = DEFAULT_TRACK
+        subtitle = DEFAULT_TRACK
+    }
+
+    var overviewOpen by rememberSaveable(id) { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
+    var download by remember { mutableStateOf(false) }
+    var playlist by remember { mutableStateOf(false) }
+    var mediaInfo by remember { mutableStateOf(false) }
+    var menuCard by remember { mutableStateOf<Card?>(null) }
+
+    var chosenSeason by rememberSaveable(id) { mutableStateOf("") }
+    val pageSeasonId = page.seasonId
+    val openSeasonId = chosenSeason.ifEmpty { pageSeasonId ?: "" }
+    var seasonState by remember(id, openSeasonId) { mutableStateOf<SeasonLoad>(SeasonLoad.Idle) }
+    var seasonAttempt by remember(id, openSeasonId) { mutableIntStateOf(0) }
+    LaunchedEffect(openSeasonId, seasonAttempt, pageSeasonId) {
+        if (openSeasonId.isNotEmpty() && openSeasonId != pageSeasonId) {
+            seasonState = SeasonLoad.Loading
+            seasonState = try {
+                SeasonLoad.Ready(signed.live.seasonPage(openSeasonId))
+            } catch (problem: BridgeException) {
+                SeasonLoad.Failed(problem.words(context))
+            }
+        } else {
+            seasonState = SeasonLoad.Idle
+        }
+    }
+
+    var children by remember(id) { mutableStateOf(page.children) }
+    var entries by remember(id) { mutableStateOf(page.entries) }
+    var childTotal by remember(id) { mutableIntStateOf(page.childrenTotal) }
+    var childPage by remember(id) { mutableIntStateOf(1) }
+    var childLoading by remember(id) { mutableStateOf(false) }
+    var childProblem by remember(id) { mutableStateOf<String?>(null) }
+    var childAttempt by remember(id) { mutableIntStateOf(0) }
+    LaunchedEffect(page) {
+        children = page.children
+        entries = page.entries
+        childTotal = page.childrenTotal
+        childPage = 1
+        childProblem = null
+    }
+
+    val startSelected: (String, ULong?) -> Unit = { targetId, startMs ->
+        run {
+            play(
+                PlayRequest(
+                    targetId,
+                    startMs,
+                    if (page.sources.size > 1) source?.id else null,
+                    audioChoice,
+                    subtitleChoice,
+                ),
+            )
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val contentWidth = (maxWidth - Side * 2).coerceAtLeast(0.dp)
+        val posterWidth = 112.dp
+        val posterGap = 10.dp
+        val columns = ((contentWidth + posterGap) / (posterWidth + posterGap)).toInt().coerceAtLeast(1)
+        val usingPageSeason = pageSeasonId != null && openSeasonId == pageSeasonId
+        val loadedSeason = (seasonState as? SeasonLoad.Ready)?.page
+        val episodes = if (usingPageSeason) page.episodes else loadedSeason?.episodes.orEmpty()
+        val seasonFacts = if (usingPageSeason) page.seasonFacts else loadedSeason?.facts
+        val seasonNext = if (usingPageSeason) page.upNext else loadedSeason?.next
+        val seasonName = page.seasons.firstOrNull { it.id == openSeasonId }?.title
+            ?: if (kind == CardKind.SEASON) card.title else ""
+        val seasonLoading = openSeasonId.isNotEmpty() && !usingPageSeason &&
+            (seasonState is SeasonLoad.Idle || seasonState is SeasonLoad.Loading)
+        val seasonProblem = (seasonState as? SeasonLoad.Failed)?.message
+        val showPickers = source != null &&
+            (page.sources.size > 1 || source.audio.isNotEmpty() || source.subtitles.isNotEmpty())
+        val loadedCount = if (isPlaylist) entries.size else children.size
+
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = pageEnd()),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            item("hero") {
+                ItemHero(
+                    page = page,
+                    source = source,
+                    isShow = isShow,
+                    onPrimary = {
+                        val primary = page.primary
+                        if (primary != null) {
+                            when (primary.kind) {
+                                PrimaryKind.PLAY_ALL -> run { playChildren(card.id, false) }
+                                PrimaryKind.RESUME -> startSelected(primary.targetId, primary.startMs)
+                                PrimaryKind.PLAY -> startSelected(primary.targetId, null)
+                            }
+                        }
+                    },
+                    onMore = { more = true },
+                )
+            }
+            if (showPickers && source != null) {
+                item("pickers") {
+                    ItemPickers(
+                        page = page,
+                        selectedIndex = selectedIndex,
+                        source = source,
+                        audio = audioChoice,
+                        subtitle = subtitleChoice,
+                        onVersion = chooseVersion,
+                        onAudio = { audio = it ?: DEFAULT_TRACK },
+                        onSubtitle = { subtitle = it ?: DEFAULT_TRACK },
+                    )
+                }
+            }
+            item("summary") {
+                Summary(page, isShow, overviewOpen) { overviewOpen = !overviewOpen }
+            }
+            if (page.genres.isNotEmpty() || page.studios.isNotEmpty() || page.tags.isNotEmpty()) {
+                item("tags") { ItemTags(page) }
+            }
+            if (isShow) {
+                if (page.seasons.isNotEmpty()) {
+                    item("seasons") {
+                        SeasonsShelf(page.seasons, openSeasonId) { chosenSeason = it }
+                    }
+                }
+                if (openSeasonId.isNotEmpty()) {
+                    item("season-heading") {
+                        SeasonFacts(seasonName, seasonFacts, seasonLoading, seasonProblem) { seasonAttempt++ }
+                    }
+                    item("episodes") {
+                        EpisodeShelf(
+                            seasonKey = openSeasonId,
+                            episodes = episodes,
+                            nextId = seasonNext?.id,
+                            onOpen = { navigator.open(Route.Item(it)) },
+                            onPlay = { episode ->
+                                run { play(PlayRequest(episode.card.id, episode.card.resumeMs, null, null, null)) }
+                            },
+                        )
+                    }
+                }
+            } else {
+                if (page.chapters.isNotEmpty()) {
+                    item("chapters") {
+                        ChaptersShelf(page.chapters) { startMs -> startSelected(card.id, startMs) }
+                    }
+                }
+                if (isCollection || isPlaylist) {
+                    item("children-title") {
+                        Heading(stringResource(if (isCollection) R.string.item_in_this_collection else R.string.item_playlist))
+                    }
+                }
+                if (isCollection) {
+                    val rows = children.chunked(columns)
+                    itemsIndexed(rows, key = { _, row -> row.firstOrNull()?.id ?: "row" }) { _, row ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = Side),
+                            horizontalArrangement = Arrangement.spacedBy(posterGap),
+                        ) {
+                            for (child in row) {
+                                ItemCard(
+                                    child,
+                                    onClick = { navigator.open(child) },
+                                    modifier = Modifier.weight(1f),
+                                    onMenu = { menuCard = child },
+                                )
+                            }
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+                if (isPlaylist) {
+                    itemsIndexed(
+                        entries,
+                        key = { index, entry -> entry.entryId ?: "entry-$index" },
+                    ) { index, entry ->
+                        val entryId = entry.entryId
+                        PlaylistRow(
+                            entry = entry,
+                            index = index,
+                            onOpen = { navigator.open(entry.card) },
+                            onMenu = { menuCard = entry.card },
+                            onWatched = { run { setWatched(entry.card.id, !entry.card.watched) } },
+                            onUp = if (index > 0 && entryId != null) {
+                                {
+                                    val moved = entries.toMutableList()
+                                    val item = moved.removeAt(index)
+                                    moved.add(index - 1, item)
+                                    entries = moved
+                                    run { movePlaylistEntry(card.id, entryId, (index - 1).toUInt()) }
+                                }
+                            } else null,
+                            onDown = if (index + 1 < entries.size && entryId != null) {
+                                {
+                                    val moved = entries.toMutableList()
+                                    val item = moved.removeAt(index)
+                                    moved.add(index + 1, item)
+                                    entries = moved
+                                    run { movePlaylistEntry(card.id, entryId, (index + 1).toUInt()) }
+                                }
+                            } else null,
+                            onRemove = if (entryId != null) {
+                                {
+                                    entries = entries.toMutableList().also { it.removeAt(index) }
+                                    childTotal = (childTotal - 1).coerceAtLeast(0)
+                                    run { removePlaylistEntry(card.id, entryId) }
+                                }
+                            } else null,
+                        )
+                    }
+                }
+            }
+            if (isCollection || isPlaylist) {
+                if (loadedCount < childTotal) {
+                    item(key = "children-more") {
+                        Box(
+                            Modifier.fillMaxWidth().height(72.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (childProblem != null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Text(childProblem.orEmpty(), color = look.inkMuted, style = Type.sm)
+                                    Button(
+                                        stringResource(R.string.widget_retry),
+                                        { childProblem = null; childAttempt++ },
+                                        kind = Kind.Quiet,
+                                    )
+                                }
+                            } else {
+                                Spinner()
+                            }
+                        }
+                        LaunchedEffect(childPage, childAttempt) {
+                            if (childLoading) return@LaunchedEffect
+                            childLoading = true
+                            childProblem = null
+                            try {
+                                if (isPlaylist) {
+                                    val more = signed.live.playlistPage(id, childPage.toUInt())
+                                    if (more.isEmpty()) {
+                                        childTotal = entries.size
+                                    } else {
+                                        entries = entries + more
+                                        childPage += 1
+                                    }
+                                } else {
+                                    val more = signed.live.itemChildren(id, childPage.toUInt())
+                                    if (more.isEmpty()) {
+                                        childTotal = children.size
+                                    } else {
+                                        children = children + more
+                                        childPage += 1
+                                    }
+                                }
+                            } catch (problem: BridgeException) {
+                                childProblem = problem.words(context)
+                            } finally {
+                                childLoading = false
+                            }
+                        }
+                    }
+                }
+            }
+            if (page.cast.isNotEmpty()) {
+                item("cast") { CastShelf(page.cast) }
+            }
+            if (page.similar.isNotEmpty()) {
+                item("similar") {
+                    CardShelf(
+                        stringResource(R.string.item_more_like_this),
+                        page.similar,
+                        onOpen = { navigator.open(it) },
+                        onMenu = { menuCard = it },
+                    )
+                }
+            }
+            if (page.extras.isNotEmpty()) {
+                item("extras") {
+                    CardShelf(
+                        stringResource(R.string.item_extras),
+                        page.extras,
+                        onOpen = { playCard(it) },
+                        landscape = true,
+                    )
+                }
+            }
+        }
+    }
+
+    if (more) {
+        MoreSheet(
+            page = page,
+            source = source,
+            selectedIndex = selectedIndex,
+            onClose = { more = false },
+            onFromStart = { startSelected(page.primary?.targetId ?: card.id, null) },
+            onShuffle = { run { playChildren(card.id, true) } },
+            onTrailer = {
+                page.localTrailer?.let { playCard(it) } ?: page.trailerUrl?.let { links.openUri(it) }
+            },
+            onTogglePlayed = { run { setWatched(card.id, !card.watched) } },
+            onToggleFavorite = { run { setFavorite(card.id, !card.favorite) } },
+            onAddToPlaylist = { playlist = true },
+            onDownload = { download = true },
+            onMediaInfo = { mediaInfo = true },
+            onVersion = chooseVersion,
+        )
+    }
+    if (download) DownloadSheet(card) { download = false }
+    if (playlist) PlaylistSheet(card) { playlist = false }
+    if (mediaInfo && source != null) MediaInfoSheet(source) { mediaInfo = false }
+    menuCard?.let { ItemMenu(it) { menuCard = null } }
+}
+
+/** A season's episodes and facts, loaded when it is picked in the season shelf or the page. */
+sealed interface SeasonLoad {
+    data object Idle : SeasonLoad
+    data object Loading : SeasonLoad
+    data class Failed(val message: String) : SeasonLoad
+    data class Ready(val page: io.github.lgpy.tabbyfin.bridge.SeasonPage) : SeasonLoad
+}

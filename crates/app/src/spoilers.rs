@@ -23,7 +23,8 @@ pub fn set(ctx: &egui::Context, on: bool) {
 /// Whether the picture and summary of `item` should stay hidden: the protection is on and it
 /// is an episode not yet watched. One that's been started has been seen in part, so it shows.
 pub fn hides(ctx: &egui::Context, item: &BaseItemDto) -> bool {
-    is_spoiler(item) && ctx.data(|data| data.get_temp::<bool>(key())).unwrap_or(false)
+    let on = ctx.data(|data| data.get_temp::<bool>(key())).unwrap_or(false);
+    tabbyfin_core::item_menu::hides_spoiler(item, on)
 }
 
 #[cfg(test)]

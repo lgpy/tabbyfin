@@ -123,6 +123,7 @@ item-no-episodes = Não há episódios nesta temporada.
 item-chapters = Capítulos
 item-cast-and-crew = Elenco e equipa
 item-extras = Extras
+item-studios = Estúdios
 item-more-like-this = Semelhantes
 item-play = Reproduzir
 item-play-episode = Reproduzir { $episode }
