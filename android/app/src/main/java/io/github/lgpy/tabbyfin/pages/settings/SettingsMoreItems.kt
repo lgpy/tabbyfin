@@ -32,6 +32,7 @@ import io.github.lgpy.tabbyfin.bridge.DeviceSettings
 import io.github.lgpy.tabbyfin.bridge.IntroSkipperStatus
 import io.github.lgpy.tabbyfin.bridge.ServerChange
 import io.github.lgpy.tabbyfin.bridge.ServerLanguageSettings
+import io.github.lgpy.tabbyfin.bridge.SettingsSkipAction
 import io.github.lgpy.tabbyfin.bridge.SettingsSubtitleMode
 import io.github.lgpy.tabbyfin.bridge.SubtitleSyncStatus
 import io.github.lgpy.tabbyfin.ui.Button

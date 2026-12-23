@@ -79,11 +79,6 @@ use crate::theme;
 use crate::theme::SPACE;
 use crate::theme::text;
 use crate::toasts::Toast;
-pub(crate) use tabbyfin_core::settings::language_list;
-use tabbyfin_core::settings::{
-    AUTOMATIC_BITRATE as AUTOMATIC, BITRATES_MBPS, SKIP_KINDS, SUBTITLE_POSITIONS, SUBTITLE_SCALES, TRACK_MEDIA,
-    apply_bitrate, bitrate_choice, is_intro_skipper, plugin_is_active, subtitle_positions, subtitle_scales,
-};
 use crate::track_languages::{self, MediaKind, Preference};
 use crate::views::player::speed_text;
 use crate::views::{Page, PageCx};
@@ -96,6 +91,13 @@ use crate::widgets::list_row;
 use crate::widgets::popup::{Entry, PopupMenu};
 use crate::widgets::round_button::{self, RoundButton};
 use crate::widgets::{backdrop, pill, select, surface, toggle, track_picker};
+pub(crate) use tabbyfin_core::settings::language_list;
+use tabbyfin_core::settings::{
+    AUTOMATIC_BITRATE as AUTOMATIC, BITRATES_MBPS, SKIP_KINDS, TRACK_MEDIA, apply_bitrate, bitrate_choice,
+    is_intro_skipper, plugin_is_active, subtitle_positions, subtitle_scales,
+};
+#[cfg(test)]
+use tabbyfin_core::settings::{SUBTITLE_POSITIONS, SUBTITLE_SCALES};
 
 /// The theme choices, in the order the picker lists them.
 fn themes() -> [(ThemePreference, String); 3] {

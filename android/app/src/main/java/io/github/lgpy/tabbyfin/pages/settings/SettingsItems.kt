@@ -255,7 +255,7 @@ internal fun LazyListScope.appearanceItems(
         val systemLabel = stringResource(R.string.settings_language_system, system.nativeName)
         val choices = buildList {
             add(SettingsChoice<SettingsLanguage?>(null, systemLabel))
-            SettingsLanguage.entries.forEach { add(SettingsChoice(it, it.nativeName)) }
+            SettingsLanguage.entries.forEach { add(SettingsChoice<SettingsLanguage?>(it, it.nativeName)) }
         }
         val value = settings.language?.nativeName ?: systemLabel
         PickerSetting(
@@ -440,7 +440,7 @@ internal fun LazyListScope.subtitlesItems(
     }
     rowItem(SettingsSection.Subtitles, R.string.settings_subtitle_position, context, query) {
         val choices = settings.subtitlePositions.map { position ->
-            SettingsChoice(position, positionLabel(context, position.toInt()))
+            SettingsChoice(position.toUByte(), positionLabel(context, position.toInt()))
         }
         PickerSetting(
             SettingsSection.Subtitles,

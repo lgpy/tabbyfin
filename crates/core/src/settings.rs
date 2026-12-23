@@ -8,7 +8,7 @@ use jellyfin::models::{BaseItemDto, CollectionType, Culture, InstalledPlugin};
 
 use crate::config::{Config, ThemePreference};
 use crate::markers::{SegmentKind, SkipAction};
-use crate::playback::{Adjustments, DEFAULT_SEEK_STEP, SEEK_STEPS, seek_step_or_default};
+use crate::playback::{Adjustments, DEFAULT_SEEK_STEP, seek_step_or_default};
 use crate::track_languages::{MediaKind, Preference};
 
 /// Text sizes Settings offers, in percent of the normal size.
@@ -221,8 +221,7 @@ pub fn track_picker_rows(
         .into_iter()
         .enumerate()
         .map(|(index, preference)| {
-            let separated =
-                (index == 3 && known_len > 0) || (index == 3 + known_len && languages.len() > known_len);
+            let separated = (index == 3 && known_len > 0) || (index == 3 + known_len && languages.len() > known_len);
             let audio_enabled = index != 2;
             TrackPickerRow {
                 audio: audio_enabled.then_some(current_audio == &preference),
@@ -300,10 +299,9 @@ mod tests {
     use jellyfin::models::{BaseItemDto, CollectionType, Culture, InstalledPlugin};
 
     use super::{
-        AUTOMATIC_BITRATE, BITRATES_MBPS, LapseAvailability, SUBTITLE_POSITIONS, SUBTITLE_SCALES,
-        TrackPickerRow, apply_bitrate, bitrate_choice, home_libraries, intro_skipper_availability,
-        is_intro_skipper, lapse_availability, language_list, plugin_is_active, subtitle_positions,
-        subtitle_scales, track_picker_rows,
+        AUTOMATIC_BITRATE, BITRATES_MBPS, LapseAvailability, SUBTITLE_POSITIONS, SUBTITLE_SCALES, TrackPickerRow,
+        apply_bitrate, bitrate_choice, home_libraries, intro_skipper_availability, is_intro_skipper, language_list,
+        lapse_availability, plugin_is_active, subtitle_positions, subtitle_scales, track_picker_rows,
     };
     use crate::config::{Config, ThemePreference};
     use crate::track_languages::Preference;

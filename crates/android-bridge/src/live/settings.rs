@@ -9,9 +9,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use jellyfin::models::{SubtitleMode, UserConfigurationChanges};
-use tabbyfin_core::config::{
-    self, AndroidPlayer, Config, SubtitleColor, SubtitleStyle, ThemePreference,
-};
+use tabbyfin_core::config::{self, AndroidPlayer, Config, SubtitleColor, SubtitleStyle, ThemePreference};
 use tabbyfin_core::language::Language;
 use tabbyfin_core::markers::{SegmentKind, SkipAction};
 use tabbyfin_core::playback::{Adjustments, DEFAULT_SEEK_STEP, SEEK_STEPS};
@@ -245,6 +243,7 @@ fn subtitle_mode_of(mode: SubtitleMode) -> SettingsSubtitleMode {
         SubtitleMode::OnlyForced => SettingsSubtitleMode::OnlyForced,
         SubtitleMode::Always => SettingsSubtitleMode::Always,
         SubtitleMode::Off => SettingsSubtitleMode::Off,
+        _ => SettingsSubtitleMode::Default,
     }
 }
 
@@ -401,37 +400,92 @@ impl DeviceSettings {
 /// back to its absence (the undo button); values themselves include the picker's default.
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum DeviceChange {
-    Theme { value: Option<SettingsTheme> },
-    TextSize { percent: Option<u16> },
-    Animations { on: Option<bool> },
-    HideSpoilers { on: Option<bool> },
-    Language { language: Option<SettingsLanguage>, system: SettingsLanguage },
-    AutoplayNextEpisode { on: Option<bool> },
-    SeekStep { seconds: Option<u32> },
-    DefaultSpeed { speed: Option<f64> },
-    MaxBitrate { mbps: Option<i32> },
-    CastBitrate { mbps: Option<i32> },
-    PreferHevc { on: Option<bool> },
-    PreferAv1 { on: Option<bool> },
-    Player { player: Option<SettingsPlayer> },
-    SubtitleColor { color: Option<SettingsSubtitleColor> },
-    SubtitleStyle { style: Option<SettingsSubtitleStyle> },
-    SubtitleScale { scale: Option<f64> },
-    SubtitlePosition { position: Option<u8> },
-    SubtitleSyncAutoSelect { on: Option<bool> },
-    SubtitleSyncResetDelay { on: Option<bool> },
-    WifiOnly { on: Option<bool> },
-    HideWatchedInLatest { on: Option<bool> },
-    HomeLibraryShown { id: String, shown: Option<bool> },
-    CheckForUpdates { on: Option<bool> },
-    SkipAction { kind: SettingsSegmentKind, action: Option<SettingsSkipAction> },
-    TrackKnown { code: String },
+    Theme {
+        value: Option<SettingsTheme>,
+    },
+    TextSize {
+        percent: Option<u16>,
+    },
+    Animations {
+        on: Option<bool>,
+    },
+    HideSpoilers {
+        on: Option<bool>,
+    },
+    Language {
+        language: Option<SettingsLanguage>,
+        system: SettingsLanguage,
+    },
+    AutoplayNextEpisode {
+        on: Option<bool>,
+    },
+    SeekStep {
+        seconds: Option<u32>,
+    },
+    DefaultSpeed {
+        speed: Option<f64>,
+    },
+    MaxBitrate {
+        mbps: Option<i32>,
+    },
+    CastBitrate {
+        mbps: Option<i32>,
+    },
+    PreferHevc {
+        on: Option<bool>,
+    },
+    PreferAv1 {
+        on: Option<bool>,
+    },
+    Player {
+        player: Option<SettingsPlayer>,
+    },
+    SubtitleColor {
+        color: Option<SettingsSubtitleColor>,
+    },
+    SubtitleStyle {
+        style: Option<SettingsSubtitleStyle>,
+    },
+    SubtitleScale {
+        scale: Option<f64>,
+    },
+    SubtitlePosition {
+        position: Option<u8>,
+    },
+    SubtitleSyncAutoSelect {
+        on: Option<bool>,
+    },
+    SubtitleSyncResetDelay {
+        on: Option<bool>,
+    },
+    WifiOnly {
+        on: Option<bool>,
+    },
+    HideWatchedInLatest {
+        on: Option<bool>,
+    },
+    HomeLibraryShown {
+        id: String,
+        shown: Option<bool>,
+    },
+    CheckForUpdates {
+        on: Option<bool>,
+    },
+    SkipAction {
+        kind: SettingsSegmentKind,
+        action: Option<SettingsSkipAction>,
+    },
+    TrackKnown {
+        code: String,
+    },
     TrackDefault {
         kind: SettingsTrackMedia,
         audio: bool,
         preference: SettingsTrackPreference,
     },
-    TrackReset { kind: SettingsTrackMedia },
+    TrackReset {
+        kind: SettingsTrackMedia,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -581,10 +635,12 @@ pub fn track_language_settings() -> TrackLanguageSettings {
         .iter()
         .flat_map(|&kind| {
             let defaults = prefs.defaults(kind);
-            [&defaults.audio, &defaults.subtitles].into_iter().filter_map(|pref| match pref {
-                Some(Preference::Language(code)) => Some(code.as_str()),
-                _ => None,
-            })
+            [&defaults.audio, &defaults.subtitles]
+                .into_iter()
+                .filter_map(|pref| match pref {
+                    Some(Preference::Language(code)) => Some(code.as_str()),
+                    _ => None,
+                })
         })
         .collect();
     let languages = track_languages::choices(&known, saved);
@@ -618,32 +674,27 @@ pub fn track_language_settings() -> TrackLanguageSettings {
         .iter()
         .map(|&kind| {
             let defaults = prefs.defaults(kind);
-            let rows = rules::track_picker_rows(
-                &languages,
-                known.len(),
-                &defaults.audio,
-                &defaults.subtitles,
-            )
-            .into_iter()
-            .enumerate()
-            .map(|(index, row)| {
-                let label = match index {
-                    0 => tr!("settings-track-language-server"),
-                    1 => tr!("settings-track-language-original"),
-                    2 => tr!("settings-track-language-off"),
-                    _ => languages[index - 3].1.to_owned(),
-                };
-                TrackChoiceRow {
-                    preference: preference_of(row.preference.as_ref()),
-                    label,
-                    separated: row.separated,
-                    audio_selected: row.audio == Some(true),
-                    audio_enabled: row.audio.is_some(),
-                    subtitles_selected: row.subtitles == Some(true),
-                    subtitles_enabled: row.subtitles.is_some(),
-                }
-            })
-            .collect();
+            let rows = rules::track_picker_rows(&languages, known.len(), &defaults.audio, &defaults.subtitles)
+                .into_iter()
+                .enumerate()
+                .map(|(index, row)| {
+                    let label = match index {
+                        0 => tr!("settings-track-language-server"),
+                        1 => tr!("settings-track-language-original"),
+                        2 => tr!("settings-track-language-off"),
+                        _ => languages[index - 3].1.to_owned(),
+                    };
+                    TrackChoiceRow {
+                        preference: preference_of(row.preference.as_ref()),
+                        label,
+                        separated: row.separated,
+                        audio_selected: row.audio == Some(true),
+                        audio_enabled: row.audio.is_some(),
+                        subtitles_selected: row.subtitles == Some(true),
+                        subtitles_enabled: row.subtitles.is_some(),
+                    }
+                })
+                .collect();
             let audio_label = track_label(defaults.audio.as_ref());
             let subtitles_label = track_label(defaults.subtitles.as_ref());
             let summary = tr!(
@@ -672,24 +723,20 @@ pub fn track_language_settings() -> TrackLanguageSettings {
 // ---------------------------------------------------------------------------------------------
 // Saving device settings.
 
-fn config_failure(err: anyhow::Error) -> BridgeError {
-    tracing::warn!("failed to save config: {err:#}");
-    BridgeError::Coded {
-        code: "config-save".into(),
-        message_id: "settings-config-save-failed".into(),
-        args: HashMap::new(),
-    }
-}
-
 fn save(change: impl FnOnce(&mut Config)) -> Result<Config, BridgeError> {
-    Config::update(change).map_err(config_failure)
+    Config::update(change).map_err(|err| {
+        tracing::warn!("failed to save config: {err:#}");
+        BridgeError::Coded {
+            code: "config-save".into(),
+            message_id: "settings-config-save-failed".into(),
+            args: HashMap::new(),
+        }
+    })
 }
 
 fn apply_device_change(services: &mut Services, change: DeviceChange) -> Result<Config, BridgeError> {
     match change {
-        DeviceChange::Theme { value } => {
-            save(move |config| config.theme = value.map(theme_from).unwrap_or_default())
-        }
+        DeviceChange::Theme { value } => save(move |config| config.theme = value.map(theme_from).unwrap_or_default()),
         DeviceChange::TextSize { percent } => save(move |config| config.text_size = percent),
         DeviceChange::Animations { on } => save(move |config| config.animations = on),
         DeviceChange::HideSpoilers { on } => save(move |config| config.hide_spoilers = on),
@@ -699,9 +746,7 @@ fn apply_device_change(services: &mut Services, change: DeviceChange) -> Result<
             tabbyfin_i18n::apply(config.language.unwrap_or_else(|| language_from(system)));
             Ok(config)
         }
-        DeviceChange::AutoplayNextEpisode { on } => {
-            save(move |config| config.autoplay_next_episode = on)
-        }
+        DeviceChange::AutoplayNextEpisode { on } => save(move |config| config.autoplay_next_episode = on),
         DeviceChange::SeekStep { seconds } => {
             let stored = seconds.filter(|&seconds| seconds != DEFAULT_SEEK_STEP);
             let config = save(move |config| config.seek_step = stored)?;
@@ -722,24 +767,16 @@ fn apply_device_change(services: &mut Services, change: DeviceChange) -> Result<
             }),
         },
         DeviceChange::CastBitrate { mbps } => {
-            let stored = mbps
-                .filter(|&mbps| mbps > 0)
-                .map(|mbps| mbps as u64 * 1_000_000);
+            let stored = mbps.filter(|&mbps| mbps > 0).map(|mbps| mbps as u64 * 1_000_000);
             let config = save(move |config| config.cast_max_bitrate = stored)?;
             services.cast.set_max_bitrate(config.cast_max_bitrate);
             Ok(config)
         }
         DeviceChange::PreferHevc { on } => save(move |config| config.prefer_hevc = on),
         DeviceChange::PreferAv1 { on } => save(move |config| config.prefer_av1 = on),
-        DeviceChange::Player { player } => {
-            save(move |config| config.android_player = player.map(player_from))
-        }
-        DeviceChange::SubtitleColor { color } => {
-            save(move |config| config.subtitle_color = color.map(color_from))
-        }
-        DeviceChange::SubtitleStyle { style } => {
-            save(move |config| config.subtitle_style = style.map(style_from))
-        }
+        DeviceChange::Player { player } => save(move |config| config.android_player = player.map(player_from)),
+        DeviceChange::SubtitleColor { color } => save(move |config| config.subtitle_color = color.map(color_from)),
+        DeviceChange::SubtitleStyle { style } => save(move |config| config.subtitle_style = style.map(style_from)),
         DeviceChange::SubtitleScale { scale } => {
             let effective = scale.unwrap_or(1.);
             let stored = Some(effective).filter(|&scale| scale != 1.);
@@ -754,12 +791,8 @@ fn apply_device_change(services: &mut Services, change: DeviceChange) -> Result<
             services.playback.set_subtitle_position(effective);
             Ok(config)
         }
-        DeviceChange::SubtitleSyncAutoSelect { on } => {
-            save(move |config| config.subtitle_sync_auto_select = on)
-        }
-        DeviceChange::SubtitleSyncResetDelay { on } => {
-            save(move |config| config.subtitle_sync_reset_delay = on)
-        }
+        DeviceChange::SubtitleSyncAutoSelect { on } => save(move |config| config.subtitle_sync_auto_select = on),
+        DeviceChange::SubtitleSyncResetDelay { on } => save(move |config| config.subtitle_sync_reset_delay = on),
         DeviceChange::WifiOnly { on } => {
             let config = save(move |config| config.download_wifi_only = on)?;
             services
@@ -853,9 +886,7 @@ fn dir_size(path: &Path) -> u64 {
         .sum()
 }
 
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, BridgeError> {
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, BridgeError> {
     let (send, receive) = tokio::sync::oneshot::channel();
     crate::runtime::spawn(async move {
         let result = tokio::task::spawn_blocking(work).await.map_err(|err| {
@@ -955,10 +986,7 @@ pub fn open_logs_folder() -> Result<(), BridgeError> {
 impl LiveSession {
     /// Saves one device setting and returns the settings in effect after it. The engine's
     /// playback, downloads and cast follow at once where the setting applies to them.
-    pub async fn change_device_setting(
-        &self,
-        change: DeviceChange,
-    ) -> Result<DeviceSettings, BridgeError> {
+    pub async fn change_device_setting(&self, change: DeviceChange) -> Result<DeviceSettings, BridgeError> {
         let config = self
             .see(move |services| apply_device_change(services, change))
             .await??;
@@ -1050,9 +1078,7 @@ impl LiveSession {
 
     /// The user's configuration on the server, with the server's languages offered by the
     /// pickers. Fails with a coded error the section shows with Retry.
-    pub async fn server_language_settings(
-        &self,
-    ) -> Result<ServerLanguageSettings, BridgeError> {
+    pub async fn server_language_settings(&self) -> Result<ServerLanguageSettings, BridgeError> {
         let client = self.client.clone();
         let user = self
             .ask(async move {
@@ -1125,9 +1151,7 @@ impl LiveSession {
         match self.ask(async move { client.lapse_access().await }).await {
             Ok(access) if access.can_edit_subtitles => SubtitleSyncStatus::Available,
             Ok(_) => SubtitleSyncStatus::NoAccess,
-            Err(BridgeError::Coded { code, .. }) if code == "not-found" => {
-                SubtitleSyncStatus::Missing
-            }
+            Err(BridgeError::Coded { code, .. }) if code == "not-found" => SubtitleSyncStatus::Missing,
             Err(err) => {
                 tracing::warn!("couldn't check the LAPSE plugin: {err:?}");
                 SubtitleSyncStatus::Failed
@@ -1144,9 +1168,7 @@ impl LiveSession {
                 rules::IntroSkipperAvailability::Available => IntroSkipperStatus::Available,
                 rules::IntroSkipperAvailability::NotActive => IntroSkipperStatus::NotActive,
             },
-            Err(BridgeError::Coded { code, .. }) if code == "forbidden" => {
-                IntroSkipperStatus::AdminRequired
-            }
+            Err(BridgeError::Coded { code, .. }) if code == "forbidden" => IntroSkipperStatus::AdminRequired,
             Err(err) => {
                 tracing::warn!("couldn't list the server's plugins: {err:?}");
                 IntroSkipperStatus::Failed
@@ -1261,10 +1283,12 @@ mod tests {
         let _config = ConfigDir::new("bridge-settings-saves");
         let server = FixtureServer::start();
         let live = open(&server);
-        let change = |change| block_on({
-            let live = Arc::clone(&live);
-            async move { live.change_device_setting(change).await }
-        });
+        let change = |change| {
+            block_on({
+                let live = Arc::clone(&live);
+                async move { live.change_device_setting(change).await }
+            })
+        };
 
         let settings = change(DeviceChange::Animations { on: Some(false) }).unwrap();
         assert!(!settings.animations && settings.animations_reset);
@@ -1295,18 +1319,32 @@ mod tests {
         assert_eq!(settings.subtitle_position, 100);
         assert_eq!(Config::load().subtitle_position, None);
 
-        change(DeviceChange::Player { player: Some(SettingsPlayer::Mpv) }).unwrap();
+        change(DeviceChange::Player {
+            player: Some(SettingsPlayer::Mpv),
+        })
+        .unwrap();
         assert_eq!(Config::load().android_player, Some(AndroidPlayer::Mpv));
-        let settings = change(DeviceChange::Player { player: Some(SettingsPlayer::Media3) }).unwrap();
+        let settings = change(DeviceChange::Player {
+            player: Some(SettingsPlayer::Media3),
+        })
+        .unwrap();
         assert_eq!(Config::load().android_player, Some(AndroidPlayer::Media3));
         assert_eq!(settings.player, SettingsPlayer::Media3);
         assert!(!settings.player_reset);
 
         change(DeviceChange::WifiOnly { on: Some(false) }).unwrap();
         assert_eq!(Config::load().download_wifi_only, Some(false));
-        change(DeviceChange::HomeLibraryShown { id: "films".into(), shown: Some(false) }).unwrap();
+        change(DeviceChange::HomeLibraryShown {
+            id: "films".into(),
+            shown: Some(false),
+        })
+        .unwrap();
         assert_eq!(Config::load().home.latest_hidden, ["films"]);
-        change(DeviceChange::HomeLibraryShown { id: "films".into(), shown: None }).unwrap();
+        change(DeviceChange::HomeLibraryShown {
+            id: "films".into(),
+            shown: None,
+        })
+        .unwrap();
         assert!(Config::load().home.latest_hidden.is_empty());
 
         change(DeviceChange::SkipAction {
@@ -1314,7 +1352,10 @@ mod tests {
             action: Some(SettingsSkipAction::Skip),
         })
         .unwrap();
-        assert_eq!(Config::load().skip_actions.setting(SegmentKind::Intro), Some(SkipAction::Skip));
+        assert_eq!(
+            Config::load().skip_actions.setting(SegmentKind::Intro),
+            Some(SkipAction::Skip)
+        );
         change(DeviceChange::SkipAction {
             kind: SettingsSegmentKind::Intro,
             action: None,
@@ -1332,10 +1373,12 @@ mod tests {
         Config::update(|config| config.track_languages.known = Some(Vec::new())).unwrap();
         let server = FixtureServer::start();
         let live = open(&server);
-        let change = |change| block_on({
-            let live = Arc::clone(&live);
-            async move { live.change_device_setting(change).await }
-        });
+        let change = |change| {
+            block_on({
+                let live = Arc::clone(&live);
+                async move { live.change_device_setting(change).await }
+            })
+        };
 
         change(DeviceChange::TrackKnown { code: "ja".into() }).unwrap();
         assert_eq!(Config::load().track_languages.known, Some(vec!["ja".into()]));
@@ -1348,10 +1391,7 @@ mod tests {
             preference: SettingsTrackPreference::Original,
         };
         change(original.clone()).unwrap();
-        assert_eq!(
-            Config::load().track_languages.movie.audio,
-            Some(Preference::Original)
-        );
+        assert_eq!(Config::load().track_languages.movie.audio, Some(Preference::Original));
         assert_eq!(Config::load().track_languages.movie.subtitles, None);
         // Choosing the selected button again puts that track back to Jellyfin default.
         change(original).unwrap();
@@ -1363,10 +1403,7 @@ mod tests {
             preference: SettingsTrackPreference::Off,
         })
         .unwrap();
-        assert_eq!(
-            Config::load().track_languages.series.subtitles,
-            Some(Preference::Off)
-        );
+        assert_eq!(Config::load().track_languages.series.subtitles, Some(Preference::Off));
         change(DeviceChange::TrackReset {
             kind: SettingsTrackMedia::Movie,
         })
