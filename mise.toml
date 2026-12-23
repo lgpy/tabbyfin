@@ -5,7 +5,7 @@
 # in a script under dev/ or packaging/, and the scripts run from Git Bash (or WSL/Linux).
 
 [tools]
-rust = { version = "1.99.0", components = "clippy,rustfmt", targets = "aarch64-linux-android,x86_64-linux-android" }
+rust = { version = "1.99.0", components = "clippy,rustfmt", targets = "aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android" }
 # `python`, on every OS: Windows has no `python3` (its `python3.exe` is a Microsoft Store stub).
 python = "3.13"
 # Builds the Linux .deb (packaging/package.sh).
@@ -26,11 +26,16 @@ RUST_LOG = "info"
 [tasks.run]
 description = "Run the app (debug build)"
 depends = ["dev:assets"]
-run = "cargo run -p tabbyfin"
+run = "cargo run -p tabbyfin-rune-shell"
 
 [tasks.build]
 description = "Build the workspace"
 run = "cargo build --workspace"
+
+[tasks.gallery]
+description = "Open the component gallery: every component of the desktop shell, with no server or account"
+env = { TABBYFIN_GALLERY = "1" }
+run = "cargo run -p tabbyfin-rune-shell --features snap"
 
 [tasks.check]
 description = "Lint like CI: clippy with warnings as errors"
@@ -63,7 +68,7 @@ run = "cargo run -p cast --example cast --"
 # Android (docs/android.md)
 
 [tasks."android:build"]
-description = "Build the Android debug APK (arm64 and x86_64)"
+description = "Build the Android debug APK (every ABI)"
 run = "bash packaging/android/build.sh"
 
 [tasks."android:install"]
@@ -110,7 +115,7 @@ run = "bash dev/win-assets.sh"
 description = "Release build and package for a target (default: x86_64-unknown-linux-gnu; use x86_64-pc-windows-msvc on Windows)"
 usage = 'arg "[target]" default="x86_64-unknown-linux-gnu"'
 run = [
-  "cargo build --release --locked -p tabbyfin --target {{arg(name='target')}}",
+  "cargo build --release --locked -p tabbyfin-rune-shell --target {{arg(name='target')}}",
   "bash packaging/package.sh {{arg(name='target')}} dist",
 ]
 
@@ -151,5 +156,5 @@ description = "Regenerate the website's images from docs/screenshots and the app
 run = "bash dev/site-assets.sh"
 
 [tasks."site:shots"]
-description = "Retake the README's and the website's screenshots from the real app, and the social card (Windows; dev/site-shots.sh)"
+description = "Retake the website's screenshots from the real app, and the social card (dev/site-shots.sh)"
 run = "bash dev/site-shots.sh"

@@ -1,0 +1,65 @@
+package io.github.lgpy.tabbyfin.pages
+
+import io.github.lgpy.tabbyfin.ui.tv
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import io.github.lgpy.tabbyfin.LocalNavigator
+import io.github.lgpy.tabbyfin.R
+import io.github.lgpy.tabbyfin.Route
+import io.github.lgpy.tabbyfin.bridge.Card
+import io.github.lgpy.tabbyfin.bridge.LibraryInfo
+import io.github.lgpy.tabbyfin.load
+import io.github.lgpy.tabbyfin.pageEnd
+import io.github.lgpy.tabbyfin.ui.CardShelf
+import io.github.lgpy.tabbyfin.ui.Empty
+import io.github.lgpy.tabbyfin.ui.Failed
+import io.github.lgpy.tabbyfin.ui.Loading
+import io.github.lgpy.tabbyfin.ui.TurningHero
+
+/** What's under way and what's new, headed by a few items taking turns. */
+@Composable
+fun HomePage(onLibraries: (List<LibraryInfo>) -> Unit) {
+    val navigator = LocalNavigator.current
+    val play = rememberPlay()
+    val home = load("home") { home() }
+    val page = home.value
+    LaunchedEffect(page) { page?.let { onLibraries(it.libraries) } }
+    var menu by remember { mutableStateOf<Card?>(null) }
+    when {
+        page == null -> home.problem?.let { Failed(it, home::retry) } ?: Loading()
+        page.shelves.isEmpty() -> Empty(stringResource(R.string.library_empty))
+        tv -> TvHome(page) { menu = it }
+        else -> LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = pageEnd()),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            if (page.hero.isNotEmpty()) item("hero") { TurningHero(page.hero, play, navigator::open) }
+            items(page.shelves, key = { it.title }) { shelf ->
+                CardShelf(
+                    shelf.title,
+                    shelf.cards,
+                    // What's under way plays; the rest opens on its page.
+                    onOpen = if (shelf.landscape) play else navigator::open,
+                    landscape = shelf.landscape,
+                    onMenu = { menu = it },
+                    onTitle = shelf.library?.let { { navigator.open(Route.LibraryTab(it)) } },
+                )
+            }
+        }
+    }
+    menu?.let { ItemMenu(it) { menu = null } }
+}

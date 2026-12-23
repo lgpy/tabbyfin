@@ -1,0 +1,24 @@
+[package]
+name = "tabbyfin-i18n"
+description = "Shared Fluent translations, loader and number formatting for Tabbyfin's shells"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+jellyfin.workspace = true
+tabbyfin-core.workspace = true
+# The interface's translations (`src/lib.rs`): Fluent files under `i18n/`, embedded at build
+# time; `fl!` checks message ids and arguments against the English file when it compiles.
+i18n-embed = { version = "0.16", features = ["fluent-system"] }
+i18n-embed-fl = "0.10"
+# `debug-embed`: a debug build reads the folder from disk otherwise, which a phone doesn't have.
+rust-embed = { version = "8", features = ["debug-embed"] }
+tracing.workspace = true
+
+[dev-dependencies]
+# Fluent's own parser, which `i18n-embed` already builds, to read the translation files in
+# the tests (the version Cargo.lock has).
+fluent-syntax = "0.12"

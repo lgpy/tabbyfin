@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Whether the network is metered, for "Download over Wi-Fi only". -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Casting: Android drops multicast packets unless the app holds a Wi-Fi multicast lock
+         while it looks for devices. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Playback: the media session runs in a mediaPlayback foreground service while the app is
+         in the background, with its media notification (POST_NOTIFICATIONS on Android 13+). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Downloads: the service that keeps the process alive while Rust fetches files, its
+         notification (POST_NOTIFICATIONS on Android 13+). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- The same app is a television's. -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+
+    <!-- The tokens and the config name the server and the user, so none of it leaves the phone:
+         allowBackup ends backups, and dataExtractionRules device-to-device transfer. Home
+         servers are often plain http. Predictive Back is on, so Back's gesture is the system's. -->
+    <application
+        android:name=".TabbyfinApp"
+        android:label="Tabbyfin"
+        android:icon="@mipmap/ic_launcher"
+        android:banner="@drawable/banner"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:theme="@style/Tabbyfin"
+        android:usesCleartextTraffic="true"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:supportsRtl="true"
+        android:extractNativeLibs="false"
+        android:enableOnBackInvokedCallback="true">
+
+        <!-- configChanges: Compose lays out again by itself and keeps the playback session (it
+             belongs to the application), so no system change recreates the activity: rotation,
+             theme, font size, language or direction. The player's SurfaceView survives a turn
+             of the phone too. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:supportsPictureInPicture="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode|fontScale|locale|layoutDirection|touchscreen|colorMode|mcc|mnc|grammaticalGender|fontWeightAdjustment"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- The media session and its notification while something plays: the system's controls
+             drive the Rust engine through it, and it stops with playback, the task or the
+             session (PlaybackService). -->
+        <service
+            android:name=".system.PlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+        <!-- Downloads: spends the process's time in the foreground, with a progress notification,
+             while Rust downloads files on its own threads (the work itself is Rust's).
+             stopWithTask: the downloads stop with the app, rather than carrying on unseen. -->
+        <service
+            android:name=".DownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:stopWithTask="true" />
+
+        <!-- Follows the foreground activity before the first download, so the notification
+             permission can be asked for from it when downloads start. -->
+        <provider
+            android:name=".DownloadTracker"
+            android:authorities="${applicationId}.downloads"
+            android:exported="false" />
+    </application>
+</manifest>

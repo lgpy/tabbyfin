@@ -25,6 +25,9 @@ pub enum SocketEvent {
     /// Connected, or reconnected after a drop: anything pushed in between was missed.
     Connected,
     Disconnected,
+    /// The server rejected the session's token (401 on the handshake). The socket stops
+    /// reconnecting; the app ends the session like any other `Error::Unauthorized`.
+    Unauthorized,
     Message(ServerMessage),
 }
 
@@ -129,10 +132,21 @@ impl Client {
                         if tx.send(SocketEvent::Connected).is_err() {
                             break;
                         }
-                        if let Err(err) = run(socket, &tx).await {
-                            tracing::warn!("session websocket dropped: {err}");
+                        match run(socket, &tx).await {
+                            Ok(()) => {}
+                            Err(Error::Unauthorized) => {
+                                tracing::warn!("session websocket was rejected as unauthorized");
+                                let _ = tx.send(SocketEvent::Unauthorized);
+                                break;
+                            }
+                            Err(err) => tracing::warn!("session websocket dropped: {err}"),
                         }
                         let _ = tx.send(SocketEvent::Disconnected);
+                    }
+                    Err(Error::Unauthorized) => {
+                        tracing::warn!("session websocket was rejected as unauthorized");
+                        let _ = tx.send(SocketEvent::Unauthorized);
+                        break;
                     }
                     Err(err) => tracing::warn!("session websocket couldn't connect: {err}"),
                 }
@@ -150,13 +164,10 @@ impl Client {
         let mut url = self.url("/socket");
         let scheme = if url.scheme() == "https" { "wss" } else { "ws" };
         url.set_scheme(scheme).expect("ws and wss are valid schemes");
-        // The upgrade needs HTTP/1.1 and no overall timeout, so not the shared client.
-        let http = reqwest::Client::builder()
-            .http1_only()
-            .connect_timeout(Duration::from_secs(10))
-            .user_agent(format!("{}/{}", self.info().client, self.info().version))
-            .build()?;
-        let response = http
+        // The upgrade needs HTTP/1.1 and no overall timeout, so its own pooled client with
+        // the same same-server redirect policy as the API client.
+        let response = self
+            .socket_http()
             .get(url)
             .header(header::AUTHORIZATION, self.authorization_header())
             .upgrade()
@@ -171,7 +182,9 @@ fn socket_error(err: reqwest_websocket::Error) -> Error {
     match err {
         reqwest_websocket::Error::Reqwest(err) => Error::Http(err),
         reqwest_websocket::Error::Handshake(err) => match err {
-            reqwest_websocket::HandshakeError::UnexpectedStatusCode(status) if status.as_u16() == 401 => {
+            // A revoked token is refused on the upgrade too, but Jellyfin answers 403 there
+            // where REST answers 401 (seen on 12.3), so both mean the session is dead.
+            reqwest_websocket::HandshakeError::UnexpectedStatusCode(status) if matches!(status.as_u16(), 401 | 403) => {
                 Error::Unauthorized
             }
             err => Error::Socket(err.to_string()),
@@ -223,7 +236,22 @@ async fn run(mut socket: WebSocket, tx: &mpsc::UnboundedSender<SocketEvent>) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::ServerMessage;
+    use super::{Error, ServerMessage, socket_error};
+
+    /// A refused upgrade ends the session: 401 as REST answers it, and 403, which Jellyfin
+    /// answers on the socket for a revoked token. Anything else stays a socket error.
+    #[test]
+    fn a_refused_upgrade_is_unauthorized() {
+        use reqwest_websocket::{Error as WsError, HandshakeError};
+
+        let refused = |status| socket_error(WsError::Handshake(HandshakeError::UnexpectedStatusCode(status)));
+        assert!(matches!(
+            refused(reqwest::StatusCode::UNAUTHORIZED),
+            Error::Unauthorized
+        ));
+        assert!(matches!(refused(reqwest::StatusCode::FORBIDDEN), Error::Unauthorized));
+        assert!(matches!(refused(reqwest::StatusCode::BAD_GATEWAY), Error::Socket(_)));
+    }
 
     #[test]
     fn parses_messages() {

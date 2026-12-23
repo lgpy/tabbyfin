@@ -35,7 +35,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
-        # eframe/winit build with the runner's C toolchain and pkg-config: the X11, Wayland and
+        # The window builds with the runner's C toolchain and pkg-config: the X11, Wayland and
         # xkbcommon libraries are loaded at runtime (the .deb depends on them), as are libmpv
         # and Vulkan, so no -dev packages are needed.
         run: |
@@ -71,16 +71,10 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - run: cargo test --locked --workspace
-      - name: Compile the component gallery and mockups
-        if: runner.os == 'Linux'
-        # Behind the off-by-default `mockup` feature, so nothing above builds them: a widget
-        # signature change would break them unnoticed. Compiled, not run.
-        env:
-          RUSTFLAGS: -D warnings
-        run: cargo check --locked -p tabbyfin --tests --features mockup
+      # Past a failure too, so one run shows them all.
+      - run: cargo test --locked --workspace --no-fail-fast
 
-  # The Android APK (docs/android.md): the app's library in release for arm64 and x86_64. On a
+  # The Android APK (docs/android.md): the app's library in release for each ABI. On a
   # `v*` tag, a release-signed APK per ABI for the GitHub release, with the key from the
   # repository's secrets; otherwise one debug-signed APK, which installs over a debug build.
   android:
@@ -93,7 +87,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-15
         with:
           toolchain: ${{ env.RUST_VERSION }}
-          targets: aarch64-linux-android, x86_64-linux-android
+          targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: android
@@ -116,7 +110,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tabbyfin-android-debug
-          path: packaging/android/build/outputs/apk/debug/tabbyfin-debug.apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
       - name: Build the release APKs, unsigned
         # No secrets here: cargo ndk and Gradle run every dependency's build.rs and plugin.
@@ -140,7 +134,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tabbyfin-android
-          path: packaging/android/build/outputs/apk/release/*.apk
+          path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
   # The API client against real servers: the newest we develop against and the oldest we
@@ -236,7 +230,7 @@ jobs:
       - name: Install Inno Setup (Windows installer)
         if: runner.os == 'Windows'
         run: choco install innosetup --version 6.7.1 --no-progress -y
-      - run: cargo build --release --locked -p tabbyfin --target ${{ matrix.target }}
+      - run: cargo build --release --locked -p tabbyfin-rune-shell --target ${{ matrix.target }}
       - name: Package
         shell: bash
         env:
@@ -312,4 +306,11 @@ jobs:
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           draft: false
+          # Drop a line here once someone has tried it (docs/TESTING.md).
+          body: |
+            The desktop and Android apps are new underneath, and update over the old ones.
+
+            **Not tried yet:** macOS, the Linux packages, and casting to a Chromecast. They build and pass
+            the automatic tests, but nobody has used them. On Linux, video is drawn by the CPU for now, so
+            4K may stutter. Please open an issue if something doesn't work.
           files: dist/*

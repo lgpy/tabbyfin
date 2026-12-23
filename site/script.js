@@ -81,9 +81,7 @@
       if (!os) return;
       document.getElementById('main-label').textContent = 'Download for';
       mainBtn.setAttribute('aria-label', 'Download for ' + { windows: 'Windows', linux: 'Linux', macos: 'Mac', android: 'Android' }[os]);
-      const card = document.getElementById('download-' + os);
-      card.classList.add('yours');
-      card.parentElement.prepend(card);
+      document.getElementById('download-' + os).classList.add('yours');
       // One obvious file on Windows and Android; the others have a choice to make in their card.
       const direct = assets && assets[{ windows: 'win-setup', android: 'android' }[os]];
       mainBtn.href = direct ? direct.url : '#download-' + os;
@@ -112,6 +110,37 @@
       setMain(assets);
     }
     setMain(null);
+
+    // One system's files at a time: the visitor's own first, or the one a link asks for.
+    const osTabs = [...document.querySelectorAll('#os-tabs [data-os]')];
+    const pick = (name, focus) => osTabs.forEach(tab => {
+      const on = tab.dataset.os === name, panel = document.getElementById('download-' + tab.dataset.os);
+      tab.setAttribute('aria-selected', on);
+      tab.tabIndex = on ? 0 : -1;
+      panel.setAttribute('role', 'tabpanel');
+      panel.hidden = !on;
+      if (on && focus) tab.focus();
+    });
+    osTabs.forEach((tab, i) => {
+      tab.addEventListener('click', () => pick(tab.dataset.os));
+      tab.addEventListener('keydown', e => {
+        const n = osTabs.length;
+        const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: n - 1 }[e.key];
+        if (to === undefined) return;
+        e.preventDefault();
+        pick(osTabs[(to + n) % n].dataset.os, true);
+      });
+    });
+    const asked = () => osTabs.map(tab => tab.dataset.os).find(name => location.hash === '#download-' + name);
+    pick(asked() || os || 'windows');
+    const follow = () => {
+      if (!asked()) return;
+      pick(asked());
+      document.getElementById('download').scrollIntoView();
+    };
+    addEventListener('hashchange', follow);
+    // The same link twice changes no hash, so the button picks its system again itself.
+    mainBtn.addEventListener('click', () => { if (os) pick(os); });
     // The answer is trusted only this far: a list of files, each a download of this repository's
     // releases. Anything else (a rate limit's message, a cache someone wrote to) leaves the
     // links on the releases page.
@@ -171,12 +200,14 @@
   });
 
   part(() => {
-    /* ---------- Screens: the strip becomes tabs over the window ---------- */
+    /* ---------- Screens: the strip becomes tabs over the laptop, and the phone follows ---------- */
     const strip = document.getElementById('strip');
     const tabs = [...strip.querySelectorAll('a')];
     const panes = Object.fromEntries(tabs.map(t => [t.dataset.screen, document.getElementById('screen-' + t.dataset.screen)]));
     const stage = document.getElementById('stage');
-    const winTitle = document.getElementById('win-title');
+    const phone = [...document.querySelectorAll('#phone-screens .screen')];
+    // The phone has no picture of the player: it stays on that film's page.
+    const onPhone = name => phone.find(p => p.dataset.on.split(' ').includes(name));
     strip.setAttribute('role', 'tablist');
     strip.setAttribute('aria-label', 'Screens of the app');
     strip.querySelectorAll('li').forEach(li => li.setAttribute('role', 'presentation'));
@@ -198,25 +229,26 @@
         if (on && focus) t.focus();
       });
       jelly.react();
-      const pane = panes[name], img = pane.querySelector('img');
+      const pane = panes[name], pocket = onPhone(name);
+      const imgs = [pane, pocket].map(p => p.querySelector('img'));
       const swap = () => {
         if (current !== name) return; // another screen was chosen while this one loaded
         tabs.forEach(t => { panes[t.dataset.screen].hidden = t.dataset.screen !== name; });
-        winTitle.textContent = pane.dataset.name;
+        phone.forEach(p => { p.hidden = p !== pocket; });
         // The player is dark over the video, so the lights go down for it.
         stage.classList.toggle('lights-down', name === 'player');
       };
-      // The screens that start hidden load when first chosen; the window keeps the one it shows
-      // until the new one's picture is there, rather than going blank.
-      if (img.complete) swap();
-      // A picture that never comes gets three seconds, so the tab and the window can't disagree for long.
+      // The screens that start hidden load when first chosen; the devices keep the ones they show
+      // until the new pictures are there, rather than going blank.
+      if (imgs.every(img => img.complete)) swap();
+      // A picture that never comes gets three seconds, so the tab and the screens can't disagree for long.
       else {
-        img.loading = 'eager';
-        Promise.race([img.decode().catch(() => {}), new Promise(r => setTimeout(r, 3000))]).then(swap);
+        imgs.forEach(img => { img.loading = 'eager'; });
+        Promise.race([Promise.all(imgs.map(img => img.decode().catch(() => {}))), new Promise(r => setTimeout(r, 3000))]).then(swap);
       }
     }
     // Pointing at the strip, or tabbing into it, fetches the other screens ahead of the choice.
-    const warm = () => tabs.forEach(t => { panes[t.dataset.screen].querySelector('img').loading = 'eager'; });
+    const warm = () => stage.querySelectorAll('.screen img').forEach(img => { img.loading = 'eager'; });
     strip.addEventListener('pointerenter', warm, { once: true });
     strip.addEventListener('focusin', warm, { once: true });
     tabs.forEach((t, i) => {
@@ -419,16 +451,14 @@
         // Handed back afterwards, so the cards' own hover movement isn't held by the reveal.
         setTimeout(() => entry.target.classList.remove('reveal', 'in'), 1100);
       }), { rootMargin: '0px 0px -6% 0px' });
-      // On a phone the cards are a row to swipe, so the row arrives as one: a card still off to the side would never count as seen.
-      const cards = matchMedia('(max-width: 720px)').matches ? '.feature-grid' : '.feature-grid > li';
-      document.querySelectorAll(`#features-h, ${cards}, #download .section-head, .os`).forEach((el, i) => {
-        el.style.setProperty('--i', el.matches('.feature-grid > li') ? i % 4 : 0);
+      document.querySelectorAll('#features-h, .bento > li, #download .section-head, .oses').forEach((el, i) => {
+        el.style.setProperty('--i', el.matches('.bento > li') ? i % 4 : 0);
         el.classList.add('reveal');
         seen.observe(el);
       });
     }
 
-    // The app's window leans toward the mouse, with the mascot drifting a little in front of it.
+    // The laptop and the phone lean toward the mouse, the nearer one drifting further.
     const stage = document.getElementById('stage');
     const roomy = matchMedia('(hover: hover) and (pointer: fine) and (min-width: 1081px)');
     let target = null, queued = false;
@@ -537,26 +567,9 @@
     const stage = document.getElementById('stage');
     const strip = document.getElementById('strip');
     const speech = bubble('speech-hero');
-    stage.append(speech.el);
+    document.getElementById('scene').append(speech.el);
 
-    // On a phone the mascot stands beside the download button, and the swipeable cards take keyboard focus.
-    const hero = document.querySelector('.hero'), cta = document.querySelector('.cta');
-    const mascot = document.getElementById('mascot'), row = document.querySelector('.feature-grid');
-    const small = matchMedia('(max-width: 720px)');
-    const place = () => {
-      hero.classList.toggle('mascot-by-button', small.matches);
-      if (small.matches) {
-        cta.append(mascot, speech.el);
-        row.tabIndex = 0;
-      } else {
-        stage.prepend(mascot);
-        stage.append(speech.el);
-        row.removeAttribute('tabindex');
-      }
-    };
-    small.addEventListener('change', place);
-    place();
-
+    const mascot = document.getElementById('mascot');
     const SCREENS = {
       home: 'Everything you were watching, right here.',
       library: 'So many movies. Pick one!',

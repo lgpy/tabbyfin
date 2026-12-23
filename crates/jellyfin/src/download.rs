@@ -27,6 +27,10 @@ pub struct Download {
     /// The server answered the `Range` request with `206 Partial Content`, so the body starts at
     /// the offset that was asked for. `false` means it sent the whole file from the start.
     pub partial: bool,
+    /// Where this body starts in the file: `0` when the whole file came, or the first byte its
+    /// `206` `Content-Range` names. `None` when a `206` leaves `Content-Range` out: the body
+    /// starts somewhere the response doesn't say.
+    pub start: Option<u64>,
     /// The file's whole length, from `Content-Range` (206) or `Content-Length` (200), when the
     /// server says. Without it, a download only ends when the connection does.
     pub total: Option<u64>,
@@ -95,15 +99,19 @@ impl Client {
             .await
             .map_err(|_| Error::Stalled)??;
         let partial = response.status() == StatusCode::PARTIAL_CONTENT;
-        let total = if partial {
-            content_range_total(&response)
+        let (start, total) = if partial {
+            match content_range(&response) {
+                Some((start, total)) => (Some(start), total),
+                None => (None, None),
+            }
         } else {
-            response.content_length()
+            (Some(0), response.content_length())
         };
         let validator = validator(&response);
         Ok(Download {
             response,
             partial,
+            start,
             total,
             validator,
             stall,
@@ -123,9 +131,14 @@ fn validator(response: &Response) -> Option<String> {
         .or_else(|| text(header::LAST_MODIFIED))
 }
 
-/// The file's length in a `Content-Range: bytes 100-599/600` header. The server may send `*`
-/// instead when it doesn't know, and some proxies leave the header out of a 206.
-fn content_range_total(response: &Response) -> Option<u64> {
-    let value = response.headers().get(header::CONTENT_RANGE)?.to_str().ok()?;
-    value.rsplit('/').next()?.trim().parse().ok()
+/// Where a `206`'s body starts and how long the file is, from its
+/// `Content-Range: bytes 100-599/600` header. The server may send `*` as the length when it
+/// doesn't know, and some proxies leave the header out of a 206 altogether.
+fn content_range(response: &Response) -> Option<(u64, Option<u64>)> {
+    let value = response.headers().get(header::CONTENT_RANGE)?.to_str().ok()?.trim();
+    let (range, total) = value.split_once('/')?;
+    let range = range.trim().strip_prefix("bytes")?.trim_start();
+    let (start, _end) = range.split_once('-')?;
+    let start = start.trim().parse().ok()?;
+    Some((start, total.trim().parse().ok()))
 }

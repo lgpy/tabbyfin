@@ -1,5 +1,7 @@
 # The cozy look
 
+> The components are named here as the first app (egui, the last commit with it is `eb9dda66`) had them. The desktop has them in `crates/rune-shell/src/ui` and Android in `android/app/src/main/java/io/github/lgpy/tabbyfin/ui`, under their own names, with the same sizes, colours and behaviour.
+
 How Tabbyfin looks: its principles, palette, type and shapes, the shared components every screen is built from, and the layout of the main screens. `theme::visuals` builds egui's colours from the same tokens, so egui's own widgets match the app's. When a screen settles something new, add it here.
 
 ## Principles
@@ -26,7 +28,7 @@ The CentralPanel holding the sign-in screen is frameless (`Frame::NONE`) so the 
 
 ## Colour tokens
 
-`theme::Tokens` (`crates/app/src/theme.rs`), one set per theme.
+`Look` in `crates/rune-shell/src/theme.rs` and in the Android app's `ui/Look.kt`, one per theme.
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
@@ -92,7 +94,7 @@ Titles are `ink`; everything secondary is `ink_muted`. Get fonts with `text::fon
 
 ## Components
 
-All in `crates/app/src/widgets/`. The component gallery, `crates/app/src/ui_tests/gallery.rs`, draws every widget below in each of its states in both themes, one mockup per family: it's the catalogue to look at when changing one, and a new widget or a new state of one is added there. Render it with `python -I .agents/skills/ui-mockup/render.py crates/app/src/ui_tests/gallery.rs --no-open`, which builds it with the `mockup` feature, so a widget change that breaks it fails that build.
+`mise run gallery` opens the desktop's (`crates/rune-shell/src/ui`) in a window, in both themes, with no server or account.
 
 - **`surface::frame(ui)`** — the panel (`frame_of(tokens)` where there's no `Ui` yet). **`surface::heading(ui, title, subtitle)`** — centred `2xl` title over a `base` muted line; every panel starts with one. The title names the step ("Sign in to *server*", "Approve this sign-in", "Welcome back"); the subtitle says what to do or where you are. **`surface::heading_left(ui, title, Option<subtitle>)`** — the same against the left edge, for a surface that isn't a centred form (a dialog), the subtitle only when there's something to explain.
 - **`surface::waiting(ui, line)`** — small spinner and a muted `sm` line, centred together. For a wait the user can't act on ("Waiting for approval…", "server is starting").
@@ -108,9 +110,9 @@ All in `crates/app/src/widgets/`. The component gallery, `crates/app/src/ui_test
 - **`pill`** (`pill.rs`) — a fully round pill, sunk. **`pill::tag(ui, name)`** is the small static one: `inset`, a `surface_border` outline, `xs` text in `ink_muted`, with `pill::tag_width` so a wrapping row can break before one that wouldn't fit. **`pill::icon_tag(ui, icon, name)`** is the same shape with an icon before the name (`xs` size + 2, in `ink_muted`), for a tag that says what kind of thing it names (a Settings section's store). **`pill::filter(ui, name, Mark, highlighted)`** is the regular clickable one, at least 28 tall in `sm`: `inset` with the outline off, `brand` with a tick included, `inset` with a `danger` outline, text and minus excluded; `focus::ring` outside it when highlighted, and its state is in its AccessKit name.
 - **`tabs::bar(ui, tabs, current, Colours)`** — equal tabs across the width, each an icon (18) and a label at `sm`, on a sunk track 40 tall at radius 12, the open one lifted off it. **`stepper::row(ui, label, keys, value, moved, Colours)`** — a value changed a step at a time, 36 tall: the label at `sm`, optional keys in a muted `xs` aside, and at the right a pill 128 × 30 of − value +. The reset (↺) shows beside the pill only once `moved`, so a setting at rest offers nothing to undo. **`segmented::show(ui, labels, current, Colours)`** — one short choice of a few on a sunk track 32 tall, each as wide as its label plus an equal share of the rest, the chosen one a pill whose left and right edges glide to a new choice over `motion::PILL` (200 ms, the first draw in place), a label's ink turning as the pill comes under it. All three take their colours from the caller, since they sit over the video, and none takes keyboard focus. The player's settings menu is built from them.
 - **`countdown_pill::show(ui, label, icon, fraction, Colours)`** — a button that counts down, 44 tall and fully round: the label in `base`, then a 28-wide ring round a 16-point icon, closing clockwise from the top as `fraction` goes to 1 (`countdown_pill::progress`), or no ring for `None`. The colours are the caller's. The player's skip button is one in `over_video::BRAND`, with `BRAND_FOREGROUND` on it, and so is the up-next card's *Play now*, its ring the time left before autoplay (no ring without autoplay). Takes no keyboard focus; a button to AccessKit, named by its label.
-- **`prompt`** (`prompt.rs`) — the rest of the player's prompts, 44 tall and fully round like the countdown pill so the prompts in the player's corner read as one family. **`prompt::quiet(ui, label, Quiet)`** is an outlined pill (the up-next card's *Cancel*). **`prompt::note(ui, text, icon, label, Note)`** is a pill on the caller's frame holding `base` text and, inside its right end, a compact action 36 tall (the resume prompt, "Resumed from 12:04" with *Start over*). Colours are the caller's; nothing takes keyboard focus. **`popup::over_video_frame(margin)`** is the surface they and the player's menus sit on: `over_video::MENU` with a `MENU_BORDER` outline, `popup::RADIUS` and a dark shadow.
+- **`prompt`** (`prompt.rs`) — the rest of the player's prompts, 44 tall and fully round like the countdown pill so the prompts in the player's corner read as one family. **`prompt::close(ui, label, Close)`** is a 44-point outlined circle holding an X, named and tooltipped by its label (the up-next card's dismiss control, "Cancel"). **`prompt::quiet(ui, label, Quiet)`** is an outlined pill (the queue panel's *Save as playlist*). **`prompt::note(ui, text, icon, label, Note)`** is a pill on the caller's frame holding `base` text and, inside its right end, a compact action 36 tall (the resume prompt, "Resumed from 12:04" with *Start over*). Colours are the caller's; nothing takes keyboard focus. **`popup::over_video_frame(margin)`** is the surface they and the player's menus sit on: `over_video::MENU` with a `MENU_BORDER` outline, `popup::RADIUS` and a dark shadow.
 - **`badge`** (`badge.rs`) — **`badge::check(ui, rect)`** is a 16-wide `brand` circle with a tick centred by its glyph, 4 in from `rect`'s top right corner (a watched card). **`badge::dot(ui, colour)`** is an 8-wide status dot beside a heading's note, and **`badge::dot_at`** places one, 6 wide (`DOT_SMALL`) in a row's subtitle. **`badge::label(ui, name, fill, colour)`** is `xs` text on a pill, 2 above and below and 8 either side, fully round at any text size; its colours are the caller's since the player's labels sit on the video (`over_video::SURFACE_SUBTLE`). `badge::label_width` measures one for a bar.
-- **Cards** (`card.rs`) — image-first, with no surface round them: the picture at radius 12 (`image::RADIUS`; a panel's 22 is too round for posters), the title in `ink` at `sm` and a muted `xs` line under it. The played badge (`badge::check`) and the cursor's ring (`focus::ring`, inside) are `brand`. The progress bar (`progress::paint`, which a hero's, a season's facts' and the Downloads rows' bars share: a round track with the fill over its first part, the colours the caller's) is a round bar 5 tall, 10 in from the image's sides and bottom: a frosted track (white at 27 %) filled with `over_video::BRAND` in both themes, since it sits on the picture, over a black wash up the image's bottom 48 (eased in, 43 % at the edge) so its length shows on bright pictures too. Home's play button (`card::play_button`, under the pointer) is a `brand` circle in the image's middle with a soft shadow (0 × 4, blur 16) and the arrow centred by its glyph; with the pointer on it, it grows 10 % and turns `brand_hover`. A person card without a picture is their `avatar::colour` pastel with the initials at `2xl` in `avatar_foreground`, so a cast member has the colour their avatar has anywhere else. **`card::person_round(ui, cache, person, diameter, selected)`** is a person as a circle: their photo in it (or their initials on that pastel), with the name at `sm` in `ink` and their role at `xs` in `ink_muted` centred under it, cut short to the cell's width; `card::person_round_flush` puts the face at the cell's left instead, so a phone's first face is flush with the page's margin and a name as wide as the cell stays on the page. The item page's cast is round faces 88 across; the phone's are 64.
+- **Cards** (`card.rs`) — image-first, with no surface round them: the picture at radius 12 (`image::RADIUS`; a panel's 22 is too round for posters), the title in `ink` at `sm` and a muted `xs` line under it; `poster_scaled_wrapped` (a phone library grid's poster) lets the title wrap to two lines before its ellipsis and `placeholder_scaled_wrapped` matches its taller text block. The played badge (`badge::check`) and the cursor's ring (`focus::ring`, inside) are `brand`. The progress bar (`progress::paint`, which a hero's, a season's facts' and the Downloads rows' bars share: a round track with the fill over its first part, the colours the caller's) is a round bar 5 tall, 10 in from the image's sides and bottom: a frosted track (white at 27 %) filled with `over_video::BRAND` in both themes, since it sits on the picture, over a black wash up the image's bottom 48 (eased in, 43 % at the edge) so its length shows on bright pictures too. Home's play button (`card::play_button`, under the pointer) is a `brand` circle in the image's middle with a soft shadow (0 × 4, blur 16) and the arrow centred by its glyph; with the pointer on it, it grows 10 % and turns `brand_hover`. A person card without a picture is their `avatar::colour` pastel with the initials at `2xl` in `avatar_foreground`, so a cast member has the colour their avatar has anywhere else. **`card::person_round(ui, cache, person, diameter, selected)`** is a person as a circle: their photo in it (or their initials on that pastel), with the name at `sm` in `ink` and their role at `xs` in `ink_muted` centred under it, cut short to the cell's width; `card::person_round_flush` puts the face at the cell's left instead, so a phone's first face is flush with the page's margin and a name as wide as the cell stays on the page. The item page's cast is round faces 88 across; the phone's are 64.
 - **`hero`** (`hero.rs`) — the top of a Spotlight page: the item's backdrop edge to edge under three veils (the window's colour at the hero's height at 90 % solid over the left 360 and clear by 780, `backdrop::wash` over the top 110 for the bar, `backdrop::fade_into` over the bottom 120-220 by page), the words at x 40 - an optional brand overline, the item's Logo art at most 2.2 × 44 tall and 360 wide (white logos drawn in `ink` in the light theme, measured as they load; coloured ones as they are) or the name at 44, the meta line (`sm` `ink_muted` with the ★ in `warning`), an optional tagline, the synopsis 520 wide, the caller's actions in a `HERO_ACTION` (44) row and a 300 × 4 progress bar under them. `Hero::new(item, height)` and the item pages' knobs — `.flow()`, `.words_top()`, `.name_size()`, `.words()`, `.name_text()` (the name as given words, an episode's "S4:E1 · Name", whose meta then leaves the label out), `.overline()`, `.overline_link()` (with a ›, its click in `Shown::overline`), `.tagline()`, `.overview_lines()` (0 for none), `.actions_at()` (the actions at a fixed height with the words stacked up from them, Home's), `.tail()`, `.plain_meta()` (the meta line without the runtime, a show's, whose runtime is an episode's), `.fade()`, `.progress()`, `.turning(from, since)` (the item the page turned from: its picture crossfades out over this one and the words rise and fade in, the new item's buttons clickable from the first frame), `.phone(side)` (a phone's 300-point band, words under it, actions 48 tall), `.phone_overlap(points)` (how far a phone's words start above the band's bottom: Home's 50, an item page's 70) and `.art(request)` (a picture of the page's own, an episode's still, in place of the item's backdrop) — with `.show(ui, images, actions)` handing the actions' `Ui` to the page and returning the hero's rectangle and the overline's response. `hero::picture` is the picture and veils alone, for a page laying out its own words (a person's). The name and its overline are AccessKit labels even when painted (the logo included). `hero::time_left` is a resume point's "1h 2m left", `hero::ends_note` when it will be over in the reader's own time ("ends 23:41", `localtime`), for a Play or Resume note, `hero::genres` a meta line's tail and `hero::language_name` a track's language in words.
 - **`season_line::SeasonLine`** (`season_line.rs`) — a show's seasons as one line: a poster 64 × 96 each, 20 apart (a sideways row, as a shelf, when more seasons than the window holds), its name `xs` centred under it, the open one ringed `brand` and the others under a 35 % veil of `backdrop_top`; then the rule and the open season's `Facts` (its name at `2xl`, one `sm` muted line, its progress 4 tall and 420 wide). A poster is a button (selected while open); the page's cursor rings it. Its `Shown` hands back each poster's response and the clicked season. A window too narrow for the facts beside the rail puts them under it.
 - **`episode_card::EpisodeCard`** (`episode_card.rs`) — an episode in a show's grid: its still 16:9 at `image::RADIUS`, "3. Name" at `base` with its length at the right in `xs`, and two lines of its synopsis in `sm` `ink_muted`; the episode to play next carries a `brand` ring and play disc and its progress, and a watched one the played badge. The card is a button (a click opens the episode) with the disc a button of its own ("Play 3. Name", a click plays it); spoiler protection keeps its still and synopsis. `episode_card::columns(width)` is how many fit (about 348 wide each, 24 apart), and `card_width` their size.
@@ -178,7 +180,7 @@ SyncPlay panel (popup::panel, 340 wide)
     Leave group            — button::quiet_danger
 ```
 
-On a phone in portrait (`layout::Size::Compact`, touch under 600 points wide) the page runs edge to edge under the frame, and the tabs live in a floating dock:
+On a phone in portrait (`layout::Size::Compact`, touch under 600 points wide) the page runs edge to edge under the frame, and the tabs live in a floating dock on a tab's own root page:
 
 ```
 dock (8 above the gesture bar, 24 in from each side, 60 tall, radius 30)
@@ -188,15 +190,14 @@ dock (8 above the gesture bar, 24 in from each side, 60 tall, radius 30)
                              Favorites; the open one a brand pill 48 tall with its icon and
                              name, the others an icon only in ink_muted, sharing the width.
                              Libraries that don't fit fold into a More tab before
-                             Favorites, which opens a menu of them. A pushed page keeps its
-                             tab open (an item from Movies → Movies, and a person from its
-                             cast); Search, Settings and Downloads open none
+                             Favorites, which opens a menu of them. A pushed page has no dock
+                             (so it opens no tab); Back returns to the tab it came from
   both the dock and the top row slide away while the page scrolls down (0.2 s, cubic out;
   the row up, the dock down) and come back as it scrolls up or reaches its top; the soft
   keyboard hides the dock
 ```
 
-Pages keep 16 from the sides there (`layout::side`), and room at their end so the last row clears the dock; a page that isn't headed by a picture keeps the top row's 56 at the top of its own scroll content (`layout::bar_room`), so it goes away with the page. The dock's libraries are asked for again, backing off, when the server can't give them, so the tabs fill in once it answers. On Home and an item's page the picture runs up behind the top row, which darkens the top 110 (`backdrop::wash`).
+The dock draws only on a tab root (Home, a library's own grid, Favorites), so pages keep room at their end for it there (`layout::page_end`, 0 on a pushed page); a pushed page (an item, a folder, Search, a person, Downloads, Settings) runs to the bottom with Back in the top row. Pages keep 16 from the sides there (`layout::side`). A page that isn't headed by a picture keeps the top row's 56 at the top of its own scroll content (`layout::bar_room`), so it goes away with the page; Settings' list and section pages instead have a solid 56-point top bar with Back, the page's title and the frame's buttons, a hairline under it, and the page clipped below it (`layout::solid_bar`; `bar_room` is 0, and the bar stays while the page scrolls). The dock's libraries are asked for again, backing off, when the server can't give them, so the tabs fill in once it answers. On Home and an item's page the picture runs up behind the top row, which darkens the top 110 (`backdrop::wash`).
 
 Home leaves out *My Media* there, as the libraries are the dock's tabs.
 
@@ -206,7 +207,7 @@ Menus and popovers open as a bottom sheet with touch (`widgets/sheet.rs`), excep
 
 One main action per view holds here as elsewhere: with groups to join, each row's *Join* is the `brand` one and *New group* is `quiet`; with none, *New group* is `brand`.
 
-The player's settings menu (chosen over a side rail, a drill-down and a single view of everything):
+The desktop player's settings menu (on a phone it is the full-screen screen described under the phone player, with the same tabs and rows):
 
 ```
 popover (over_video, 340 wide, popup::RADIUS, 12 inside, hung from the gear whichever button opened it)
@@ -245,10 +246,15 @@ The tab's main choice (the tracks, the speed) is the row nearest the tabs: the p
 The player's prompts and chapters:
 
 ```
-up-next card (popup::over_video_frame, 320 wide, 16 inside, bottom right)
-  UP NEXT                  — label::overline, muted
-  name                     — base, strong
-  [Play now ◔] [Cancel]    — countdown_pill (BRAND, its ring the time to autoplay) · prompt::quiet
+up-next card (popup::over_video_frame, 360 wide, 12 inside, bottom right)
+  still                    — 336 × 168 (2:1 cover crop), radius 10, the next episode's
+                             landscape image through spoiler protection
+  top scrim                — black 70 % down to 0 over its top 86
+  UP NEXT                  — label::overline, muted, 14 from the still's top left
+  name                     — base, strong, under the overline
+  bottom scrim             — 0 up to black 80 % over its bottom 96
+  [Play now ◔] [Cancel ✕]  — countdown_pill (BRAND, its ring the time to autoplay) · prompt::close,
+                             together at the still's bottom right, 12 from its edges
 resume prompt              — prompt::note: "Resumed from 12:04" in base, Start over in BRAND
 chapters menu (over_video_frame, 6 inside)
   rows                     — media_row::chapter: 8 round a 128 × 72 thumbnail (radius 6),
@@ -304,28 +310,41 @@ More opens `widgets/sheet.rs`'s bottom sheet over the dimmed page: a handle, the
 The player on a phone (touch, `views/player/phone.rs`), over the video edge to edge, the controls inside the safe area (the larger side inset on both sides, then 12), chosen over a centre cluster with the menus at the top and a labelled row under the seek bar:
 
 ```
-veil                   — over_video::VEIL over the picture, SCRIM down from the top and
-                         SCRIM_STRONG up from the bottom
+veil                   - over_video::VEIL over the whole window, cutout band included, SCRIM
+                         down from the top and SCRIM_STRONG up from the bottom
 top                    — Back 44 · title (lg) over the episode line (sm, MUTED_FOREGROUND)
-                         ……… [SyncPlay] [Transcoding] · Chapters · Subtitles (a toggle, BRAND
-                         while on; a long press opens its tracks) · Settings (tune), 44/24
+                         ……… [SyncPlay] [Transcoding] · PiP · Aspect ratio (lit while not Fit) ·
+                         Chapters · Subtitles (a toggle, BRAND while on; a long press opens its
+                         tracks) · Settings (tune), 44/24
 middle                 — play/pause 72 on a SURFACE_SUBTLE disc; the 10-second skips 56 at
                          ±112; previous and next episode 48 at ±212 (closer on a narrow screen)
 bottom                 — the clock (sm, a tap switches to the time left) and the speed badge,
                          over the seek bar in a 40 row across the safe area
-skip pill              — at the safe area's right, over the clock while the controls show, at
-                         its bottom when they don't
-up next                — in the skip pill's place, one row: "Up next" over the name (160
-                         wide) beside Play now and Cancel, 8 inside, so it fits under the
-                         middle's buttons
-side sheet             — an egui::Modal at the right, 360 wide and the full height, MENU with
+skip pill              — at the safe area's right, above the clock, staying there whether
+                         the controls show or not
+up next                — in the skip pill's place, one row: a 72 × 41 still of the next
+                         episode (radius 6), "Up next" over the name (160 wide), Play now and
+                         the X close button, 8 inside, so it fits under the middle's buttons
+full-screen settings  - the phone's settings are a separate full-window screen in MENU
+                         (its veil and scrims cover the window under the cutout, while the
+                         controls stay in the safe area): Back, "Playback settings" (xl) over
+                         "title · episode line" (sm, muted) at the top, tabs down a left rail
+                         216 wide on TAB_TRACK (Audio, Subtitles, General; the open one
+                         MENU_INSET_HOVER, 52 tall), and the open tab's rows on a MENU_INSET
+                         pane 18 radius with 24 inside (General's rows 60 tall, their controls
+                         centred: speed, aspect ratio, deinterlace where mpv plays, sleep timer
+                         and playback info, then VERSION when there are versions; a non-Fit
+                         aspect shows as a badge over the seek bar's clock).
+                         Opening it pauses playback and closes it (Back, Escape, the settings
+                         button) resumes when it was playing; cutting the picture with the
+                         settings open is an error.
+chapters sheet         - an egui::Modal at the right, 360 wide and the full height, MENU with
                          MENU_BORDER, 16 radius on its left corners, 16 inside, SHEET_BACKDROP
-                         beside it: the title (lg) and a close button 36, then the settings
-                         menu's tabs and rows (General with the speeds, then VERSION and the
-                         versions) or the chapters' rows
+                         over the whole window beside it: the title (lg) and a close button
+                         36, then the chapters' rows
 ```
 
-The library page (a phone's toolbar is the same pills in one sideways row at the top of its scroll, below):
+The library page (a phone's toolbar fits the sort, its order and Filters in one row at the top of its scroll, below):
 
 ```
 toolbar (the top of the grid's scroll, 40 from the window's sides)
@@ -346,18 +365,26 @@ jump bar (right edge, while sorted by name)
 phone toolbar (layout::Size::Compact; the top of the grid's scroll)
   title                    — label::page_title at 34, the count (n items, sm, ink_muted) on
                              its baseline after it
-  pills                    — one row scrolling sideways, 8 apart: the sort (a select pill)
-                             and its order (RoundButton 36/20) first, then Progress, Rating,
-                             Genres and tags, Year and Resolution, and Clear filters while
-                             anything is filtered; inset, 36 tall, radius 18, a caret on those
-                             that open a menu, brand while the filter's on, a steady width so
-                             the row hardly moves as a choice changes
-phone grid                — posters between the 16-point sides, 12 apart, with room for
-                             the letter bar while sorted by name
+  controls                 - one row fitting the width, 8 apart: the sort pill
+                             (`select::pill_with_label`, `Sort: <choice>` at `sm`, at least
+                             126 wide, truncating longer choices) and its order (RoundButton
+                             36/20) at the left, Filters (at least 104 wide, caret, brand
+                             while any filter is applied) at the right; inset, 36 tall,
+                             radius 18
+  Filters sheet            - rows with the current choice for Progress, Rating, Genres and
+                             tags, Year and Resolution, then Clear filters (separated): a pick
+                             opens that filter's choices as a sheet, Genres and tags its own
+                             sheet, Clear filters clears them
+phone grid                - posters between the 16-point sides, 12 apart, with room for
+                             the letter bar while sorted by name, titles on two lines
+                             (`card::poster_scaled_wrapped`, 6 under the poster, 2 to the year)
+                             and 24 under the last row; on a tab root the grid's viewport ends
+                             above the dock's 68-point strip, with a 32-point fade into the
+                             backdrop at its bottom edge
 phone jump bar (the grid's right margin, while sorted by name)
   # A B …                  — ink_muted at 10, the first row's letter (by its first card's
                              name, past a leading article) brand at 11; the bar 16 wide in
-                             the page's right margin, from the rows' top to the dock's room;
+                             the page's right margin, from the rows' top to the grid's bottom;
                              each a Button "Jump to X", the current selected; a drag along it
                              shows the letter it's on in a brand circle 56 across, 24 left of
                              the bar at the finger's height, the letter in brand_foreground
@@ -437,7 +464,7 @@ buttons                    — two round buttons 40/20 at the right, framed (ins
                              Remove
 ```
 
-Settings on a phone (`views/settings.rs`) is a list of its sections, each opening on a page of its own with Back in the top row:
+Settings on a phone (`views/settings.rs`) is a pushed page with no dock: its list of sections and each section's own page use a solid 56-point top bar with Back, the page's title and the frame's buttons, and start clipped below its hairline (below); each section opens on a page of its own:
 
 ```
 the list
@@ -609,4 +636,4 @@ Positions are from the left of the page's block: the whole window until the colu
 
 ## Testing
 
-Headless UI tests of the screens are in `crates/app/src/ui_tests/` (egui_kittest); hardware checks are in `docs/TESTING.md`. The `ui-mockup` skill renders a widget or page as an egui screenshot, which is the quickest way to try a variant of the look before building it.
+The desktop's headless UI tests are beside its pages in `crates/rune-shell`; hardware checks are in `docs/TESTING.md`. To look at a page without opening a window, see *Pictures without a window* in `dev/README.md`.

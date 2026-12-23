@@ -176,8 +176,8 @@ impl EmbeddedPlayer {
 
     pub fn set_property(&self, name: &str, value: &Value) -> Result<()> {
         match value {
-            // String lists (e.g. http-header-fields): replace the whole list without splitting
-            // entries on commas, which the string form would do.
+            // String lists: replace the whole list without splitting entries on commas, which
+            // the string form would do.
             Value::Array(items) => {
                 self.core.command(&["change-list", name, "clr", ""])?;
                 for item in items {
@@ -212,15 +212,21 @@ impl Drop for EmbeddedPlayer {
 /// then `vo=null` before it goes (mpv must stop drawing into it before the callback returns).
 #[cfg(target_os = "android")]
 fn show_on_surface(core: &Arc<Core>) -> Result<u64> {
+    use crate::android::SurfaceChange;
     let core = Arc::downgrade(core);
-    crate::android::show_surface(move |surface| {
+    crate::android::show_surface(move |change| {
         let Some(core) = core.upgrade() else { return };
-        let result = match surface {
-            Some(surface) => core
+        let result = match change {
+            SurfaceChange::Here(surface) => core
                 .set_property("wid", &surface.to_string())
                 .and_then(|()| core.set_property("force-window", "yes"))
                 .and_then(|()| core.set_property("vo", "gpu-next")),
-            None => core
+            // mpv doesn't notice by itself: it would go on drawing at the old size, and the system
+            // squash that into the new one.
+            SurfaceChange::Sized(width, height) => {
+                core.set_property("android-surface-size", &format!("{width}x{height}"))
+            }
+            SurfaceChange::Gone => core
                 .set_property("vo", "null")
                 .and_then(|()| core.set_property("force-window", "no"))
                 .and_then(|()| core.set_property("wid", "0")),

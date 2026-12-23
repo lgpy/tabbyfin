@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What the window is before Compose draws: the backdrop's top, in either theme. -->
+    <style name="Tabbyfin" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/backdrop</item>
+    </style>
+    <color name="backdrop">#fffcfaff</color>
+</resources>

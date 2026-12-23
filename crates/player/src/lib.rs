@@ -9,10 +9,13 @@
 //! be used from within a tokio runtime.
 //!
 //! On Android there's a second engine, Media3's ExoPlayer ([`Engine::Media3`], the default
-//! there), behind the same API: it takes the app's mpv commands and properties too.
+//! there), behind the same API. It takes the app's mpv commands and properties except for loading,
+//! which goes directly as a semantic URL/start request.
 
+mod adapter;
 #[cfg(target_os = "android")]
 pub mod android;
+mod aspect;
 mod audio;
 mod events;
 pub mod host;
@@ -20,6 +23,8 @@ pub mod libmpv;
 #[cfg(target_os = "android")]
 mod media3;
 mod remote;
+mod stats;
+mod subtitles;
 mod wire;
 
 use std::sync::Arc;
@@ -28,8 +33,26 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-pub use audio::{AudioDevice, AudioSettings, Channels, MAX_VOLUME, Passthrough};
+pub use adapter::PlayerSession;
+pub use aspect::{AspectStep, apply_aspect, apply_aspect_step, aspect_plan, media3_mode, mpv_properties};
+pub use audio::{
+    AudioPlan, AudioStep, apply_audio, apply_audio_step, audio_plan, audio_properties, channels_mpv, passthrough_mpv,
+};
 pub use events::{Cue, CueImage, Cues, EndReason, PlayerEvent};
+pub use stats::{STATS_PROPERTIES, Stats};
+pub use subtitles::subtitle_properties;
+pub use tabbyfin_core::{AudioDevice, AudioSettings, Channels, Engine, MAX_VOLUME, Passthrough};
+
+/// How long the player host process may take to answer the start request (and how long the host
+/// waits for the app to send that request before exiting).
+pub(crate) const START_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long the player host may take to answer a request before it is treated as wedged: the
+/// waiting caller gets an error (property queries get `None` values), the host is killed, and
+/// everything else waiting on it is released.
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long the embedded render thread may take to create its render context and report
+/// ready before starting the player fails.
+pub(crate) const RENDER_READY_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -47,27 +70,12 @@ pub enum Error {
     /// The player host process failed (see [`remote`]).
     #[error("player process: {0}")]
     Host(String),
+    /// The player host or embedded video output didn't answer or become ready in time.
+    #[error("player timed out: {0}")]
+    Timeout(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
-
-#[derive(Debug, Clone, Default)]
-pub struct LoadRequest {
-    pub url: String,
-    pub title: Option<String>,
-    pub start: Option<Duration>,
-    /// Full header lines, e.g. `Authorization: MediaBrowser ...`.
-    pub http_headers: Vec<String>,
-}
-
-/// Which player plays.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Engine {
-    #[default]
-    Mpv,
-    /// Media3's ExoPlayer, on Android (docs/android.md, *Decision*); mpv elsewhere.
-    Media3,
-}
 
 /// A player: mpv, or on Android possibly Media3 ([`Engine`]).
 pub struct Player(Backend);
@@ -136,6 +144,34 @@ impl Player {
         }
     }
 
+    /// Whether this player is Media3 (Android's ExoPlayer) rather than libmpv.
+    pub fn is_media3(&self) -> bool {
+        #[cfg(target_os = "android")]
+        {
+            matches!(&self.0, Backend::Media3(_))
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            false
+        }
+    }
+
+    /// Sets how the picture fills the window on Media3: `fit`, `fill`, `stretch`, `16:9` or
+    /// `4:3`. A no-op on mpv, which takes the equivalent properties instead.
+    pub async fn set_aspect(&self, mode: &str) -> Result<()> {
+        match &self.0 {
+            #[cfg(target_os = "android")]
+            Backend::Media3(player) => {
+                let (player, mode) = (player.clone(), mode.to_owned());
+                blocking(move || player.set_aspect(&mode)).await
+            }
+            _ => {
+                let _ = mode;
+                Ok(())
+            }
+        }
+    }
+
     pub async fn set_property(&self, name: &str, value: impl Into<Value>) -> Result<()> {
         let value = value.into();
         match &self.0 {
@@ -200,19 +236,40 @@ impl Player {
         audio::parse_devices(&list)
     }
 
-    /// Loads a file. Options are set as properties first so this works with every mpv
-    /// version (the `loadfile` argument list changed in 0.38).
-    pub async fn load(&self, req: LoadRequest) -> Result<()> {
-        self.set_property("http-header-fields", req.http_headers).await?;
-        if let Some(title) = req.title {
-            self.set_property("force-media-title", title).await?;
+    /// Loads a file. On mpv, options are set as properties first so this works with every mpv
+    /// version (the `loadfile` argument list changed in 0.38). A stream URL arrives already
+    /// wrapped in the app's loopback proxy, which authenticates it.
+    pub async fn load(&self, url: &str, title: Option<String>, start: Option<Duration>) -> Result<()> {
+        #[cfg(target_os = "android")]
+        if let Backend::Media3(player) = &self.0 {
+            let (player, url) = (player.clone(), url.to_owned());
+            return blocking(move || player.load(&url, title.as_deref(), start)).await;
         }
-        let start = req
-            .start
-            .map(|d| format!("{:.3}", d.as_secs_f64()))
-            .unwrap_or_else(|| "none".into());
-        self.set_property("start", start).await?;
-        self.command(json!(["loadfile", req.url, "replace"])).await
+        for step in mpv_load_plan(url, title.as_deref(), start) {
+            self.load_step(step).await?;
+        }
+        Ok(())
+    }
+
+    /// Executes one semantic step from [`mpv_load_plan`], keeping engine details in this crate.
+    pub async fn load_step(&self, step: MpvLoadStep) -> Result<()> {
+        match step {
+            MpvLoadStep::Title(title) => self.set_media_title(&title).await,
+            MpvLoadStep::Start(start) => self.set_start(start).await,
+            MpvLoadStep::File(url) => self.load_file(&url).await,
+        }
+    }
+
+    async fn set_media_title(&self, title: &str) -> Result<()> {
+        self.set_property("force-media-title", title).await
+    }
+
+    async fn set_start(&self, start: Option<Duration>) -> Result<()> {
+        self.set_property("start", formatted_start(start)).await
+    }
+
+    async fn load_file(&self, url: &str) -> Result<()> {
+        self.command(json!(["loadfile", url, "replace"])).await
     }
 
     /// Adds an external subtitle track, selecting it if `select`. Call after
@@ -230,6 +287,46 @@ impl Player {
             Err(err) => Err(err),
         }
     }
+}
+
+/// One semantic mpv load operation. Raw property names and commands stay in the player crate so
+/// a shell can gate each step without adopting the engine's command vocabulary.
+#[derive(Debug, PartialEq)]
+pub enum MpvLoadStep {
+    Title(String),
+    Start(Option<Duration>),
+    File(String),
+}
+
+/// mpv's start property. Media3's old property arm parsed this same string, so sharing it keeps
+/// its three-decimal rounding as well as the `none` to zero fallback.
+fn formatted_start(start: Option<Duration>) -> String {
+    start
+        .map(|duration| format!("{:.3}", duration.as_secs_f64()))
+        .unwrap_or_else(|| "none".into())
+}
+
+/// The mpv load sequence, kept pure so its ordering and units are tested without an engine.
+pub fn mpv_load_plan(url: &str, title: Option<&str>, start: Option<Duration>) -> Vec<MpvLoadStep> {
+    let mut plan = Vec::with_capacity(3);
+    if let Some(title) = title {
+        plan.push(MpvLoadStep::Title(title.to_owned()));
+    }
+    plan.push(MpvLoadStep::Start(start));
+    plan.push(MpvLoadStep::File(url.to_owned()));
+    plan
+}
+
+/// Media3's semantic load payload. The title is deliberately unused, as its old
+/// `force-media-title` property arm was a no-op; the Java bridge reads only these fields.
+#[cfg(any(target_os = "android", test))]
+fn media3_load_payload(url: &str, _title: Option<&str>, start: Option<Duration>) -> Value {
+    let start: f64 = formatted_start(start).parse().unwrap_or(0.);
+    json!({
+        "op": "load",
+        "url": url,
+        "start": start,
+    })
 }
 
 async fn blocking(f: impl FnOnce() -> Result<()> + Send + 'static) -> Result<()> {
@@ -253,4 +350,50 @@ pub async fn list_audio_devices() -> Result<Vec<AudioDevice>> {
     let devices = player.audio_devices().await;
     let _ = player.quit().await;
     devices
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mpv_load_plan_preserves_order_title_and_start_units() {
+        let url = "http://127.0.0.1:8096/movie?token-free=1";
+        let start = Some(Duration::from_micros(1_234_567));
+        assert_eq!(
+            mpv_load_plan(url, Some("Pilot"), start),
+            vec![
+                MpvLoadStep::Title("Pilot".into()),
+                MpvLoadStep::Start(start),
+                MpvLoadStep::File(url.into()),
+            ]
+        );
+        assert_eq!(formatted_start(start), "1.235");
+        assert_eq!(
+            mpv_load_plan("file:///movie", None, Some(Duration::from_millis(90_500))),
+            vec![
+                MpvLoadStep::Start(Some(Duration::from_millis(90_500))),
+                MpvLoadStep::File("file:///movie".into()),
+            ]
+        );
+        assert_eq!(formatted_start(Some(Duration::from_millis(90_500))), "90.500");
+        assert_eq!(
+            mpv_load_plan("file:///movie", None, None),
+            vec![MpvLoadStep::Start(None), MpvLoadStep::File("file:///movie".into())]
+        );
+        assert_eq!(formatted_start(None), "none");
+    }
+
+    #[test]
+    fn media3_load_payload_preserves_the_existing_bridge_contract() {
+        let url = "http://127.0.0.1:8096/movie?token-free=1";
+        let start = Some(Duration::from_micros(1_234_567));
+        let expected = json!({"op": "load", "url": url, "start": 1.235});
+        assert_eq!(media3_load_payload(url, Some("Ignored by Media3"), start), expected);
+        assert_eq!(media3_load_payload(url, None, start), expected);
+        assert_eq!(
+            media3_load_payload("file:///movie", None, None),
+            json!({"op": "load", "url": "file:///movie", "start": 0.0})
+        );
+    }
 }

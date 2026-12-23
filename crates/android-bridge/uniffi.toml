@@ -1,0 +1,11 @@
+# Per-crate UniFFI config, read by the bindgen from next to this crate's
+# Cargo.toml (uniffi_bindgen/src/global_config.rs: a crate-root uniffi.toml
+# contributes a [bindings.<lang>] table).
+[bindings.kotlin]
+# The package the generated Kotlin lands in. Matches the legacy app's
+# applicationId (io.github.lgpy.tabbyfin) so the cutover slice can reuse it.
+package_name = "io.github.lgpy.tabbyfin.bridge"
+# The name JNA loads (System.loadLibrary): libtabbyfin_android_bridge.so.
+cdylib_name = "tabbyfin_android_bridge"
+# Android-targeted generated code (ObjectCleanerHelperAndroid).
+android = true

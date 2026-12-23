@@ -1,0 +1,93 @@
+[package]
+name = "tabbyfin-rune-shell"
+description = "Desktop Jellyfin client"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "tabbyfin_rune_shell"
+path = "src/lib.rs"
+
+[[bin]]
+name = "tabbyfin"
+path = "src/main.rs"
+
+[features]
+# Headless pictures of the real app: `--snap out.png --settle`, with `--script` to drive it.
+# `TABBYFIN_GALLERY=1` opens the component gallery instead of an account.
+snap = ["rune/tooling", "rune/png", "dep:serde_json"]
+
+[dependencies]
+# Placeholders for pictures still loading (`ImageBlurHashes`).
+blurhash = { version = "0.2", default-features = false }
+jellyfin.workspace = true
+# The frames of the video, which the engine's sessions hand out.
+player.workspace = true
+rune.workspace = true
+tabbyfin-core.workspace = true
+# Playback, downloads, SyncPlay, casting and remote control: what the pages drive.
+tabbyfin-engine.workspace = true
+# The shared Fluent loader, catalogs and `tr!` macro. This crate's own `i18n.toml` points the
+# compile-time `fl!` check at the same catalogs, so every string renders as the egui app renders it.
+tabbyfin-i18n.workspace = true
+
+anyhow.workspace = true
+keyring.workspace = true
+serde_json = { workspace = true, optional = true }
+# The system's languages, which the interface follows (`system` in lib.rs); the loader and
+# catalogs themselves are `tabbyfin-i18n`'s.
+sys-locale = "0.3"
+# `spawn_blocking` for the credential load on the launch path, as the egui app's restore does.
+tokio.workspace = true
+tracing.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# The machine's own clock, for when a Play or Resume will end.
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Desktops without Wayland.
+rune = { workspace = true, features = ["x11"] }
+
+[target.'cfg(windows)'.dependencies]
+# The picture-in-picture window's frame (`window.rs`), and the machine's own clock, for when a
+# Play or Resume will end.
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Time", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+winresource = "0.1.34"
+
+[dev-dependencies]
+# The engine without LAN discovery and with short waits.
+tabbyfin-engine = { workspace = true, features = ["test-support"] }
+# The scripted Chromecast the casting tests cast to, on loopback.
+cast = { workspace = true, features = ["fake-device"] }
+serde_json.workspace = true
+tokio.workspace = true
+wiremock = "0.6.5"
+
+# `cargo deb -p tabbyfin-rune-shell` (packaging/package.sh).
+[package.metadata.deb]
+name = "tabbyfin"
+maintainer = "lgpy <lgpy17@gmail.com>"
+copyright = "2026, lgpy <lgpy17@gmail.com>"
+license-file = ["../../LICENSE", "0"]
+section = "video"
+# Playback uses the system libmpv and wgpu the system Vulkan loader; the window loads xkbcommon,
+# Wayland and XCB at runtime. `$auto` sees none of them because they're `dlopen`ed.
+depends = "$auto, libmpv2, libvulkan1, libwayland-client0, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libxcb1"
+extended-description = "Desktop client for Jellyfin, playing media in mpv."
+assets = [
+    ["target/release/tabbyfin", "usr/bin/", "755"],
+    ["../../packaging/tabbyfin.desktop", "usr/share/applications/", "644"],
+    ["../../packaging/tabbyfin.png", "usr/share/icons/hicolor/512x512/apps/", "644"],
+    # The bundled fonts' and icons' licenses, next to the generated copyright file.
+    ["../../packaging/THIRD_PARTY.md", "usr/share/doc/tabbyfin/", "644"],
+    ["../../packaging/licenses/Inter.txt", "usr/share/doc/tabbyfin/licenses/", "644"],
+    ["../../packaging/licenses/IBM-Plex-Mono.txt", "usr/share/doc/tabbyfin/licenses/", "644"],
+    ["../../packaging/licenses/Material-Symbols.txt", "usr/share/doc/tabbyfin/licenses/", "644"],
+    ["../../packaging/licenses/Apache-2.0.txt", "usr/share/doc/tabbyfin/licenses/", "644"],
+]

@@ -2,24 +2,11 @@
 
 <h1 align="center">Tabbyfin</h1>
 
-A native client for [Jellyfin](https://jellyfin.org), built with [egui](https://github.com/emilk/egui) through [eframe](https://github.com/emilk/egui/tree/main/crates/eframe) and drawn with [wgpu](https://wgpu.rs). Video plays inside the app with [mpv](https://mpv.io) (libmpv); on Linux and Windows the app draws its frames straight from the GPU, without copying them through the CPU.
+A native client for [Jellyfin](https://jellyfin.org), built with [Rune](https://github.com/anomalyco/rune) and drawn with [wgpu](https://wgpu.rs). Video plays inside the app with [mpv](https://mpv.io) (libmpv); on Windows the app draws its frames straight from the GPU, without copying them through the CPU.
 
-Runs on **Linux**, **Windows** and **macOS**, and on **Android** phones and tablets (see [`docs/android.md`](docs/android.md)). Needs Jellyfin **10.11 or newer**; developed against 12.x.
+Runs on **Linux**, **Windows** and **macOS**, and on **Android** phones, tablets and televisions (see [`android/README.md`](android/README.md)). Needs Jellyfin **10.11 or newer**; developed against 12.x.
 
-> Early days: version 0.3. See [`docs/ROADMAP.md`](docs/ROADMAP.md) for what's missing.
-
-**Website:** [tabbyfin.lgpy.dev](https://tabbyfin.lgpy.dev/)
-
-## Screenshots
-
-![Home: a film to pick up again, Continue Watching, the Latest shelves, and your libraries in the bar along the top](docs/screenshots/home.jpg)
-
-| | |
-|---|---|
-| ![A library grid, with its filters and sort](docs/screenshots/library.jpg) | ![A movie's page: its artwork, actions and chapters](docs/screenshots/item.jpg) |
-| ![The player paused, its controls over the video](docs/screenshots/player.jpg) | ![Settings, for this device and for the server](docs/screenshots/settings.jpg) |
-
-Films: Blender Studio's [open movies](https://studio.blender.org/films/) (CC BY), with posters and metadata from TMDb.
+**Website, with screenshots and downloads:** [tabbyfin.lgpy.dev](https://tabbyfin.lgpy.dev/)
 
 ## Features
 
@@ -44,7 +31,7 @@ Films: Blender Studio's [open movies](https://studio.blender.org/films/) (CC BY)
 - **Watch together** with Jellyfin's SyncPlay: create or join a group from the top bar, and play, pause and seek in sync with the other members.
 - **Downloads and offline mode:** download an item, a season or a series from its menu or page and play it without the server; resume points and watched state are sent when you're back online. If the server can't be reached at launch, the app opens on your downloads and signs in again by itself once it can.
 - **Casting** to a Chromecast or Google TV running Jellyfin's receiver app: the TV plays and reports to the server, and the app is its remote.
-- **Android:** the same app with a touch layout (bottom bar, bottom sheets, a player with gestures), Media3 or mpv for playback, and downloads that carry on in the background.
+- **Android:** an app of its own, for touch (bottom bar, bottom sheets, a player with gestures) and for a television's remote, Media3 or mpv for playback, and downloads that carry on in the background.
 - **Languages:** the interface is in English, European Portuguese and Spanish, following the system's language unless Settings picks one.
 - **Isolation:** your own mpv configuration, scripts and key bindings are never loaded, so they can't change how the embedded player looks.
 
@@ -114,4 +101,4 @@ Plain `cargo run` works too, with the Rust version pinned in `mise.toml` (1.99).
 
 Tabbyfin is licensed under the [GNU General Public License v3.0 or later](LICENSE).
 
-Packages include third-party software under its own licenses: libmpv (GPL-2.0-or-later), the egui stack (MIT OR Apache-2.0) with the fonts and icons it embeds, and, on Windows, ANGLE and the MinGW runtime. See [`packaging/THIRD_PARTY.md`](packaging/THIRD_PARTY.md).
+Packages include third-party software under its own licenses: libmpv (GPL-2.0-or-later), Rune (MIT) and wgpu (MIT OR Apache-2.0) with the fonts and icons they embed, and, on Windows, ANGLE and the MinGW runtime. See [`packaging/THIRD_PARTY.md`](packaging/THIRD_PARTY.md).
