@@ -301,6 +301,12 @@ pub(super) fn person_profile(client: &Client, load: &engine_person::PersonLoad) 
     }
 }
 
+/// Which of the avatar pastels a person's initial sits on.
+#[uniffi::export]
+pub fn avatar_colour(name: String) -> u32 {
+    avatar::colour_index(&name, avatar::PALETTE) as u32
+}
+
 #[uniffi::export]
 impl LiveSession {
     /// The recent searches, newest first.
