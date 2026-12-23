@@ -181,6 +181,14 @@ impl Browser {
         }
         let mut changed = self.woken.swap(false, Ordering::Relaxed);
         self.services.tick();
+        // A cast's progress moves between the receiver's reports: redraw the bar and panel card.
+        if cast::has_bar(&self.services)
+            && self.services.cast.casting().is_some_and(|casting| {
+                casting.playing && !casting.paused && casting.duration.is_some_and(|duration| !duration.is_zero())
+            })
+        {
+            tx.wake_after(std::time::Duration::from_millis(500));
+        }
         let mut expired = None;
         changed |= self.pictures.arrived();
         let user_data = self.services.user_data;
@@ -332,6 +340,8 @@ impl Browser {
     /// A playback session started. The open player takes it over: the last session's frame stays
     /// up until the next one's comes.
     pub fn player_started(&mut self, tx: &mut Tx) {
+        // The player takes the keyboard: nothing behind it keeps focus.
+        tx.blur();
         if self.page::<PlayerPage>().is_none() {
             self.push(PlayerPage::new(tx.clock()), tx);
         }
@@ -482,7 +492,12 @@ impl Browser {
     pub fn view(&self, state: &State, cx: &mut Cx<State>) -> El {
         let frame = self.open().frame();
         let look = self.appearance.look(cx);
-        let look = if frame == Frame::Bare { look.over_video() } else { look };
+        // A cast's controller draws in the app's own theme; there's no video to keep dark for.
+        let look = if frame == Frame::Bare && !self.services.is_casting() {
+            look.over_video()
+        } else {
+            look
+        };
         cx.foreground(look.ink);
         let (width, height) = cx.window_size();
         self.pictures.begin_frame();
@@ -510,6 +525,11 @@ impl Browser {
                             .scroll(ScrollSpec::default())
                             .scroll_margin(24.)
                             .on_scroll_offset(move |pos| scroll.set(pos.offset[1]))
+                            .pb(if cast::has_bar(&self.services) {
+                                cast::room()
+                            } else {
+                                0.
+                            })
                             .child(content),
                     )
                     .child(self.bar(state, scene))

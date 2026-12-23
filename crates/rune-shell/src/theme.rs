@@ -15,6 +15,8 @@ pub const XXL: f32 = 24.;
 
 /// The radius of cards, and of the controls on a page.
 pub const RADIUS: f32 = 12.;
+/// The radius of a surface: a dialog, a popover, a cast's backdrop card.
+pub const SURFACE_RADIUS: f32 = 22.;
 
 /// The settings that change how things look, read once from the saved config.
 #[derive(Debug, Clone, Copy, Default)]
@@ -54,6 +56,7 @@ impl Appearance {
 #[derive(Debug, Clone, Copy)]
 pub struct Look {
     scale: f32,
+    dark: bool,
     /// Animations are off.
     pub still: bool,
     pub backdrop_top: Color,
@@ -120,6 +123,7 @@ impl Look {
         if dark {
             Self {
                 scale,
+                dark: true,
                 still: false,
                 backdrop_top: Color::srgb(0x0e0b16),
                 backdrop_bottom: Color::srgb(0x1d1633),
@@ -149,6 +153,7 @@ impl Look {
         } else {
             Self {
                 scale,
+                dark: false,
                 still: false,
                 backdrop_top: Color::srgb(0xfcfaff),
                 backdrop_bottom: Color::srgb(0xeee6fa),
@@ -176,6 +181,17 @@ impl Look {
                 glow: Color::srgb(0xc396e7).alpha(0.3),
             }
         }
+    }
+
+    /// Whether this is the dark theme.
+    pub fn is_dark(self) -> bool {
+        self.dark
+    }
+
+    /// The light pooled behind the mascot at `falloff` (1 at the centre, 0 at the edge).
+    pub fn glow_at(self, falloff: f32) -> Color {
+        let alpha = if self.dark { 77. } else { 97. } / 255.;
+        Color::srgb(0xc396e7).alpha(alpha * falloff.clamp(0., 1.))
     }
 
     /// Body text at `size` points, scaled by the text size setting.

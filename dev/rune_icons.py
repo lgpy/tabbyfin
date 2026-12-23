@@ -26,7 +26,8 @@ account_circle add add_to_queue arrow_back arrow_downward arrow_drop_down arrow_
 aspect_ratio audiotrack cast cast_connected check check_box check_box_outline_blank check_circle
 chevron_left chevron_right close closed_caption cloud_done cloud_off computer content_copy delete
 dns download download_done downloading edit error expand_less expand_more fast_forward fast_rewind
-favorite folder fullscreen fullscreen_exit groups hide_image home home_storage info layers
+favorite folder forward_5 forward_10 forward_30 fullscreen fullscreen_exit groups hide_image home home_storage info layers
+replay_5 replay_10 replay_30
 library_music link_off logout more_horiz more_vert movie open_in_full open_in_new palette pause
 person phonelink picture_in_picture_alt play_arrow play_circle playlist_add playlist_play
 queue_music queue_play_next refresh remove repeat repeat_one replay restart_alt search settings
