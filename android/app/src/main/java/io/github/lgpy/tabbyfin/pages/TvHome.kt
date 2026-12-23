@@ -27,14 +27,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -58,21 +52,11 @@ import io.github.lgpy.tabbyfin.ui.PlayButton
 import io.github.lgpy.tabbyfin.ui.Side
 import io.github.lgpy.tabbyfin.ui.Type
 import io.github.lgpy.tabbyfin.ui.look
+import io.github.lgpy.tabbyfin.ui.runsOut
 import kotlinx.coroutines.delay
 
 /** How long each item leads Home. */
 private const val TURN = 10_000L
-
-/** Lets a picture run out into the page at its start and its end. */
-private fun Modifier.runsOut(): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    .drawWithContent {
-        drawContent()
-        drawRect(
-            Brush.horizontalGradient(0f to Color.Transparent, 0.2f to Color.Black.copy(alpha = 0.2f), 0.6f to Color.Black),
-            blendMode = BlendMode.DstIn,
-        )
-        drawRect(Brush.verticalGradient(0.45f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
-    }
 
 /**
  * Home on a television. It opens on what leads, with Play under the remote; moving down into the
@@ -114,7 +98,7 @@ fun TvHome(page: HomePage, onMenu: (Card) -> Unit) {
                 } else {
                     Text(shown.title, style = Type.xxl, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                val facts = (shown.facts + listOfNotNull(shown.left)).ifEmpty { listOf(shown.line) }.filter { it.isNotEmpty() }
+                val facts = (shown.facts + listOfNotNull(shown.left.takeIf { shown.resumeMs != null })).ifEmpty { listOf(shown.line) }.filter { it.isNotEmpty() }
                 if (facts.isNotEmpty()) {
                     Text(facts.joinToString(" \u00b7 "), color = look.inkMuted, style = Type.sm, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

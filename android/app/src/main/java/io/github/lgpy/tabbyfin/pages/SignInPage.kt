@@ -2,6 +2,7 @@ package io.github.lgpy.tabbyfin.pages
 
 import io.github.lgpy.tabbyfin.ui.tv
 import io.github.lgpy.tabbyfin.ui.holdsFocus
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -305,6 +306,13 @@ fun SignInPage(accounts: Accounts, from: Standing.SignedOut) {
         }
     }
 
+    BackHandler(quickStep || shown != null || from.canCancel) {
+        when {
+            quickStep && !onTv -> cancelQuickConnect()
+            shown != null -> changeServer()
+            else -> accounts.cancelSignIn()
+        }
+    }
     val mascot = @Composable {
         Box(contentAlignment = Alignment.Center) {
             Box(Modifier.size(260.dp).background(Brush.radialGradient(listOf(look.glow, look.glow.copy(alpha = 0f)))))
@@ -446,7 +454,7 @@ fun SignInPage(accounts: Accounts, from: Standing.SignedOut) {
         ) {
             if (quickStep) {
                 Button(
-                    stringResource(R.string.login_cancel),
+                    stringResource(if (onTv) R.string.login_use_password else R.string.login_cancel),
                     { cancelQuickConnect() },
                     kind = Kind.Quiet,
                 )

@@ -31,7 +31,7 @@ fun GridItemCard(
     val focus = remember { Focus() }
     Column(modifier.watches(focus).remembersFocus(card.id).combinedClickable(role = Role.Button, onLongClick = onMenu, onClick = onClick)) {
         CardPicture(card, landscape = false, Modifier.fillMaxWidth().ring(focus, Shapes.card, grows = true))
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(if (tv) 16.dp else 6.dp))
         Text(card.title, style = Type.sm, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(2.dp))
         Text(

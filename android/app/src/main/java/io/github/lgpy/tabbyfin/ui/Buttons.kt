@@ -59,6 +59,7 @@ fun Button(
     }
     Row(
         modifier
+            .focusRing(Shapes.control)
             .alpha(if (enabled) 1f else 0.5f)
             .clip(Shapes.control)
             .background(fill)

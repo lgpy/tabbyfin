@@ -796,6 +796,7 @@ login-hide-password = Hide password
 login-show-password = Show password
 login-sign-in = Sign in
 login-quick-connect = Use Quick Connect
+login-use-password = Use a password
 login-waiting-approval = Waiting for approval…
 login-no-version = The server didn't report its version.
 login-version-too-old = This server runs Jellyfin { $version }. Tabbyfin needs { $needed } or newer.

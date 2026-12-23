@@ -136,7 +136,7 @@ fun ItemCard(
         modifier.watches(focus).remembersFocus(card.id).combinedClickable(role = Role.Button, onLongClick = onMenu, onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        CardPicture(card, landscape, Modifier.fillMaxWidth().padding(bottom = 4.dp).ring(focus, Shapes.card, grows = true))
+        CardPicture(card, landscape, Modifier.fillMaxWidth().padding(bottom = if (tv) 14.dp else 4.dp).ring(focus, Shapes.card, grows = true))
         Text(card.title, style = Type.sm, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val line = listOf(card.line, card.left.takeIf { landscape }).filterNot { it.isNullOrEmpty() }.joinToString(" · ")
         Text(line, color = look.inkMuted, style = Type.xs, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -55,7 +55,7 @@ import io.github.lgpy.tabbyfin.ui.watches
 
 /** The menu's strip of icons, which pages keep clear of, and how wide it opens. */
 private val STRIP = 72.dp
-private val OPEN = 248.dp
+private val OPEN = 270.dp
 
 /**
  * A television's frame: the page, and a menu at its start. The menu is a strip of icons, and opens
@@ -102,7 +102,7 @@ private fun SideMenu(
             .fillMaxHeight()
             .width(width)
             .background(
-                if (menu.on) Brush.horizontalGradient(0f to ground, 0.8f to ground.copy(alpha = 0.96f), 1f to ground.copy(alpha = 0.8f))
+                if (menu.on) Brush.horizontalGradient(0f to ground, 0.86f to ground.copy(alpha = 0.98f), 1f to ground.copy(alpha = 0f))
                 else Brush.horizontalGradient(listOf(ground.copy(alpha = 0f), ground.copy(alpha = 0f))),
             )
             .watches(menu)
@@ -138,7 +138,7 @@ private fun Entry(icon: ImageVector, name: String, chosen: Boolean, open: Boolea
     val ink = if (chosen) look.brandForeground else look.ink
     Row(
         Modifier
-            .padding(start = 26.dp, end = if (open) 16.dp else 6.dp)
+            .padding(start = 26.dp, end = if (open) 44.dp else 6.dp)
             .then(if (open) Modifier.fillMaxWidth() else Modifier.width(40.dp))
             .focusRing(CircleShape)
             .clip(CircleShape)

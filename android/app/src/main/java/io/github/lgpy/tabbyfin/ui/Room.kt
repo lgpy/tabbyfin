@@ -29,8 +29,9 @@ val Side: Dp
         return maxOf(if (tv) 48.dp else if (wide) 40.dp else 16.dp, clear)
     }
 
-/** Between a row's cards. */
-val Gap = 12.dp
+/** Between a row's cards: on a television there's a ring to fit in. */
+val Gap: Dp
+    @Composable @ReadOnlyComposable get() = if (tv) 20.dp else 12.dp
 
 /** How wide a shelf's card is. */
 @Composable

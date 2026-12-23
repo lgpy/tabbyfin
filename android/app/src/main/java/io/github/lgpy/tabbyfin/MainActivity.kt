@@ -3,8 +3,10 @@ package io.github.lgpy.tabbyfin
 import io.github.lgpy.tabbyfin.ui.isTv
 import io.github.lgpy.tabbyfin.ui.TvScroll
 import io.github.lgpy.tabbyfin.ui.LocalTv
+import io.github.lgpy.tabbyfin.ui.NoIndication
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -122,6 +124,7 @@ class MainActivity : ComponentActivity() {
                 LocalInPicture provides inPicture,
                 LocalPictureInPicture provides pip,
                 LocalTv provides television,
+                LocalIndication provides if (television) NoIndication else LocalIndication.current,
                 LocalBringIntoViewSpec provides if (television) TvScroll else LocalBringIntoViewSpec.current,
             ) {
                 Themed { App(accounts) }

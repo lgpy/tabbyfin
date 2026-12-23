@@ -84,7 +84,9 @@ fun HeroFrame(picture: @Composable (Modifier) -> Unit, modifier: Modifier = Modi
     val height = heroHeight
     Box(modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().height(height)) {
-            picture(Modifier.fillMaxSize())
+            picture(if (tv) Modifier.align(Alignment.TopEnd).width(720.dp).fillMaxHeight().runsOut() else Modifier.fillMaxSize())
+            // A television's picture runs out into the page by itself.
+            if (tv) return@Box
             if (wide) {
                 val veil = look.backdropTop.copy(alpha = if (tv) 1f else 0.9f)
                 Box(

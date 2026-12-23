@@ -748,6 +748,7 @@
     <string name="login_show_password">Mostrar palavra-passe</string>
     <string name="login_sign_in">Iniciar sessão</string>
     <string name="login_quick_connect">Usar Quick Connect</string>
+    <string name="login_use_password">Usar uma palavra-passe</string>
     <string name="login_waiting_approval">A aguardar aprovação…</string>
     <string name="login_no_version">O servidor não indicou a versão.</string>
     <string name="login_version_too_old">Este servidor tem o Jellyfin %1$s. O Tabbyfin precisa da versão %2$s ou mais recente.</string>

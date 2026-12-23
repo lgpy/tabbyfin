@@ -147,7 +147,16 @@ fun ListRow(
             if (!line.isNullOrEmpty()) Text(line, color = look.inkMuted, style = Type.sm)
         }
         if (value != null) {
-            Text(value, color = look.inkMuted, style = Type.sm, textAlign = TextAlign.End, maxLines = 1)
+            Text(
+                value,
+                // A long one leaves the words their half.
+                Modifier.weight(1f, fill = false),
+                color = look.inkMuted,
+                style = Type.sm,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         if (chosen) Icon(Icons.Check, null, Modifier.size(24.dp), tint = look.brand)
         if (leads) Icon(Icons.ChevronRight, null, Modifier.size(24.dp), tint = look.inkMuted)

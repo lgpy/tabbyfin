@@ -748,6 +748,7 @@
     <string name="login_show_password">Show password</string>
     <string name="login_sign_in">Sign in</string>
     <string name="login_quick_connect">Use Quick Connect</string>
+    <string name="login_use_password">Use a password</string>
     <string name="login_waiting_approval">Waiting for approval…</string>
     <string name="login_no_version">The server didn\'t report its version.</string>
     <string name="login_version_too_old">This server runs Jellyfin %1$s. Tabbyfin needs %2$s or newer.</string>

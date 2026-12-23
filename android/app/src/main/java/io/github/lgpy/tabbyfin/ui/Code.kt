@@ -64,17 +64,20 @@ fun CodeBlock(code: String, modifier: Modifier = Modifier) {
             textAlign = TextAlign.Center,
             maxLines = 1,
         )
-        RoundButton(
-            if (copied) Icons.Check else Icons.ContentCopy,
-            stringResource(if (copied) R.string.widget_copied else R.string.widget_copy_code),
-            {
-                context.getSystemService(ClipboardManager::class.java)
-                    ?.setPrimaryClip(ClipData.newPlainText(code, code))
-                copied = true
-            },
-            size = 48.dp,
-            iconSize = 22.dp,
-            frosted = false,
-        )
+        // A television has nowhere to paste it.
+        if (!tv) {
+            RoundButton(
+                if (copied) Icons.Check else Icons.ContentCopy,
+                stringResource(if (copied) R.string.widget_copied else R.string.widget_copy_code),
+                {
+                    context.getSystemService(ClipboardManager::class.java)
+                        ?.setPrimaryClip(ClipData.newPlainText(code, code))
+                    copied = true
+                },
+                size = 48.dp,
+                iconSize = 22.dp,
+                frosted = false,
+            )
+        }
     }
 }
