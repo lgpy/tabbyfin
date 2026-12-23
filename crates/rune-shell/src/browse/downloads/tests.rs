@@ -355,6 +355,13 @@ fn wait(rt: &mut rune::Runtime<State>, what: &str, done: impl Fn(&rune::Runtime<
     }
 }
 
+/// Goes past core's first wait before an offline session asks the server again (10 s) in one
+/// step: frame by frame takes longer than `wait` allows on a slow machine.
+fn until_the_reconnect(rt: &mut rune::Runtime<State>) {
+    rt.step_headless(0.016);
+    rt.step_headless(11.);
+}
+
 fn element_text(rt: &rune::Runtime<State>, key: &str) -> Option<String> {
     rt.elements()
         .into_iter()
@@ -410,7 +417,7 @@ async fn an_unreachable_launch_opens_the_downloads_offline_and_reconnects() {
     assert!(rt.state.page::<DownloadsPage>().is_some(), "still on Downloads");
     assert!(rt.find("downloads-title").is_some());
 
-    // The reconnect is due after core's first wait: advance the clock past it.
+    until_the_reconnect(&mut rt);
     wait(&mut rt, "the server to answer", |rt| {
         rt.state.browser().is_some_and(|browser| browser.services.online)
     });
@@ -450,6 +457,7 @@ async fn an_expired_reconnect_goes_back_to_sign_in() {
     for _ in 0..30 {
         rt.step_headless(1. / 60.);
     }
+    until_the_reconnect(&mut rt);
     wait(&mut rt, "the reconnect's refusal", |rt| {
         rt.state.screen != Screen::SignedIn
     });
@@ -580,6 +588,7 @@ async fn a_reconnect_waits_for_playback_to_end() {
     assert!(browser.services.playback.is_active());
 
     // The server answers again while the download plays: the online session waits.
+    until_the_reconnect(&mut rt);
     wait(&mut rt, "the server to answer while playing", |_| {
         me.load(Ordering::SeqCst) > 0
     });
