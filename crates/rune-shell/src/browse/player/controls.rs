@@ -10,7 +10,7 @@ use tabbyfin_engine::playback::{NowPlaying, UiCommand};
 use tabbyfin_i18n::item_text::{card_text, episode_label, timestamp};
 use tabbyfin_i18n::tr;
 
-use super::{PlayerPage, with};
+use super::{PlayerPage, picture, with};
 use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme;
@@ -202,6 +202,7 @@ impl PlayerPage {
         };
         right
             .children(self.menu_buttons(state, scene, playing))
+            .children(picture::button(scene, playing))
             .child(
                 control(scene, "full-screen", full, full_tip, None).on_press(|_: &mut State, tx: &mut Tx| {
                     tx.toggle_full_screen();

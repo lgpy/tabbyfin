@@ -51,8 +51,9 @@ mod theme;
 )]
 mod ui;
 mod video;
+mod window;
 
-use tabbyfin_core::config::{PlatformCaps, set_platform_caps};
+use tabbyfin_core::config::{Config, PlatformCaps, set_platform_caps};
 use tabbyfin_i18n::Language;
 
 pub use screens::{Screen, State, spec};
@@ -66,11 +67,31 @@ pub fn run() {
     std::thread::spawn(|| tabbyfin_core::runtime::detach(async {}));
     set_platform_caps(PlatformCaps::DESKTOP);
     tabbyfin_i18n::apply(system());
-    let app = rune::App::new(spec());
+    #[cfg(windows)]
+    rune::set_app_icon_resource(1);
+    let app = rune::App::new(spec())
+        .app_id(app_id())
+        .on_window(window::opened)
+        .on_placement(screens::moved)
+        .on_close(screens::quit)
+        .on_quit(screens::quit);
+    let app = match window::launch(&Config::load()) {
+        Some(placement) => app.window_placement(placement),
+        None => app.centered(),
+    };
     // A snapshot waits for what the page still loads.
     #[cfg(feature = "snap")]
     let app = app.settle_ready(std::time::Duration::from_secs(20), State::settled);
     app.run();
+}
+
+/// The Wayland app id (the class on X11), which desktops match to the installed .desktop file. A
+/// Flatpak installs it under the app's id, which it sets as `FLATPAK_ID`.
+fn app_id() -> String {
+    std::env::var("FLATPAK_ID")
+        .ok()
+        .filter(|id| !id.is_empty())
+        .unwrap_or_else(|| "tabbyfin".to_owned())
 }
 
 /// The first of the system's preferred languages the app has, else English. Tests always get

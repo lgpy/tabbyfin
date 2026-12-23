@@ -7,6 +7,7 @@
 mod cast;
 mod controls;
 mod menus;
+mod picture;
 mod prompt;
 
 use std::cell::Cell;
@@ -367,6 +368,7 @@ impl Page for PlayerPage {
         let scene = Scene { look, ..scene };
         let playing = scene.services.playback.now_playing();
         let shown = self.controls_until.is_some();
+        let small = state.window.is_picture();
         let mut stage = el()
             .key("player")
             .w_full()
@@ -380,7 +382,7 @@ impl Page for PlayerPage {
                 with(move |page, services, tx| page.wheel(&event, services, tx))(state, tx);
                 true
             })
-            .child(
+            .children((!small).then(|| {
                 spread(el())
                     .key("picture")
                     .on_press(with(|page, services, tx| match tx.press_clicks() {
@@ -388,8 +390,8 @@ impl Page for PlayerPage {
                         2 => page.double_click(services, tx),
                         // A third click does nothing.
                         _ => {}
-                    })),
-            );
+                    }))
+            }));
         if let Some((_, video)) = &self.video {
             let size = (scene.width * scene.scale, scene.height * scene.scale);
             stage = stage.child(spread(video.view(size)).inert());
@@ -403,6 +405,9 @@ impl Page for PlayerPage {
                     .inert()
                     .child(spinner(look.ink, 64.)),
             );
+        }
+        if small {
+            return stage.child(self.picture(scene, playing));
         }
         if shown {
             stage = stage

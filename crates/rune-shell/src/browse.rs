@@ -48,7 +48,7 @@ use self::library::LibraryPage;
 use self::page::failure;
 pub use self::page::{Frame, Load, Page, Requests, Work};
 use self::person::PersonPage;
-use self::player::PlayerPage;
+pub use self::player::PlayerPage;
 use self::search::SearchPage;
 use self::settings::SettingsPage;
 use crate::pictures::Pictures;

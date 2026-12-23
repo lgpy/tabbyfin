@@ -208,6 +208,34 @@ fn escape_dismisses_what_plays_next_and_then_stops() {
 }
 
 #[test]
+fn p_puts_the_video_in_a_picture_and_escape_brings_the_window_back() {
+    let mut it = playing("player-picture");
+    it.on.key(Key::Text("p".into()));
+    assert!(!it.on.rt.state.window.is_picture(), "sound has no picture");
+    it.set(|state| {
+        let source = json!({ "Id": "film", "MediaStreams": [{ "Type": "Video", "Index": 0, "AspectRatio": "16:9" }] });
+        state.source = serde_json::from_value(source).expect("a source");
+    });
+    it.on.press("picture-in-picture");
+    assert!(it.on.rt.state.window.is_picture());
+    it.on.rt.pointer_move(400., 200.);
+    it.on.settle();
+    assert!(it.on.shows("picture-stop") && !it.on.shows("player-controls"));
+    it.sent();
+    it.on.key(Key::Text(" ".into()));
+    assert_eq!(it.sent(), ["TogglePause"], "the player's keys all work");
+    it.on.key(Key::Escape);
+    assert!(!it.on.rt.state.window.is_picture());
+    assert!(it.page().is_some(), "it plays on");
+
+    it.on.key(Key::Text("p".into()));
+    let browser = it.on.rt.state.browser_mut().expect("signed in");
+    browser.services.events.push(AppEvent::PlaybackEnded);
+    it.on.settle();
+    assert!(!it.on.rt.state.window.is_picture(), "nothing left to show in it");
+}
+
+#[test]
 fn a_scroll_adds_up_to_whole_steps() {
     assert_eq!(scroll_steps(0., 1.), (0., 1));
     let (left, steps) = scroll_steps(0.6, 0.6);

@@ -25,7 +25,9 @@ use std::sync::Arc;
 use jellyfin::models::{BaseItemDto, PublicSystemInfo};
 use jellyfin::{Client, Error};
 use rune::edit::SecretInput;
-use rune::{AppSpec, Cx, El, KeyEvent, TextEdit, TextStyle, Tx, Waker, col, el, secret_input, text, text_input};
+use rune::{
+    AppSpec, Cx, El, KeyEvent, TextEdit, TextStyle, Tx, Waker, WindowPlacement, col, el, secret_input, text, text_input,
+};
 use tabbyfin_core::CoreError;
 use tabbyfin_core::config::{Config, SavedServer};
 use tabbyfin_core::credentials::Credentials;
@@ -35,13 +37,14 @@ use tabbyfin_core::session::{
     RestoreFailure, Session, classify_restore_failure, persist_account, persist_sign_in, restore_session,
     sign_in_with_password,
 };
-use tabbyfin_engine::services::AppEvent;
+use tabbyfin_engine::services::{AppEvent, Services};
 use tabbyfin_engine::session::{client_info, describe_core_error};
 use tabbyfin_i18n::tr;
 
-use crate::browse::Browser;
+use crate::browse::{Browser, PlayerPage};
 use crate::credentials::KeyringFileStore;
 use crate::ui::Layers;
+use crate::window::{self, Window};
 
 /// Which screen the shell shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,6 +87,7 @@ pub struct State {
     task: Option<Task<Outcome>>,
     /// The signed-in session and its pages.
     browser: Option<Browser>,
+    pub(crate) window: Window,
     /// What floats over the page.
     pub(crate) layers: Layers,
     /// Pages opened outside a handler, which the next poll has to draw.
@@ -106,6 +110,7 @@ impl State {
             Screen::Address
         };
         Self {
+            window: Window::new(&config),
             config,
             credentials,
             screen,
@@ -332,6 +337,9 @@ fn production() -> State {
 }
 
 fn setup(state: &mut State, wake: Waker) {
+    if !cfg!(test) {
+        state.window.start(wake.clone());
+    }
     state.wake = Some(wake);
     #[cfg(feature = "snap")]
     if std::env::var_os("TABBYFIN_GALLERY").is_some() {
@@ -366,8 +374,30 @@ fn poll(state: &mut State, clock: f64, tx: &mut Tx) -> bool {
             }
         }
     }
+    if state.window.is_picture() && state.page::<PlayerPage>().is_none() {
+        state.window.leave_picture(tx);
+        changed = true;
+    }
+    let services = state.browser.as_mut().map(|browser| &mut browser.services);
+    state.window.tick(services, tx);
     changed |= state.layers.tick(clock, tx);
     changed
+}
+
+/// Rune's `App::on_placement`.
+pub(crate) fn moved(state: &mut State, placement: WindowPlacement, tx: &mut Tx) -> bool {
+    state.window.moved(placement, tx);
+    false
+}
+
+/// The window closed or the app quits, whichever comes first: ends what the session does on the
+/// server, and saves what still waits to be saved.
+pub(crate) fn quit(state: &mut State, _: &mut Tx) {
+    // Shutting down reads the settings again: stores already queued have to land first.
+    Config::flush_stores();
+    state.window.shut_down();
+    Services::shut_down(state.browser.take().iter_mut().map(|browser| &mut browser.services));
+    Config::flush_stores();
 }
 
 /// Acts on a finished sign-in step.
@@ -426,9 +456,15 @@ fn finish(state: &mut State, outcome: Outcome) {
 }
 
 fn on_key(state: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if state.window.zoom_key(event) {
+        return true;
+    }
     // An open menu or dialog has the keyboard to itself.
     if state.layers.modal() {
         return false;
+    }
+    if state.picture_key(event, tx) {
+        return true;
     }
     let clock = tx.clock();
     let Some(browser) = &mut state.browser else {
@@ -450,6 +486,7 @@ fn button(label: String, key: &'static str, action: fn(&mut State)) -> El {
 }
 
 fn view(state: &State, cx: &mut Cx<State>) -> El {
+    state.window.dress(cx);
     if let Some(browser) = &state.browser {
         return browser.view(state, cx);
     }
@@ -543,7 +580,8 @@ pub fn spec() -> AppSpec<State> {
         setup: Some(setup),
         poll: Some(poll),
         on_key: Some(on_key),
-        ..AppSpec::new("Tabbyfin", (1280.0, 860.0), production, view)
+        min_size: Some(window::MIN_SIZE),
+        ..AppSpec::new("Tabbyfin", window::DEFAULT_SIZE, production, view)
     }
 }
 
