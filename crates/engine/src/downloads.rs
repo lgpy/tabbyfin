@@ -831,6 +831,28 @@ impl Downloads {
         self.cancel(item_id);
     }
 
+    /// Removes the download of `item_id` itself and of the episodes that belong to it (a
+    /// series' or a season's), cancelling partial transfers too. Returns how many entries went.
+    pub fn remove_group(&mut self, item_id: &str) -> usize {
+        if item_id.is_empty() {
+            return 0;
+        }
+        let ids: Vec<String> = self
+            .entries
+            .iter()
+            .filter(|entry| {
+                entry.item.id == item_id
+                    || entry.item.series_id.as_deref() == Some(item_id)
+                    || entry.item.season_id.as_deref() == Some(item_id)
+            })
+            .map(|entry| entry.item.id.clone())
+            .collect();
+        for id in &ids {
+            self.cancel(id);
+        }
+        ids.len()
+    }
+
     /// Queues a failed download again.
     pub fn retry(&mut self, item_id: &str) {
         if item_id.is_empty() {
@@ -1927,6 +1949,267 @@ pub fn bytes(count: u64) -> String {
         format!("{count} B")
     } else {
         format!("{} {unit}", i18n::decimal(format!("{value:.1}")))
+    }
+}
+
+/// A video's quality as the pages name it: its height `1080p`, `4K`.
+fn quality_of(source: &MediaSourceInfo) -> Option<String> {
+    let height = source
+        .media_streams
+        .iter()
+        .find(|stream| stream.kind == MediaStreamType::Video)?
+        .height?;
+    Some(match height {
+        2000.. => "4K".to_owned(),
+        1400.. => "1440p".to_owned(),
+        1000.. => "1080p".to_owned(),
+        700.. => "720p".to_owned(),
+        560.. => "576p".to_owned(),
+        460.. => "480p".to_owned(),
+        _ => "SD".to_owned(),
+    })
+}
+
+/// An item's quality as the pages name it (`1080p`, `4K`), from its first source.
+pub fn quality(item: &BaseItemDto) -> Option<String> {
+    item.media_sources.first().and_then(quality_of)
+}
+
+/// The line under a download's name: its quality and size ("1080p · 3.1 GB"), whichever are
+/// known. `state` is the item's download state when it has one.
+pub fn quality_and_size(item: &BaseItemDto, state: Option<&DownloadState>) -> String {
+    let size = match state {
+        Some(DownloadState::Done { size }) => Some(*size),
+        Some(DownloadState::Downloading { total, .. }) => total.or_else(|| source_size(item)),
+        _ => source_size(item),
+    }
+    .filter(|size| *size > 0);
+    [quality(item), size.map(bytes)]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// How many bytes the downloads take: finished ones in full, running ones as far as they came.
+pub fn taken<'a>(states: impl IntoIterator<Item = &'a DownloadState>) -> u64 {
+    states
+        .into_iter()
+        .map(|state| match state {
+            DownloadState::Done { size } => *size,
+            DownloadState::Downloading { done, .. } => *done,
+            _ => 0,
+        })
+        .sum()
+}
+
+/// "4 items · 9.6 GB on this device · 212 GB free", without the free space where it can't be
+/// read.
+pub fn space_summary(count: usize, taken: u64, free: Option<u64>) -> String {
+    match free {
+        Some(free) => tr!(
+            "downloads-summary-space",
+            count = count,
+            size = bytes(taken),
+            free = bytes(free)
+        ),
+        None => tr!("downloads-summary-size", count = count, size = bytes(taken)),
+    }
+}
+
+/// How much of the device's space the downloads take, for the bar under the summary.
+pub fn space_fraction(taken: u64, free: Option<u64>) -> Option<f32> {
+    let free = free?;
+    Some(taken as f32 / (taken + free).max(1) as f32)
+}
+
+/// A time as a row says it: seconds under a minute, else minutes rounded up.
+pub fn left_text(left: Duration) -> String {
+    let seconds = left.as_secs().max(1);
+    if seconds < 60 {
+        tr!("downloads-time-seconds", count = seconds)
+    } else {
+        tr!("downloads-time-minutes", count = seconds.div_ceil(60))
+    }
+}
+
+/// Where a download stands, for the line under its title, and how far along its bar is.
+/// `wifi`: the queue waits for an unmetered network (*Download over Wi-Fi only*).
+pub fn status(state: &DownloadState, wifi: bool) -> (String, Option<f32>) {
+    match state {
+        DownloadState::Queued if wifi => (tr!("downloads-status-waiting-wifi"), Some(0.)),
+        DownloadState::Queued => (tr!("downloads-status-waiting"), Some(0.)),
+        DownloadState::Paused => (tr!("downloads-status-paused"), None),
+        DownloadState::Downloading { done, total } => match total.filter(|&total| total > 0) {
+            Some(total) => {
+                let share = *done as f32 / total as f32;
+                (
+                    tr!(
+                        "downloads-status-progress",
+                        done = bytes(*done),
+                        total = bytes(total),
+                        percent = format!("{:.0}", share * 100.)
+                    ),
+                    Some(share),
+                )
+            }
+            None => (tr!("downloads-status-so-far", done = bytes(*done)), Some(0.)),
+        },
+        DownloadState::Done { size } => (bytes(*size), None),
+        DownloadState::Failed(message) => (tr!("downloads-status-failed", message = message), None),
+    }
+}
+
+/// The state line shown on a phone's download row: what it is, how far along (with the time
+/// left once the pace is known), or why it stopped.
+pub fn row_status(state: &DownloadState, wifi: bool, left: Option<Duration>) -> String {
+    match state {
+        DownloadState::Done { .. } => tr!("downloads-on-device"),
+        DownloadState::Failed(_) => tr!("downloads-failed-short"),
+        DownloadState::Queued | DownloadState::Paused => status(state, wifi).0,
+        DownloadState::Downloading { done, total } => {
+            let share = total
+                .filter(|&total| total > 0)
+                .map(|total| (*done as f32 / total as f32).clamp(0., 1.));
+            match (share, left) {
+                (Some(share), Some(left)) => tr!(
+                    "downloads-percent-left",
+                    percent = format!("{:.0}", share * 100.),
+                    time = left_text(left)
+                ),
+                (Some(share), None) => tr!("downloads-percent", percent = format!("{:.0}", share * 100.)),
+                (None, _) => tr!("downloads-status-so-far", done = bytes(*done)),
+            }
+        }
+    }
+}
+
+/// How far along a running download is, for its bar; `0` while the total isn't known.
+pub fn progress_fraction(state: &DownloadState) -> Option<f32> {
+    match state {
+        DownloadState::Downloading { done, total } => Some(
+            total
+                .filter(|&total| total > 0)
+                .map(|total| (*done as f32 / total as f32).clamp(0., 1.))
+                .unwrap_or(0.),
+        ),
+        _ => None,
+    }
+}
+
+/// How long a running transfer has left, at the pace it kept since it was first seen at
+/// `first_done` `elapsed` ago. None until it has run long enough to say and has moved on.
+pub fn time_left(done: u64, total: u64, elapsed: Duration, first_done: u64) -> Option<Duration> {
+    let moved = done.checked_sub(first_done).filter(|moved| *moved > 0)?;
+    if elapsed < Duration::from_secs(3) {
+        return None;
+    }
+    let rate = moved as f64 / elapsed.as_secs_f64();
+    Some(Duration::from_secs_f64(total.saturating_sub(done) as f64 / rate))
+}
+
+/// A version's name: its own, or "Version N" where the server gave none.
+pub fn source_label(source: &MediaSourceInfo, index: usize) -> String {
+    source
+        .name
+        .clone()
+        .unwrap_or_else(|| tr!("item-version-number", number = (index + 1)))
+}
+
+/// The line under a version's name: what quality, runtime and size are known.
+pub fn source_detail(source: &MediaSourceInfo) -> String {
+    let size = source
+        .size
+        .and_then(|size| u64::try_from(size).ok())
+        .filter(|size| *size > 0)
+        .map(bytes);
+    [
+        quality_of(source),
+        source.run_time_ticks.map(crate::i18n::item_text::runtime_text),
+        size,
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ")
+}
+
+/// How a card's Download control looks for `item`: its short label, its note, and whether it
+/// reads as a toggle that is on.
+pub struct Badge {
+    pub label: String,
+    pub detail: String,
+    pub on: Option<bool>,
+    pub fraction: Option<f32>,
+}
+
+impl Downloads {
+    /// The Download control's state for `item`: a series or season counts its episodes; a video
+    /// is by its own download.
+    pub fn badge(&self, item: &BaseItemDto) -> Badge {
+        if let Some(children) = self.children_progress(item) {
+            return if children.pending > 0 {
+                Badge {
+                    label: tr!("item-downloading"),
+                    detail: tr!("item-downloading-episodes", count = children.pending),
+                    on: None,
+                    fraction: None,
+                }
+            } else if children.done > 0 {
+                Badge {
+                    label: tr!("item-downloaded"),
+                    detail: tr!("item-downloaded-rest", count = children.done),
+                    on: Some(true),
+                    fraction: None,
+                }
+            } else {
+                Badge {
+                    label: tr!("item-download"),
+                    detail: tr!("item-download-all-episodes"),
+                    on: Some(false),
+                    fraction: None,
+                }
+            };
+        }
+        match self.state(&item.id) {
+            None => Badge {
+                label: tr!("item-download"),
+                detail: tr!("item-download"),
+                on: Some(false),
+                fraction: None,
+            },
+            Some(DownloadState::Queued | DownloadState::Paused) => Badge {
+                label: tr!("item-waiting"),
+                detail: tr!("item-waiting-to-download"),
+                on: None,
+                fraction: Some(0.),
+            },
+            Some(DownloadState::Downloading { done, total }) => {
+                let share = total.filter(|&total| total > 0).map(|total| done as f32 / total as f32);
+                let so_far = match share {
+                    Some(share) => format!("{:.0}%", share * 100.),
+                    None => bytes(done),
+                };
+                Badge {
+                    label: so_far.clone(),
+                    detail: tr!("item-downloading-progress", progress = so_far.as_str()),
+                    on: None,
+                    fraction: share,
+                }
+            }
+            Some(DownloadState::Done { size }) => Badge {
+                label: tr!("item-downloaded"),
+                detail: tr!("item-downloaded-size", size = bytes(size)),
+                on: Some(true),
+                fraction: None,
+            },
+            Some(DownloadState::Failed(message)) => Badge {
+                label: tr!("item-retry"),
+                detail: tr!("item-download-failed", message = message.as_str()),
+                on: None,
+                fraction: None,
+            },
+        }
     }
 }
 
@@ -3644,5 +3927,100 @@ mod tests {
         queue.waiting.clear();
         let notice = queue.activity().expect("a notice");
         assert_eq!((notice.text.as_str(), notice.progress), ("1.0 kB so far", None));
+    }
+
+    /// The page's pure presentation rules moved out of the egui view: quality names, size
+    /// lines, totals, summary, state and remaining-time text.
+    #[test]
+    fn download_rows_have_the_pages_words_and_numbers() {
+        let _config = ConfigDir::new("downloads-page-rules");
+        let mut value = item_json(ITEM);
+        value["MediaSources"][0]["MediaStreams"] = json!([
+            {"Index": 0, "Type": "Video", "Codec": "h264", "Height": 1080}
+        ]);
+        value["MediaSources"][0]["Size"] = json!(2_000_000_000_i64);
+        let movie: BaseItemDto = serde_json::from_value(value).expect("a movie");
+        assert_eq!(quality(&movie).as_deref(), Some("1080p"));
+        let states = [
+            DownloadState::Done { size: 2_000_000_000 },
+            DownloadState::Downloading {
+                done: 500_000_000,
+                total: Some(2_000_000_000),
+            },
+            DownloadState::Queued,
+            DownloadState::Paused,
+            DownloadState::Failed("no space".into()),
+        ];
+        assert_eq!(quality_and_size(&movie, Some(&states[0])), "1080p · 2.0 GB");
+        assert_eq!(quality_and_size(&movie, Some(&states[1])), "1080p · 2.0 GB");
+        assert_eq!(quality_and_size(&movie, None), "1080p · 2.0 GB");
+        assert_eq!(taken(states.iter()), 2_500_000_000);
+        assert_eq!(
+            space_summary(4, 9_600_000_000, Some(212_000_000_000)),
+            "4 items · 9.6 GB on this device · 212 GB free"
+        );
+        assert_eq!(space_summary(1, 9_600_000_000, None), "1 item · 9.6 GB on this device");
+        assert_eq!(space_fraction(25, Some(75)), Some(0.25));
+        assert_eq!(space_fraction(25, None), None);
+        assert_eq!(left_text(Duration::from_secs(42)), "42 s");
+        assert_eq!(left_text(Duration::from_secs(61)), "2 min");
+        assert_eq!(status(&states[1], false).0, "500.0 MB of 2.0 GB · 25%");
+        assert_eq!(status(&states[2], true).0, "Waiting for Wi-Fi");
+        assert_eq!(status(&states[2], false).0, "Waiting to download");
+        assert_eq!(status(&states[3], false).0, "Paused");
+        assert_eq!(status(&states[4], false).0, "Failed: no space");
+        assert_eq!(row_status(&states[0], false, None), "On this device");
+        assert_eq!(row_status(&states[4], false, None), "Couldn't finish");
+        assert_eq!(
+            row_status(&states[1], false, Some(Duration::from_secs(120))),
+            "25% · 2 min"
+        );
+        assert_eq!(progress_fraction(&states[1]), Some(0.25));
+        assert_eq!(progress_fraction(&states[0]), None);
+        assert_eq!(
+            time_left(600, 1000, Duration::from_secs(10), 500),
+            Some(Duration::from_secs(40))
+        );
+        assert_eq!(time_left(600, 1000, Duration::from_secs(2), 500), None);
+        assert_eq!(source_label(&movie.media_sources[0], 0), "Version 1");
+        assert_eq!(source_detail(&movie.media_sources[0]), "1080p · 2.0 GB");
+    }
+
+    /// A series' or season's removal takes its episodes, and leaves every other download.
+    #[test]
+    fn removing_a_show_or_season_removes_its_episodes() {
+        let _config = ConfigDir::new("downloads-remove-group");
+        let wake = Wake::default();
+        let mut downloads = Downloads::new(client_at("http://127.0.0.1:1/"), ACCOUNT, &wake, false);
+        let episode = |id: &str, series: &str, season: &str| -> BaseItemDto {
+            serde_json::from_value(json!({
+                "Id": id, "Name": id, "Type": "Episode",
+                "SeriesId": series, "SeasonId": season,
+            }))
+            .expect("an episode")
+        };
+        let show: BaseItemDto = serde_json::from_value(json!({
+            "Id": "show", "Name": "Show", "Type": "Series"
+        }))
+        .expect("a show");
+        downloads.seed(episode("e1", "show", "season"), DownloadState::Queued);
+        downloads.seed(episode("e2", "show", "season"), DownloadState::Done { size: 10 });
+        downloads.seed(episode("other", "other", "s"), DownloadState::Queued);
+        assert_eq!(
+            downloads.children_progress(&show),
+            Some(ChildrenProgress {
+                done: 1,
+                pending: 1,
+                failed: 0
+            })
+        );
+        let badge = downloads.badge(&show);
+        assert_eq!(badge.label, "Downloading");
+        assert_eq!(badge.detail, "Downloading 1 episode");
+        assert_eq!(downloads.remove_group("season"), 2);
+        assert!(downloads.state("e1").is_none());
+        assert!(downloads.state("e2").is_none());
+        assert!(downloads.state("other").is_some());
+        assert_eq!(downloads.remove_group("show"), 0);
     }
 }

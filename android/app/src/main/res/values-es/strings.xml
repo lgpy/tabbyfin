@@ -797,6 +797,8 @@
     <string name="downloads_on_device">En este dispositivo</string>
     <string name="downloads_failed_short">No se pudo terminar</string>
     <string name="downloads_delete">Eliminar</string>
+    <string name="downloads_remove_confirm">El archivo descargado se eliminará de este teléfono.</string>
+    <string name="downloads_remove_all_confirm">Los episodios descargados se eliminarán de este teléfono.</string>
     <string name="downloads_pause">Pausar</string>
     <string name="downloads_resume">Reanudar</string>
     <plurals name="downloads_summary_space">

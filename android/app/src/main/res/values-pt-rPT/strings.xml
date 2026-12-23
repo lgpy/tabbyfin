@@ -797,6 +797,8 @@
     <string name="downloads_on_device">Neste dispositivo</string>
     <string name="downloads_failed_short">Não foi possível terminar</string>
     <string name="downloads_delete">Eliminar</string>
+    <string name="downloads_remove_confirm">O ficheiro transferido será removido deste telemóvel.</string>
+    <string name="downloads_remove_all_confirm">Os episódios transferidos serão removidos deste telemóvel.</string>
     <string name="downloads_pause">Pausar</string>
     <string name="downloads_resume">Retomar</string>
     <plurals name="downloads_summary_space">
