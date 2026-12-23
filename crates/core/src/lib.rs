@@ -30,6 +30,7 @@ pub mod request_slot;
 pub mod runtime;
 pub mod server_probe;
 pub mod session;
+pub mod settings;
 mod shuffle;
 pub mod syncplay;
 pub mod track_languages;

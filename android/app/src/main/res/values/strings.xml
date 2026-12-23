@@ -956,4 +956,12 @@
     <string name="page_parts_failed">Some parts of this page couldn\'t load: %1$s</string>
     <string name="page_refresh_failed">Couldn\'t refresh: %1$s</string>
     <string name="person_in_library_of">In your library · %1$s of %2$s</string>
+    <string name="settings_licences">Licences</string>
+    <string name="settings_licences_description">Open-source software and fonts</string>
+    <string name="settings_licences_app">Tabbyfin %1$s is licensed under the GNU General Public License, version 3 or later.</string>
+    <string name="settings_licences_mpv">mpv, which plays video, is licensed under GPL-2.0-or-later.</string>
+    <string name="settings_licences_ui">The interface uses egui (MIT or Apache-2.0) and Material Symbols icons (Apache-2.0).</string>
+    <string name="settings_image_cache_size">%1$s used</string>
+    <string name="settings_subtitles_preview">Subtitle preview</string>
+    <string name="settings_subtitles_preview_sample">This is how subtitles look.</string>
 </resources>

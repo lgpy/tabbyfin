@@ -79,6 +79,11 @@ use crate::theme;
 use crate::theme::SPACE;
 use crate::theme::text;
 use crate::toasts::Toast;
+pub(crate) use tabbyfin_core::settings::language_list;
+use tabbyfin_core::settings::{
+    AUTOMATIC_BITRATE as AUTOMATIC, BITRATES_MBPS, SKIP_KINDS, SUBTITLE_POSITIONS, SUBTITLE_SCALES, TRACK_MEDIA,
+    apply_bitrate, bitrate_choice, is_intro_skipper, plugin_is_active, subtitle_positions, subtitle_scales,
+};
 use crate::track_languages::{self, MediaKind, Preference};
 use crate::views::player::speed_text;
 use crate::views::{Page, PageCx};
@@ -128,18 +133,6 @@ fn subtitle_modes() -> [(SubtitleMode, String); 5] {
         (SubtitleMode::Off, tr!("settings-mode-none")),
     ]
 }
-
-/// Subtitle sizes offered here; the player's menu sets any size in 10 % steps.
-const SUBTITLE_SCALES: [f64; 6] = [0.75, 1., 1.25, 1.5, 1.75, 2.];
-
-/// Subtitle positions offered here, as mpv's `sub-pos`: the bottom, then higher up the picture.
-/// The player's menu sets any position in 5 % steps.
-const SUBTITLE_POSITIONS: [u8; 10] = [100, 95, 90, 85, 80, 70, 60, 50, 40, 30];
-
-/// Max streaming bitrate choices in Mbit/s; 0 is no limit.
-const BITRATES_MBPS: [i32; 10] = [0, 120, 60, 40, 20, 10, 8, 4, 2, 1];
-/// The bitrate choice that measures the connection instead.
-const AUTOMATIC: i32 = -1;
 
 /// The page's top and bottom padding, and the width the section's form is held to, centred in
 /// what's left: rows of labels and controls stretched over a wide window read badly.
@@ -514,9 +507,6 @@ fn known_languages_row() -> Row {
     )
 }
 
-// The three media types the track defaults are kept for.
-const TRACK_MEDIA: [MediaKind; 3] = [MediaKind::Movie, MediaKind::Series, MediaKind::Anime];
-
 /// A media type's one row: the combined audio and subtitle picker.
 fn track_languages_row(kind: MediaKind) -> Row {
     let (label, description, key) = match kind {
@@ -588,13 +578,6 @@ fn skip_row(kind: SegmentKind) -> Row {
     };
     plain(Section::IntroSkipper, label, key, unset).with_detail(detail)
 }
-const SKIP_KINDS: [SegmentKind; 5] = [
-    SegmentKind::Intro,
-    SegmentKind::Recap,
-    SegmentKind::Preview,
-    SegmentKind::Commercial,
-    SegmentKind::Outro,
-];
 fn seek_step_row() -> Row {
     setting(
         Section::Playback,
@@ -1288,7 +1271,8 @@ impl Lapse {
 /// Where Intro Skipper's installation steps are.
 const INTRO_SKIPPER_GUIDE: &str = "https://github.com/intro-skipper/intro-skipper#installation";
 /// Intro Skipper's plugin id, which stays the same across releases; the name matches too, for a
-/// plugin that was installed with an id the server rewrote.
+/// plugin that was installed with an id the server rewrote. Only the tests still name it here.
+#[cfg(test)]
 const INTRO_SKIPPER_ID: &str = "c83d86bb-a1e0-4c35-a113-e2101cf4ee6b";
 
 /// The server's installed plugins, asked of `/Plugins` once either Integrations section is on
@@ -1331,23 +1315,6 @@ impl Plugins {
     fn checking(&self) -> bool {
         matches!(self, Plugins::Unasked | Plugins::Loading(_))
     }
-}
-
-/// Whether `plugin` is Intro Skipper: by its id, or by its name when the server wrote another
-/// id (a plugin installed by hand).
-fn is_intro_skipper(plugin: &InstalledPlugin) -> bool {
-    // Jellyfin's `/Plugins` answers GUIDs without dashes, while the plugin's id is written with
-    // them everywhere else. Compare the hex digits, and keep the name for a hand-installed one.
-    let id = plugin.id.replace('-', "");
-    let expected = INTRO_SKIPPER_ID.replace('-', "");
-    id.eq_ignore_ascii_case(&expected) || plugin.name.eq_ignore_ascii_case("Intro Skipper")
-}
-
-/// Whether the server says the plugin is running. `Restart` waits for the next server start,
-/// which still leaves its segments to be asked for; the rest (`Disabled`, `Malfunctioned`,
-/// `NotSupported`, `Superseded`, and anything new) are not running.
-fn plugin_is_active(plugin: &InstalledPlugin) -> bool {
-    plugin.status.eq_ignore_ascii_case("Active") || plugin.status.eq_ignore_ascii_case("Restart")
 }
 
 /// What the Intro Skipper row says: the plugin is there and running, or why it isn't.
@@ -3231,20 +3198,6 @@ impl ServerSettings {
     }
 }
 
-/// The server's cultures as (code, name), sorted by name, one per code.
-pub(crate) fn language_list(cultures: Vec<Culture>) -> Vec<(String, String)> {
-    let mut languages: Vec<(String, String)> = cultures
-        .into_iter()
-        .filter_map(|culture| {
-            let code = culture.three_letter_iso_language_name.filter(|code| !code.is_empty())?;
-            Some((code, culture.display_name))
-        })
-        .collect();
-    languages.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()).then(a.0.cmp(&b.0)));
-    languages.dedup_by(|a, b| a.0 == b.0);
-    languages
-}
-
 /// A store's name over its sections in the menu.
 fn menu_heading(ui: &mut Ui, store: Store, inset: f32) {
     let title = store.title();
@@ -4015,46 +3968,6 @@ fn note(ui: &mut Ui, search: &Search, row: Row, link: Option<Section>) -> bool {
 /// A row button's state: disabled while a storage job runs.
 fn ready(busy: bool) -> State {
     if busy { State::Disabled } else { State::Ready }
-}
-
-/// The bitrate picker's current choice, from the config: [`AUTOMATIC`] when it measures the
-/// connection, otherwise the cap in Mbit/s (`0` for none).
-fn bitrate_choice(config: &Config) -> i32 {
-    match config.automatic_bitrate {
-        Some(true) => AUTOMATIC,
-        _ => config.max_streaming_bitrate.map_or(0, |bps| (bps / 1_000_000) as i32),
-    }
-}
-
-/// The config a bitrate choice writes: *Automatic* turns measuring on and leaves the saved cap
-/// alone (the measurement replaces it, and the cap is what turning *Automatic* off goes back
-/// to), any other choice turns measuring off and saves the cap in bits per second, `None` for no
-/// limit.
-fn apply_bitrate(config: &mut Config, mbps: i32) {
-    config.automatic_bitrate = Some(mbps == AUTOMATIC);
-    if mbps != AUTOMATIC {
-        config.max_streaming_bitrate = (mbps > 0).then(|| mbps as u64 * 1_000_000);
-    }
-}
-
-/// The sizes the picker offers: the steps, plus the size set in the player when it isn't one.
-fn subtitle_scales(current: f64) -> Vec<f64> {
-    let mut scales = SUBTITLE_SCALES.to_vec();
-    if !scales.contains(&current) {
-        scales.push(current);
-        scales.sort_by(f64::total_cmp);
-    }
-    scales
-}
-
-/// The positions the picker offers: the steps, plus the one set in the player when it isn't one.
-fn subtitle_positions(current: u8) -> Vec<u8> {
-    let mut positions = SUBTITLE_POSITIONS.to_vec();
-    if !positions.contains(&current) {
-        positions.push(current);
-        positions.sort_by(|a, b| b.cmp(a));
-    }
-    positions
 }
 
 /// A position as the picker names it: the bottom, or how far up from it.

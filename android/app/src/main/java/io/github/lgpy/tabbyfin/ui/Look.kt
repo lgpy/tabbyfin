@@ -9,14 +9,24 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.lgpy.tabbyfin.pages.settings.applyApplicationLocales
+import io.github.lgpy.tabbyfin.pages.settings.localizedConfiguration
+import io.github.lgpy.tabbyfin.pages.settings.localizedContext
+import io.github.lgpy.tabbyfin.pages.settings.rememberDeviceSettings
+import io.github.lgpy.tabbyfin.pages.settings.rememberSystemLanguage
 
 /** The colours of docs/DESIGN.md, the same values as the desktop's `theme.rs`. */
 @Immutable
@@ -137,14 +147,34 @@ private val LocalLook = staticCompositionLocalOf { Look.Dark }
 val look: Look
     @Composable @ReadOnlyComposable get() = LocalLook.current
 
-/** Draws [content] in [look], or in the phone's own theme. */
+/** Draws [content] in [look], or in the theme and text size the settings choose, in the chosen
+ * interface language. */
 @Composable
-fun Themed(look: Look = if (isSystemInDarkTheme()) Look.Dark else Look.Light, content: @Composable () -> Unit) {
+fun Themed(look: Look? = null, content: @Composable () -> Unit) {
+    val settings = rememberDeviceSettings()
+    val systemDark = isSystemInDarkTheme()
+    val base = look ?: if (systemDark) Look.Dark else Look.Light
+    val drawn = if (base.still || !settings.animations) base.copy(still = true) else base
+    val context = LocalContext.current
+    val systemLanguage = rememberSystemLanguage()
+    val language = settings.language ?: systemLanguage
+    LaunchedEffect(settings.language) { applyApplicationLocales(context, settings.language) }
+    val localized = remember(context, language) { localizedContext(context, language) }
+    val configuration = remember(context, language) { localizedConfiguration(context, language) }
+    val density = LocalDensity.current
+    val scaled = remember(density, settings.textSize) {
+        settings.textSize?.let { percent ->
+            androidx.compose.ui.unit.Density(density.density, percent.toInt() / 100f)
+        } ?: density
+    }
     CompositionLocalProvider(
-        LocalLook provides look,
-        LocalContentColor provides look.ink,
+        LocalContext provides localized,
+        LocalConfiguration provides configuration,
+        LocalDensity provides scaled,
+        LocalLook provides drawn,
+        LocalContentColor provides drawn.ink,
         LocalTextStyle provides Type.base,
-        LocalTextSelectionColors provides TextSelectionColors(look.brand, look.brand.copy(alpha = 0.35f)),
+        LocalTextSelectionColors provides TextSelectionColors(drawn.brand, drawn.brand.copy(alpha = 0.35f)),
         content = content,
     )
 }

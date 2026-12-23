@@ -1016,3 +1016,12 @@ shell-syncplay-groups-error = Couldn't list groups: { $message }
 page-parts-failed = Some parts of this page couldn't load: { $message }
 page-refresh-failed = Couldn't refresh: { $message }
 person-in-library-of = In your library · { $shown } of { $count }
+
+settings-licences = Licences
+settings-licences-description = Open-source software and fonts
+settings-licences-app = Tabbyfin { $version } is licensed under the GNU General Public License, version 3 or later.
+settings-licences-mpv = mpv, which plays video, is licensed under GPL-2.0-or-later.
+settings-licences-ui = The interface uses egui (MIT or Apache-2.0) and Material Symbols icons (Apache-2.0).
+settings-image-cache-size = { $size } used
+settings-subtitles-preview = Subtitle preview
+settings-subtitles-preview-sample = This is how subtitles look.
