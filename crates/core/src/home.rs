@@ -13,11 +13,21 @@ use crate::hero::ITEM_LIMIT as HERO_ITEMS;
 /// How many items each shelf asks for.
 pub const SHELF_LIMIT: u32 = 24;
 const FIELDS: &[ItemField] = &[ItemField::PrimaryImageAspectRatio, ItemField::CanDownload];
-/// Latest's fields: when a film or show was added, to merge several libraries of a kind by it.
+/// Latest's fields: when a film or show was added, to merge several libraries of a kind by it, and
+/// what the hero says of the ones it takes, so that it doesn't have to ask again.
 const LATEST_FIELDS: &[ItemField] = &[
     ItemField::PrimaryImageAspectRatio,
     ItemField::CanDownload,
     ItemField::DateCreated,
+    ItemField::Overview,
+    ItemField::Genres,
+];
+/// The hero's own picks, with the same words.
+const HERO_FIELDS: &[ItemField] = &[
+    ItemField::PrimaryImageAspectRatio,
+    ItemField::CanDownload,
+    ItemField::Overview,
+    ItemField::Genres,
 ];
 
 /// Home's items, by shelf.
@@ -50,7 +60,7 @@ pub async fn load(client: &Client, settings: &HomeSettings) -> jellyfin::Result<
         recursive: true,
         filters: vec![ItemFilter::IsUnplayed],
         sort_by: vec![ItemSortBy::Random],
-        fields: FIELDS.to_vec(),
+        fields: HERO_FIELDS.to_vec(),
         limit: Some(3 * HERO_ITEMS as u32),
         ..Default::default()
     };
@@ -67,8 +77,10 @@ pub async fn load(client: &Client, settings: &HomeSettings) -> jellyfin::Result<
         client.next_up(SHELF_LIMIT, FIELDS),
         unwatched,
     )?;
-    let movies = latest(client, &views.items, CollectionType::Movies, settings).await?;
-    let shows = latest(client, &views.items, CollectionType::TvShows, settings).await?;
+    let (movies, shows) = tokio::try_join!(
+        latest(client, &views.items, CollectionType::Movies, settings),
+        latest(client, &views.items, CollectionType::TvShows, settings),
+    )?;
     let mut watching = resume.items;
     for item in next_up.items {
         if watching.iter().all(|other| other.id != item.id) {
