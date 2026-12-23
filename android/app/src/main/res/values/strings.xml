@@ -280,6 +280,7 @@
     <string name="player_fullscreen">Fullscreen (F)</string>
     <string name="player_exit_fullscreen">Exit fullscreen (F)</string>
     <string name="player_pip">Picture in picture (P)</string>
+    <string name="player_pip_enter">Picture in picture</string>
     <string name="player_pip_leave">Back to the full window (P)</string>
     <string name="player_pip_stop">Stop</string>
     <string name="player_pip_back">Back</string>

@@ -282,6 +282,7 @@ player-unmute = Ativar o som (M)
 player-fullscreen = Ecrã inteiro (F)
 player-exit-fullscreen = Sair do ecrã inteiro (F)
 player-pip = Imagem na imagem (P)
+player-pip-enter = Imagem na imagem
 player-pip-leave = Voltar à janela completa (P)
 player-pip-stop = Parar
 player-pip-back = Recuar

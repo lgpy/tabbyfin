@@ -3,20 +3,27 @@ package io.github.lgpy.tabbyfin
 import android.app.Application
 import android.media.AudioManager
 import android.os.Build
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
 import io.github.lgpy.tabbyfin.bridge.AndroidBridge
 import io.github.lgpy.tabbyfin.bridge.NdkContext
 import io.github.lgpy.tabbyfin.bridge.Start
 import io.github.lgpy.tabbyfin.bridge.deviceId
+import io.github.lgpy.tabbyfin.bridge.imageCacheFolder
 import io.github.lgpy.tabbyfin.bridge.start
 import io.github.lgpy.tabbyfin.system.PlaybackService
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import okio.Path.Companion.toOkioPath
 
 /** Starts the Rust side with the process, and holds the one bridge to it. */
-class TabbyfinApp : Application() {
+class TabbyfinApp : Application(), SingletonImageLoader.Factory {
     lateinit var bridge: AndroidBridge
         private set
 
@@ -47,6 +54,12 @@ class TabbyfinApp : Application() {
         accounts = Accounts(this, bridge)
         watchPlayback()
     }
+
+    /** Pictures are kept in the folder Settings measures and clears. */
+    override fun newImageLoader(context: PlatformContext): ImageLoader =
+        ImageLoader.Builder(context)
+            .diskCache { DiskCache.Builder().directory(File(imageCacheFolder()).toOkioPath()).build() }
+            .build()
 
     /**
      * The playback service lives exactly while something plays in a signed-in account: started

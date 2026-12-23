@@ -48,6 +48,7 @@ import coil3.request.crossfade
 import io.github.lgpy.tabbyfin.R
 import io.github.lgpy.tabbyfin.bridge.Card
 import io.github.lgpy.tabbyfin.bridge.CardKind
+import io.github.lgpy.tabbyfin.pages.settings.rememberDeviceSettings
 
 /** A poster's and a wide picture's shape. */
 const val POSTER = 2f / 3
@@ -61,8 +62,9 @@ fun Picture(url: String?, modifier: Modifier = Modifier, blurHash: String? = nul
         blurHash?.let(::blurHashImage)?.let(::BitmapPainter) ?: ColorPainter(ground)
     }
     val context = LocalContext.current
+    val fades = !look.still
     AsyncImage(
-        model = remember(url) { ImageRequest.Builder(context).data(url).crossfade(true).build() },
+        model = remember(url, fades) { ImageRequest.Builder(context).data(url).crossfade(fades).build() },
         contentDescription = null,
         modifier = modifier,
         placeholder = waiting,
@@ -76,9 +78,14 @@ fun Picture(url: String?, modifier: Modifier = Modifier, blurHash: String? = nul
 @Composable
 fun CardPicture(card: Card, landscape: Boolean, modifier: Modifier = Modifier) {
     val look = look
+    val hidden = card.spoiler && rememberDeviceSettings().hideSpoilers
     Box(modifier.aspectRatio(if (landscape) LANDSCAPE else POSTER).clip(Shapes.card)) {
-        val url = if (landscape) card.landscape ?: card.backdrop ?: card.poster else card.poster
-        Picture(url, Modifier.fillMaxSize(), card.blurHash.takeUnless { landscape })
+        val url = when {
+            hidden -> null
+            landscape -> card.landscape ?: card.backdrop ?: card.poster
+            else -> card.poster
+        }
+        Picture(url, Modifier.fillMaxSize(), card.blurHash.takeUnless { landscape || hidden })
         if (url == null) {
             Icon(card.kind.icon, null, Modifier.align(Alignment.Center).size(32.dp), tint = look.inkMuted)
         }

@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.dp
 import io.github.lgpy.tabbyfin.LocalNavigator
 import io.github.lgpy.tabbyfin.R
 import io.github.lgpy.tabbyfin.Route
-import io.github.lgpy.tabbyfin.Side
+import io.github.lgpy.tabbyfin.ui.Side
 import io.github.lgpy.tabbyfin.bridge.Card
 import io.github.lgpy.tabbyfin.bridge.Chapter
 import io.github.lgpy.tabbyfin.bridge.Episode

@@ -152,9 +152,6 @@ pub async fn probe(
     Err(probe_failure(last_error.as_ref()))
 }
 
-
-
-
 #[cfg(test)]
 mod tests {
     use std::time::Duration;

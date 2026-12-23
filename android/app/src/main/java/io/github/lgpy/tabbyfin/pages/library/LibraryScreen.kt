@@ -43,7 +43,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.lgpy.tabbyfin.BridgeException
+import io.github.lgpy.tabbyfin.bridge.BridgeException
 import io.github.lgpy.tabbyfin.LocalNavigator
 import io.github.lgpy.tabbyfin.LocalSigned
 import io.github.lgpy.tabbyfin.R

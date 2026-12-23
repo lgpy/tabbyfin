@@ -611,7 +611,7 @@ impl AndroidBridge {
     /// queue so the token is gone before the shell offers sign-in again.
     pub fn forget_token(&self, account: SavedAccount) {
         let key = config::account_key(&account.server_id, &account.user_id);
-        Credentials::new(Arc::clone(&self.credentials)).delete(key);
+        Credentials::new(Arc::clone(&self.credentials)).delete(&key);
     }
 
     /// Cancels one in-flight request by its caller-issued ID. Returns false
@@ -711,9 +711,6 @@ async fn recv_result<T>(result_rx: &mut mpsc::Receiver<Result<T, BridgeError>>) 
         .await
         .unwrap_or_else(|| Err(BridgeError::coded("dropped", "bridge-error-dropped")))
 }
-
-
-
 
 #[cfg(test)]
 impl AndroidBridge {

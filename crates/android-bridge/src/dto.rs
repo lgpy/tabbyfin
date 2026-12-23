@@ -108,9 +108,6 @@ pub struct AccountForget {
     pub was_parked: bool,
 }
 
-
-
-
 /// The result of authorising another device's Quick Connect code.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum AuthoriseOutcome {

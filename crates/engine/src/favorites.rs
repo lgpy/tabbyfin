@@ -81,9 +81,9 @@ pub async fn load(client: &Client) -> jellyfin::Result<Favorites> {
         let client = client.clone();
         async move {
             let result = client.items(&shelf_query(kind)).await?;
-            Ok(OfKind {
-                items: result.items,
+            jellyfin::Result::Ok(OfKind {
                 total: result.total_record_count.max(result.items.len() as u32),
+                items: result.items,
             })
         }
     };
@@ -174,7 +174,7 @@ pub fn progress_name(key: &str) -> String {
 }
 
 /// The view as the bridge remembers it, from the grid's query parts.
-pub fn view_from(kind: BaseItemKind, sort: &str, descending: bool, filter: &str) -> LibraryView {
+pub fn view_from(sort: &str, descending: bool, filter: &str) -> LibraryView {
     LibraryView {
         sort: sort.to_owned(),
         descending,

@@ -98,6 +98,7 @@ fun PlayerTopBar(
     onQueue: () -> Unit,
     onAspect: () -> Unit,
     onLock: () -> Unit,
+    onPicture: () -> Unit,
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -210,6 +211,13 @@ fun PlayerTopBar(
                         Icons.Lock,
                         stringResource(R.string.player_lock),
                         onLock,
+                        size = 44.dp,
+                        iconSize = 22.dp,
+                    )
+                    VideoButton(
+                        Icons.PictureInPictureAlt,
+                        stringResource(R.string.player_pip_enter),
+                        onPicture,
                         size = 44.dp,
                         iconSize = 22.dp,
                     )

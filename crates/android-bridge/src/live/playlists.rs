@@ -242,17 +242,18 @@ mod tests {
         }
     }
 
-    fn open(server: &FixtureServer) -> (Arc<LiveSession>, mpsc::Receiver<SessionEvent>) {
+    /// What a session said. It keeps the session, which says nothing more once it's let go of.
+    struct Events(mpsc::Receiver<SessionEvent>, #[expect(dead_code)] Arc<LiveSession>);
+
+    fn open(server: &FixtureServer) -> (Arc<LiveSession>, Events) {
         let (heard, events) = mpsc::channel();
-        (
-            LiveSession::open(session(server), Arc::new(Heard(Mutex::new(heard)))),
-            events,
-        )
+        let live = LiveSession::open(session(server), Arc::new(Heard(Mutex::new(heard))));
+        (Arc::clone(&live), Events(events, live))
     }
 
-    fn wait_for(events: &mpsc::Receiver<SessionEvent>, wanted: impl Fn(&SessionEvent) -> bool) -> SessionEvent {
+    fn wait_for(events: &Events, wanted: impl Fn(&SessionEvent) -> bool) -> SessionEvent {
         loop {
-            let event = events.recv_timeout(Duration::from_secs(20)).expect("the event comes");
+            let event = events.0.recv_timeout(Duration::from_secs(20)).expect("the event comes");
             if wanted(&event) {
                 return event;
             }
@@ -297,7 +298,7 @@ mod tests {
         assert_eq!(typed[0].title, "Best of");
         assert!(!typed[0].is_new);
         assert!(typed[1].is_new);
-        assert_eq!(typed[1].title, "New playlist \"be\"");
+        assert_eq!(typed[1].title, "New playlist “be”");
         assert_eq!(typed[1].playlist_id, None);
         let exact = live.playlist_choices(playlists, "action".into());
         assert_eq!(exact.len(), 1);

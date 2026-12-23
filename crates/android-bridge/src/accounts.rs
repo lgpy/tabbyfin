@@ -147,9 +147,6 @@ impl From<SavedAccount> for SavedServer {
     }
 }
 
-
-
-
 #[cfg(test)]
 mod tests {
     use tabbyfin_engine::testing::ConfigDir;

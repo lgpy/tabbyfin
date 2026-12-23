@@ -2,7 +2,10 @@ package io.github.lgpy.tabbyfin.pages.settings
 
 import android.app.LocaleManager
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.AssetManager
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.os.Build
 import android.os.LocaleList
 import androidx.compose.runtime.Composable
@@ -108,7 +111,16 @@ fun applyApplicationLocales(context: Context, language: SettingsLanguage?) {
 fun localizedContext(context: Context, language: SettingsLanguage): Context {
     val configuration = Configuration(context.resources.configuration)
     configuration.setLocale(java.util.Locale.forLanguageTag(language.tag))
-    return context.createConfigurationContext(configuration)
+    return Localized(context, configuration)
+}
+
+/** [base] with other resources. It wraps it, so the activity can still be found from it. */
+private class Localized(base: Context, configuration: Configuration) : ContextWrapper(base) {
+    private val localized = base.createConfigurationContext(configuration)
+
+    override fun getResources(): Resources = localized.resources
+
+    override fun getAssets(): AssetManager = localized.assets
 }
 
 /** The same configuration localized for [language], for LocalConfiguration. */

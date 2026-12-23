@@ -14,8 +14,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +38,7 @@ import io.github.lgpy.tabbyfin.bridge.PlayerCommand
 import io.github.lgpy.tabbyfin.bridge.PlayerMenuData
 import io.github.lgpy.tabbyfin.bridge.PlayerState
 import io.github.lgpy.tabbyfin.bridge.Repeat
+import io.github.lgpy.tabbyfin.pages.SaveQueueSheet
 import io.github.lgpy.tabbyfin.ui.Hairline
 import io.github.lgpy.tabbyfin.ui.Icons
 import io.github.lgpy.tabbyfin.ui.ListRow
@@ -54,6 +58,7 @@ fun QueueMenu(
     onClose: () -> Unit,
 ) {
     val signed = LocalSigned.current
+    var saving by remember { mutableStateOf(false) }
     val repeat = state.repeat
     val repeatLabel = stringResource(
         when (repeat) {
@@ -120,6 +125,9 @@ fun QueueMenu(
                 )
             }
             item(key = "queue-divider") { Hairline(Modifier.padding(vertical = 8.dp)) }
+            item(key = "queue-save") {
+                ListRow(stringResource(R.string.player_queue_save), { saving = true }, icon = Icons.PlaylistAdd)
+            }
             item(key = "queue-clear") {
                 ListRow(
                     stringResource(R.string.player_queue_clear),
@@ -129,6 +137,7 @@ fun QueueMenu(
             }
         }
     }
+    if (saving) SaveQueueSheet { saving = false }
 }
 
 @Composable

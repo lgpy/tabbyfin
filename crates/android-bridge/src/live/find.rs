@@ -374,7 +374,7 @@ impl LiveSession {
     pub async fn favorites_save_view(&self, query: FavoritesQuery) -> Result<(), BridgeError> {
         self.see(move |_| {
             let kind: BaseItemKind = query.kind.into();
-            let view = engine_favorites::view_from(kind, &query.sort, query.descending, &query.progress);
+            let view = engine_favorites::view_from(&query.sort, query.descending, &query.progress);
             engine_favorites::save_view(kind, &view);
         })
         .await
@@ -383,7 +383,7 @@ impl LiveSession {
     /// One page of a kind's favorites grid, from `start`.
     pub async fn favorites_of(&self, query: FavoritesQuery, start: u32) -> Result<FavoritesGrid, BridgeError> {
         let kind: BaseItemKind = query.kind.into();
-        let view = engine_favorites::view_from(kind, &query.sort, query.descending, &query.progress);
+        let view = engine_favorites::view_from(&query.sort, query.descending, &query.progress);
         let title = engine_favorites::kind_title(kind);
         let client = self.client.clone();
         let result = self

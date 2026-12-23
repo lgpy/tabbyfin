@@ -14,6 +14,6 @@ fun ItemPage(id: String) {
     val data: ItemPageData? = page.value
     when {
         data == null -> page.problem?.let { Failed(it, page::retry) } ?: Loading()
-        else -> ItemPageContent(data)
+        else -> ItemPageContent(data, page::retry)
     }
 }

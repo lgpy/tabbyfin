@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 import io.github.lgpy.tabbyfin.LocalSigned
 import io.github.lgpy.tabbyfin.R
 import io.github.lgpy.tabbyfin.bridge.BridgeException
-import io.github.lgpy.tabbyfin.bridge.PlayerState
+import io.github.lgpy.tabbyfin.bridge.Card
 import io.github.lgpy.tabbyfin.bridge.SubtitleLanguage
 import io.github.lgpy.tabbyfin.bridge.SubtitleSearchResult
 import io.github.lgpy.tabbyfin.ui.Hairline
@@ -39,11 +39,11 @@ private sealed interface SearchState {
 
 /** The server's subtitle providers asked for a language, with the one picked downloaded. */
 @Composable
-fun SubtitleSearchMenu(state: PlayerState, onClose: () -> Unit) {
+fun SubtitleSearchMenu(item: Card, onClose: () -> Unit) {
     val signed = LocalSigned.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val itemId = state.item.id
+    val itemId = item.id
     var language by remember(itemId) { mutableStateOf<String?>(null) }
     var languages by remember(itemId) { mutableStateOf<List<SubtitleLanguage>>(emptyList()) }
     var setupProblem by remember(itemId) { mutableStateOf<String?>(null) }
@@ -113,7 +113,7 @@ fun SubtitleSearchMenu(state: PlayerState, onClose: () -> Unit) {
             } else if (code == null) {
                 item(key = "search-setup-loading") { SheetLoading() }
             } else {
-                item(key = "search-item") { MenuNote(state.item.title) }
+                item(key = "search-item") { MenuNote(item.title) }
                 item(key = "search-language") {
                     ListRow(
                         stringResource(R.string.subtitle_search_language),

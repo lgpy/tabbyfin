@@ -817,6 +817,7 @@ mod tests {
             user_id: "user".into(),
             username: "User".into(),
             server_name: Some("Server".into()),
+            account_key: tabbyfin_core::config::account_key("server", "user"),
         };
         assert!(offline_session_info(account.clone()).is_none());
 

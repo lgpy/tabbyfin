@@ -1,11 +1,10 @@
 //! Playlists: choosing one for an item, changing one, and saving the queue as a playlist.
 
-use jellyfin::models::{BaseItemDto, BaseItemKind, ItemField, ItemSortBy};
+use jellyfin::models::{BaseItemDto, BaseItemKind, ItemSortBy};
 use jellyfin::{Client, ItemsQuery};
 use tabbyfin_core::CoreError;
 use tabbyfin_i18n::tr;
 
-use crate::item_page::CHILDREN_PAGE;
 use crate::playback::PlaybackManager;
 use crate::toast::Toast;
 

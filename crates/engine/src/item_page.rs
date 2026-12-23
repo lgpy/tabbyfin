@@ -1153,7 +1153,7 @@ mod header_tests {
 
     #[test]
     fn list_and_show_meta_count_the_whole_list() {
-        let films = vec![
+        let films = [
             item(
                 serde_json::json!({ "Id": "a", "Name": "A", "Type": "Movie", "ProductionYear": 1993, "RunTimeTicks": 36_000_000_000_i64 }),
             ),

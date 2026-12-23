@@ -283,6 +283,7 @@ player-unmute = Unmute (M)
 player-fullscreen = Fullscreen (F)
 player-exit-fullscreen = Exit fullscreen (F)
 player-pip = Picture in picture (P)
+player-pip-enter = Picture in picture
 player-pip-leave = Back to the full window (P)
 player-pip-stop = Stop
 player-pip-back = Back

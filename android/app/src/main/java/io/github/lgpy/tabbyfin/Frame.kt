@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -85,7 +87,7 @@ fun topRoom(): Dp = WindowInsets.statusBars.asPaddingValues().calculateTopPaddin
 @Composable
 fun pageEnd(): Dp {
     val bar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    return bar + if (LocalNavigator.current.atRoot) DockRoom else Side
+    return bar + if (LocalNavigator.current.docked) DockRoom else Side
 }
 
 /** The most tabs in the dock: more libraries go in a menu. */
@@ -119,15 +121,16 @@ fun Frame(navigator: Navigator, libraries: List<LibraryInfo>, onAccount: () -> U
             enter = slideInVertically(slide) { -it },
             exit = slideOutVertically(slide) { -it },
         ) { TopRow(navigator, onAccount) }
-        AnimatedVisibility(
-            !away && navigator.atRoot && !WindowInsets.isImeVisible,
-            Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically(slide) { it },
-            exit = slideOutVertically(slide) { it },
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (!WindowInsets.isImeVisible) {
+            val docked = !away && navigator.docked
+            Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
                 CastBar()
-                Dock(navigator, libraries)
+                if (!docked) Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+                AnimatedVisibility(
+                    docked,
+                    enter = slideInVertically(slide) { it },
+                    exit = slideOutVertically(slide) { it },
+                ) { Dock(navigator, libraries) }
             }
         }
     }
@@ -145,11 +148,11 @@ private fun TopRow(navigator: Navigator, onAccount: () -> Unit) {
             RoundButton(Icons.ArrowBack, stringResource(R.string.shell_back), { navigator.back() })
         }
         Box(Modifier.weight(1f))
-        SyncPlayButton()
-        CastButton()
-        if (navigator.current.route != Route.Search) {
+        if (navigator.current.route != Route.Search && !navigator.offline) {
             RoundButton(Icons.Search, stringResource(R.string.shell_search), { navigator.open(Route.Search) })
         }
+        SyncPlayButton()
+        CastButton()
         RoundButton(Icons.AccountCircle, stringResource(R.string.settings_section_account), onAccount)
     }
 }

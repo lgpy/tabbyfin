@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import coil3.SingletonImageLoader
 import androidx.compose.ui.unit.sp
 import io.github.lgpy.tabbyfin.LocalNavigator
 import io.github.lgpy.tabbyfin.LocalSigned
@@ -563,6 +564,9 @@ internal fun LazyListScope.storageItems(
                     scope.launch {
                         storage.busy = true
                         try {
+                            val pictures = SingletonImageLoader.get(context)
+                            pictures.memoryCache?.clear()
+                            withContext(Dispatchers.IO) { pictures.diskCache?.clear() }
                             signed.live.clearImageCache()
                             storage.reload++
                         } catch (problem: io.github.lgpy.tabbyfin.bridge.BridgeException) {

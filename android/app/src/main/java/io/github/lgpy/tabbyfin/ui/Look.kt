@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import io.github.lgpy.tabbyfin.pages.settings.applyApplicationLocales
 import io.github.lgpy.tabbyfin.pages.settings.localizedConfiguration
 import io.github.lgpy.tabbyfin.pages.settings.localizedContext
+import io.github.lgpy.tabbyfin.bridge.SettingsTheme
 import io.github.lgpy.tabbyfin.pages.settings.rememberDeviceSettings
 import io.github.lgpy.tabbyfin.pages.settings.rememberSystemLanguage
 
@@ -147,13 +148,20 @@ private val LocalLook = staticCompositionLocalOf { Look.Dark }
 val look: Look
     @Composable @ReadOnlyComposable get() = LocalLook.current
 
+/** Whether the theme chosen in Settings, or the phone's own, is the dark one. */
+@Composable
+fun darkTheme(): Boolean = when (rememberDeviceSettings().theme) {
+    SettingsTheme.SYSTEM -> isSystemInDarkTheme()
+    SettingsTheme.DARK -> true
+    SettingsTheme.LIGHT -> false
+}
+
 /** Draws [content] in [look], or in the theme and text size the settings choose, in the chosen
  * interface language. */
 @Composable
 fun Themed(look: Look? = null, content: @Composable () -> Unit) {
     val settings = rememberDeviceSettings()
-    val systemDark = isSystemInDarkTheme()
-    val base = look ?: if (systemDark) Look.Dark else Look.Light
+    val base = look ?: if (darkTheme()) Look.Dark else Look.Light
     val drawn = if (base.still || !settings.animations) base.copy(still = true) else base
     val context = LocalContext.current
     val systemLanguage = rememberSystemLanguage()

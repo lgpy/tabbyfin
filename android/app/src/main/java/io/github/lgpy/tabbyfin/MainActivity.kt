@@ -13,7 +13,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -60,6 +59,7 @@ import io.github.lgpy.tabbyfin.ui.Mascot
 import io.github.lgpy.tabbyfin.ui.Message
 import io.github.lgpy.tabbyfin.ui.Notices
 import io.github.lgpy.tabbyfin.ui.Themed
+import io.github.lgpy.tabbyfin.ui.darkTheme
 import io.github.lgpy.tabbyfin.ui.look
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -102,7 +102,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val inPicture by pip.inPicture.collectAsStateWithLifecycle()
-            val dark = isSystemInDarkTheme()
+            val dark = darkTheme()
             SideEffect {
                 val bars = WindowCompat.getInsetsController(window, window.decorView)
                 bars.isAppearanceLightStatusBars = !dark
@@ -163,13 +163,13 @@ private fun App(accounts: Accounts) {
 
 @Composable
 private fun SignedIn(accounts: Accounts, signed: Signed) {
-    val navigator = remember(signed) { Navigator() }
+    val navigator = remember(signed) { Navigator(signed.offline) }
     var libraries by remember(signed) { mutableStateOf(emptyList<LibraryInfo>()) }
     var account by remember { mutableStateOf(false) }
     val playing by signed.playing.collectAsStateWithLifecycle()
     CompositionLocalProvider(LocalSigned provides signed, LocalNavigator provides navigator) {
         // From Home, Back is the system's: it leaves the app.
-        BackHandler(!navigator.atRoot || navigator.tab != Route.Home) { navigator.back() }
+        BackHandler(navigator.goesBack) { navigator.back() }
         LaunchedEffect(playing == null) { navigator.player = playing != null }
         Frame(navigator, libraries, { account = true }) {
             Pages(navigator) { route -> Page(route) { libraries = it } }

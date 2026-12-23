@@ -29,12 +29,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import io.github.lgpy.tabbyfin.Gap
+import io.github.lgpy.tabbyfin.ui.Gap
 import io.github.lgpy.tabbyfin.LocalNavigator
 import io.github.lgpy.tabbyfin.LocalSigned
 import io.github.lgpy.tabbyfin.R
 import io.github.lgpy.tabbyfin.Route
-import io.github.lgpy.tabbyfin.Side
+import io.github.lgpy.tabbyfin.ui.Side
 import io.github.lgpy.tabbyfin.bridge.BridgeException
 import io.github.lgpy.tabbyfin.bridge.Card
 import io.github.lgpy.tabbyfin.bridge.CardKind
@@ -44,7 +44,11 @@ import io.github.lgpy.tabbyfin.bridge.PrimaryKind
 import io.github.lgpy.tabbyfin.pageEnd
 import io.github.lgpy.tabbyfin.pages.DownloadSheet
 import io.github.lgpy.tabbyfin.pages.ItemMenu
+import io.github.lgpy.tabbyfin.pages.DeletePlaylistSheet
 import io.github.lgpy.tabbyfin.pages.PlaylistSheet
+import io.github.lgpy.tabbyfin.pages.RenamePlaylistSheet
+import io.github.lgpy.tabbyfin.pages.menus.SubtitleSearchMenu
+import io.github.lgpy.tabbyfin.pages.menus.SubtitleSyncMenu
 import io.github.lgpy.tabbyfin.pages.rememberDo
 import io.github.lgpy.tabbyfin.pages.rememberPlay
 import io.github.lgpy.tabbyfin.ui.Button
@@ -66,7 +70,7 @@ internal const val DEFAULT_TRACK = Int.MIN_VALUE
  * list, chapters for a film or an episode), cast, more like this and extras.
  */
 @Composable
-fun ItemPageContent(page: ItemPageData) {
+fun ItemPageContent(page: ItemPageData, onChanged: () -> Unit) {
     val look = look
     val navigator = LocalNavigator.current
     val signed = LocalSigned.current
@@ -99,6 +103,10 @@ fun ItemPageContent(page: ItemPageData) {
     var download by remember { mutableStateOf(false) }
     var playlist by remember { mutableStateOf(false) }
     var mediaInfo by remember { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(false) }
+    var syncing by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     var menuCard by remember { mutableStateOf<Card?>(null) }
 
     var chosenSeason by rememberSaveable(id) { mutableStateOf("") }
@@ -121,7 +129,7 @@ fun ItemPageContent(page: ItemPageData) {
 
     var children by remember(id) { mutableStateOf(page.children) }
     var entries by remember(id) { mutableStateOf(page.entries) }
-    var childTotal by remember(id) { mutableIntStateOf(page.childrenTotal) }
+    var childTotal by remember(id) { mutableIntStateOf(page.childrenTotal.toInt()) }
     var childPage by remember(id) { mutableIntStateOf(1) }
     var childLoading by remember(id) { mutableStateOf(false) }
     var childProblem by remember(id) { mutableStateOf<String?>(null) }
@@ -129,7 +137,7 @@ fun ItemPageContent(page: ItemPageData) {
     LaunchedEffect(page) {
         children = page.children
         entries = page.entries
-        childTotal = page.childrenTotal
+        childTotal = page.childrenTotal.toInt()
         childPage = 1
         childProblem = null
     }
@@ -400,8 +408,16 @@ fun ItemPageContent(page: ItemPageData) {
             onDownload = { download = true },
             onMediaInfo = { mediaInfo = true },
             onVersion = chooseVersion,
+            onSearchSubtitles = { searching = true },
+            onSyncSubtitles = { syncing = true },
+            onEditPlaylist = { renaming = true },
+            onDeletePlaylist = { deleting = true },
         )
     }
+    if (searching) SubtitleSearchMenu(card) { searching = false; onChanged() }
+    if (syncing) SubtitleSyncMenu(card, null) { syncing = false; onChanged() }
+    if (renaming) RenamePlaylistSheet(card) { renaming = false }
+    if (deleting) DeletePlaylistSheet(card) { deleting = false }
     if (download) DownloadSheet(card) { download = false }
     if (playlist) PlaylistSheet(card) { playlist = false }
     if (mediaInfo && source != null) MediaInfoSheet(source) { mediaInfo = false }

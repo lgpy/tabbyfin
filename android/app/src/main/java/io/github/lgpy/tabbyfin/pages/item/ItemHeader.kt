@@ -38,7 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.github.lgpy.tabbyfin.R
-import io.github.lgpy.tabbyfin.Side
+import io.github.lgpy.tabbyfin.ui.Side
 import io.github.lgpy.tabbyfin.bridge.Card
 import io.github.lgpy.tabbyfin.bridge.CardKind
 import io.github.lgpy.tabbyfin.bridge.ItemPage as ItemPageData

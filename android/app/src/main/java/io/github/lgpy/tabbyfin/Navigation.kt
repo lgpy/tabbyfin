@@ -55,15 +55,21 @@ class Entry(val route: Route) {
     }
 }
 
-/** The open pages: a tab, and those opened from it. */
+/** The open pages: a tab, and those opened from it. [offline] there are no tabs, only Downloads. */
 @Stable
-class Navigator {
-    private val stack = mutableStateListOf(Entry(Route.Home))
+class Navigator(val offline: Boolean = false) {
+    private val stack = mutableStateListOf(Entry(if (offline) Route.Downloads else Route.Home))
     val current: Entry get() = stack.last()
-    val tab: Route.Tab get() = stack.first().route as Route.Tab
+    val tab: Route.Tab? get() = stack.first().route as? Route.Tab
 
-    /** Whether the page has a dock and no Back. */
+    /** Whether the page is the one the others were opened from, with no Back. */
     val atRoot: Boolean get() = stack.size == 1
+
+    /** Whether the page has a dock. */
+    val docked: Boolean get() = atRoot && !offline
+
+    /** Whether Back has a page to go to. From the first one it's the system's: it leaves the app. */
+    val goesBack: Boolean get() = !atRoot || (!offline && tab != Route.Home)
 
     /** The player's page is over the others. */
     var player by mutableStateOf(false)
@@ -86,7 +92,7 @@ class Navigator {
     fun back(): Boolean {
         when {
             stack.size > 1 -> stack.removeAt(stack.lastIndex)
-            tab != Route.Home -> open(Route.Home)
+            goesBack -> open(Route.Home)
             else -> return false
         }
         return true

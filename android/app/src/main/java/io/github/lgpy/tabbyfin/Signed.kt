@@ -25,8 +25,11 @@ data class Playing(val state: PlayerState, val at: Long = System.nanoTime()) {
     }
 }
 
-/** A signed-in account: its [live] session, and what that says, as flows. */
-class Signed(val info: SessionInfo) : SessionListener {
+/**
+ * A signed-in account: its [live] session, and what that says, as flows. [offline] its server
+ * doesn't answer, and only what's downloaded can be watched.
+ */
+class Signed(val info: SessionInfo, val offline: Boolean = false) : SessionListener {
     lateinit var live: LiveSession
         internal set
 
@@ -58,6 +61,11 @@ class Signed(val info: SessionInfo) : SessionListener {
     /** Says that something went wrong. */
     fun say(problem: String) {
         said.tryEmit(SessionEvent.Notice(NoticeKind.ERROR, null, problem, null))
+    }
+
+    /** Says something in passing that went well. */
+    fun tell(words: String) {
+        said.tryEmit(SessionEvent.Notice(NoticeKind.SUCCESS, null, words, null))
     }
 
     override fun onPlayer(state: PlayerState?) {

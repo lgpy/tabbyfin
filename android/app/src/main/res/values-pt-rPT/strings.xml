@@ -280,6 +280,7 @@
     <string name="player_fullscreen">Ecrã inteiro (F)</string>
     <string name="player_exit_fullscreen">Sair do ecrã inteiro (F)</string>
     <string name="player_pip">Imagem na imagem (P)</string>
+    <string name="player_pip_enter">Imagem na imagem</string>
     <string name="player_pip_leave">Voltar à janela completa (P)</string>
     <string name="player_pip_stop">Parar</string>
     <string name="player_pip_back">Recuar</string>

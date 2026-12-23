@@ -619,6 +619,36 @@ pub fn app_version() -> String {
     env!("CARGO_PKG_VERSION").to_owned()
 }
 
+/// The app's own folder in the image cache. Its image loader keeps an index of the files there, so
+/// only that clears it.
+const PICTURES: &str = "pictures";
+
+/// Where the app keeps the pictures it loads: in the folder Storage shows the size of.
+#[uniffi::export]
+pub fn image_cache_folder() -> String {
+    config::cache_dir().join("images").join(PICTURES).display().to_string()
+}
+
+/// Empties `dir` of all but `keep`. One that isn't there is empty.
+fn clear_folder(dir: &std::path::Path, keep: &str) -> std::io::Result<()> {
+    let entries = match std::fs::read_dir(dir) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        entries => entries?,
+    };
+    for entry in entries {
+        let entry = entry?;
+        if entry.file_name() == keep {
+            continue;
+        }
+        if entry.file_type()?.is_dir() {
+            std::fs::remove_dir_all(entry.path())?;
+        } else {
+            std::fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
+}
+
 /// Where downloads are kept on this phone.
 #[uniffi::export]
 pub fn downloads_folder() -> String {
@@ -1193,11 +1223,7 @@ impl LiveSession {
     /// Deletes the image cache's folder and says how it went, as the desktop's Settings does.
     pub async fn clear_image_cache(&self) -> Result<(), BridgeError> {
         let dir = config::cache_dir().join("images");
-        let removed = blocking(move || match std::fs::remove_dir_all(&dir) {
-            Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),
-            _ => Ok(()),
-        })
-        .await?;
+        let removed = blocking(move || clear_folder(&dir, PICTURES)).await?;
         match removed {
             Ok(()) => self.act(|services| {
                 services.toast(Toast::success(tr!("settings-image-cache-cleared")));

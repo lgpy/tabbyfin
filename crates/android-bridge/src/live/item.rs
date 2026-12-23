@@ -131,7 +131,9 @@ fn cards_of(client: &Client, items: &[BaseItemDto], hide_spoilers: bool) -> Vec<
 }
 
 fn image_url(client: &Client, request: &ImageRequest) -> String {
-    client.image_url(&request.clone().fill_width(1920).quality(90)).to_string()
+    client
+        .image_url(&request.clone().fill_width(1920).quality(90))
+        .to_string()
 }
 
 fn note_of(note: CompactNote) -> Note {
@@ -567,7 +569,7 @@ mod tests {
                     "Size": 6_100_000_000_i64,
                     "MediaStreams": [
                         { "Type": "Video", "Index": 0, "Codec": "h264", "Width": 1920, "Height": 1080 },
-                        { "Type": "Audio", "Index": 1, "Language": "eng", "Codec": "ac3" },
+                        { "Type": "Audio", "Index": 1, "Language": "eng", "Codec": "ac3", "DisplayTitle": "English" },
                         { "Type": "Subtitle", "Index": 2, "Language": "eng", "Codec": "subrip" }
                     ]
                 },
@@ -606,7 +608,11 @@ mod tests {
             &json!({ "Items": [], "TotalRecordCount": 0 }),
         );
         let live = open(&server);
-        let page = block_on(async move { live.item_page("film".into()).await }).unwrap();
+        let page = {
+            let live = Arc::clone(&live);
+            block_on(async move { live.item_page("film".into()).await })
+        }
+        .unwrap();
 
         assert_eq!(page.card.title, "A Film");
         assert_eq!(page.meta_parts, ["2001", "2h", "PG-13"]);
@@ -648,7 +654,8 @@ mod tests {
         assert_eq!(page.sources[0].media.subtitle, "A Film · 1080p");
 
         assert!(page.actions.from_start && page.actions.download && page.actions.versions);
-        assert!(page.actions.trailer && page.actions.media_info && page.actions.search_subtitles);
+        assert!(page.actions.trailer && page.actions.media_info);
+        assert!(!page.actions.search_subtitles, "this user may not manage subtitles");
         assert!(!page.actions.shuffle && !page.actions.edit_playlist);
 
         assert_eq!(page.chapters.len(), 2);
@@ -706,7 +713,11 @@ mod tests {
             }),
         );
         let live = open(&server);
-        let page = block_on(async move { live.item_page("show".into()).await }).unwrap();
+        let page = {
+            let live = Arc::clone(&live);
+            block_on(async move { live.item_page("show".into()).await })
+        }
+        .unwrap();
         let episode = &page.episodes[0];
         assert_eq!(episode.title, "1. The Long Tide");
         assert_eq!(episode.card.overview, None, "a spoiler's summary is hidden");
@@ -820,7 +831,11 @@ mod tests {
             ], "TotalRecordCount": 2 }),
         );
         let live = open(&server);
-        let season = block_on(async move { live.season_page("s1".into()).await }).unwrap();
+        let season = {
+            let live = Arc::clone(&live);
+            block_on(async move { live.season_page("s1".into()).await })
+        }
+        .unwrap();
         assert_eq!(season.episodes.len(), 2);
         assert_eq!(season.next.as_ref().map(|card| card.id.as_str()), Some("e2"));
         assert_eq!(season.facts, "2026 · 2 episodes · 1 under way");

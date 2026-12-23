@@ -84,8 +84,8 @@ fun PlayerMenus(menu: PlayerMenu, onClose: () -> Unit) {
     }
     Themed(Look.OverVideo) {
         when {
-            sub == SubMenu.Search -> SubtitleSearchMenu(state, onClose)
-            sub == SubMenu.Sync -> SubtitleSyncMenu(state, syncPreferred, onClose)
+            sub == SubMenu.Search -> SubtitleSearchMenu(state.item, onClose)
+            sub == SubMenu.Sync -> SubtitleSyncMenu(state.item, syncPreferred, onClose)
             current == PlayerMenu.Info -> InfoMenu(state, onClose)
             current == PlayerMenu.More -> MoreMenu(
                 state,

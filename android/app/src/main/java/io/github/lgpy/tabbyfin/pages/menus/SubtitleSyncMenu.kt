@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import io.github.lgpy.tabbyfin.LocalSigned
 import io.github.lgpy.tabbyfin.R
 import io.github.lgpy.tabbyfin.bridge.BridgeException
-import io.github.lgpy.tabbyfin.bridge.PlayerState
+import io.github.lgpy.tabbyfin.bridge.Card
 import io.github.lgpy.tabbyfin.bridge.SubtitleSyncList
 import io.github.lgpy.tabbyfin.ui.Button
 import io.github.lgpy.tabbyfin.ui.Icons
@@ -46,11 +46,11 @@ private const val LAPSE_GUIDE = "https://github.com/Schwponaco-org/lapse-jellyfi
 
 /** The LAPSE subtitle sync: the subtitles it lists, one picked, and the sync run. */
 @Composable
-fun SubtitleSyncMenu(state: PlayerState, preferred: String?, onClose: () -> Unit) {
+fun SubtitleSyncMenu(item: Card, preferred: String?, onClose: () -> Unit) {
     val signed = LocalSigned.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val itemId = state.item.id
+    val itemId = item.id
     var list by remember(itemId) { mutableStateOf<SubtitleSyncList?>(null) }
     var problem by remember(itemId) { mutableStateOf<String?>(null) }
     var selected by remember(itemId) { mutableStateOf<Int?>(null) }
@@ -81,7 +81,7 @@ fun SubtitleSyncMenu(state: PlayerState, preferred: String?, onClose: () -> Unit
         } else if (loaded == null) {
             item(key = "sync-loading") { SheetLoading() }
         } else {
-            item(key = "sync-item") { MenuNote(state.item.title) }
+            item(key = "sync-item") { MenuNote(item.title) }
             if (loaded.unavailable) {
                 item(key = "sync-unavailable") {
                     SheetMessage(stringResource(R.string.subtitle_sync_unavailable))

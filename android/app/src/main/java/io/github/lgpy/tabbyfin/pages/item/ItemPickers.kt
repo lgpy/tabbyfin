@@ -19,7 +19,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.lgpy.tabbyfin.R
-import io.github.lgpy.tabbyfin.Side
+import io.github.lgpy.tabbyfin.ui.Side
 import io.github.lgpy.tabbyfin.bridge.ItemPage as ItemPageData
 import io.github.lgpy.tabbyfin.bridge.Source
 import io.github.lgpy.tabbyfin.ui.Icons

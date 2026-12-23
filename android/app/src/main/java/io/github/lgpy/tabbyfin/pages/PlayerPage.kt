@@ -46,6 +46,8 @@ import io.github.lgpy.tabbyfin.pages.player.Side
 import io.github.lgpy.tabbyfin.pages.player.TapOutcome
 import io.github.lgpy.tabbyfin.pages.player.rememberPlayerSafeArea
 import io.github.lgpy.tabbyfin.pages.player.rememberPlayerWindow
+import io.github.lgpy.tabbyfin.system.LocalInPicture
+import io.github.lgpy.tabbyfin.system.LocalPictureInPicture
 import io.github.lgpy.tabbyfin.ui.Face
 import io.github.lgpy.tabbyfin.ui.Icons
 import io.github.lgpy.tabbyfin.ui.Look
@@ -81,6 +83,9 @@ fun PlayerPage() {
     var controlsVisible by remember { mutableStateOf(true) }
     var controlsEpoch by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf<PlayerMenu?>(null) }
+    val picture = LocalPictureInPicture.current
+    val inPicture = LocalInPicture.current
+    LaunchedEffect(inPicture) { if (inPicture) menu = null }
     var locked by remember { mutableStateOf(false) }
     var lockShown by remember { mutableStateOf(false) }
     var scrubMs by remember { mutableStateOf<Long?>(null) }
@@ -190,8 +195,10 @@ fun PlayerPage() {
                 frame = state.subtitleFrame,
                 scale = state.subtitleScale.toFloat(),
                 position = state.subtitlePosition.toInt(),
-                clearBottomPx = if (controlsVisible && !locked) controlsHeight else 0,
+                clearBottomPx = if (controlsVisible && !locked && !inPicture) controlsHeight else 0,
             )
+            // The system draws the small window's buttons.
+            if (inPicture) return@Box
             PlayerGestureLayer(
                 durationMs = durationMs,
                 positionMs = positionMs,
@@ -251,6 +258,7 @@ fun PlayerPage() {
                             controlsVisible = false
                             menu = null
                         },
+                        onPicture = { picture.enter() },
                         onMore = { menu = PlayerMenu.More; showControls() },
                         modifier = Modifier.align(Alignment.TopCenter),
                     )

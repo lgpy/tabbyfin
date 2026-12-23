@@ -15,6 +15,8 @@ import io.github.lgpy.tabbyfin.bridge.SavedAccount
 import io.github.lgpy.tabbyfin.bridge.ServerInfo
 import io.github.lgpy.tabbyfin.bridge.SessionInfo
 import io.github.lgpy.tabbyfin.bridge.currentAccount
+import io.github.lgpy.tabbyfin.bridge.offlineSessionInfo
+import io.github.lgpy.tabbyfin.bridge.openOfflineSession
 import io.github.lgpy.tabbyfin.bridge.planAccountForget
 import io.github.lgpy.tabbyfin.bridge.planAccountUse
 import io.github.lgpy.tabbyfin.bridge.savedAccounts
@@ -28,6 +30,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -127,8 +130,14 @@ class Accounts(private val context: Context, private val bridge: AndroidBridge) 
     }
 
     /** Retries a server that couldn't be reached, on the timer core sets. */
-    private fun keepTrying(account: SavedAccount, problem: String, token: Long) {
-        now.value = Standing.Unreachable(account, problem)
+    private suspend fun keepTrying(account: SavedAccount, problem: String, token: Long) {
+        // What's downloaded can be watched meanwhile.
+        val offline = openOffline(account)
+        if (token != restoreToken) {
+            offline?.live?.end()
+            return
+        }
+        now.value = offline?.let { Standing.SignedIn(it) } ?: Standing.Unreachable(account, problem)
         val backoff = ReconnectBackoff()
         retryJob?.cancel()
         retryJob = scope.launch {
@@ -142,15 +151,21 @@ class Accounts(private val context: Context, private val bridge: AndroidBridge) 
                     throw cancelled
                 } catch (failure: BridgeException) {
                     if (token != restoreToken) return@launch
-                    now.value = Standing.Unreachable(account, failure.words(context))
+                    if (offline == null) now.value = Standing.Unreachable(account, failure.words(context))
                     wait = backoff.failedMs()
                     continue
                 }
                 if (token != restoreToken) return@launch
                 when (outcome) {
                     is RestoreOutcome.Restored -> {
+                        // Changing sessions ends what plays.
+                        offline?.playing?.first { it == null }
+                        if (token != restoreToken) return@launch
                         retryJob = null
                         signedIn(outcome.session)
+                        if (offline != null) {
+                            (now.value as? Standing.SignedIn)?.signed?.tell(context.getString(R.string.shell_back_online))
+                        }
                         return@launch
                     }
                     RestoreOutcome.MissingToken -> {
@@ -165,7 +180,7 @@ class Accounts(private val context: Context, private val bridge: AndroidBridge) 
                         return@launch
                     }
                     is RestoreOutcome.Unreachable -> {
-                        now.value = Standing.Unreachable(account, outcome.error.words(context))
+                        if (offline == null) now.value = Standing.Unreachable(account, outcome.error.words(context))
                         wait = backoff.failedMs()
                     }
                     is RestoreOutcome.Failed -> {
@@ -178,7 +193,16 @@ class Accounts(private val context: Context, private val bridge: AndroidBridge) 
         }
     }
 
+    /** A session on what's downloaded for [account], if anything is. */
+    private suspend fun openOffline(account: SavedAccount): Signed? = withContext(Dispatchers.IO) {
+        val info = offlineSessionInfo(account) ?: return@withContext null
+        val signed = Signed(info, offline = true)
+        signed.live = openOfflineSession(account, signed) ?: return@withContext null
+        signed
+    }
+
     private suspend fun signInNeeded(account: SavedAccount?, problem: String?) {
+        endSessions()
         now.value = Standing.SignedOut(account, problem)
         reloadSaved()
     }
