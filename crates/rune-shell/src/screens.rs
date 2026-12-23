@@ -303,6 +303,7 @@ fn view(state: &State, _: &mut Cx<State>) -> El {
                 .child(
                     text_input(&state.address, TextStyle::new(14.0, 400.0))
                         .key("address")
+                        .labelled_by("label-address")
                         .single_line()
                         .w_full()
                         .on_edit(|state: &mut State| &mut state.address),
@@ -330,6 +331,7 @@ fn view(state: &State, _: &mut Cx<State>) -> El {
                 .child(
                     text_input(&state.username, TextStyle::new(14.0, 400.0))
                         .key("username")
+                        .labelled_by("label-username")
                         .single_line()
                         .w_full()
                         .on_edit(|state: &mut State| &mut state.username),
@@ -338,6 +340,7 @@ fn view(state: &State, _: &mut Cx<State>) -> El {
                 .child(
                     secret_input(&state.password, TextStyle::new(14.0, 400.0))
                         .key("password")
+                        .labelled_by("label-password")
                         .w_full()
                         .on_secret_edit(|state: &mut State| &mut state.password),
                 )
@@ -421,18 +424,18 @@ mod tests {
     /// Serializes tests that point the process-wide config-directory override at a temp dir,
     /// mirroring `tabbyfin-core`'s own config tests. Every screen test holds this guard: the
     /// override is process-wide, and a test that never reads the config must not race one that
-    /// does. Tests that persist call `Config::flush_stores()` before the guard drops, so no
+    /// does. The mutex is the crate-wide one (`crate::test_env`), shared with the credential
+    /// tests' env guard, so two modules never guard the same variable with different mutexes.
+    /// Tests that persist call `Config::flush_stores()` before the guard drops, so no
     /// background config write outlives its temp directory.
     struct ConfigDir {
         _serial: MutexGuard<'static, ()>,
         dir: PathBuf,
     }
 
-    static CONFIG_DIR: Mutex<()> = Mutex::new(());
-
     impl ConfigDir {
         fn new(name: &str) -> Self {
-            let serial = CONFIG_DIR.lock().unwrap_or_else(|err| err.into_inner());
+            let serial = crate::test_env::MUTEX.lock().unwrap_or_else(|err| err.into_inner());
             let dir = std::env::temp_dir().join(format!("tabbyfin-rune-shell-{}-{name}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).expect("a temporary config directory");
@@ -1421,6 +1424,105 @@ mod tests {
             config_files(&expected_dir.dir),
             "config.toml and accounts.toml byte-identical to the egui app's persist_account"
         );
+        server.verify().await;
+    }
+
+    /// The element the harness projects for `key`, still on screen.
+    fn element(rt: &rune::Runtime<State>, key: &str) -> rune::ElementInfo {
+        rt.elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key) && !element.exiting)
+            .unwrap_or_else(|| panic!("the {key} element"))
+    }
+
+    /// Pins a text field's accessible name to its visible label: in the accessibility tree the
+    /// harness projects, the field keyed `field_key` is labelled by exactly the element keyed
+    /// `label_key`, that element's words are `expected`, and the name the field itself carries
+    /// — what a screen reader says — is `expected` too. The debug build's nameless-field warning
+    /// fires on exactly this condition, so the audit must report no `UnnamedControl` for the
+    /// field either.
+    fn assert_field_named_by(rt: &rune::Runtime<State>, field_key: &str, label_key: &str, expected: &str) {
+        let tree = rt.accessibility_tree();
+        let (_, field) = tree
+            .nodes
+            .iter()
+            .find(|(_, node)| node.author_id() == Some(field_key))
+            .unwrap_or_else(|| panic!("the {field_key} field in the accessibility tree"));
+        let labelled_by = field.labelled_by();
+        assert_eq!(
+            labelled_by.len(),
+            1,
+            "the {field_key} field is named by exactly one element"
+        );
+        let (_, label) = tree
+            .nodes
+            .iter()
+            .find(|(id, _)| *id == labelled_by[0])
+            .unwrap_or_else(|| panic!("the element the {field_key} field is labelled by"));
+        assert_eq!(
+            label.author_id(),
+            Some(label_key),
+            "the {field_key} field names itself by its visible label"
+        );
+        assert_eq!(
+            label.value(),
+            Some(expected),
+            "the visible label's words, through the shared catalogs"
+        );
+        assert_eq!(
+            field.label(),
+            Some(expected),
+            "the name a screen reader says for the {field_key} field"
+        );
+        assert!(
+            !rt.a11y_audit().iter().any(|issue| {
+                issue.key.as_deref() == Some(field_key) && issue.rule == rune::A11yAuditRule::UnnamedControl
+            }),
+            "no unnamed-control issue for the {field_key} field: {:?}",
+            rt.a11y_audit()
+        );
+    }
+
+    #[tokio::test]
+    async fn the_address_field_is_named_by_its_visible_label() {
+        let dir = ConfigDir::new("a11y-address");
+        let rt = runtime(state(&dir, Arc::new(RecordingStore::default())));
+
+        // The element tree the harness projects carries the computed name...
+        assert_eq!(
+            element(&rt, "address").accessible_name.as_deref(),
+            Some(tr!("login-server-address").as_str()),
+            "the address field's accessible name is its visible label"
+        );
+        // ...and the accessibility tree carries the labelled_by relation behind it.
+        assert_field_named_by(&rt, "address", "label-address", tr!("login-server-address").as_str());
+    }
+
+    #[tokio::test]
+    async fn the_sign_in_fields_are_named_by_their_visible_labels() {
+        let dir = ConfigDir::new("a11y-sign-in");
+        let server = MockServer::start().await;
+        mount_probe(&server).await;
+        let mut rt = runtime(state(&dir, Arc::new(RecordingStore::default())));
+        connect(&mut rt, &server.uri());
+
+        assert_eq!(
+            element(&rt, "username").accessible_name.as_deref(),
+            Some(tr!("login-username").as_str()),
+            "the username field's accessible name is its visible label"
+        );
+        assert_field_named_by(&rt, "username", "label-username", tr!("login-username").as_str());
+
+        // The password field is secure: the element projection redacts its name and text, so
+        // the association is pinned through the accessibility tree, which still carries the
+        // relation and the name a screen reader says.
+        let password = element(&rt, "password");
+        assert_eq!(
+            password.accessible_name, None,
+            "a secure field redacts its projected name"
+        );
+        assert_eq!(password.text, None, "a secure field redacts its projected text");
+        assert_field_named_by(&rt, "password", "label-password", tr!("login-password").as_str());
         server.verify().await;
     }
 }

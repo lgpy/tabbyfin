@@ -19,6 +19,11 @@
 //! credential service name `"tabbyfin"`, core-computed account keys, the `accounts.toml` /
 //! `config.toml` files under the same config directory, and the same client identity.
 //!
+//! Windowed testing: `TABBYFIN_CREDENTIAL_STORE=file` isolates the credential store to the file
+//! fallback under the config directory (`TABBYFIN_CONFIG_DIR` isolates that too), so a test
+//! sign-in never writes the real OS credential store shared with the egui app. The mode stores
+//! tokens as plaintext files and is intended for isolated testing only — see `credentials.rs`.
+//!
 //! Localization: every string renders through `tabbyfin-i18n`'s `tr!`, so this shell shows the
 //! same translations as the egui app. As that crate's docs require, a shell invoking `tr!` keeps
 //! its own `i18n.toml` — this crate's pins `fallback_language = "en"`, `domain = "tabbyfin"`
@@ -49,4 +54,13 @@ fn system() -> Language {
         return Language::English;
     }
     Language::system_from(sys_locale::get_locales())
+}
+
+#[cfg(test)]
+pub(crate) mod test_env {
+    //! Test-only serialization for process-wide environment mutations. `TABBYFIN_CONFIG_DIR`
+    //! and `TABBYFIN_CREDENTIAL_STORE` are process-wide: every test module that sets one holds
+    //! this single mutex for as long as the variable is set, so two modules never race on the
+    //! same variable through different mutexes.
+    pub static MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
 }
