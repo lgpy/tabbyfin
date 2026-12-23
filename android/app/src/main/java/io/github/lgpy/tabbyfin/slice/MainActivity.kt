@@ -104,9 +104,14 @@ class MainActivity : Activity() {
 
         label(tr("login-password"))
         passwordField = EditText(this).apply {
-            // Masked password field.
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            // Masked password field. setSingleLine() MUST run before inputType:
+            // setSingleLine() installs SingleLineTransformationMethod, which
+            // replaces the PasswordTransformationMethod that the password
+            // inputType applies — with this order the password would render
+            // in cleartext (found on-emulator: field showed the typed
+            // password, uiautomator reported password="false").
             setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             imeOptions = EditorInfo.IME_ACTION_DONE
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_DONE) {
