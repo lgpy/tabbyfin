@@ -221,6 +221,21 @@ impl Layers {
         changed || self.toasts.len() != before
     }
 
+    /// The toasts alone, for a screen with no session to build a `Scene` from.
+    pub fn toasts_view(&self, look: Look) -> Option<El> {
+        if self.toasts.is_empty() {
+            return None;
+        }
+        Some(
+            col()
+                .key("toasts")
+                .pin(None, None, Some(20.), Some(20.))
+                .w(340.)
+                .gap(8.)
+                .children(self.toasts.iter().map(|shown| toast_card(look, shown))),
+        )
+    }
+
     /// The layers over `scene`'s page, bottom first.
     pub fn view(&self, state: &State, scene: Scene) -> Vec<El> {
         let mut layers = Vec::new();

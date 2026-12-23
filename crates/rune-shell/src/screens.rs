@@ -1,66 +1,72 @@
-//! The sign-in screens, driven through real Rune elements: a server-address field with Connect,
-//! then the probed server's username + password form (a real `text_input` and a real
-//! `secret_input` now that the pin enables `text-edit`), then a minimal signed-in confirmation.
-//! When launch finds saved accounts but no current account to restore, an account picker lists
-//! them — each row *user on server*, as the egui app labels it — pressed to restore that account,
-//! with a *Use another server* way back to the address field. Every label and error renders
-//! through the shared `tr!`, so this shell shows the same translations as the egui app.
+//! The sign-in screens, driven through Rune's components: the server address (and the servers
+//! found on the network), the saved accounts to continue as and remove, the probed server's
+//! username, password and Quick Connect form, and the plain-HTTP notice. The session's window
+//! draws itself once signed in; this module's [`State`] owns the session, any parked session
+//! behind the sign-in form, and the shell's account events.
 //!
-//! The flows call the UI-independent core directly: `server_probe::candidates`/`probe` for the
-//! address, `session::sign_in_with_password` for the form, `persist_sign_in` on success, and the
-//! launch path `Config::load` → saved account → token load → `restore_session` with
-//! `classify_restore_failure`, so a sign-in the egui app made is recognized here. The picker's
-//! restore action runs that same launch logic for the chosen account, and every restore outcome
-//! follows the egui app's token policy: an expired token is deleted while the account record
-//! stays, an unreachable server keeps its token and offers a retry, a missing token goes to
-//! sign-in, and a restored session marks its account current (`persist_account`, as the egui
-//! app's `remember` does before its confirmation) and shows the signed-in confirmation.
-//!
-//! Deliberately NOT here (each is a later slice): browsing, playback, settings, signing out or
-//! forgetting an account, Quick Connect, offline reconnect UI, and startup-progress rendering.
-//! Rollback is deleting this crate; the egui app is untouched.
+//! The flows call the shared core and engine directly: `server_probe::probe` for the address,
+//! `session::sign_in_with_password` for the form, `quick_connect::sign_in` for Quick Connect
+//! (with its polling), `persist_sign_in` on success, and the launch path
+//! `restore_session`/`classify_restore_failure` for saved tokens. Signing out revokes the token
+//! on the server and removes it and the saved account; switching or adding an account keeps the
+//! signed-in session parked and ticking behind the form, as the egui app does.
 
-use std::sync::Arc;
+mod authorise;
+#[cfg(test)]
+mod tests;
 
-use jellyfin::models::{BaseItemDto, PublicSystemInfo};
-use jellyfin::{Client, Error};
+use std::time::{Duration, Instant};
+
+use jellyfin::models::PublicSystemInfo;
+use jellyfin::{Client, DiscoveredServer, Error, MIN_SUPPORTED_VERSION};
 use rune::edit::SecretInput;
-use rune::{
-    AppSpec, Cx, El, KeyEvent, TextEdit, TextStyle, Tx, Waker, WindowPlacement, col, el, secret_input, text, text_input,
-};
+use rune::{AppSpec, Cursor, Cx, El, KeyEvent, ScrollSpec, TextEdit, Tx, Waker, WindowPlacement, col, el, icon, row};
 use tabbyfin_core::CoreError;
 use tabbyfin_core::config::{Config, SavedServer};
 use tabbyfin_core::credentials::Credentials;
-use tabbyfin_core::runtime::Task;
-use tabbyfin_core::server_probe;
+use tabbyfin_core::quick_connect::{self, QuickConnectProgress};
+use tabbyfin_core::runtime::{Receiver, Task};
+use tabbyfin_core::server_probe::{self, ProbeProgress};
 use tabbyfin_core::session::{
-    RestoreFailure, Session, classify_restore_failure, persist_account, persist_sign_in, restore_session,
-    sign_in_with_password,
+    AccountUse, RestoreFailure, Session, classify_restore_failure, persist_account, persist_sign_in,
+    plan_account_forget, plan_account_use, remove_account, restore_session, revoke_session, sign_in_with_password,
 };
 use tabbyfin_engine::services::{AppEvent, Services};
 use tabbyfin_engine::session::{client_info, describe_core_error};
-use tabbyfin_engine::toast::Toast;
+use tabbyfin_engine::toast::{Toast, ToastAction};
+use tabbyfin_engine::update::{self, Update};
 use tabbyfin_i18n::tr;
 
+use self::authorise::AuthoriseDevice;
 use crate::browse::downloads::{Reconnect, Reconnected, offline_session};
 use crate::browse::{Browser, PlayerPage};
 use crate::credentials::KeyringFileStore;
-use crate::ui::Layers;
+use crate::theme::{self, Appearance, Look};
+use crate::ui::{
+    Button, Ready, Round, account_row, avatar, icons, input, input_box, labelled, phrase, placeholder, secret, spinner,
+    waiting,
+};
 use crate::window::{self, Window};
 
-/// How long a launch restore whose server was unreachable waits before asking again, as the
-/// sign-in form's reconnect does.
-const RETRY_INTERVAL: f64 = 5.;
+/// How long the network has to answer the search for servers.
+const DISCOVERY_WAIT: Duration = Duration::from_millis(1500);
+/// How long the sign-in form waits before trying a saved session again while its server is
+/// unreachable.
+const RECONNECT_WAIT: Duration = Duration::from_secs(5);
+/// How long the Quick Connect code's copy button shows its check mark.
+const COPIED_FOR: f64 = 1.5;
 
 /// Which screen the shell shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
-    /// The server address field and Connect.
+    /// The server address field and Connect, with any saved accounts listed above it.
     Address,
-    /// The probed server's username + password form.
+    /// The probed server's username, password and Quick Connect form, or its Quick Connect code.
     SignIn,
     /// Signed in, browsing.
     SignedIn,
+    /// Restoring a saved account with its stored token.
+    Restoring,
     /// The saved accounts to continue as, when launch found no current account to restore.
     Accounts,
 }
@@ -73,6 +79,22 @@ struct RestoreError {
     client: Option<Client>,
 }
 
+/// What the sign-in form is waiting on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Busy {
+    Connecting,
+    SigningIn,
+    QuickConnect,
+}
+
+/// What a running sign-in request reports before it finishes.
+enum Progress {
+    /// Core's probe progress, rendered in the current interface language.
+    Probe(ProbeProgress),
+    /// The code to show in another Jellyfin app.
+    QuickConnectCode(String),
+}
+
 /// One completed core operation delivered to the shell's poll.
 enum Outcome {
     Probe(Result<(Client, PublicSystemInfo), CoreError>),
@@ -80,8 +102,21 @@ enum Outcome {
     Restore(Result<Box<Session>, RestoreError>),
 }
 
-/// The shell's state: the launch config, the platform credential store, the form models, and
-/// the running core task.
+/// Where the sign-in form starts: the saved server and user, and a failure to show.
+struct Prefill {
+    url: String,
+    username: String,
+    error: Option<CoreError>,
+}
+
+/// A saved account waiting for its unreachable server to answer, tried again on a timer.
+struct Resume {
+    saved: SavedServer,
+    due: Instant,
+}
+
+/// The shell's state: the launch config, the platform credential store, the form models, the
+/// signed-in session and any parked one, and the running core task.
 pub struct State {
     /// The config loaded at launch: the device id and the account to restore.
     config: Config,
@@ -94,28 +129,58 @@ pub struct State {
     /// The probed server and its client, parked behind the sign-in form.
     server: Option<PublicSystemInfo>,
     client: Option<Client>,
+    /// A server that answered only over plain HTTP, waiting for the user's say before anything
+    /// secret is typed.
+    unencrypted: Option<(Client, PublicSystemInfo)>,
+    /// The address named no scheme, so plain HTTP wasn't the user's choice.
+    asks_before_http: bool,
+    /// The Quick Connect code another app shows, while the approval wait runs.
+    quick_connect_code: Option<String>,
+    /// The request in flight, so its button shows it loading while the rest of the form waits.
+    busy: Option<Busy>,
+    status: Option<String>,
     /// The failure to render, through the shared message ids.
     pub(crate) error: Option<CoreError>,
     wake: Option<Waker>,
     task: Option<Task<Outcome>>,
+    /// What the in-flight operation reports while it runs; a replaced request drops its channel.
+    progress: Option<Receiver<Progress>>,
+    /// Servers the network answered with, and the search while it runs.
+    discovered: Vec<DiscoveredServer>,
+    discovery: Option<Task<Vec<DiscoveredServer>>>,
     /// The signed-in session and its pages.
     browser: Option<Browser>,
     pub(crate) window: Window,
+    /// The signed-in session kept while another account is added, still ticking behind the form.
+    parked: Option<Browser>,
+    /// The field that takes the keyboard once the next screen is drawn.
+    focus: Option<&'static str>,
     /// What floats over the page.
-    pub(crate) layers: Layers,
+    pub(crate) layers: crate::ui::Layers,
     /// Pages opened outside a handler, which the next poll has to draw.
     fresh: bool,
     /// The saved account a restore is trying, for the expired-token policy and prefill.
     restoring: Option<SavedServer>,
+    /// Whether the restore in flight may reconnect once the server answers.
+    restoring_reconnect: bool,
     /// The saved account whose restore found the server unreachable: its token was kept, and
     /// the address screen offers a retry, as the egui app's reconnect does.
     retry: Option<SavedServer>,
     /// Offline: asking the server again until it answers.
     reconnect: Option<Reconnect>,
-    /// Whether the restore on its way may open the offline downloads when the server is unreachable.
-    restore_allow_reconnect: bool,
-    /// When to ask again for a launch restore whose server was unreachable, on the shell's clock.
-    auto_retry: Option<f64>,
+    /// Whether another try after that retry failure should reconnect by itself too.
+    retry_resumes: bool,
+    /// The unreachable saved account waiting for its next automatic restore attempt.
+    resume: Option<Resume>,
+    /// The frame's clock, and when the Quick Connect code's copied tick goes away.
+    now: f64,
+    code_copied_until: f64,
+    /// Whether the signed-in server has Quick Connect on, asked once per sign-in.
+    quick_connect: Option<bool>,
+    quick_connect_check: Option<Task<bool>>,
+    /// The newer release the launch check found, and the check while it runs.
+    update: Option<Update>,
+    update_check: Option<Task<Option<Update>>>,
 }
 
 impl State {
@@ -138,57 +203,113 @@ impl State {
             password: SecretInput::empty().single_line(),
             server: None,
             client: None,
+            unencrypted: None,
+            asks_before_http: false,
+            quick_connect_code: None,
+            busy: None,
+            status: None,
             error: None,
             wake: None,
             task: None,
+            progress: None,
+            discovered: Vec::new(),
+            discovery: None,
             browser: None,
-            layers: Layers::default(),
+            parked: None,
+            focus: None,
+            layers: crate::ui::Layers::default(),
             fresh: false,
             restoring: None,
+            restoring_reconnect: false,
             retry: None,
             reconnect: None,
-            restore_allow_reconnect: false,
-            auto_retry: None,
+            retry_resumes: false,
+            resume: None,
+            now: 0.,
+            code_copied_until: 0.,
+            quick_connect: None,
+            quick_connect_check: None,
+            update: None,
+            update_check: None,
         }
     }
 
-    /// Connect: probe the address's candidates on the core runtime. Startup-progress rendering
-    /// is deliberately not wired yet; the probe's retry policy still runs inside core.
-    fn connect(&mut self) {
-        // A launch whose server was unreachable is waiting for it to answer: the button tries the
-        // saved session again, as the egui app's sign-in form does once the server is back.
-        if self.auto_retry.is_some()
-            && let Some(saved) = self.retry.clone()
-        {
-            self.restore_account(saved, true);
+    fn waker(&self) -> Waker {
+        self.wake.clone().expect("Rune setup supplies a waker")
+    }
+
+    fn button_ready(&self, action: Busy) -> Ready {
+        match self.busy {
+            None => Ready::Usable,
+            Some(busy) if busy == action => Ready::Loading,
+            Some(_) => Ready::Disabled,
+        }
+    }
+
+    /// Looks for servers on the network, for a second or two, replacing any earlier search.
+    /// Tests don't broadcast.
+    fn discover(&mut self) {
+        if cfg!(test) {
             return;
         }
+        let Some(wake) = self.wake.clone() else {
+            return;
+        };
+        self.discovery = Some(Task::spawn(move || wake(), async move {
+            jellyfin::discover_servers(DISCOVERY_WAIT).await
+        }));
+    }
+
+    /// Connect: probe the address's candidates on the core runtime.
+    fn connect(&mut self) {
         self.task = None;
+        self.progress = None;
         self.error = None;
         // The user's attempt replaces a pending reconnect, as the egui app's does.
         self.retry = None;
-        self.auto_retry = None;
+        self.retry_resumes = false;
+        self.resume = None;
+        self.status = None;
+        self.quick_connect_code = None;
         self.server = None;
         self.client = None;
+        self.unencrypted = None;
         let input = self.address.text.trim().to_owned();
         if input.is_empty() {
+            self.busy = None;
             self.error = Some(CoreError::new("address-required", "login-address-required"));
             return;
         }
         let candidates = server_probe::candidates(&input);
+        self.asks_before_http = candidates.len() > 1;
         let info = client_info(&self.config.device_id);
-        let wake = self.wake.clone().expect("Rune setup supplies a waker");
+        let wake = self.waker();
+        let sender_wake = wake.clone();
+        let (sender, receiver) = tabbyfin_core::runtime::channel(move || sender_wake());
+        self.progress = Some(receiver);
+        self.busy = Some(Busy::Connecting);
         self.task = Some(Task::spawn(move || wake(), async move {
-            Outcome::Probe(server_probe::probe(candidates, info, |_| {}).await)
+            let result = server_probe::probe(candidates, info, move |event| {
+                let _ = sender.send(Progress::Probe(event));
+            })
+            .await;
+            Outcome::Probe(result)
         }));
     }
 
     /// Sign in: exchange the username and password for a session on the probed server. The
     /// password is exposed only here, at submit, and never kept in the element tree.
     fn sign_in(&mut self) {
+        if self.busy.is_some() {
+            return;
+        }
         self.task = None;
+        self.progress = None;
         self.error = None;
         self.retry = None;
+        self.retry_resumes = false;
+        self.resume = None;
+        self.status = None;
         let username = self.username.text.trim().to_owned();
         if username.is_empty() {
             self.error = Some(CoreError::new("username-required", "login-username-required"));
@@ -198,7 +319,8 @@ impl State {
             return;
         };
         let password = self.password.expose_secret(str::to_owned);
-        let wake = self.wake.clone().expect("Rune setup supplies a waker");
+        let wake = self.waker();
+        self.busy = Some(Busy::SigningIn);
         self.task = Some(Task::spawn(move || wake(), async move {
             Outcome::SignIn(
                 sign_in_with_password(client, username, password, server)
@@ -208,20 +330,94 @@ impl State {
         }));
     }
 
+    /// Starts a Quick Connect sign-in, showing the code core reports and waiting for its
+    /// approval while the request polls the server.
+    fn start_quick_connect(&mut self) {
+        if self.busy.is_some() {
+            return;
+        }
+        let (Some(client), Some(server)) = (self.client.clone(), self.server.clone()) else {
+            return;
+        };
+        self.task = None;
+        self.progress = None;
+        self.error = None;
+        self.status = None;
+        self.resume = None;
+        self.quick_connect_code = None;
+        let wake = self.waker();
+        let sender_wake = wake.clone();
+        let (sender, receiver) = tabbyfin_core::runtime::channel(move || sender_wake());
+        self.progress = Some(receiver);
+        self.busy = Some(Busy::QuickConnect);
+        self.task = Some(Task::spawn(move || wake(), async move {
+            let result = quick_connect::sign_in(client, server, move |event| match event {
+                QuickConnectProgress::Code(code) => {
+                    let _ = sender.send(Progress::QuickConnectCode(code));
+                }
+            })
+            .await;
+            Outcome::SignIn(result.map(Box::new))
+        }));
+    }
+
+    /// Stops the request in flight and clears what the form was waiting on.
+    fn cancel_request(&mut self) {
+        self.task = None;
+        self.progress = None;
+        self.busy = None;
+        self.status = None;
+        self.quick_connect_code = None;
+    }
+
+    /// Back to the address field, cancelling anything the credentials step was doing.
+    fn change_server(&mut self) {
+        self.cancel_request();
+        self.retry = None;
+        self.retry_resumes = false;
+        self.resume = None;
+        self.focus = Some("address");
+        self.server = None;
+        self.client = None;
+        self.unencrypted = None;
+        self.error = None;
+        self.asks_before_http = false;
+        self.screen = Screen::Address;
+        self.discover();
+    }
+
+    /// The user's say for a server that only answered over plain HTTP: on to its credentials.
+    fn connect_unencrypted(&mut self) {
+        if let Some((client, server)) = self.unencrypted.take() {
+            self.client = Some(client);
+            self.server = Some(server);
+            self.screen = Screen::SignIn;
+            self.focus = Some(if self.username.text.trim().is_empty() {
+                "username"
+            } else {
+                "password"
+            });
+        }
+    }
+
     /// Restore a saved account with its stored token. The launch path and the account picker's
     /// restore action share this logic, so a sign-in either shell made is recognized. Credential
     /// loading blocks its caller, so it runs on a blocking thread, as the egui app's restore does.
+    /// With `allow_reconnect`, an unreachable server leaves the token in place and the form
+    /// tries again on a timer until it answers.
     fn restore_account(&mut self, saved: SavedServer, allow_reconnect: bool) {
-        self.task = None;
+        self.cancel_request();
         self.error = None;
         self.retry = None;
-        self.auto_retry = None;
-        self.restore_allow_reconnect = allow_reconnect;
+        self.resume = None;
         self.restoring = Some(saved.clone());
+        self.restoring_reconnect = allow_reconnect;
+        self.focus = None;
+        self.screen = Screen::Restoring;
         let account = saved.credential_account();
         let credentials = self.credentials.clone();
         let info = client_info(&self.config.device_id);
-        let wake = self.wake.clone().expect("Rune setup supplies a waker");
+        let wake = self.waker();
         self.task = Some(Task::spawn(move || wake(), async move {
             let token = tokio::task::spawn_blocking(move || credentials.load(&account))
                 .await
@@ -257,11 +453,17 @@ impl State {
 
     /// The picker's way back to the address field, as the egui app's *Use another server*.
     fn use_another_server(&mut self) {
-        self.task = None;
+        self.cancel_request();
         self.error = None;
         self.retry = None;
-        self.auto_retry = None;
+        self.retry_resumes = false;
+        self.resume = None;
+        self.server = None;
+        self.client = None;
+        self.unencrypted = None;
         self.screen = Screen::Address;
+        self.focus = Some("address");
+        self.discover();
     }
 
     /// Has the next poll draw what a test changed behind the page's back.
@@ -283,7 +485,7 @@ impl State {
         self.browser.as_mut()
     }
 
-    pub(crate) fn open_item(&mut self, item: &BaseItemDto, tx: &mut Tx) {
+    pub(crate) fn open_item(&mut self, item: &jellyfin::models::BaseItemDto, tx: &mut Tx) {
         if let Some(browser) = &mut self.browser {
             browser.open_item(item, tx);
         }
@@ -301,15 +503,298 @@ impl State {
         }
     }
 
+    /// The saved accounts, in the order the sign-in screens list them.
+    pub(crate) fn accounts(&self) -> &[SavedServer] {
+        &self.config.accounts
+    }
+
+    /// Whether the signed-in server says Quick Connect is on.
+    pub(crate) fn quick_connect_enabled(&self) -> bool {
+        self.quick_connect == Some(true)
+    }
+
+    /// The newer release the launch check found: its title, message and download url.
+    pub(crate) fn update_notice(&self) -> Option<(String, String, String)> {
+        self.update.as_ref().map(|update| {
+            (
+                tr!("shell-update-title"),
+                tr!(
+                    "shell-update-message",
+                    version = update.version.as_str(),
+                    current = env!("CARGO_PKG_VERSION")
+                ),
+                update.url.clone(),
+            )
+        })
+    }
+
+    /// Opens the Quick Connect approval dialog for another device.
+    pub(crate) fn open_authorise_device(&mut self) {
+        self.open_dialog(AuthoriseDevice::new());
+    }
+
+    /// Opens a new account's sign-in while keeping the signed-in session parked and ticking.
+    fn add_account(&mut self) {
+        if self.screen != Screen::SignedIn {
+            return;
+        }
+        let Some(browser) = self.browser.take() else {
+            return;
+        };
+        tracing::info!("adding an account");
+        self.parked = Some(browser);
+        self.layers.clear();
+        self.show_login(None);
+    }
+
+    /// Back to the session that was signed in before *Add account*.
+    fn unpark(&mut self) {
+        let Some(parked) = self.parked.take() else {
+            return;
+        };
+        tracing::info!(user = %parked.services.session.user.name, "back to the signed-in account");
+        self.cancel_request();
+        self.layers.clear();
+        self.resume = None;
+        self.retry_resumes = false;
+        self.restoring_reconnect = false;
+        let mut config = Config::load();
+        let key = parked.services.session.account_key();
+        if let Some(account) = config
+            .accounts
+            .iter()
+            .find(|account| account.credential_account() == key)
+        {
+            config.server = Some(account.clone());
+        }
+        self.config = config;
+        self.browser = Some(parked);
+        self.screen = Screen::SignedIn;
+        self.focus = None;
+        self.fresh = true;
+    }
+
+    /// A saved account was chosen on the sign-in form: return to the parked session when it is
+    /// that account, otherwise end the current and parked sessions and restore the chosen one.
+    fn on_account_use(&mut self, account: SavedServer) {
+        let parked = self
+            .parked
+            .as_ref()
+            .map(|browser| browser.services.session.account_key());
+        match plan_account_use(parked.as_deref(), &account) {
+            AccountUse::ResumeParked => self.unpark(),
+            AccountUse::Switch => self.switch_account(account),
+        }
+    }
+
+    /// Ends the current and parked sessions and signs in to `account` with its saved token.
+    fn switch_account(&mut self, account: SavedServer) {
+        tracing::info!(account = %account.label(), "switching account");
+        self.end_sessions();
+        self.cancel_request();
+        self.layers.clear();
+        self.restoring = None;
+        self.restoring_reconnect = false;
+        self.retry = None;
+        self.retry_resumes = false;
+        self.resume = None;
+        self.error = None;
+        self.update = None;
+        self.update_check = None;
+        self.quick_connect = None;
+        self.quick_connect_check = None;
+        self.address = TextEdit::new(account.url.clone());
+        self.username = TextEdit::new(account.username.clone());
+        self.password = SecretInput::empty().single_line();
+        self.restore_account(account, false);
+        self.fresh = true;
+    }
+
+    /// Ends what the current session and a parked one are doing on the server.
+    fn end_sessions(&mut self) {
+        if let Some(browser) = &mut self.browser {
+            browser.services.end();
+        }
+        if let Some(parked) = &mut self.parked {
+            parked.services.end();
+        }
+        self.browser = None;
+        self.parked = None;
+    }
+
+    /// Removes a saved account from the config and credential store, revoking any token still
+    /// stored on the server (best effort), as the egui app's `forget_account`.
+    fn forget_account(&mut self, account: &SavedServer) {
+        let key = account.credential_account();
+        let url = account.url.clone();
+        let device_id = self.config.device_id.clone();
+        let credentials = self.credentials.clone();
+        let restoring = self.restoring.as_ref().map(SavedServer::credential_account);
+        let mut clear_restoring = false;
+        remove_account(
+            account,
+            &credentials,
+            |removed| {
+                if restoring.as_deref() == Some(removed) {
+                    clear_restoring = true;
+                }
+            },
+            move |token| {
+                let Some(token) = token else {
+                    return;
+                };
+                tabbyfin_core::runtime::detach(async move {
+                    if let Ok(client) = Client::new(&url, client_info(&device_id))
+                        && let Err(err) = revoke_session(client.with_token(token)).await
+                    {
+                        tracing::debug!("couldn't revoke a forgotten account's token: {err}");
+                    }
+                });
+            },
+        );
+        if clear_restoring {
+            self.restoring = None;
+        }
+        let mut config = Config::load();
+        config.accounts.retain(|account| account.credential_account() != key);
+        if config
+            .server
+            .as_ref()
+            .is_some_and(|server| server.credential_account() == key)
+        {
+            config.server = None;
+        }
+        self.config = config;
+    }
+
+    /// The sign-in screen's remove button: forget the account, stop offering the parked session
+    /// when it was that account, and drop a pending restore that was for it.
+    fn forget_saved_account(&mut self, account: SavedServer) {
+        let current = self.config.server.as_ref().map(SavedServer::credential_account);
+        let parked = self
+            .parked
+            .as_ref()
+            .map(|browser| browser.services.session.account_key());
+        let planned = plan_account_forget(current.as_deref(), parked.as_deref(), &account);
+        self.forget_account(&account);
+        if planned.was_current {
+            self.retry = None;
+            self.retry_resumes = false;
+            self.resume = None;
+            self.status = None;
+        }
+        if planned.was_parked
+            && let Some(mut parked) = self.parked.take()
+        {
+            parked.services.end();
+        }
+        self.fresh = true;
+    }
+
+    /// Opens the sign-in form with a fresh model, optionally prefilled from a saved account.
+    fn show_login(&mut self, prefill: Option<Prefill>) {
+        self.cancel_request();
+        self.retry = None;
+        self.retry_resumes = false;
+        self.resume = None;
+        self.restoring = None;
+        self.restoring_reconnect = false;
+        self.server = None;
+        self.client = None;
+        self.unencrypted = None;
+        self.asks_before_http = false;
+        let (url, username, error) = match prefill {
+            Some(prefill) => (prefill.url, prefill.username, prefill.error),
+            None => (String::new(), String::new(), None),
+        };
+        self.address = TextEdit::new(url);
+        self.username = TextEdit::new(username);
+        self.password = SecretInput::empty().single_line();
+        self.error = error;
+        self.screen = Screen::Address;
+        self.focus = Some("address");
+        self.discover();
+        self.fresh = true;
+    }
+
     /// Opens Home for a session that was just signed in or restored.
     pub(crate) fn signed_in(&mut self, session: Session) {
-        let wake = self.wake.clone().expect("Rune setup supplies a waker");
+        let wake = self.waker();
         self.browser = Some(Browser::new(session, &self.config, wake));
         self.reconnect = None;
-        self.restore_allow_reconnect = false;
-        self.auto_retry = None;
         self.screen = Screen::SignedIn;
+        self.focus = None;
+        self.resume = None;
         self.fresh = true;
+        self.start_quick_connect_check();
+    }
+
+    fn start_quick_connect_check(&mut self) {
+        let Some(client) = self
+            .browser
+            .as_ref()
+            .map(|browser| browser.services.session.client.clone())
+        else {
+            return;
+        };
+        let Some(wake) = self.wake.clone() else {
+            return;
+        };
+        self.quick_connect = None;
+        self.quick_connect_check = Some(Task::spawn(move || wake(), async move {
+            client.quick_connect_enabled().await.unwrap_or(false)
+        }));
+    }
+
+    /// Asks GitHub once whether a newer release exists, as the egui shell does on opening.
+    fn start_update_check(&mut self) {
+        if self.update.is_some() || self.update_check.is_some() {
+            return;
+        }
+        if cfg!(test) && std::env::var_os("TABBYFIN_UPDATE_URL").is_none() {
+            return;
+        }
+        let Some(wake) = self.wake.clone() else {
+            return;
+        };
+        self.update_check = Some(Task::spawn(move || wake(), async move { update::check().await }));
+    }
+
+    /// Signs the current account out for good: revokes its token, removes it from the saved
+    /// accounts, and shows the sign-in screen (prefilled when no other account remains).
+    fn sign_out(&mut self) {
+        let Some(browser) = self.browser.as_ref() else {
+            return;
+        };
+        let session = browser.services.session.clone();
+        if let Some(browser) = &mut self.browser {
+            browser.services.end();
+        }
+        let client = session.client.clone();
+        tabbyfin_core::runtime::detach(async move {
+            if let Err(err) = revoke_session(client).await {
+                tracing::warn!("logout request failed: {err}");
+            }
+        });
+        let saved = self
+            .config
+            .server
+            .clone()
+            .filter(|saved| saved.credential_account() == session.account_key())
+            .unwrap_or_else(|| session.saved_server());
+        self.layers.clear();
+        self.browser = None;
+        self.update = None;
+        self.update_check = None;
+        self.quick_connect = None;
+        self.quick_connect_check = None;
+        self.forget_account(&saved);
+        let prefill = self.config.accounts.is_empty().then(|| Prefill {
+            url: saved.url.clone(),
+            username: saved.username.clone(),
+            error: None,
+        });
+        self.show_login(prefill);
     }
 
     /// Opens the signed-in screen offline, with the account's downloads alone, and starts asking
@@ -326,9 +811,10 @@ impl State {
         self.screen = Screen::SignedIn;
         self.error = None;
         self.retry = None;
-        self.auto_retry = None;
+        self.retry_resumes = false;
+        self.resume = None;
+        self.status = None;
         self.restoring = None;
-        self.restore_allow_reconnect = false;
         self.fresh = true;
     }
 
@@ -350,7 +836,9 @@ impl State {
     /// form is filled in.
     fn expire(&mut self, error: Error) {
         self.restoring = self.leave().map(|session| session.saved_server());
-        self.restore_allow_reconnect = false;
+        self.restoring_reconnect = false;
+        self.retry_resumes = false;
+        self.resume = None;
         finish(
             self,
             Outcome::Restore(Err(RestoreError {
@@ -364,23 +852,47 @@ impl State {
     fn leave(&mut self) -> Option<Session> {
         self.layers.clear();
         self.reconnect = None;
-        self.auto_retry = None;
+        self.update = None;
+        self.update_check = None;
+        self.quick_connect = None;
+        self.quick_connect_check = None;
+        self.resume = None;
+        self.retry_resumes = false;
         let mut browser = self.browser.take()?;
         browser.services.end();
         Some(browser.services.session)
     }
 
-    /// What the session asked the shell to do.
-    fn on_event(&mut self, event: AppEvent, tx: &mut Tx) {
+    /// What the session asked the shell to do. Returns whether it changed the screen, so the rest
+    /// of that frame's events belong to the session that just ended and are dropped.
+    fn on_event(&mut self, event: AppEvent, tx: &mut Tx) -> bool {
         match event {
             AppEvent::Toast(toast) => self.toast(toast),
-            AppEvent::SessionExpired => self.expire(Error::Unauthorized),
+            AppEvent::SessionExpired => {
+                self.expire(Error::Unauthorized);
+                return true;
+            }
+            AppEvent::SignOut => {
+                self.sign_out();
+                return true;
+            }
+            AppEvent::AddAccount => {
+                self.add_account();
+                return true;
+            }
+            AppEvent::SwitchAccount(account) => {
+                self.switch_account(account);
+                return true;
+            }
             AppEvent::ToggleFullscreen => tx.toggle_full_screen(),
             AppEvent::AppearanceChanged => {
                 self.config = Config::load();
                 tabbyfin_i18n::apply(self.config.language.unwrap_or_else(crate::system));
                 if let Some(browser) = &mut self.browser {
                     browser.restyle(&self.config);
+                }
+                if let Some(parked) = &mut self.parked {
+                    parked.restyle(&self.config);
                 }
             }
             AppEvent::PlaybackStarted => {
@@ -395,9 +907,32 @@ impl State {
                     browser.player_ended(tx);
                 }
             }
-            // Accounts have no menu here yet.
-            AppEvent::SignOut | AppEvent::AddAccount | AppEvent::SwitchAccount(_) => {}
         }
+        false
+    }
+
+    /// Ticks a parked session behind the add-account sign-in form: playback, downloads and the
+    /// websocket go on, toasts still show, screen-changing events are dropped and the rest wait
+    /// for the shell to come back, as the egui app does.
+    fn tick_parked(&mut self) -> Vec<Toast> {
+        let mut toasts = Vec::new();
+        let Some(parked) = self.parked.as_mut() else {
+            return toasts;
+        };
+        parked.services.tick();
+        let events = std::mem::take(&mut parked.services.events);
+        for event in events {
+            match event {
+                AppEvent::Toast(toast) => toasts.push(toast),
+                AppEvent::SessionExpired
+                | AppEvent::SignOut
+                | AppEvent::SwitchAccount(_)
+                | AppEvent::AddAccount
+                | AppEvent::ToggleFullscreen => {}
+                other => parked.services.events.push(other),
+            }
+        }
+        toasts
     }
 
     /// Whether nothing the screen shows is still on its way, for a snapshot to wait on.
@@ -409,7 +944,9 @@ impl State {
     /// restore runs again, as the egui app's reconnect does once the server answers.
     fn retry_restore(&mut self) {
         if let Some(saved) = self.retry.clone() {
-            self.restore_account(saved, false);
+            let allow_reconnect = self.retry_resumes;
+            self.resume = None;
+            self.restore_account(saved, allow_reconnect);
         }
     }
 
@@ -441,34 +978,15 @@ impl State {
             }
         }
     }
-
-    /// Asks again for a launch restore whose server was unreachable once the wait is up, as the
-    /// egui app's sign-in form keeps reconnecting until the server answers. Returns whether the
-    /// screen changed.
-    fn poll_auto_retry(&mut self, clock: f64, tx: &mut Tx) -> bool {
-        let Some(due) = self.auto_retry else {
-            return false;
-        };
-        if self.task.is_some() || self.browser.is_some() || self.retry.is_none() {
-            self.auto_retry = None;
-            return false;
-        }
-        if clock < due {
-            tx.wake_after(std::time::Duration::from_secs_f64((due - clock).max(0.001)));
-            return false;
-        }
-        self.auto_retry = None;
-        if let Some(saved) = self.retry.clone() {
-            self.restore_account(saved, false);
-        }
-        true
-    }
 }
 
 /// The production launch state: the loaded config and the OS credential store. Runs when the
 /// app launches, after `run` set the platform capabilities.
 fn production() -> State {
-    State::new(Config::load(), Credentials::new(Arc::new(KeyringFileStore::system())))
+    State::new(
+        Config::load(),
+        Credentials::new(std::sync::Arc::new(KeyringFileStore::system())),
+    )
 }
 
 fn setup(state: &mut State, wake: Waker) {
@@ -486,42 +1004,112 @@ fn setup(state: &mut State, wake: Waker) {
     // account, `State::new` opened the picker over the saved accounts instead.
     if let Some(saved) = state.config.server.clone() {
         state.restore_account(saved, true);
+    } else {
+        if state.screen == Screen::Address && state.address.text.is_empty() {
+            state.focus = Some("address");
+        }
+        state.discover();
     }
 }
 
 /// Delivers a completed core result through Rune's ordinary poll hook.
 fn poll(state: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    let mut changed = std::mem::take(&mut state.fresh);
+    let copied_expired = state.now < state.code_copied_until && clock >= state.code_copied_until;
+    state.now = clock;
+    let mut changed = std::mem::take(&mut state.fresh) || copied_expired;
+    if let Some(progress) = &mut state.progress {
+        for item in progress.drain() {
+            match item {
+                Progress::Probe(ProbeProgress::ServerStarting) => {
+                    state.status = Some(tr!("login-server-starting"));
+                }
+                Progress::QuickConnectCode(code) => state.quick_connect_code = Some(code),
+            }
+            changed = true;
+        }
+    }
+    if let Some(found) = state.discovery.as_mut().and_then(Task::poll) {
+        state.discovery = None;
+        state.discovered = found;
+        changed = true;
+    }
     if let Some(outcome) = state.task.as_mut().and_then(Task::poll) {
         state.task = None;
-        let allow_reconnect = state.restore_allow_reconnect;
         finish(state, outcome);
-        if allow_reconnect && state.screen == Screen::Address && state.retry.is_some() {
-            state.auto_retry = Some(clock + RETRY_INTERVAL);
-        }
         changed = true;
+    }
+    if let Some(result) = state.quick_connect_check.as_mut().and_then(Task::poll) {
+        state.quick_connect_check = None;
+        state.quick_connect = Some(result);
+        changed = true;
+    }
+    if state.browser.is_some()
+        && let Some(result) = state.update_check.as_mut().and_then(Task::poll)
+    {
+        state.update_check = None;
+        changed = true;
+        if let Some(update) = result {
+            let text = tr!(
+                "shell-update-message",
+                version = update.version.as_str(),
+                current = env!("CARGO_PKG_VERSION")
+            );
+            state.toast(
+                Toast::info(text)
+                    .title(tr!("shell-update-title"))
+                    .action(tr!("shell-update-download"), ToastAction::OpenUrl(update.url.clone())),
+            );
+            state.update = Some(update);
+        }
     }
     if let Some(browser) = &mut state.browser {
         let (moved, expired, events) = browser.poll(clock, tx, &mut state.layers);
         changed |= moved || !events.is_empty();
         match expired {
-            Some(error) => state.expire(error),
+            Some(error) => {
+                state.expire(error);
+                changed = true;
+            }
             None => {
                 for event in events {
-                    state.on_event(event, tx);
+                    changed = true;
+                    if state.on_event(event, tx) {
+                        break;
+                    }
                 }
             }
         }
     }
     changed |= state.poll_reconnect(clock, tx);
-    changed |= state.poll_auto_retry(clock, tx);
     if state.window.is_picture() && state.page::<PlayerPage>().is_none() {
         state.window.leave_picture(tx);
         changed = true;
     }
     let services = state.browser.as_mut().map(|browser| &mut browser.services);
     state.window.tick(services, tx);
+    let toasts = state.tick_parked();
+    for toast in toasts {
+        state.toast(toast);
+        changed = true;
+    }
+    if let Some(resume) = &state.resume
+        && state.task.is_none()
+    {
+        let now = Instant::now();
+        if resume.due <= now {
+            let saved = resume.saved.clone();
+            state.resume = None;
+            state.restore_account(saved, true);
+            changed = true;
+        } else {
+            tx.wake_after(resume.due.saturating_duration_since(now));
+        }
+    }
     changed |= state.layers.tick(clock, tx);
+    if let Some(key) = state.focus.take() {
+        tx.focus_when_shown(key, true);
+        changed = true;
+    }
     changed
 }
 
@@ -541,38 +1129,95 @@ pub(crate) fn quit(state: &mut State, _: &mut Tx) {
     Config::flush_stores();
 }
 
+/// Words for a structured failure: validation messages the sign-in form makes itself, else the
+/// shared core description.
+fn error_text(error: &CoreError) -> String {
+    match error.message_id.as_str() {
+        "login-address-required" => tr!("login-address-required"),
+        "login-username-required" => tr!("login-username-required"),
+        _ => describe_core_error(error),
+    }
+}
+
 /// Acts on a finished sign-in step.
 fn finish(state: &mut State, outcome: Outcome) {
+    state.progress = None;
+    state.busy = None;
+    state.status = None;
     match outcome {
         Outcome::Probe(Ok((client, server))) => {
-            state.client = Some(client);
-            state.server = Some(server);
-            state.screen = Screen::SignIn;
+            if state.asks_before_http && client.base_url().scheme() == "http" {
+                // HTTPS was tried first and failed: the user decides whether plain HTTP will do.
+                state.unencrypted = Some((client, server));
+                state.screen = Screen::SignIn;
+            } else {
+                state.client = Some(client);
+                state.server = Some(server);
+                state.screen = Screen::SignIn;
+                state.focus = Some(if state.username.text.trim().is_empty() {
+                    "username"
+                } else {
+                    "password"
+                });
+            }
+            state.quick_connect_code = None;
         }
-        Outcome::Probe(Err(error)) => state.error = Some(error),
+        Outcome::Probe(Err(error)) => {
+            state.error = Some(error);
+            state.quick_connect_code = None;
+            state.focus = Some("address");
+        }
         Outcome::SignIn(Ok(session)) => {
+            state.quick_connect_code = None;
             // Persist through the shared on-disk state: the token to the credential store under
             // the same service and account key the egui app uses, the account to accounts.toml.
-            persist_sign_in(&session, &state.credentials);
-            state.signed_in(*session);
+            let saved = persist_sign_in(&session, &state.credentials);
+            let mut config = Config::load();
+            config.use_account(saved);
+            state.config = config;
             state.password.clear();
+            if let Some(mut parked) = state.parked.take() {
+                parked.services.end();
+            }
+            state.restoring = None;
+            state.restoring_reconnect = false;
+            state.retry = None;
+            state.retry_resumes = false;
+            state.resume = None;
+            state.signed_in(*session);
+            state.start_update_check();
         }
-        Outcome::SignIn(Err(error)) => state.error = Some(error),
+        Outcome::SignIn(Err(error)) => {
+            // A failed sign-in keeps the password field ready for another try; a failed Quick
+            // Connect leaves the step and asks for a new attempt.
+            let from_quick_connect = state.quick_connect_code.take().is_some();
+            state.error = Some(error);
+            state.focus = (state.server.is_some() && !from_quick_connect).then_some("password");
+        }
         Outcome::Restore(Ok(session)) => {
             // The egui app marks the restored account current before the confirmation:
             // `finish_restore` runs `remember` — core's `persist_account`, which merges the
             // account into the latest settings (`config.server` becomes the restored account,
             // first in the list) and queues the sign-ins file — and only then `show_signed_in`.
             // The token is not rewritten; the restore only read it.
-            persist_account(&session);
+            let saved = persist_account(&session);
+            let mut config = Config::load();
+            config.use_account(saved);
+            state.config = config;
             state.signed_in(*session);
             state.restoring = None;
+            state.restoring_reconnect = false;
             state.retry = None;
+            state.retry_resumes = false;
+            state.resume = None;
+            state.start_update_check();
         }
         Outcome::Restore(Err(failed)) => {
+            let allow_reconnect = std::mem::take(&mut state.restoring_reconnect);
+            let saved = state.restoring.take();
             let failure = classify_restore_failure(failed.error.as_ref());
             if let RestoreFailure::Expired(_) = &failure
-                && let Some(saved) = &state.restoring
+                && let Some(saved) = &saved
             {
                 // Core's token policy: a rejected token is removed. The saved account record
                 // stays, as the egui app's launch keeps it for the other shell.
@@ -580,26 +1225,42 @@ fn finish(state: &mut State, outcome: Outcome) {
             }
             // An unreachable launch with downloads to show opens them offline, as the egui app
             // does, and keeps trying the server in the background.
-            if state.restore_allow_reconnect
+            if allow_reconnect
                 && matches!(&failure, RestoreFailure::Unreachable(_))
-                && let (Some(client), Some(saved)) = (failed.client, state.restoring.clone())
+                && let (Some(client), Some(saved)) = (failed.client, saved.clone())
                 && let Some(session) = offline_session(client, &saved)
             {
                 state.open_offline(session, saved);
                 return;
             }
-            state.restore_allow_reconnect = false;
             state.error = failure.core_error().cloned();
             state.screen = Screen::Address;
+            state.focus = None;
             // An unreachable server keeps its token and offers a retry, as the egui app's
             // launch resumes the saved session once the server answers; every other failure
             // goes to sign-in without one.
-            state.retry = match &failure {
-                RestoreFailure::Unreachable(_) => state.restoring.clone(),
-                _ => None,
-            };
+            match &failure {
+                RestoreFailure::Unreachable(_) => {
+                    state.retry = saved.clone();
+                    state.retry_resumes = allow_reconnect;
+                    if allow_reconnect && let Some(saved) = &saved {
+                        state.status = Some(tr!("login-reconnect"));
+                        state.resume = Some(Resume {
+                            saved: saved.clone(),
+                            due: Instant::now() + RECONNECT_WAIT,
+                        });
+                    } else {
+                        state.resume = None;
+                    }
+                }
+                _ => {
+                    state.retry = None;
+                    state.retry_resumes = false;
+                    state.resume = None;
+                }
+            }
             // Pre-fill the saved server and username, as the egui app's launch does.
-            if let Some(saved) = state.restoring.take() {
+            if let Some(saved) = saved {
                 state.address = TextEdit::new(saved.url);
                 state.username = TextEdit::new(saved.username);
             }
@@ -629,12 +1290,492 @@ fn on_key(state: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     taken
 }
 
-/// A push button: a keyed element whose press runs the screen action.
-fn button(label: String, key: &'static str, action: fn(&mut State)) -> El {
-    el().key(key)
-        .padding(8.0)
-        .on_press(move |state: &mut State| action(state))
-        .child(text(label))
+/// A heading centred over the form, with the keys the sign-in tests and screens use.
+fn heading(look: Look, title_key: &str, title: String, line_key: &str, line: String) -> El {
+    col()
+        .key("form-heading")
+        .w_full()
+        .gap(2.)
+        .pb(4.)
+        .items_center()
+        .child(phrase(look, theme::XXL, look.ink, title).key(title_key).role("heading"))
+        .child(
+            phrase(look, theme::BASE, look.ink_muted, line)
+                .key(line_key)
+                .align(rune::Align::Center),
+        )
+}
+
+/// A notice in the form: a tinted box with the kind's icon and words, with `key` on the words.
+fn notice_bar(look: Look, tint: rune::Color, glyph: &'static rune::Icon, kind: String, key: &str, words: String) -> El {
+    row()
+        .key(format!("{key}-box"))
+        .w_full()
+        .px(10.)
+        .py(6.)
+        .gap(10.)
+        .items_center()
+        .radius(theme::RADIUS)
+        .fill(tint.alpha(0.12))
+        .border(1., tint.alpha(0.4))
+        .child(icon(glyph, 20.).color(tint).role("img").label(kind))
+        .child(phrase(look, theme::SM, look.ink, words).key(key).shrink())
+}
+
+/// A muted line with a spinner, for something the user is waiting on.
+fn waiting_line(look: Look, words: String) -> El {
+    row()
+        .key("status-line")
+        .gap(8.)
+        .items_center()
+        .child(spinner(look.ink_muted, 16.))
+        .child(phrase(look, theme::SM, look.ink_muted, words).key("status"))
+}
+
+/// The server's version and host, as the egui sign-in heading says them.
+fn server_line(client: &Client, server: &PublicSystemInfo) -> String {
+    let host = server_probe::server_host(client.base_url());
+    tr!(
+        "login-server-line",
+        version = server.version.as_deref().unwrap_or("?"),
+        host = host.as_str()
+    )
+}
+
+/// A saved account row of the account picker, labelled with the full *user on server* line.
+fn picker_row(look: Look, index: usize, account: &SavedServer) -> El {
+    let server = account.server_name.clone().unwrap_or_else(|| account.url.clone());
+    let label = tr!(
+        "shell-account-on",
+        name = account.username.as_str(),
+        server = server.as_str()
+    );
+    let saved = account.clone();
+    let remove_saved = account.clone();
+    let remove = Round::new(
+        format!("account-remove-{index}"),
+        &icons::CLOSE,
+        tr!("login-remove-account"),
+    )
+    .size(32., 18.)
+    .build(look)
+    .on_press(move |state: &mut State, _: &mut Tx| state.forget_saved_account(remove_saved.clone()));
+    row()
+        .key(format!("account-{index}"))
+        .w_full()
+        .min_h(52.)
+        .px(12.)
+        .gap(12.)
+        .items_center()
+        .radius(theme::RADIUS)
+        .fill(look.inset)
+        .hover_fill(look.inset_hover)
+        .role("button")
+        .label(label.clone())
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(2., -2., look.brand)
+        .cursor(Cursor::Pointer)
+        .child(avatar(look, &account.username, 34.))
+        .child(
+            phrase(look, theme::BASE, look.ink, label)
+                .key(format!("account-label-{index}"))
+                .grow(1.)
+                .shrink()
+                .truncate(),
+        )
+        .child(remove)
+        .on_press(move |state: &mut State, _: &mut Tx| state.on_account_use(saved.clone()))
+}
+
+/// The row of a saved account on the address step: picking it continues as that account, and the
+/// button at its end forgets it.
+fn saved_account_row(look: Look, index: usize, account: &SavedServer) -> El {
+    let server = account.server_name.clone().unwrap_or_else(|| account.url.clone());
+    let label = tr!(
+        "shell-account-on",
+        name = account.username.as_str(),
+        server = server.as_str()
+    );
+    let saved = account.clone();
+    let remove_saved = account.clone();
+    let remove = Round::new(
+        format!("saved-account-{index}-remove"),
+        &icons::CLOSE,
+        tr!("login-remove-account"),
+    )
+    .size(32., 18.)
+    .build(look)
+    .on_press(move |state: &mut State, _: &mut Tx| state.forget_saved_account(remove_saved.clone()));
+    account_row(
+        look,
+        format!("saved-account-{index}"),
+        &account.username,
+        server,
+        label,
+        Some(remove),
+    )
+    .on_press(move |state: &mut State, _: &mut Tx| state.on_account_use(saved.clone()))
+}
+
+/// Draws the sign-in screen or account picker at `look`.
+fn screen_view(state: &State, look: Look) -> El {
+    let panel = match state.screen {
+        Screen::Address => address_step(state, look),
+        Screen::SignIn => sign_in_step(state, look),
+        Screen::Accounts => accounts_step(state, look),
+        Screen::Restoring => return restoring_step(look),
+        // The browser drew it.
+        Screen::SignedIn => return el().w_full().h_full(),
+    };
+    let mut content = col().key("screen-content").w_full().items_center().gap(6.).child(panel);
+    if state.quick_connect_code.is_some() {
+        content = content.child(
+            Button::link("quick-connect-cancel", tr!("login-cancel"))
+                .build(look)
+                .on_press(|state: &mut State, _: &mut Tx| state.cancel_request()),
+        );
+    } else if state.screen == Screen::SignIn && state.unencrypted.is_none() && state.server.is_some() {
+        content = content.child(
+            Button::link("use-another-server", tr!("login-use-another-server"))
+                .build(look)
+                .on_press(|state: &mut State, _: &mut Tx| state.change_server()),
+        );
+    } else if state.unencrypted.is_none() && state.server.is_none() {
+        content = content.child(
+            phrase(
+                look,
+                theme::XS,
+                look.ink_muted,
+                tr!("login-min-version", version = MIN_SUPPORTED_VERSION.to_string()),
+            )
+            .key("min-version"),
+        );
+    }
+    if state.parked.is_some() {
+        content = content.child(
+            Button::quiet("back-to-account", tr!("login-back-to-account"))
+                .icon(&icons::ARROW_BACK)
+                .compact()
+                .build(look)
+                .on_press(|state: &mut State, _: &mut Tx| state.unpark()),
+        );
+    }
+    el().w_full()
+        .h_full()
+        .gradient(look.backdrop_top, look.backdrop_bottom)
+        .child(
+            col()
+                .w_full()
+                .h_full()
+                .scroll(ScrollSpec::default())
+                .items_center()
+                .px(16.)
+                .py(2.)
+                .child(content),
+        )
+}
+
+/// The panel's heading, error, status and step, with the shared surface frame.
+fn form_panel(state: &State, look: Look, heading: El, inner: El) -> El {
+    let mut panel = col().key("form-panel").w_full().gap(6.).child(heading);
+    if let Some(error) = &state.error {
+        panel = panel.child(notice_bar(
+            look,
+            look.danger,
+            &icons::ERROR,
+            tr!("shell-toast-error"),
+            "error",
+            error_text(error),
+        ));
+    }
+    if let Some(status) = &state.status {
+        panel = panel.child(waiting_line(look, status.clone()));
+    }
+    panel = panel.child(inner);
+    crate::ui::surface(look)
+        .key("form-surface")
+        .w_full()
+        .max_w(400.)
+        .padding(10.)
+        .child(panel)
+}
+
+fn address_step(state: &State, look: Look) -> El {
+    let accounts = state.config.accounts.clone();
+    let (title, subtitle) = if accounts.is_empty() {
+        (tr!("login-welcome"), tr!("login-welcome-subtitle"))
+    } else {
+        (tr!("login-welcome-back"), tr!("login-welcome-back-subtitle"))
+    };
+    let heading = heading(look, "heading", title, "heading-line", subtitle);
+    let mut inner = col().key("address-step").w_full().gap(4.);
+    for (index, account) in accounts.iter().enumerate() {
+        inner = inner.child(saved_account_row(look, index, account));
+    }
+    let address = placeholder(look, "address", &state.address, tr!("login-address-hint"))
+        .labelled_by("label-address")
+        .on_edit(|state: &mut State| &mut state.address)
+        .on_submit(|state: &mut State, _: &mut Tx| state.connect());
+    inner = inner
+        .child(labelled(
+            look,
+            "label-address",
+            tr!("login-server-address"),
+            input_box(look, None, address, None),
+        ))
+        .child(
+            Button::brand("connect", tr!("login-connect"))
+                .wide()
+                .ready(state.button_ready(Busy::Connecting))
+                .build(look)
+                .on_press(|state: &mut State, _: &mut Tx| state.connect()),
+        );
+    // While it tries again by itself there's nothing to press.
+    if state.retry.is_some() && state.resume.is_none() {
+        inner = inner.child(
+            Button::quiet("retry", tr!("widget-retry"))
+                .icon(&icons::REFRESH)
+                .compact()
+                .wide()
+                .build(look)
+                .on_press(|state: &mut State, _: &mut Tx| state.retry_restore()),
+        );
+    }
+    if !state.discovered.is_empty() {
+        inner = inner.child(phrase(look, theme::SM, look.ink_muted, tr!("login-found-servers")).key("found-servers"));
+        for (index, server) in state.discovered.iter().enumerate() {
+            let label = tr!(
+                "login-found-server",
+                name = server.name.as_str(),
+                address = server.address.as_str()
+            );
+            let address = server.address.clone();
+            inner = inner.child(
+                account_row(
+                    look,
+                    format!("found-{index}"),
+                    &server.name,
+                    server.address.clone(),
+                    label,
+                    None,
+                )
+                .on_press(move |state: &mut State, tx: &mut Tx| {
+                    state.address = TextEdit::new(address.clone());
+                    tx.focus("address", true);
+                }),
+            );
+        }
+    }
+    form_panel(state, look, heading, inner)
+}
+
+/// The screen while a saved account's token is restored.
+fn restoring_step(look: Look) -> El {
+    el().key("restoring-screen")
+        .w_full()
+        .h_full()
+        .gradient(look.backdrop_top, look.backdrop_bottom)
+        .child(
+            col()
+                .w_full()
+                .h_full()
+                .center()
+                .gap(16.)
+                .child(spinner(look.brand, 44.))
+                .child(
+                    phrase(look, theme::BASE, look.ink_muted, tr!("login-restoring"))
+                        .key("restoring")
+                        .align(rune::Align::Center),
+                ),
+        )
+}
+
+fn quick_connect_step(state: &State, look: Look, code: &str) -> El {
+    let copied = state.now < state.code_copied_until;
+    let (glyph, label) = if copied {
+        (&icons::CHECK, tr!("widget-copied"))
+    } else {
+        (&icons::CONTENT_COPY, tr!("widget-copy-code"))
+    };
+    let owned = code.to_owned();
+    let copy = Round::new("copy-code", glyph, label)
+        .size(32., 20.)
+        .build(look)
+        .on_press(move |state: &mut State, tx: &mut Tx| {
+            tx.copy(owned.clone());
+            state.code_copied_until = state.now + COPIED_FOR;
+            tx.wake_after(Duration::from_secs_f64(COPIED_FOR));
+        });
+    col()
+        .key("quick-connect-step")
+        .w_full()
+        .gap(8.)
+        .items_center()
+        .child(
+            row()
+                .key("quick-connect-code-box")
+                .w_full()
+                .h(68.)
+                .px(14.)
+                .gap(12.)
+                .items_center()
+                .radius(theme::RADIUS)
+                .fill(look.inset)
+                .border(1., look.surface_border)
+                .child(
+                    phrase(look, 36., look.ink, code.to_owned())
+                        .key("quick-connect-code")
+                        .span_family(0..code.len(), "ui-monospace")
+                        .grow(1.)
+                        .align(rune::Align::Center),
+                )
+                .child(copy),
+        )
+        .child(waiting(look, tr!("login-waiting-approval")))
+}
+
+fn sign_in_step(state: &State, look: Look) -> El {
+    let shown = match (&state.unencrypted, &state.client, &state.server) {
+        (Some((client, server)), _, _) => Some((client, server)),
+        (_, Some(client), Some(server)) => Some((client, server)),
+        _ => None,
+    };
+    let (title, line, line_key) = if state.quick_connect_code.is_some() {
+        (
+            tr!("login-quick-connect-title"),
+            tr!("login-quick-connect-subtitle"),
+            "heading-line",
+        )
+    } else if let Some((client, server)) = shown {
+        let title = if state.unencrypted.is_some() {
+            tr!("login-unencrypted-title")
+        } else {
+            tr!(
+                "login-to-server",
+                server = server.server_name.as_deref().unwrap_or("Jellyfin")
+            )
+        };
+        (title, server_line(client, server), "server-line")
+    } else {
+        (tr!("login-welcome"), tr!("login-welcome-subtitle"), "heading-line")
+    };
+    let heading = heading(look, "heading", title, line_key, line);
+    let inner = if let Some(code) = &state.quick_connect_code {
+        quick_connect_step(state, look, code)
+    } else if state.unencrypted.is_some() {
+        unencrypted_step(state, look)
+    } else if state.server.is_some() {
+        credentials_step(state, look)
+    } else {
+        col().key("sign-in-step").w_full().gap(4.)
+    };
+    form_panel(state, look, heading, inner)
+}
+
+fn unencrypted_step(state: &State, look: Look) -> El {
+    col()
+        .key("unencrypted-step")
+        .w_full()
+        .gap(6.)
+        .child(notice_bar(
+            look,
+            look.warning,
+            &icons::WARNING,
+            tr!("widget-warning"),
+            "unencrypted-notice",
+            tr!("login-unencrypted-notice"),
+        ))
+        .child(
+            Button::brand("connect-anyway", tr!("login-connect-anyway"))
+                .wide()
+                .ready(state.button_ready(Busy::Connecting))
+                .build(look)
+                .on_press(|state: &mut State, _: &mut Tx| state.connect_unencrypted()),
+        )
+        .child(
+            Button::quiet("change-server", tr!("widget-back"))
+                .wide()
+                .compact()
+                .build(look)
+                .on_press(|state: &mut State, _: &mut Tx| state.change_server()),
+        )
+}
+
+fn credentials_step(state: &State, look: Look) -> El {
+    let username = input(look, "username", &state.username, "")
+        .labelled_by("label-username")
+        .on_edit(|state: &mut State| &mut state.username)
+        .on_submit(|_: &mut State, tx: &mut Tx| tx.focus("password", true));
+    let (glyph, toggle_label) = if state.password.is_revealed() {
+        (&icons::VISIBILITY_OFF, tr!("login-hide-password"))
+    } else {
+        (&icons::VISIBILITY, tr!("login-show-password"))
+    };
+    let toggle = Round::new("show-password", glyph, toggle_label)
+        .size(30., 18.)
+        .build(look)
+        .preserve_focus_on_press(true)
+        .on_press(|state: &mut State, _: &mut Tx| {
+            state.password.toggle_visibility();
+        });
+    let password = secret(look, "password", &state.password, "")
+        .labelled_by("label-password")
+        .on_secret_edit(|state: &mut State| &mut state.password)
+        .on_submit(|state: &mut State, _: &mut Tx| state.sign_in());
+    col()
+        .key("credentials-step")
+        .w_full()
+        .gap(4.)
+        .child(labelled(
+            look,
+            "label-username",
+            tr!("login-username"),
+            input_box(look, None, username, None),
+        ))
+        .child(labelled(
+            look,
+            "label-password",
+            tr!("login-password"),
+            input_box(look, None, password, Some(toggle)),
+        ))
+        .child(
+            Button::brand("sign-in", tr!("login-sign-in"))
+                .wide()
+                .ready(state.button_ready(Busy::SigningIn))
+                .build(look)
+                .on_press(|state: &mut State, _: &mut Tx| state.sign_in()),
+        )
+        .child(
+            Button::quiet("quick-connect", tr!("login-quick-connect"))
+                .wide()
+                .compact()
+                .ready(state.button_ready(Busy::QuickConnect))
+                .build(look)
+                .on_press(|state: &mut State, _: &mut Tx| state.start_quick_connect()),
+        )
+}
+
+fn accounts_step(state: &State, look: Look) -> El {
+    let heading = heading(
+        look,
+        "accounts-title",
+        tr!("login-welcome-back"),
+        "accounts-subtitle",
+        tr!("login-welcome-back-subtitle"),
+    );
+    let mut inner = col().key("accounts-step").w_full().gap(4.);
+    for (index, account) in state.config.accounts.iter().enumerate() {
+        inner = inner.child(picker_row(look, index, account));
+    }
+    inner = inner.child(
+        Button::quiet("use-another-server", tr!("login-use-another-server"))
+            .wide()
+            .compact()
+            .build(look)
+            .on_press(|state: &mut State, _: &mut Tx| state.use_another_server()),
+    );
+    form_panel(state, look, heading, inner)
 }
 
 fn view(state: &State, cx: &mut Cx<State>) -> El {
@@ -642,93 +1783,15 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
     if let Some(browser) = &state.browser {
         return browser.view(state, cx);
     }
-    let mut page = col().padding(24.0).gap(12.0).w_full();
-    match state.screen {
-        Screen::Address => {
-            page = page
-                .child(text(tr!("login-server-address")).key("label-address"))
-                .child(
-                    text_input(&state.address, TextStyle::new(14.0, 400.0))
-                        .key("address")
-                        .labelled_by("label-address")
-                        .single_line()
-                        .w_full()
-                        .on_edit(|state: &mut State| &mut state.address),
-                )
-                .child(button(tr!("login-connect"), "connect", State::connect));
-            // An unreachable saved server keeps its token. A launch asks again on its own until
-            // the server answers; a picked account or a failed retry offers a button instead.
-            if state.auto_retry.is_some() {
-                page = page.child(text(tr!("login-reconnect")).key("reconnect-status"));
-            } else if state.retry.is_some() {
-                page = page.child(button(tr!("widget-retry"), "retry", State::retry_restore));
-            }
-        }
-        Screen::SignIn => {
-            let mut form = col().gap(12.0).w_full();
-            if let (Some(server), Some(client)) = (&state.server, &state.client) {
-                let version = server
-                    .server_version()
-                    .map(|version| version.to_string())
-                    .unwrap_or_default();
-                let host = server_probe::server_host(client.base_url());
-                form = form.child(text(tr!("login-server-line", version = version, host = host)).key("server-line"));
-            }
-            page = page
-                .child(form)
-                .child(text(tr!("login-username")).key("label-username"))
-                .child(
-                    text_input(&state.username, TextStyle::new(14.0, 400.0))
-                        .key("username")
-                        .labelled_by("label-username")
-                        .single_line()
-                        .w_full()
-                        .on_edit(|state: &mut State| &mut state.username),
-                )
-                .child(text(tr!("login-password")).key("label-password"))
-                .child(
-                    secret_input(&state.password, TextStyle::new(14.0, 400.0))
-                        .key("password")
-                        .labelled_by("label-password")
-                        .w_full()
-                        .on_secret_edit(|state: &mut State| &mut state.password),
-                )
-                .child(button(tr!("login-sign-in"), "sign-in", State::sign_in));
-        }
-        // The browser drew it.
-        Screen::SignedIn => {}
-        Screen::Accounts => {
-            page = page
-                .child(text(tr!("login-welcome-back")).key("accounts-title"))
-                .child(text(tr!("login-welcome-back-subtitle")).key("accounts-subtitle"));
-            // Each saved account as the egui app lists it — *user on server*, the address when
-            // the server has no name — pressed to restore that account with its stored token.
-            for (index, account) in state.config.accounts.iter().enumerate() {
-                let name = account.username.clone();
-                let server = account.server_name.clone().unwrap_or_else(|| account.url.clone());
-                let label = tr!("shell-account-on", name = name, server = server);
-                let saved = account.clone();
-                page = page.child(
-                    el().key(format!("account-{index}"))
-                        .padding(8.0)
-                        .on_press(move |state: &mut State| state.restore_account(saved.clone(), false))
-                        .child(text(label).key(format!("account-label-{index}"))),
-                );
-            }
-            page = page.child(button(
-                tr!("login-use-another-server"),
-                "use-another-server",
-                State::use_another_server,
-            ));
-        }
+    let look = Appearance::of(&state.config).look(cx);
+    let mut root = screen_view(state, look);
+    if let Some(toasts) = state.layers.toasts_view(look) {
+        root = root.child(toasts);
     }
-    if let Some(error) = &state.error {
-        page = page.child(text(describe_core_error(error)).key("error"));
-    }
-    page
+    root
 }
 
-/// The Rune app specification for the sign-in slice.
+/// The Rune app specification for the sign-in and signed-in shell.
 pub fn spec() -> AppSpec<State> {
     AppSpec::<State> {
         setup: Some(setup),
@@ -736,1137 +1799,5 @@ pub fn spec() -> AppSpec<State> {
         on_key: Some(on_key),
         min_size: Some(window::MIN_SIZE),
         ..AppSpec::new("Tabbyfin", window::DEFAULT_SIZE, production, view)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Arc, Mutex, MutexGuard};
-    use std::time::{Duration, Instant};
-
-    use rune::{Env, Key};
-    use tabbyfin_core::config::Config;
-    use tabbyfin_core::credentials::{Credentials, fallback_path_in, write_private};
-    use tabbyfin_i18n::tr;
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
-    use super::*;
-    use crate::credentials::PlatformStore;
-
-    const AUTH: &str = include_str!("../../jellyfin/tests/fixtures/12.2/authenticate.json");
-    const PUBLIC_INFO: &str = include_str!("../../jellyfin/tests/fixtures/12.2/public_info.json");
-    const TOKEN: &str = "00000000000000000000000000000000";
-    const SERVER_ID: &str = "a93d3c61bce64f4d8e8456ddf14de713";
-    const USER_ID: &str = "404bcc4911024851afa0bb88dc53cdf8";
-
-    fn account() -> String {
-        format!("{SERVER_ID}/{USER_ID}")
-    }
-
-    /// Serializes tests that point the process-wide config-directory override at a temp dir,
-    /// mirroring `tabbyfin-core`'s own config tests. Every screen test holds this guard: the
-    /// override is process-wide, and a test that never reads the config must not race one that
-    /// does. The mutex is the crate-wide one (`crate::test_env`), shared with the credential
-    /// tests' env guard, so two modules never guard the same variable with different mutexes.
-    /// Tests that persist call `Config::flush_stores()` before the guard drops, so no
-    /// background config write outlives its temp directory.
-    struct ConfigDir {
-        _serial: MutexGuard<'static, ()>,
-        dir: PathBuf,
-    }
-
-    impl ConfigDir {
-        fn new(name: &str) -> Self {
-            let serial = crate::test_env::MUTEX.lock().unwrap_or_else(|err| err.into_inner());
-            let dir = std::env::temp_dir().join(format!("tabbyfin-rune-shell-{}-{name}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir).expect("a temporary config directory");
-            // SAFETY: every test that reads the config holds this guard for as long as the
-            // variable is set, and no background thread reads it in between: the credential
-            // adapter takes its directory explicitly, and config paths are captured at call
-            // time on the thread holding the guard.
-            unsafe { std::env::set_var("TABBYFIN_CONFIG_DIR", &dir) };
-            Self { _serial: serial, dir }
-        }
-    }
-
-    impl Drop for ConfigDir {
-        fn drop(&mut self) {
-            // SAFETY: see `new`; the guard is still held here.
-            unsafe { std::env::remove_var("TABBYFIN_CONFIG_DIR") };
-            let _ = std::fs::remove_dir_all(&self.dir);
-        }
-    }
-
-    /// Every call the store would make of the OS, with its service, account and token.
-    #[derive(Default)]
-    struct RecordingStore {
-        calls: Mutex<Vec<(String, String, String, String)>>,
-    }
-
-    impl RecordingStore {
-        fn calls(&self) -> Vec<(String, String, String, String)> {
-            self.calls.lock().expect("the recording is not poisoned").clone()
-        }
-    }
-
-    impl PlatformStore for RecordingStore {
-        fn load(&self, service: &str, account: &str) -> Result<Option<String>, String> {
-            self.calls.lock().expect("the recording is not poisoned").push((
-                "load".into(),
-                service.into(),
-                account.into(),
-                String::new(),
-            ));
-            Ok(None)
-        }
-
-        fn store(&self, service: &str, account: &str, token: &str) -> Result<(), String> {
-            self.calls.lock().expect("the recording is not poisoned").push((
-                "store".into(),
-                service.into(),
-                account.into(),
-                token.into(),
-            ));
-            Ok(())
-        }
-
-        fn delete(&self, service: &str, account: &str) -> Result<(), String> {
-            self.calls.lock().expect("the recording is not poisoned").push((
-                "delete".into(),
-                service.into(),
-                account.into(),
-                String::new(),
-            ));
-            Ok(())
-        }
-    }
-
-    /// No OS store answered, as on WSL without a Secret Service daemon: the file fallback covers it.
-    struct NoStore;
-
-    impl PlatformStore for NoStore {
-        fn load(&self, _: &str, _: &str) -> Result<Option<String>, String> {
-            Err("no credential store".into())
-        }
-        fn store(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
-            Err("no credential store".into())
-        }
-        fn delete(&self, _: &str, _: &str) -> Result<(), String> {
-            Err("no credential store".into())
-        }
-    }
-
-    fn state(dir: &ConfigDir, store: Arc<dyn PlatformStore>) -> State {
-        let config = Config {
-            device_id: "test-device".into(),
-            ..Config::default()
-        };
-        let adapter = KeyringFileStore::with_platform(store, dir.dir.clone());
-        State::new(config, Credentials::new(Arc::new(adapter)))
-    }
-
-    fn runtime(state: State) -> rune::Runtime<State> {
-        let mut rt = spec()
-            .with_state(state)
-            .headless_runtime((480.0, 320.0), Env::new(true, 1.0));
-        rt.step_headless(0.0);
-        rt
-    }
-
-    fn click(rt: &mut rune::Runtime<State>, key: &str) {
-        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("the {key} element"));
-        rt.pointer_move(x, y);
-        rt.step_headless(1.0 / 60.0);
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        rt.step_headless(1.0 / 60.0);
-    }
-
-    fn type_text(rt: &mut rune::Runtime<State>, text: &str) {
-        for ch in text.chars() {
-            rt.key(KeyEvent::from(Key::Text(ch.to_string())));
-            rt.step_headless(0.0);
-        }
-    }
-
-    fn step_until(rt: &mut rune::Runtime<State>, done: impl Fn(&rune::Runtime<State>) -> bool) {
-        let started = Instant::now();
-        loop {
-            rt.step_headless(0.01);
-            if done(rt) {
-                return;
-            }
-            assert!(
-                started.elapsed() < Duration::from_secs(5),
-                "timed out waiting for the screen"
-            );
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
-
-    /// What the element shows, for the rendered-text assertions.
-    fn element_text(rt: &rune::Runtime<State>, key: &str) -> Option<String> {
-        rt.elements()
-            .into_iter()
-            .find(|element| element.key.as_deref() == Some(key) && !element.exiting)
-            .and_then(|element| element.text)
-    }
-
-    /// What a screen reader calls the element.
-    fn element_label(rt: &rune::Runtime<State>, key: &str) -> Option<String> {
-        rt.elements()
-            .into_iter()
-            .find(|element| element.key.as_deref() == Some(key) && !element.exiting)
-            .and_then(|element| element.label)
-    }
-
-    fn connect(rt: &mut rune::Runtime<State>, uri: &str) {
-        click(rt, "address");
-        type_text(rt, uri);
-        click(rt, "connect");
-        step_until(rt, |rt| rt.state.screen == Screen::SignIn);
-    }
-
-    async fn mount_probe(server: &MockServer) {
-        Mock::given(method("GET"))
-            .and(path("/System/Info/Public"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(PUBLIC_INFO))
-            .expect(1)
-            .mount(server)
-            .await;
-    }
-
-    /// The launch state over the loaded config and the file-fallback store, as production
-    /// builds it: `setup` runs the real launch path (the current account's restore) on the
-    /// first frame.
-    fn launch_state(dir: &ConfigDir, config: Config) -> State {
-        let adapter = KeyringFileStore::with_platform(Arc::new(NoStore), dir.dir.clone());
-        State::new(config, Credentials::new(Arc::new(adapter)))
-    }
-
-    /// The on-disk state saved accounts leave when none of them is current: a fixture
-    /// `accounts.toml` in the shared format — the file `Config::load` reads — and each
-    /// account's token in the fallback file, as the app's fallback writes.
-    fn saved_accounts_fixture(dir: &ConfigDir, accounts: &[SavedServer], tokens: &[Option<&str>]) {
-        assert_eq!(accounts.len(), tokens.len(), "one token slot per account");
-        let mut text = "device_id = \"test-device\"\n".to_string();
-        for account in accounts {
-            text.push_str(&format!(
-                "\n[[accounts]]\nurl = {:?}\nserver_id = {:?}\nuser_id = {:?}\nusername = {:?}\n",
-                account.url, account.server_id, account.user_id, account.username
-            ));
-            if let Some(server_name) = &account.server_name {
-                text.push_str(&format!("server_name = {:?}\n", server_name));
-            }
-        }
-        std::fs::write(dir.dir.join("accounts.toml"), text).expect("the accounts fixture");
-        for (account, token) in accounts.iter().zip(tokens.iter().copied()) {
-            if let Some(token) = token {
-                write_private(&fallback_path_in(&dir.dir, &account.credential_account()), token)
-                    .expect("the token file");
-            }
-        }
-    }
-
-    /// A saved account backed by the wiremock server's fixtures, for the picker's restore tests.
-    fn picker_account(url: String) -> SavedServer {
-        SavedServer {
-            url,
-            server_id: SERVER_ID.into(),
-            user_id: USER_ID.into(),
-            username: "dev".into(),
-            server_name: Some("tabbyfin dev".into()),
-        }
-    }
-
-    /// No access token ever appears in the element tree, in keys or in text.
-    fn assert_no_token(rt: &rune::Runtime<State>, tokens: &[&str]) {
-        for element in rt.elements() {
-            let shown = format!("{:?} {:?}", element.key, element.text);
-            for token in tokens {
-                assert!(!shown.contains(token), "a token stays out of the elements: {shown}");
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn connect_probes_the_typed_address_and_opens_the_sign_in_form() {
-        let dir = ConfigDir::new("probe");
-        let server = MockServer::start().await;
-        mount_probe(&server).await;
-        let mut rt = runtime(state(&dir, Arc::new(RecordingStore::default())));
-
-        click(&mut rt, "address");
-        type_text(&mut rt, &server.uri());
-        assert_eq!(
-            rt.state.address.text,
-            server.uri(),
-            "the real field holds the typed address"
-        );
-        click(&mut rt, "connect");
-        step_until(&mut rt, |rt| rt.state.screen == Screen::SignIn);
-
-        // The probe request shape: one public-info GET carrying this shell's client identity.
-        let requests = server.received_requests().await.expect("the request was recorded");
-        assert_eq!(requests.len(), 1);
-        assert_eq!(requests[0].method, "GET");
-        assert_eq!(requests[0].url.path(), "/System/Info/Public");
-        let authorization = requests[0]
-            .headers
-            .get("authorization")
-            .and_then(|value| value.to_str().ok())
-            .expect("the identity header");
-        assert!(authorization.contains(r#"Client="Tabbyfin""#), "{authorization}");
-        assert!(authorization.contains(r#"DeviceId="test-device""#), "{authorization}");
-        let version = format!(r#"Version="{}""#, env!("CARGO_PKG_VERSION"));
-        assert!(authorization.contains(&version), "{authorization}");
-        assert!(
-            !authorization.contains("Token="),
-            "a probe carries no token: {authorization}"
-        );
-
-        // The sign-in form shows the probed server through the shared catalogs.
-        let client = rt.state.client.as_ref().expect("the probed client");
-        let server_info = rt.state.server.as_ref().expect("the probed server");
-        let version = server_info.server_version().expect("a version").to_string();
-        let host = server_probe::server_host(client.base_url());
-        let expected = tr!("login-server-line", version = version, host = host);
-        assert_eq!(element_text(&rt, "server-line").as_deref(), Some(expected.as_str()));
-        assert_eq!(
-            element_text(&rt, "label-username").as_deref(),
-            Some(tr!("login-username").as_str())
-        );
-        assert_eq!(
-            element_text(&rt, "label-password").as_deref(),
-            Some(tr!("login-password").as_str())
-        );
-        assert!(rt.find("sign-in").is_some(), "the sign-in button");
-        assert!(rt.find("address").is_none(), "the address form is gone");
-        server.verify().await;
-    }
-
-    #[tokio::test]
-    async fn wrong_password_renders_the_shared_wrong_credentials_message() {
-        let dir = ConfigDir::new("wrong-password");
-        let server = MockServer::start().await;
-        mount_probe(&server).await;
-        Mock::given(method("POST"))
-            .and(path("/Users/AuthenticateByName"))
-            .respond_with(ResponseTemplate::new(401).set_body_string("secret response body"))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let mut rt = runtime(state(&dir, Arc::new(RecordingStore::default())));
-
-        connect(&mut rt, &server.uri());
-        click(&mut rt, "username");
-        type_text(&mut rt, "dev");
-        click(&mut rt, "password");
-        type_text(&mut rt, "wrong-password");
-        let password = rt
-            .elements()
-            .into_iter()
-            .find(|element| element.key.as_deref() == Some("password"))
-            .expect("the password field");
-        assert!(password.focused, "clicking the real field focuses it");
-        assert_eq!(password.text, None, "a secure field reports no text");
-        click(&mut rt, "sign-in");
-        step_until(&mut rt, |rt| rt.state.error.is_some());
-
-        // The typed credentials reached the request, and the failure is core's structured error.
-        let requests = server.received_requests().await.expect("the requests were recorded");
-        let sign_in = requests
-            .iter()
-            .find(|request| request.url.path() == "/Users/AuthenticateByName")
-            .expect("the sign-in request");
-        let body: serde_json::Value = serde_json::from_slice(&sign_in.body).expect("the request is JSON");
-        assert_eq!(body["Username"], "dev");
-        assert_eq!(body["Pw"], "wrong-password");
-
-        let error = rt.state.error.as_ref().expect("the failure");
-        assert_eq!(error.code, "wrong-credentials");
-        assert_eq!(error.message_id, "login-wrong-credentials");
-        assert_eq!(rt.state.screen, Screen::SignIn, "the form stays for another try");
-        let expected = tr!("login-wrong-credentials");
-        assert_eq!(element_text(&rt, "error").as_deref(), Some(expected.as_str()));
-        assert_eq!(
-            element_text(&rt, "error").as_deref(),
-            Some("Wrong username or password.")
-        );
-
-        // Neither the password nor the server's response body enters the element tree.
-        for element in rt.elements() {
-            let shown = format!("{:?} {:?}", element.key, element.text);
-            assert!(!shown.contains("wrong-password"), "the password stays out: {shown}");
-            assert!(
-                !shown.contains("secret response body"),
-                "the response body stays out: {shown}"
-            );
-        }
-        server.verify().await;
-    }
-
-    #[tokio::test]
-    async fn successful_sign_in_stores_the_token_under_the_shared_service_and_account_key() {
-        let dir = ConfigDir::new("sign-in-success");
-        let server = MockServer::start().await;
-        mount_probe(&server).await;
-        Mock::given(method("POST"))
-            .and(path("/Users/AuthenticateByName"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(AUTH))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let recording = Arc::new(RecordingStore::default());
-        let mut rt = runtime(state(&dir, recording.clone()));
-
-        connect(&mut rt, &server.uri());
-        click(&mut rt, "username");
-        type_text(&mut rt, "dev");
-        click(&mut rt, "password");
-        type_text(&mut rt, "secret-password");
-        click(&mut rt, "sign-in");
-        step_until(&mut rt, |rt| rt.state.screen == Screen::SignedIn);
-
-        // Wait for the queued credential store and the sign-ins file write, both off-thread.
-        Config::flush_stores();
-
-        assert_eq!(
-            recording.calls(),
-            [(
-                "store".to_string(),
-                "tabbyfin".to_string(),
-                account(),
-                TOKEN.to_string()
-            )],
-            "the token lands under the exact service and account key the egui app files under"
-        );
-
-        // The account reached accounts.toml in the shared format, without the token.
-        let accounts_toml = std::fs::read_to_string(dir.dir.join("accounts.toml")).expect("the sign-ins file");
-        assert!(accounts_toml.contains(SERVER_ID), "{accounts_toml}");
-        assert!(accounts_toml.contains(USER_ID), "{accounts_toml}");
-        assert!(accounts_toml.contains("dev"), "{accounts_toml}");
-        assert!(!accounts_toml.contains(TOKEN), "no token in the sign-ins file");
-
-        // The confirmation renders the shared account message, and the session is the fixture's.
-        let name = "dev".to_string();
-        let server_name = "tabbyfin dev".to_string();
-        let expected = tr!("shell-account-on", name = name, server = server_name);
-        assert_eq!(element_label(&rt, "account").as_deref(), Some(expected.as_str()));
-        assert_eq!(element_label(&rt, "account").as_deref(), Some("dev on tabbyfin dev"));
-        let session = rt.state.session().expect("the session");
-        assert_eq!(session.client.token(), Some(TOKEN));
-        assert_eq!(session.user.name, "dev");
-        assert!(rt.state.password.is_empty(), "the plaintext is not kept after submit");
-        server.verify().await;
-    }
-
-    #[tokio::test]
-    async fn a_sign_in_without_an_os_store_writes_the_fallback_file_the_app_reads() {
-        let dir = ConfigDir::new("sign-in-fallback");
-        let server = MockServer::start().await;
-        mount_probe(&server).await;
-        Mock::given(method("POST"))
-            .and(path("/Users/AuthenticateByName"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(AUTH))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let mut rt = runtime(state(&dir, Arc::new(NoStore)));
-
-        connect(&mut rt, &server.uri());
-        click(&mut rt, "username");
-        type_text(&mut rt, "dev");
-        click(&mut rt, "password");
-        type_text(&mut rt, "secret-password");
-        click(&mut rt, "sign-in");
-        step_until(&mut rt, |rt| rt.state.screen == Screen::SignedIn);
-        Config::flush_stores();
-
-        // The real file-fallback case: the token file lands where the egui app's fallback
-        // writes and reads, under the account key's mapped file name.
-        let path = fallback_path_in(&dir.dir, &account());
-        assert_eq!(path, dir.dir.join("tokens").join(format!("{SERVER_ID}_{USER_ID}")));
-        assert_eq!(
-            std::fs::read(&path).expect("the token file").as_slice(),
-            TOKEN.as_bytes()
-        );
-
-        // ... and reads back through the same adapter, as the other shell's launch would.
-        let adapter = KeyringFileStore::with_platform(Arc::new(NoStore), dir.dir.clone());
-        let credentials = Credentials::new(Arc::new(adapter));
-        assert_eq!(credentials.load(&account()).as_deref(), Some(TOKEN));
-        server.verify().await;
-    }
-
-    /// The on-disk state an egui sign-in leaves: the account in accounts.toml, written through
-    /// core's own persistence, and the token in the fallback file, as the app's fallback writes.
-    fn saved_sign_in(dir: &ConfigDir, url: String, token: Option<&str>) -> SavedServer {
-        let saved = SavedServer {
-            url,
-            server_id: SERVER_ID.into(),
-            user_id: USER_ID.into(),
-            username: "dev".into(),
-            server_name: Some("tabbyfin dev".into()),
-        };
-        Config::update_and_store_sign_ins(|config| config.use_account(saved.clone()));
-        if let Some(token) = token {
-            write_private(&fallback_path_in(&dir.dir, &saved.credential_account()), token).expect("the token file");
-        }
-        Config::flush_stores();
-        saved
-    }
-
-    /// The on-disk config state: the settings and sign-ins files' text, when each exists.
-    fn config_files(dir: &Path) -> (Option<String>, Option<String>) {
-        (
-            std::fs::read_to_string(dir.join("config.toml")).ok(),
-            std::fs::read_to_string(dir.join("accounts.toml")).ok(),
-        )
-    }
-
-    /// Writes a snapshotted config state into a fresh directory, so a comparison run starts
-    /// from the identical bytes (device id and all) as the run being checked.
-    fn write_config_files(dir: &Path, files: &(Option<String>, Option<String>)) {
-        for (name, text) in [("config.toml", &files.0), ("accounts.toml", &files.1)] {
-            if let Some(text) = text {
-                std::fs::write(dir.join(name), text).expect("the snapshotted config file");
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn launch_restores_a_saved_session_from_the_shared_on_disk_state() {
-        let dir = ConfigDir::new("launch-restore");
-        let server = MockServer::start().await;
-        mount_probe(&server).await;
-        let auth: serde_json::Value = serde_json::from_str(AUTH).expect("the fixture is JSON");
-        Mock::given(method("GET"))
-            .and(path("/Users/Me"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(auth["User"].clone()))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let saved = saved_sign_in(&dir, server.uri(), Some("saved-token"));
-
-        // The launch path reads what the other shell saved, and `setup` restores it.
-        let config = Config::load();
-        assert_eq!(
-            config.server.as_ref().map(SavedServer::credential_account),
-            Some(saved.credential_account())
-        );
-        assert!(!config.device_id.is_empty(), "Config::load seeds a device id");
-
-        let mut rt = runtime(launch_state(&dir, config));
-        step_until(&mut rt, |rt| rt.state.screen == Screen::SignedIn);
-
-        // The restore asked the server who the saved token belongs to, with that token.
-        let requests = server.received_requests().await.expect("the requests were recorded");
-        // What follows is Home loading.
-        assert_eq!(requests[0].url.path(), "/System/Info/Public");
-        assert_eq!(requests[1].url.path(), "/Users/Me");
-        for request in &requests {
-            let authorization = request
-                .headers
-                .get("authorization")
-                .and_then(|value| value.to_str().ok())
-                .expect("the token header");
-            assert!(authorization.contains(r#"Token="saved-token""#), "{authorization}");
-        }
-
-        let name = "dev".to_string();
-        let server_name = "tabbyfin dev".to_string();
-        let expected = tr!("shell-account-on", name = name, server = server_name);
-        assert_eq!(element_label(&rt, "account").as_deref(), Some(expected.as_str()));
-        assert_eq!(rt.state.session().expect("the restored session").user.name, "dev");
-        server.verify().await;
-    }
-
-    #[tokio::test]
-    async fn an_expired_saved_token_is_classified_and_removed() {
-        let dir = ConfigDir::new("launch-expired");
-        let server = MockServer::start().await;
-        mount_probe(&server).await;
-        Mock::given(method("GET"))
-            .and(path("/Users/Me"))
-            .respond_with(ResponseTemplate::new(401))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let saved = saved_sign_in(&dir, server.uri(), Some("expired-token"));
-        let token_path = fallback_path_in(&dir.dir, &saved.credential_account());
-
-        let config = Config::load();
-        let mut rt = runtime(launch_state(&dir, config));
-        step_until(&mut rt, |rt| rt.state.error.is_some());
-
-        assert_eq!(rt.state.screen, Screen::Address);
-        let error = rt.state.error.as_ref().expect("the classified failure");
-        assert_eq!(error.message_id, "shell-error-expired");
-        let expected = tr!("shell-error-expired");
-        assert_eq!(element_text(&rt, "error").as_deref(), Some(expected.as_str()));
-
-        // Core's token policy: the rejected token is removed; the account record stays.
-        rt.state.credentials.flush();
-        assert!(!token_path.exists(), "the expired token is deleted");
-        let reloaded = Config::load();
-        assert_eq!(
-            reloaded.server.as_ref().map(SavedServer::credential_account),
-            Some(saved.credential_account()),
-            "the account record stays for the other shell"
-        );
-
-        // The form comes back pre-filled, as the egui app's launch does.
-        assert_eq!(rt.state.address.text, saved.url);
-        assert_eq!(rt.state.username.text, "dev");
-        server.verify().await;
-    }
-
-    #[tokio::test]
-    async fn a_saved_account_without_a_token_returns_to_the_address_screen() {
-        let dir = ConfigDir::new("launch-missing-token");
-        let saved = saved_sign_in(&dir, "http://127.0.0.1:1".into(), None);
-
-        let config = Config::load();
-        let mut rt = runtime(launch_state(&dir, config));
-        // The prefill is the observable mark that the restore attempt finished.
-        step_until(&mut rt, |rt| !rt.state.address.text.is_empty());
-
-        assert_eq!(rt.state.screen, Screen::Address);
-        assert_eq!(rt.state.error, None, "a missing token has no request error to render");
-        assert_eq!(rt.state.address.text, saved.url);
-        assert_eq!(rt.state.username.text, "dev");
-    }
-
-    #[tokio::test]
-    async fn an_unreachable_saved_server_keeps_its_token() {
-        let dir = ConfigDir::new("launch-unreachable");
-        // A closed local port refuses the connection, as core's own restore test does.
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a local address");
-        let url = format!("http://{}", listener.local_addr().expect("the local address"));
-        drop(listener);
-        let saved = saved_sign_in(&dir, url, Some("saved-token"));
-        let token_path = fallback_path_in(&dir.dir, &saved.credential_account());
-
-        let config = Config::load();
-        let mut rt = runtime(launch_state(&dir, config));
-        step_until(&mut rt, |rt| rt.state.error.is_some());
-
-        assert_eq!(rt.state.screen, Screen::Address);
-        let error = rt.state.error.as_ref().expect("the classified failure");
-        assert_eq!(error.message_id, "shell-error-connect");
-        let expected = tr!("shell-error-connect");
-        assert_eq!(element_text(&rt, "error").as_deref(), Some(expected.as_str()));
-        rt.state.credentials.flush();
-        assert!(
-            token_path.exists(),
-            "an unreachable server keeps its token for the reconnect"
-        );
-    }
-
-    #[tokio::test]
-    async fn launch_lists_the_saved_accounts_when_none_is_current() {
-        let dir = ConfigDir::new("picker-list");
-        let first = SavedServer {
-            url: "http://127.0.0.1:1".into(),
-            server_id: "server-one".into(),
-            user_id: "user-one".into(),
-            username: "dev".into(),
-            server_name: Some("tabbyfin dev".into()),
-        };
-        let second = SavedServer {
-            url: "http://127.0.0.1:2".into(),
-            server_id: "server-two".into(),
-            user_id: "user-two".into(),
-            username: "viewer".into(),
-            server_name: None,
-        };
-        saved_accounts_fixture(&dir, &[first.clone(), second.clone()], &[None, None]);
-
-        // The launch reads the fixture file, as the egui app's launch would.
-        let config = Config::load();
-        assert_eq!(config.server, None, "the fixture leaves no current account");
-        assert_eq!(config.accounts, vec![first.clone(), second.clone()]);
-
-        let rt = runtime(launch_state(&dir, config));
-        assert_eq!(rt.state.screen, Screen::Accounts, "the picker opens at launch");
-
-        // The heading and each account render through the shared catalogs, labeled as the egui
-        // app labels them: *user on server*, the address when the server has no name.
-        assert_eq!(
-            element_text(&rt, "accounts-title").as_deref(),
-            Some(tr!("login-welcome-back").as_str())
-        );
-        assert_eq!(
-            element_text(&rt, "accounts-subtitle").as_deref(),
-            Some(tr!("login-welcome-back-subtitle").as_str())
-        );
-        let name = "dev".to_string();
-        let server = "tabbyfin dev".to_string();
-        assert_eq!(
-            element_text(&rt, "account-label-0").as_deref(),
-            Some(tr!("shell-account-on", name = name, server = server).as_str())
-        );
-        assert_eq!(
-            element_text(&rt, "account-label-0").as_deref(),
-            Some("dev on tabbyfin dev")
-        );
-        let name = "viewer".to_string();
-        let server = second.url.clone();
-        assert_eq!(
-            element_text(&rt, "account-label-1").as_deref(),
-            Some(tr!("shell-account-on", name = name, server = server).as_str())
-        );
-        assert_eq!(
-            element_text(&rt, "account-label-1").as_deref(),
-            Some("viewer on http://127.0.0.1:2")
-        );
-
-        // A restore action per account, and the way back to the address screen.
-        assert!(rt.find("account-0").is_some(), "the first account's restore action");
-        assert!(rt.find("account-1").is_some(), "the second account's restore action");
-        assert!(rt.find("use-another-server").is_some());
-        assert!(rt.find("address").is_none(), "the address form is not on the picker");
-    }
-
-    #[tokio::test]
-    async fn picking_an_account_restores_it_with_its_saved_token() {
-        let dir = ConfigDir::new("picker-restore");
-        let server = MockServer::start().await;
-        mount_probe(&server).await;
-        let auth: serde_json::Value = serde_json::from_str(AUTH).expect("the fixture is JSON");
-        Mock::given(method("GET"))
-            .and(path("/Users/Me"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(auth["User"].clone()))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let saved = picker_account(server.uri());
-        saved_accounts_fixture(&dir, std::slice::from_ref(&saved), &[Some("saved-token")]);
-
-        let mut rt = runtime(launch_state(&dir, Config::load()));
-        assert_eq!(rt.state.screen, Screen::Accounts);
-        click(&mut rt, "account-0");
-        step_until(&mut rt, |rt| rt.state.screen == Screen::SignedIn);
-
-        // The restore asked the server who the saved token belongs to, with that token.
-        let requests = server.received_requests().await.expect("the requests were recorded");
-        // What follows is Home loading.
-        assert_eq!(requests[0].url.path(), "/System/Info/Public");
-        assert_eq!(requests[1].url.path(), "/Users/Me");
-        for request in &requests {
-            let authorization = request
-                .headers
-                .get("authorization")
-                .and_then(|value| value.to_str().ok())
-                .expect("the token header");
-            assert!(authorization.contains(r#"Token="saved-token""#), "{authorization}");
-        }
-
-        // The existing signed-in confirmation, through the shared catalogs.
-        let name = "dev".to_string();
-        let server_name = "tabbyfin dev".to_string();
-        assert_eq!(
-            element_label(&rt, "account").as_deref(),
-            Some(tr!("shell-account-on", name = name, server = server_name).as_str())
-        );
-        assert_eq!(rt.state.session().expect("the restored session").user.name, "dev");
-        assert_no_token(&rt, &["saved-token"]);
-        server.verify().await;
-    }
-
-    #[tokio::test]
-    async fn an_expired_picked_token_is_deleted_and_sign_in_is_prefilled() {
-        let dir = ConfigDir::new("picker-expired");
-        let server = MockServer::start().await;
-        mount_probe(&server).await;
-        Mock::given(method("GET"))
-            .and(path("/Users/Me"))
-            .respond_with(ResponseTemplate::new(401))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let saved = picker_account(server.uri());
-        saved_accounts_fixture(&dir, std::slice::from_ref(&saved), &[Some("expired-token")]);
-        let token_path = fallback_path_in(&dir.dir, &saved.credential_account());
-
-        let mut rt = runtime(launch_state(&dir, Config::load()));
-        click(&mut rt, "account-0");
-        step_until(&mut rt, |rt| rt.state.error.is_some());
-
-        assert_eq!(rt.state.screen, Screen::Address);
-        let error = rt.state.error.as_ref().expect("the classified failure");
-        assert_eq!(error.message_id, "shell-error-expired");
-        assert_eq!(
-            element_text(&rt, "error").as_deref(),
-            Some(tr!("shell-error-expired").as_str())
-        );
-
-        // Core's token policy, as the egui app applies it: the rejected token is removed and
-        // the account record stays for the other shell.
-        rt.state.credentials.flush();
-        assert!(!token_path.exists(), "the expired token is deleted");
-        assert_eq!(Config::load().accounts, vec![saved.clone()], "the account record stays");
-
-        // Sign-in is offered again with the server prefilled; an expired token is not retried.
-        assert_eq!(rt.state.address.text, saved.url);
-        assert_eq!(rt.state.username.text, "dev");
-        assert!(rt.find("retry").is_none(), "an expired token is not retried");
-        assert_no_token(&rt, &["expired-token"]);
-        server.verify().await;
-    }
-
-    #[tokio::test]
-    async fn an_unreachable_picked_server_keeps_its_token_and_offers_a_retry() {
-        let dir = ConfigDir::new("picker-unreachable");
-        let server = MockServer::start().await;
-        // The server answers 503 (still starting) on the first restore and 200 after: core
-        // classifies ServerStarting as unreachable, so the token is kept and a retry offered.
-        let public_info_calls = Arc::new(AtomicUsize::new(0));
-        let calls = public_info_calls.clone();
-        Mock::given(method("GET"))
-            .and(path("/System/Info/Public"))
-            .respond_with(move |_: &wiremock::Request| {
-                if calls.fetch_add(1, Ordering::SeqCst) == 0 {
-                    ResponseTemplate::new(503)
-                } else {
-                    ResponseTemplate::new(200).set_body_string(PUBLIC_INFO)
-                }
-            })
-            .expect(2)
-            .mount(&server)
-            .await;
-        let auth: serde_json::Value = serde_json::from_str(AUTH).expect("the fixture is JSON");
-        Mock::given(method("GET"))
-            .and(path("/Users/Me"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(auth["User"].clone()))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let saved = picker_account(server.uri());
-        saved_accounts_fixture(&dir, std::slice::from_ref(&saved), &[Some("saved-token")]);
-        let token_path = fallback_path_in(&dir.dir, &saved.credential_account());
-
-        let mut rt = runtime(launch_state(&dir, Config::load()));
-        click(&mut rt, "account-0");
-        step_until(&mut rt, |rt| rt.state.error.is_some());
-
-        // Unreachable: the token is kept and a retry is offered, as the egui app's reconnect.
-        assert_eq!(rt.state.screen, Screen::Address);
-        assert_eq!(
-            rt.state.error.as_ref().expect("the classified failure").message_id,
-            "shell-error-starting"
-        );
-        rt.state.credentials.flush();
-        assert!(token_path.exists(), "an unreachable server keeps its token");
-        assert!(rt.find("retry").is_some(), "the retry action");
-        assert_no_token(&rt, &["saved-token"]);
-
-        // The retry runs the same restore again, and the server has answered by now.
-        click(&mut rt, "retry");
-        step_until(&mut rt, |rt| rt.state.screen == Screen::SignedIn);
-        assert_eq!(
-            public_info_calls.load(Ordering::SeqCst),
-            2,
-            "the retry re-ran the restore"
-        );
-        assert_eq!(rt.state.session().expect("the restored session").user.name, "dev");
-        assert!(rt.state.error.is_none(), "the retry cleared the failure");
-        assert_no_token(&rt, &["saved-token"]);
-        server.verify().await;
-    }
-
-    #[tokio::test]
-    async fn a_picked_account_without_a_token_offers_sign_in_prefilled() {
-        let dir = ConfigDir::new("picker-missing-token");
-        let saved = picker_account("http://127.0.0.1:1".into());
-        saved_accounts_fixture(&dir, std::slice::from_ref(&saved), &[None]);
-
-        let mut rt = runtime(launch_state(&dir, Config::load()));
-        assert_eq!(rt.state.screen, Screen::Accounts);
-        click(&mut rt, "account-0");
-        // The prefill is the observable mark that the restore attempt finished.
-        step_until(&mut rt, |rt| !rt.state.address.text.is_empty());
-
-        // A missing token has no request error to render; sign-in is offered prefilled, as the
-        // egui app's launch does, and there is no token to retry with.
-        assert_eq!(rt.state.screen, Screen::Address);
-        assert_eq!(rt.state.error, None);
-        assert_eq!(rt.state.address.text, saved.url);
-        assert_eq!(rt.state.username.text, "dev");
-        assert!(rt.find("retry").is_none(), "there is no token to retry with");
-        assert_eq!(Config::load().accounts, vec![saved.clone()], "the account record stays");
-    }
-
-    #[tokio::test]
-    async fn use_another_server_leaves_the_picker_for_the_address_screen() {
-        let dir = ConfigDir::new("picker-another-server");
-        let saved = picker_account("http://127.0.0.1:1".into());
-        saved_accounts_fixture(&dir, &[saved], &[None]);
-
-        let mut rt = runtime(launch_state(&dir, Config::load()));
-        assert_eq!(rt.state.screen, Screen::Accounts);
-        click(&mut rt, "use-another-server");
-        step_until(&mut rt, |rt| rt.find("address").is_some());
-
-        assert_eq!(rt.state.screen, Screen::Address);
-        assert!(rt.find("connect").is_some(), "the existing address screen");
-        assert!(rt.find("account-0").is_none(), "the picker is gone");
-        assert_eq!(
-            element_text(&rt, "label-address").as_deref(),
-            Some(tr!("login-server-address").as_str())
-        );
-    }
-
-    #[tokio::test]
-    async fn a_successful_launch_restore_marks_the_account_current_exactly_as_the_egui_app_does() {
-        let dir = ConfigDir::new("launch-restore-current");
-        let server = MockServer::start().await;
-        mount_probe(&server).await;
-        let auth: serde_json::Value = serde_json::from_str(AUTH).expect("the fixture is JSON");
-        Mock::given(method("GET"))
-            .and(path("/Users/Me"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(auth["User"].clone()))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let saved = saved_sign_in(&dir, server.uri(), Some("saved-token"));
-        let token_path = fallback_path_in(&dir.dir, &saved.credential_account());
-
-        // The launch load, and the on-disk state it leaves, snapshotted so the egui comparison
-        // below starts from the identical bytes (the seeded device id and all).
-        let config = Config::load();
-        assert_eq!(
-            config.server.as_ref().map(SavedServer::credential_account),
-            Some(saved.credential_account())
-        );
-        let before = config_files(&dir.dir);
-
-        let mut rt = runtime(launch_state(&dir, config));
-        step_until(&mut rt, |rt| rt.state.screen == Screen::SignedIn);
-        Config::flush_stores();
-
-        // The restored account is current, as core's own load reads it back.
-        let session = rt.state.session().expect("the restored session");
-        let restored = session.saved_server();
-        assert_eq!(restored.credential_account(), saved.credential_account());
-        let loaded = Config::load();
-        assert_eq!(
-            loaded.server.as_ref().map(SavedServer::credential_account),
-            Some(restored.credential_account()),
-            "the restored account is current"
-        );
-        assert_eq!(
-            loaded.accounts.first().map(SavedServer::credential_account),
-            Some(restored.credential_account()),
-            "and first in the list"
-        );
-
-        // The account record in accounts.toml is preserved, token-free, and the token is
-        // unchanged: the restore only read it.
-        let accounts_toml = std::fs::read_to_string(dir.dir.join("accounts.toml")).expect("the sign-ins file");
-        assert!(accounts_toml.contains(SERVER_ID), "{accounts_toml}");
-        assert!(accounts_toml.contains(USER_ID), "{accounts_toml}");
-        assert!(!accounts_toml.contains("saved-token"), "no token in the sign-ins file");
-        assert_eq!(
-            std::fs::read(&token_path).expect("the token file").as_slice(),
-            b"saved-token",
-            "the token is unchanged"
-        );
-
-        let actual = config_files(&dir.dir);
-        drop(dir);
-
-        // The same pre-restore bytes, persisted through the exact core call the egui app makes
-        // on restore success (`remember` → `persist_account`): core's own serialization, not a
-        // hand-written string. The shell's on-disk result must be byte-identical.
-        let expected_dir = ConfigDir::new("launch-restore-current-expected");
-        write_config_files(&expected_dir.dir, &before);
-        persist_account(session);
-        Config::flush_stores();
-        assert_eq!(
-            actual,
-            config_files(&expected_dir.dir),
-            "config.toml and accounts.toml byte-identical to the egui app's persist_account"
-        );
-        server.verify().await;
-    }
-
-    #[tokio::test]
-    async fn a_successful_picked_restore_marks_the_account_current_exactly_as_the_egui_app_does() {
-        let dir = ConfigDir::new("picker-restore-current");
-        let server = MockServer::start().await;
-        mount_probe(&server).await;
-        let auth: serde_json::Value = serde_json::from_str(AUTH).expect("the fixture is JSON");
-        Mock::given(method("GET"))
-            .and(path("/Users/Me"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(auth["User"].clone()))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let saved = picker_account(server.uri());
-        saved_accounts_fixture(&dir, std::slice::from_ref(&saved), &[Some("saved-token")]);
-        let token_path = fallback_path_in(&dir.dir, &saved.credential_account());
-
-        // The launch load leaves no current account — the picker's case — and the on-disk state
-        // it leaves is snapshotted for the egui comparison below.
-        let config = Config::load();
-        assert_eq!(config.server, None, "the picker fixture has no current account");
-        let before = config_files(&dir.dir);
-
-        let mut rt = runtime(launch_state(&dir, config));
-        assert_eq!(rt.state.screen, Screen::Accounts);
-        click(&mut rt, "account-0");
-        step_until(&mut rt, |rt| rt.state.screen == Screen::SignedIn);
-        Config::flush_stores();
-
-        // The restore made the picked account current, where launch found none.
-        let session = rt.state.session().expect("the restored session");
-        let restored = session.saved_server();
-        assert_eq!(restored.credential_account(), saved.credential_account());
-        let loaded = Config::load();
-        assert_eq!(
-            loaded.server.as_ref().map(SavedServer::credential_account),
-            Some(restored.credential_account()),
-            "the restored account is current"
-        );
-        assert_eq!(
-            loaded.accounts.first().map(SavedServer::credential_account),
-            Some(restored.credential_account()),
-            "and first in the list"
-        );
-
-        // The account record in accounts.toml is preserved, token-free, and the token is
-        // unchanged: the restore only read it.
-        let accounts_toml = std::fs::read_to_string(dir.dir.join("accounts.toml")).expect("the sign-ins file");
-        assert!(accounts_toml.contains(SERVER_ID), "{accounts_toml}");
-        assert!(accounts_toml.contains(USER_ID), "{accounts_toml}");
-        assert!(!accounts_toml.contains("saved-token"), "no token in the sign-ins file");
-        assert_eq!(
-            std::fs::read(&token_path).expect("the token file").as_slice(),
-            b"saved-token",
-            "the token is unchanged"
-        );
-
-        let actual = config_files(&dir.dir);
-        drop(dir);
-
-        // The same pre-restore bytes, persisted through the exact core call the egui app makes
-        // on restore success (`remember` → `persist_account`): core's own serialization, not a
-        // hand-written string. The shell's on-disk result must be byte-identical.
-        let expected_dir = ConfigDir::new("picker-restore-current-expected");
-        write_config_files(&expected_dir.dir, &before);
-        persist_account(session);
-        Config::flush_stores();
-        assert_eq!(
-            actual,
-            config_files(&expected_dir.dir),
-            "config.toml and accounts.toml byte-identical to the egui app's persist_account"
-        );
-        server.verify().await;
-    }
-
-    /// The element the harness projects for `key`, still on screen.
-    fn element(rt: &rune::Runtime<State>, key: &str) -> rune::ElementInfo {
-        rt.elements()
-            .into_iter()
-            .find(|element| element.key.as_deref() == Some(key) && !element.exiting)
-            .unwrap_or_else(|| panic!("the {key} element"))
-    }
-
-    /// Pins a text field's accessible name to its visible label: in the accessibility tree the
-    /// harness projects, the field keyed `field_key` is labelled by exactly the element keyed
-    /// `label_key`, that element's words are `expected`, and the name the field itself carries
-    /// — what a screen reader says — is `expected` too. The debug build's nameless-field warning
-    /// fires on exactly this condition, so the audit must report no `UnnamedControl` for the
-    /// field either.
-    fn assert_field_named_by(rt: &rune::Runtime<State>, field_key: &str, label_key: &str, expected: &str) {
-        let tree = rt.accessibility_tree();
-        let (_, field) = tree
-            .nodes
-            .iter()
-            .find(|(_, node)| node.author_id() == Some(field_key))
-            .unwrap_or_else(|| panic!("the {field_key} field in the accessibility tree"));
-        let labelled_by = field.labelled_by();
-        assert_eq!(
-            labelled_by.len(),
-            1,
-            "the {field_key} field is named by exactly one element"
-        );
-        let (_, label) = tree
-            .nodes
-            .iter()
-            .find(|(id, _)| *id == labelled_by[0])
-            .unwrap_or_else(|| panic!("the element the {field_key} field is labelled by"));
-        assert_eq!(
-            label.author_id(),
-            Some(label_key),
-            "the {field_key} field names itself by its visible label"
-        );
-        assert_eq!(
-            label.value(),
-            Some(expected),
-            "the visible label's words, through the shared catalogs"
-        );
-        assert_eq!(
-            field.label(),
-            Some(expected),
-            "the name a screen reader says for the {field_key} field"
-        );
-        assert!(
-            !rt.a11y_audit().iter().any(|issue| {
-                issue.key.as_deref() == Some(field_key) && issue.rule == rune::A11yAuditRule::UnnamedControl
-            }),
-            "no unnamed-control issue for the {field_key} field: {:?}",
-            rt.a11y_audit()
-        );
-    }
-
-    #[tokio::test]
-    async fn the_address_field_is_named_by_its_visible_label() {
-        let dir = ConfigDir::new("a11y-address");
-        let rt = runtime(state(&dir, Arc::new(RecordingStore::default())));
-
-        // The element tree the harness projects carries the computed name...
-        assert_eq!(
-            element(&rt, "address").accessible_name.as_deref(),
-            Some(tr!("login-server-address").as_str()),
-            "the address field's accessible name is its visible label"
-        );
-        // ...and the accessibility tree carries the labelled_by relation behind it.
-        assert_field_named_by(&rt, "address", "label-address", tr!("login-server-address").as_str());
-    }
-
-    #[tokio::test]
-    async fn the_sign_in_fields_are_named_by_their_visible_labels() {
-        let dir = ConfigDir::new("a11y-sign-in");
-        let server = MockServer::start().await;
-        mount_probe(&server).await;
-        let mut rt = runtime(state(&dir, Arc::new(RecordingStore::default())));
-        connect(&mut rt, &server.uri());
-
-        assert_eq!(
-            element(&rt, "username").accessible_name.as_deref(),
-            Some(tr!("login-username").as_str()),
-            "the username field's accessible name is its visible label"
-        );
-        assert_field_named_by(&rt, "username", "label-username", tr!("login-username").as_str());
-
-        // The password field is secure: the element projection redacts its name and text, so
-        // the association is pinned through the accessibility tree, which still carries the
-        // relation and the name a screen reader says.
-        let password = element(&rt, "password");
-        assert_eq!(
-            password.accessible_name, None,
-            "a secure field redacts its projected name"
-        );
-        assert_eq!(password.text, None, "a secure field redacts its projected text");
-        assert_field_named_by(&rt, "password", "label-password", tr!("login-password").as_str());
-        server.verify().await;
     }
 }

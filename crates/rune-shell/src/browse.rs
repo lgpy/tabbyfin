@@ -22,7 +22,7 @@ pub(crate) mod play;
 mod player;
 mod playlists;
 mod search;
-mod settings;
+pub(crate) mod settings;
 mod syncplay;
 
 use std::any::Any;

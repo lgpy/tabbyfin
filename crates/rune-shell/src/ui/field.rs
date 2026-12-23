@@ -1,7 +1,9 @@
 //! Text fields. [`input`] is the text itself, which the caller binds with `on_edit`;
-//! [`input_box`] and [`search_box`] are what it sits in.
+//! [`input_box`] and [`search_box`] are what it sits in. [`secret`] is a password, redacted
+//! until its visibility is toggled.
 
-use rune::{El, Icon, TextEdit, Tx, col, icon, row, text_input};
+use rune::edit::SecretInput;
+use rune::{El, Icon, TextEdit, Tx, col, icon, row, secret_input, text_input};
 use tabbyfin_i18n::tr;
 
 use super::{Round, icons, owned, phrase};
@@ -11,14 +13,33 @@ use crate::theme::{self, Look};
 /// A line of editable text at body size, named by its hint unless it's `labelled_by` something.
 pub fn input(look: Look, key: impl Into<String>, edit: &TextEdit, hint: impl Into<String>) -> El {
     let hint: String = hint.into();
+    let field = placeholder(look, key, edit, hint.clone());
+    if hint.is_empty() { field } else { field.label(hint) }
+}
+
+/// A line of editable text with its placeholder, named by the caller with `labelled_by`.
+pub fn placeholder(look: Look, key: impl Into<String>, edit: &TextEdit, hint: impl Into<String>) -> El {
     text_input(edit, look.text(theme::BASE))
         .key(owned(key))
         .single_line()
         .grow(1.)
         .color(look.ink)
-        .label(hint.clone())
         .placeholder(hint, look.ink_muted)
         .caret(look.brand, look.brand.alpha(0.35))
+        .reveal_caret_on_focus(true)
+}
+
+/// A line of secret text at body size, redacted until its visibility is toggled.
+pub fn secret(look: Look, key: impl Into<String>, edit: &SecretInput, hint: impl Into<String>) -> El {
+    let hint: String = hint.into();
+    let field = secret_input(edit, look.text(theme::BASE))
+        .key(owned(key))
+        .grow(1.)
+        .color(look.ink)
+        .placeholder(hint.clone(), look.ink_muted)
+        .caret(look.brand, look.brand.alpha(0.35))
+        .reveal_caret_on_focus(true);
+    if hint.is_empty() { field } else { field.label(hint) }
 }
 
 /// The sunk box a field sits in, `glyph` before the text and `trailing` after it.
@@ -71,9 +92,11 @@ pub fn search_box(look: Look, key: &str, input: El, filled: bool, clear: impl Fn
 
 /// `label` over its field. The field names itself with `labelled_by(key)`.
 pub fn labelled(look: Look, key: impl Into<String>, label: impl Into<String>, field: El) -> El {
+    let key = owned(key);
     col()
+        .key(format!("{key}-field"))
         .w_full()
-        .gap(4.)
-        .child(phrase(look, theme::SM, look.ink_muted, label).key(owned(key)))
+        .gap(2.)
+        .child(phrase(look, theme::SM, look.ink_muted, label).key(key))
         .child(field)
 }

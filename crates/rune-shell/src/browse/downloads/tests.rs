@@ -535,7 +535,7 @@ async fn an_unreachable_launch_without_downloads_signs_in_when_the_server_answer
         rt.step_headless(1. / 60.);
     }
     assert_eq!(
-        element_text(&rt, "reconnect-status").as_deref(),
+        element_text(&rt, "status").as_deref(),
         Some(tr!("login-reconnect").as_str())
     );
     assert!(rt.find("retry").is_none(), "a launch retries on its own");
@@ -608,46 +608,4 @@ async fn a_reconnect_waits_for_playback_to_end() {
         rt.state.browser().is_some_and(|browser| browser.services.online)
     });
     assert!(!rt.state.browser().expect("signed in").services.playback.is_active());
-}
-
-#[tokio::test]
-async fn connect_while_waiting_for_the_server_signs_the_saved_account_in() {
-    let server = MockServer::start().await;
-    let calls = Arc::new(AtomicUsize::new(0));
-    let counted = calls.clone();
-    Mock::given(method("GET"))
-        .and(path("/System/Info/Public"))
-        .respond_with(move |_: &wiremock::Request| {
-            if counted.fetch_add(1, Ordering::SeqCst) == 0 {
-                ResponseTemplate::new(503)
-            } else {
-                ResponseTemplate::new(200).set_body_string(PUBLIC_INFO)
-            }
-        })
-        .mount(&server)
-        .await;
-    let auth = fixture(AUTH);
-    Mock::given(method("GET"))
-        .and(path("/Users/Me"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(auth["User"].clone()))
-        .mount(&server)
-        .await;
-
-    let (_dir, mut rt) = launching("address-connect-retry", server.uri(), false);
-    wait(&mut rt, "the unreachable launch", |rt| {
-        rt.state.screen == Screen::Address && rt.state.error.is_some()
-    });
-    for _ in 0..3 {
-        rt.step_headless(1. / 60.);
-    }
-    assert!(rt.find("reconnect-status").is_some());
-    click_at(&mut rt, "connect");
-    wait(&mut rt, "the saved account's sign-in", |rt| {
-        rt.state.screen == Screen::SignedIn
-    });
-    assert!(
-        rt.state.browser().is_some_and(|browser| browser.services.online),
-        "the saved session was restored, not the credential form opened"
-    );
-    assert!(calls.load(Ordering::SeqCst) >= 2);
 }
