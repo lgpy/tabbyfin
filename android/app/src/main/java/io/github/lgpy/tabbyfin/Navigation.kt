@@ -1,5 +1,10 @@
 package io.github.lgpy.tabbyfin
 
+import io.github.lgpy.tabbyfin.ui.tv
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -50,6 +55,10 @@ class Entry(val route: Route) {
     val key = ids.incrementAndGet()
     internal val loads = mutableStateMapOf<Any, Loads<*>>()
 
+    /** What the remote was last on here, and that it's to go back there. */
+    internal var focused: String? = null
+    internal var returns = false
+
     private companion object {
         val ids = AtomicInteger()
     }
@@ -91,7 +100,10 @@ class Navigator(val offline: Boolean = false) {
     /** Goes back a page: from a tab to Home, and from Home nowhere (`false`: the app closes). */
     fun back(): Boolean {
         when {
-            stack.size > 1 -> stack.removeAt(stack.lastIndex)
+            stack.size > 1 -> {
+                stack.removeAt(stack.lastIndex)
+                current.returns = true
+            }
             goesBack -> open(Route.Home)
             else -> return false
         }
@@ -102,6 +114,21 @@ class Navigator(val offline: Boolean = false) {
 val LocalSigned = staticCompositionLocalOf<Signed> { error("nobody is signed in here") }
 val LocalNavigator = staticCompositionLocalOf<Navigator> { error("no navigator here") }
 private val LocalEntry = staticCompositionLocalOf<Entry> { error("not on a page") }
+
+/** On a television, Back puts the remote on what a page was left from: each of those has a [key]. */
+@Composable
+fun Modifier.remembersFocus(key: String): Modifier {
+    if (!tv) return this
+    val entry = LocalEntry.current
+    val requester = remember { FocusRequester() }
+    LaunchedEffect(entry, key) {
+        if (entry.returns && entry.focused == key) {
+            entry.returns = false
+            runCatching { requester.requestFocus() }
+        }
+    }
+    return onFocusChanged { if (it.hasFocus && !entry.returns) entry.focused = key }.focusRequester(requester)
+}
 
 /** Draws the open page, with its scroll and fields as they were left. */
 @Composable

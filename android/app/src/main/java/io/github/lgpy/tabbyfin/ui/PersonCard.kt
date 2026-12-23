@@ -32,6 +32,7 @@ fun PersonCard(
     Column(
         modifier
             .width(84.dp)
+            .focusRing(Shapes.card)
             .clip(Shapes.card)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = name }

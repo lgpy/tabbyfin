@@ -31,6 +31,7 @@ fun QuietDangerButton(
     Box(
         modifier
             .alpha(if (enabled) 1f else 0.5f)
+            .focusRing(Shapes.control)
             .clip(Shapes.control)
             .background(look.surface)
             .border(1.dp, look.surfaceBorder, Shapes.control)

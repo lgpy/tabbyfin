@@ -86,7 +86,7 @@ fun HeroFrame(picture: @Composable (Modifier) -> Unit, modifier: Modifier = Modi
         Box(Modifier.fillMaxWidth().height(height)) {
             picture(Modifier.fillMaxSize())
             if (wide) {
-                val veil = look.backdropTop.copy(alpha = 0.9f)
+                val veil = look.backdropTop.copy(alpha = if (tv) 1f else 0.9f)
                 Box(
                     Modifier.width(VEIL).fillMaxHeight()
                         .background(Brush.horizontalGradient(0f to veil, 0.46f to veil, 1f to veil.copy(alpha = 0f))),
@@ -108,7 +108,7 @@ fun HeroFrame(picture: @Composable (Modifier) -> Unit, modifier: Modifier = Modi
                     .padding(start = Side)
                     .widthIn(max = WORDS)
                     .heightIn(min = height)
-                    .padding(top = 84.dp, bottom = 12.dp)
+                    .padding(top = if (tv) 36.dp else 84.dp, bottom = 12.dp)
             } else {
                 Modifier.fillMaxWidth().padding(top = height - OVERLAP).padding(horizontal = Side)
             },

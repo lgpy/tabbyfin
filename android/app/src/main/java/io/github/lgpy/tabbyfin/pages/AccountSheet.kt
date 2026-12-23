@@ -1,5 +1,6 @@
 package io.github.lgpy.tabbyfin.pages
 
+import io.github.lgpy.tabbyfin.ui.tv
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -119,7 +120,7 @@ fun AccountSheet(accounts: Accounts, onClose: () -> Unit) {
                 )
             }
             Hairline(Modifier.padding(vertical = 4.dp))
-            ListRow(stringResource(R.string.shell_downloads), open(Route.Downloads), icon = Icons.Download)
+            if (!tv) ListRow(stringResource(R.string.shell_downloads), open(Route.Downloads), icon = Icons.Download)
             if (quickConnect == true) {
                 ListRow(
                     stringResource(R.string.shell_authorise_device),

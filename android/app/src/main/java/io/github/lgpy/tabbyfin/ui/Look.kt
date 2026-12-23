@@ -147,7 +147,8 @@ val look: Look
 /** Whether the theme chosen in Settings, or the phone's own, is the dark one. */
 @Composable
 fun darkTheme(): Boolean = when (rememberDeviceSettings().theme) {
-    SettingsTheme.SYSTEM -> isSystemInDarkTheme()
+    // A television hardly ever says it's dark, and is watched in the dark.
+    SettingsTheme.SYSTEM -> tv || isSystemInDarkTheme()
     SettingsTheme.DARK -> true
     SettingsTheme.LIGHT -> false
 }

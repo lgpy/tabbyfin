@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.lgpy.tabbyfin.ui.focusRing
 import io.github.lgpy.tabbyfin.LocalSigned
 import io.github.lgpy.tabbyfin.R
 import io.github.lgpy.tabbyfin.bridge.BridgeException
@@ -168,6 +169,7 @@ private fun GuideLink() {
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .heightIn(min = 48.dp)
+            .focusRing(Shapes.control)
             .clip(Shapes.control)
             .clickable(role = Role.Button) { links.openUri(LAPSE_GUIDE) }
             .padding(horizontal = 16.dp, vertical = 12.dp),

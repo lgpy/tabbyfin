@@ -1,5 +1,7 @@
 package io.github.lgpy.tabbyfin.ui
 
+import io.github.lgpy.tabbyfin.remembersFocus
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -26,8 +28,9 @@ fun GridItemCard(
     onMenu: (() -> Unit)? = null,
 ) {
     val look = look
-    Column(modifier.combinedClickable(role = Role.Button, onLongClick = onMenu, onClick = onClick)) {
-        CardPicture(card, landscape = false, Modifier.fillMaxWidth())
+    val focus = remember { Focus() }
+    Column(modifier.watches(focus).remembersFocus(card.id).combinedClickable(role = Role.Button, onLongClick = onMenu, onClick = onClick)) {
+        CardPicture(card, landscape = false, Modifier.fillMaxWidth().ring(focus, Shapes.card, grows = true))
         Spacer(Modifier.height(6.dp))
         Text(card.title, style = Type.sm, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(2.dp))

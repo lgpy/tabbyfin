@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import io.github.lgpy.tabbyfin.ui.focusRing
 import io.github.lgpy.tabbyfin.R
 import io.github.lgpy.tabbyfin.bridge.CardKind
 import io.github.lgpy.tabbyfin.bridge.DownloadPhase
@@ -72,6 +73,7 @@ fun DownloadRowView(
         modifier
             .fillMaxWidth()
             .heightIn(min = 80.dp)
+            .focusRing(Shapes.card)
             .clip(Shapes.card)
             .background(look.surface)
             .border(1.dp, look.surfaceBorder, Shapes.card)

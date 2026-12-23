@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.lgpy.tabbyfin.ui.focusRing
 import io.github.lgpy.tabbyfin.LocalNavigator
 import io.github.lgpy.tabbyfin.LocalSigned
 import io.github.lgpy.tabbyfin.R
@@ -157,6 +158,7 @@ private fun ShelfRow(
             Box(
                 Modifier
                     .minimumInteractiveComponentSize()
+                    .focusRing(Shapes.control)
                     .clip(Shapes.control)
                     .clickable(role = Role.Button, onClick = onSeeAll)
                     .semantics(mergeDescendants = true) { contentDescription = seeAllLabel }

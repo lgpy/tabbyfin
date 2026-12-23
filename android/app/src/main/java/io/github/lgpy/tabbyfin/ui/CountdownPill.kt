@@ -52,6 +52,7 @@ fun CountdownPill(
             .minimumInteractiveComponentSize()
             .height(48.dp)
             .alpha(if (enabled) 1f else 0.5f)
+            .focusRing(CircleShape)
             .clip(CircleShape)
             .clickable(
                 interactionSource = touches,

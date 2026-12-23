@@ -59,6 +59,7 @@ fun ValuePill(
     Row(
         modifier
             .minimumInteractiveComponentSize()
+            .focusRing(CircleShape)
             .clip(CircleShape)
             .background(fill)
             .then(if (stroke != null) Modifier.border(1.dp, stroke, CircleShape) else Modifier)

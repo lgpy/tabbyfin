@@ -1,0 +1,169 @@
+package io.github.lgpy.tabbyfin.ui
+
+import android.app.UiModeManager
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.provider.Settings
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
+
+/** Whether this is a television, which a remote drives: `tv`. */
+val LocalTv = staticCompositionLocalOf { false }
+val tv: Boolean
+    @Composable @ReadOnlyComposable get() = LocalTv.current
+
+/** In a panel the row that's chosen is where the remote starts. */
+val LocalStartsOnChosen = staticCompositionLocalOf { false }
+
+fun isTv(context: Context): Boolean {
+    val mode = context.getSystemService(UiModeManager::class.java)?.currentModeType
+    if (mode == Configuration.UI_MODE_TYPE_TELEVISION) return true
+    if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) return true
+    // `adb shell settings put global tabbyfin_tv 1` has a debug build pretend, on any device.
+    val debug = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+    return debug && Settings.Global.getInt(context.contentResolver, "tabbyfin_tv", 0) == 1
+}
+
+/** Whether the remote is on something, for a ring that isn't drawn around what's pressed. */
+@Stable
+class Focus {
+    var on by mutableStateOf(false)
+}
+
+fun Modifier.watches(focus: Focus): Modifier = onFocusChanged { focus.on = it.hasFocus }
+
+/** The ring around what the remote is on, outside its [shape]. A card [grows] a little too. */
+@Composable
+fun Modifier.ring(focus: Focus, shape: Shape, grows: Boolean = false): Modifier {
+    if (!tv) return this
+    val still = look.still
+    val ink = look.ink
+    val size by animateFloatAsState(
+        if (focus.on && grows) 1.06f else 1f,
+        if (still) tween(0) else tween(150),
+        label = "ring",
+    )
+    return zIndex(if (focus.on) 1f else 0f)
+        .graphicsLayer {
+            scaleX = size
+            scaleY = size
+        }
+        .drawWithContent {
+            drawContent()
+            if (focus.on) {
+                val gap = 4.dp.toPx()
+                val outline = shape.createOutline(
+                    Size(this.size.width + gap * 2, this.size.height + gap * 2),
+                    layoutDirection,
+                    this,
+                )
+                translate(-gap, -gap) { drawOutline(outline, ink, style = Stroke(3.dp.toPx())) }
+            }
+        }
+}
+
+/** [ring] for what's pressed itself: put it before the clip. On a phone it does nothing. */
+@Composable
+fun Modifier.focusRing(shape: Shape, grows: Boolean = false): Modifier {
+    if (!tv) return this
+    val focus = remember { Focus() }
+    return watches(focus).ring(focus, shape, grows)
+}
+
+/**
+ * Keeps the remote on something in here while [active]: on what [first] is on, if it can be, or
+ * the first thing there is. Pages load, and what was focused goes away; the remote would then have
+ * nothing to move from.
+ */
+@Composable
+fun Modifier.holdsFocus(active: Boolean = true, first: FocusRequester? = null): Modifier {
+    if (!tv) return this
+    val group = remember { FocusRequester() }
+    val focus = remember { Focus() }
+    LaunchedEffect(active, first) {
+        while (active) {
+            if (!focus.on) {
+                if (first != null) runCatching { first.requestFocus() }
+                if (!focus.on) runCatching { group.requestFocus() }
+            }
+            delay(120)
+        }
+    }
+    return watches(focus).focusRequester(group).focusGroup()
+}
+
+/** Where a page scrolls to for what the remote is on: a third of the way in, so what's before it shows. */
+@OptIn(ExperimentalFoundationApi::class)
+object TvScroll : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val wanted = containerSize * 0.3f
+        val leading = if (size > containerSize - wanted) (containerSize - size).coerceAtLeast(0f) else wanted
+        return offset - leading
+    }
+}
+
+/** What a [Sheet] is on a television: a panel at the side, with the page or the film still in view. */
+@Composable
+fun SidePanel(onClose: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+    val look = look
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Themed(look) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalStartsOnChosen provides true) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+                    Box(
+                        Modifier
+                            .padding(27.dp)
+                            .width(340.dp)
+                            .fillMaxHeight()
+                            .clip(Shapes.panel)
+                            .background(look.surface)
+                            .border(1.dp, look.surfaceBorder, Shapes.panel)
+                            .holdsFocus()
+                            .padding(vertical = 12.dp),
+                        content = content,
+                    )
+                }
+            }
+        }
+    }
+}

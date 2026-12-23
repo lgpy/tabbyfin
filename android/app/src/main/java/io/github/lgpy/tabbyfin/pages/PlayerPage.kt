@@ -46,6 +46,8 @@ import io.github.lgpy.tabbyfin.pages.player.Side
 import io.github.lgpy.tabbyfin.pages.player.TapOutcome
 import io.github.lgpy.tabbyfin.pages.player.rememberPlayerSafeArea
 import io.github.lgpy.tabbyfin.pages.player.rememberPlayerWindow
+import io.github.lgpy.tabbyfin.pages.player.TvPlayer
+import io.github.lgpy.tabbyfin.pages.player.rememberSkipped
 import io.github.lgpy.tabbyfin.system.LocalInPicture
 import io.github.lgpy.tabbyfin.system.LocalPictureInPicture
 import io.github.lgpy.tabbyfin.ui.Face
@@ -55,6 +57,7 @@ import io.github.lgpy.tabbyfin.ui.Mascot
 import io.github.lgpy.tabbyfin.ui.OverVideo
 import io.github.lgpy.tabbyfin.ui.RoundButton
 import io.github.lgpy.tabbyfin.ui.Themed
+import io.github.lgpy.tabbyfin.ui.tv
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -68,6 +71,7 @@ fun PlayerPage() {
     val state = now.state
     val window = rememberPlayerWindow()
     val safe = rememberPlayerSafeArea()
+    if (tv) return TvPlayer(signed, now, subtitles)
     val touch = remember { PlayerTouch() }
 
     var tick by remember { mutableIntStateOf(0) }
@@ -95,8 +99,7 @@ fun PlayerPage() {
     var nextRipple by remember { mutableLongStateOf(1L) }
     var showRemaining by remember(state.showRemainingTime) { mutableStateOf(state.showRemainingTime) }
     var controlsHeight by remember { mutableIntStateOf(0) }
-    var skippedNotice by remember { mutableStateOf<Skip?>(null) }
-    val autoSkipped = remember(state.item.id) { mutableSetOf<ULong>() }
+    var skippedNotice by rememberSkipped(state) { signed.live.player(PlayerCommand.SeekTo(it)) }
 
     fun tell(command: PlayerCommand) = signed.live.player(command)
     fun showControls() {
@@ -112,20 +115,6 @@ fun PlayerPage() {
         dragFeedback = null
         skippedNotice = null
         showControls()
-    }
-
-    // A segment set to skip by itself: skip it once and offer Undo for a few seconds.
-    val autoSkip = state.autoSkip
-    LaunchedEffect(state.item.id, autoSkip?.fromMs) {
-        if (autoSkip != null && autoSkipped.add(autoSkip.fromMs)) {
-            skippedNotice = autoSkip
-            tell(PlayerCommand.SeekTo(autoSkip.toMs))
-        }
-    }
-    LaunchedEffect(skippedNotice) {
-        val notice = skippedNotice ?: return@LaunchedEffect
-        delay(6_000)
-        if (skippedNotice == notice) skippedNotice = null
     }
 
     // A side tap waits out the double-tap window before toggling the controls.

@@ -55,6 +55,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.lgpy.tabbyfin.ui.focusRing
 import io.github.lgpy.tabbyfin.R
 import io.github.lgpy.tabbyfin.TopRoom
 import io.github.lgpy.tabbyfin.bridge.ServerSaveState
@@ -259,6 +260,7 @@ fun SectionEntry(section: SettingsSection, last: Boolean, onClick: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
+                .focusRing(Shapes.card)
                 .clip(Shapes.card)
                 .then(if (pressed) Modifier.background(look.insetHover) else Modifier)
                 .clickable(interactionSource = touches, indication = null, role = Role.Button, onClick = onClick)
@@ -353,6 +355,7 @@ fun LinkText(text: String, onClick: () -> Unit) {
         text,
         Modifier
             .heightIn(min = 48.dp)
+            .focusRing(Shapes.card)
             .clip(Shapes.card)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 14.dp),
@@ -382,6 +385,7 @@ fun PickerPill(label: String, value: String, onClick: () -> Unit, enabled: Boole
         Modifier
             .widthIn(max = 190.dp)
             .heightIn(min = 48.dp)
+            .focusRing(Shapes.control)
             .clip(Shapes.control)
             .clickable(enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "$label: $value" },

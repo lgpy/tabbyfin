@@ -1,5 +1,9 @@
 package io.github.lgpy.tabbyfin.ui
 
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +47,14 @@ import androidx.compose.ui.window.Dialog
 @Composable
 fun Sheet(title: String?, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val look = look
+    if (tv) {
+        return SidePanel(onClose) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp)) {
+                if (title != null) PanelTitle(title)
+                content()
+            }
+        }
+    }
     ModalBottomSheet(
         onDismissRequest = onClose,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -80,6 +92,19 @@ fun Sheet(title: String?, onClose: () -> Unit, content: @Composable ColumnScope.
     }
 }
 
+/** The title of a panel. */
+@Composable
+internal fun PanelTitle(text: String) {
+    Text(
+        text,
+        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() },
+        style = Type.xl,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
 /**
  * A row of a menu or a list: an icon, words with a quieter line under them, and at its end a
  * value, a tick when it's [chosen], or [end].
@@ -101,10 +126,14 @@ fun ListRow(
 ) {
     val look = look
     val ink = if (danger) look.danger else look.ink
+    val start = remember { FocusRequester() }
+    if (tv && chosen && LocalStartsOnChosen.current) LaunchedEffect(Unit) { runCatching { start.requestFocus() } }
     Row(
         modifier
             .fillMaxWidth()
+            .focusRequester(start)
             .alpha(if (enabled) 1f else 0.5f)
+            .focusRing(Shapes.card)
             .clip(Shapes.card)
             .then(if (onClick != null) Modifier.clickable(enabled, role = Role.Button, onClick = onClick) else Modifier)
             .heightIn(min = 56.dp)
@@ -192,7 +221,7 @@ fun Confirm(
     Dialog(onDismissRequest = onClose) {
         Themed(look) {
             Column(
-                Modifier.clip(Shapes.panel).background(look.surface).padding(24.dp),
+                Modifier.clip(Shapes.panel).background(look.surface).holdsFocus().padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text(title, style = Type.lg, fontWeight = FontWeight.SemiBold)

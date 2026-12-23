@@ -1,5 +1,6 @@
 package io.github.lgpy.tabbyfin.pages.account
 
+import io.github.lgpy.tabbyfin.ui.holdsFocus
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +47,7 @@ fun UnreachablePage(accounts: Accounts, now: Standing.Unreachable) {
     Column(
         Modifier
             .fillMaxSize()
+            .holdsFocus()
             .verticalScroll(rememberScrollState())
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(24.dp),

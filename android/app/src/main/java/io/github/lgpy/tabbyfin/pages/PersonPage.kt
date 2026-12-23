@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.lgpy.tabbyfin.ui.focusRing
 import io.github.lgpy.tabbyfin.LocalNavigator
 import io.github.lgpy.tabbyfin.LocalSigned
 import io.github.lgpy.tabbyfin.R
@@ -211,6 +212,7 @@ fun PersonPage(id: String) {
                             Modifier
                                 .padding(top = 4.dp)
                                 .minimumInteractiveComponentSize()
+                                .focusRing(Shapes.control)
                                 .clip(Shapes.control)
                                 .clickable(role = Role.Button) { bioOpen = !bioOpen }
                                 .padding(horizontal = 4.dp),
@@ -291,6 +293,7 @@ private fun ShowMoreTile(loading: Boolean, onClick: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(POSTER)
+                .focusRing(Shapes.card)
                 .clip(Shapes.card)
                 .background(look.insetHover)
                 .clickable(enabled = !loading, role = Role.Button, onClick = onClick)

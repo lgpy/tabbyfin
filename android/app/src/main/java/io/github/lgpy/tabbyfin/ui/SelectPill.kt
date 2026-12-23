@@ -37,6 +37,7 @@ fun SelectPill(
     Row(
         modifier
             .minimumInteractiveComponentSize()
+            .focusRing(CircleShape)
             .clip(CircleShape)
             .background(if (on) look.brand else look.inset)
             .then(if (on) Modifier else Modifier.border(1.dp, look.surfaceBorder, CircleShape))

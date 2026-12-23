@@ -1,5 +1,6 @@
 package io.github.lgpy.tabbyfin.pages
 
+import io.github.lgpy.tabbyfin.ui.tv
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -40,6 +41,7 @@ fun HomePage(onLibraries: (List<LibraryInfo>) -> Unit) {
     when {
         page == null -> home.problem?.let { Failed(it, home::retry) } ?: Loading()
         page.shelves.isEmpty() -> Empty(stringResource(R.string.library_empty))
+        tv -> TvHome(page) { menu = it }
         else -> LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = pageEnd()),

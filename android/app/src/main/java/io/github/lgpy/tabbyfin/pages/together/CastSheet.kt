@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.lgpy.tabbyfin.ui.focusRing
 import io.github.lgpy.tabbyfin.R
 import io.github.lgpy.tabbyfin.bridge.CastCommand
 import io.github.lgpy.tabbyfin.bridge.CastDevice
@@ -137,6 +138,7 @@ private fun DeviceRow(device: CastDevice, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
+            .focusRing(Shapes.control)
             .clip(Shapes.control)
             .then(if (device.inUse) Modifier.background(look.insetHover) else Modifier)
             .then(
@@ -191,6 +193,7 @@ private fun CastNowCard(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
+            .focusRing(Shapes.card)
             .clip(Shapes.card)
             .background(look.inset)
             .clickable(role = Role.Button, onClick = onRemote)

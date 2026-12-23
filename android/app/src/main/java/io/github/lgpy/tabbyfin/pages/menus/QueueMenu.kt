@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.lgpy.tabbyfin.ui.focusRing
 import io.github.lgpy.tabbyfin.LocalSigned
 import io.github.lgpy.tabbyfin.R
 import io.github.lgpy.tabbyfin.bridge.Card
@@ -164,6 +165,7 @@ private fun QueueRow(
             Modifier
                 .weight(1f)
                 .heightIn(min = 56.dp)
+                .focusRing(Shapes.card)
                 .clip(Shapes.card)
                 .clickable(role = Role.Button, onClick = onPlay)
                 .padding(horizontal = 8.dp),

@@ -26,7 +26,7 @@ val Side: Dp
         val cutout = WindowInsets.displayCutout.asPaddingValues()
         val way = LocalLayoutDirection.current
         val clear = maxOf(cutout.calculateStartPadding(way), cutout.calculateEndPadding(way))
-        return maxOf(if (wide) 40.dp else 16.dp, clear)
+        return maxOf(if (tv) 48.dp else if (wide) 40.dp else 16.dp, clear)
     }
 
 /** Between a row's cards. */

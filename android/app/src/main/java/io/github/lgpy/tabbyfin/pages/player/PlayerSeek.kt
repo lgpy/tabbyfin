@@ -31,6 +31,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -62,6 +63,8 @@ fun PlayerSeekBar(
     onSeek: (Long) -> Unit,
     onShowControls: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The remote is on it. */
+    focused: Boolean = false,
 ) {
     val duration = state.durationMs?.toLong()
     val durationState by rememberUpdatedState(duration)
@@ -156,6 +159,14 @@ fun PlayerSeekBar(
                     cap = StrokeCap.Round,
                 )
             }
+        }
+        if (focused) {
+            drawCircle(
+                color = OverVideo.Foreground,
+                radius = 13.dp.toPx(),
+                center = Offset(size.width * played, y),
+                style = Stroke(3.dp.toPx()),
+            )
         }
         drawCircle(
             color = OverVideo.Foreground,

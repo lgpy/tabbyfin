@@ -1,5 +1,6 @@
 package io.github.lgpy.tabbyfin.pages.item
 
+import io.github.lgpy.tabbyfin.ui.tv
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -119,10 +120,10 @@ fun MoreSheet(
         }
         val search = actions.searchSubtitles && onSearchSubtitles != null
         val sync = actions.syncSubtitles && onSyncSubtitles != null
-        val file = actions.download || search || sync || actions.mediaInfo
+        val file = (actions.download && !tv) || search || sync || actions.mediaInfo
         if (file) {
             if (started) Hairline(Modifier.padding(vertical = 8.dp))
-            if (actions.download) {
+            if (actions.download && !tv) {
                 ListRow(
                     stringResource(R.string.item_download),
                     pick(onDownload),

@@ -46,6 +46,7 @@ fun AvatarRow(
         modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
+            .focusRing(Shapes.card)
             .clip(Shapes.card)
             .background(look.inset)
             .clickable(role = Role.Button, onClick = onClick)

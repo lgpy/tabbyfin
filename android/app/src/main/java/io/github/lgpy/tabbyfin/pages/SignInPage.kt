@@ -1,5 +1,8 @@
 package io.github.lgpy.tabbyfin.pages
 
+import io.github.lgpy.tabbyfin.ui.tv
+import io.github.lgpy.tabbyfin.ui.holdsFocus
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -253,6 +256,9 @@ fun SignInPage(accounts: Accounts, from: Standing.SignedOut) {
             startConnect(clearError = false)
         }
     }
+    val onTv = tv
+    // Nobody wants to type a password with a remote: a television asks for a code at once.
+    LaunchedEffect(server) { if (onTv && server != null) startQuickConnect() }
     LaunchedEffect(discoverRound) {
         if (discoverRound >= 0) {
             try {
@@ -299,19 +305,13 @@ fun SignInPage(accounts: Accounts, from: Standing.SignedOut) {
         }
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 16.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
+    val mascot = @Composable {
         Box(contentAlignment = Alignment.Center) {
             Box(Modifier.size(260.dp).background(Brush.radialGradient(listOf(look.glow, look.glow.copy(alpha = 0f)))))
             Mascot(if (problem != null || unencrypted != null) Face.Confused else Face.Cute, size = 128.dp)
         }
+    }
+    val form = @Composable {
         Column(
             Modifier
                 .widthIn(max = 420.dp)
@@ -423,7 +423,10 @@ fun SignInPage(accounts: Accounts, from: Standing.SignedOut) {
                         )
                         for (found in discovered) {
                             key(found.id, found.address) {
-                                DiscoveredRow(found, onClick = { address = found.address })
+                                DiscoveredRow(found, onClick = {
+                                    address = found.address
+                                    if (onTv) startConnect(clearError = true)
+                                })
                             }
                         }
                     }
@@ -471,6 +474,29 @@ fun SignInPage(accounts: Accounts, from: Standing.SignedOut) {
                     kind = Kind.Quiet,
                 )
             }
+        }
+    }
+    if (tv) {
+        Row(Modifier.fillMaxSize().holdsFocus().padding(horizontal = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { mascot() }
+            Column(
+                Modifier.weight(1.2f).verticalScroll(rememberScrollState()).padding(vertical = 27.dp, horizontal = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) { form() }
+        }
+    } else {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 16.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            mascot()
+            form()
         }
     }
 

@@ -67,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import io.github.lgpy.tabbyfin.ui.focusRing
 import io.github.lgpy.tabbyfin.bridge.LibraryInfo
 import io.github.lgpy.tabbyfin.pages.CastBar
 import io.github.lgpy.tabbyfin.pages.CastButton
@@ -79,6 +80,7 @@ import io.github.lgpy.tabbyfin.ui.RoundButton
 import io.github.lgpy.tabbyfin.ui.Sheet
 import io.github.lgpy.tabbyfin.ui.Type
 import io.github.lgpy.tabbyfin.ui.look
+import io.github.lgpy.tabbyfin.ui.tv
 import io.github.lgpy.tabbyfin.ui.wide
 
 /** The room the top row takes at a page's top, under the status bar: a tablet's has the tabs in it. */
@@ -90,11 +92,12 @@ val DockRoom = 76.dp
 
 /** The room to keep at a page's top, when it isn't headed by a picture: the status bar's and the top row's. */
 @Composable
-fun topRoom(): Dp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + TopRoom
+fun topRoom(): Dp = if (tv) 27.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + TopRoom
 
 /** The room to keep at a page's end: the gesture bar's, and on a tab the dock's. */
 @Composable
 fun pageEnd(): Dp {
+    if (tv) return 27.dp
     val bar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     return bar + if (LocalNavigator.current.docked && !wide) DockRoom else 16.dp
 }
@@ -109,6 +112,7 @@ private const val TABS = 5
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Frame(navigator: Navigator, libraries: List<LibraryInfo>, onAccount: () -> Unit, page: @Composable () -> Unit) {
+    if (tv) return TvFrame(navigator, libraries, onAccount, page)
     val entry = navigator.current
     var away by remember(entry) { mutableStateOf(false) }
     val step = with(LocalDensity.current) { 4.dp.toPx() }
@@ -244,6 +248,7 @@ private fun TabPill(navigator: Navigator, libraries: List<LibraryInfo>, modifier
                 Box(
                     Modifier
                         .fillMaxHeight()
+                        .focusRing(CircleShape)
                         .clip(CircleShape)
                         .then(if (chosen) Modifier.background(look.brand) else Modifier)
                         .clickable(role = Role.Tab, onClick = onClick)
@@ -281,11 +286,11 @@ private fun FoldedTabs(navigator: Navigator, folded: List<TabChoice>, onClose: (
     }
 }
 
-private data class TabChoice(val route: Route.Tab, val icon: ImageVector, val name: String)
+internal data class TabChoice(val route: Route.Tab, val icon: ImageVector, val name: String)
 
 /** Home, the libraries in the user's order, then Favorites. */
 @Composable
-private fun tabsOf(libraries: List<LibraryInfo>): List<TabChoice> = buildList {
+internal fun tabsOf(libraries: List<LibraryInfo>): List<TabChoice> = buildList {
     add(TabChoice(Route.Home, Icons.Home, stringResource(R.string.home_title)))
     for (library in libraries) {
         add(TabChoice(Route.LibraryTab(library), if (library.filters) Icons.VideoLibrary else Icons.Folder, library.name))
@@ -325,6 +330,7 @@ private fun Dock(navigator: Navigator, libraries: List<LibraryInfo>) {
                 Modifier
                     .then(if (chosen) Modifier else Modifier.weight(1f))
                     .height(48.dp)
+                    .focusRing(shape)
                     .clip(shape)
                     .then(if (chosen) Modifier.background(look.brand) else Modifier)
                     .clickable(role = Role.Tab, onClick = onClick)

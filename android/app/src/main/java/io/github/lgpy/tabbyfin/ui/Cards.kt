@@ -1,5 +1,9 @@
 package io.github.lgpy.tabbyfin.ui
 
+import io.github.lgpy.tabbyfin.remembersFocus
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -122,12 +126,17 @@ fun ItemCard(
     modifier: Modifier = Modifier,
     landscape: Boolean = false,
     onMenu: (() -> Unit)? = null,
+    /** The remote came onto it. */
+    onFocus: (() -> Unit)? = null,
 ) {
+    val focus = remember { Focus() }
+    val told by rememberUpdatedState(onFocus)
+    LaunchedEffect(focus.on) { if (focus.on) told?.invoke() }
     Column(
-        modifier.combinedClickable(role = Role.Button, onLongClick = onMenu, onClick = onClick),
+        modifier.watches(focus).remembersFocus(card.id).combinedClickable(role = Role.Button, onLongClick = onMenu, onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        CardPicture(card, landscape, Modifier.fillMaxWidth().padding(bottom = 4.dp))
+        CardPicture(card, landscape, Modifier.fillMaxWidth().padding(bottom = 4.dp).ring(focus, Shapes.card, grows = true))
         Text(card.title, style = Type.sm, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val line = listOf(card.line, card.left.takeIf { landscape }).filterNot { it.isNullOrEmpty() }.joinToString(" · ")
         Text(line, color = look.inkMuted, style = Type.xs, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -163,7 +172,8 @@ fun ShelfRow(
         Heading(title, onClick = onTitle)
         LazyRow(
             state = state,
-            contentPadding = PaddingValues(horizontal = Side, vertical = 6.dp),
+            // On a television what the remote is on grows.
+            contentPadding = PaddingValues(horizontal = Side, vertical = if (tv) 12.dp else 6.dp),
             horizontalArrangement = Arrangement.spacedBy(Gap),
             content = content,
         )
@@ -180,6 +190,7 @@ fun CardShelf(
     landscape: Boolean = false,
     onMenu: ((Card) -> Unit)? = null,
     onTitle: (() -> Unit)? = null,
+    onFocus: ((Card) -> Unit)? = null,
 ) {
     ShelfRow(title, modifier, onTitle) {
         items(cards, key = { it.id }) { card ->
@@ -189,6 +200,7 @@ fun CardShelf(
                 modifier = Modifier.width(cardWidth(landscape)),
                 landscape = landscape,
                 onMenu = onMenu?.let { { it(card) } },
+                onFocus = onFocus?.let { { it(card) } },
             )
         }
     }

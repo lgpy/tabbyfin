@@ -1,5 +1,6 @@
 package io.github.lgpy.tabbyfin.pages
 
+import io.github.lgpy.tabbyfin.ui.tv
 import android.content.Context
 import io.github.lgpy.tabbyfin.topRoom
 import io.github.lgpy.tabbyfin.ui.ListRow
@@ -211,6 +212,7 @@ private fun WideSettings(navigator: Navigator, first: SettingsSection) {
     val top = topRoom() + 8.dp
     val bottom = pageEnd()
     val rows = rememberLazyListState()
+    val onTv = tv
     LaunchedEffect(key) { rows.scrollToItem(0) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Row(
@@ -224,7 +226,7 @@ private fun WideSettings(navigator: Navigator, first: SettingsSection) {
                 }
                 for (store in SettingsStore.entries) {
                     item(key = "store-${store.name}") { StoreOverline(store, Modifier.padding(top = 12.dp)) }
-                    items(SettingsSection.entries.filter { it.store == store }, key = { it.key }) { section ->
+                    items(SettingsSection.entries.filter { it.store == store && !(onTv && it == SettingsSection.Downloads) }, key = { it.key }) { section ->
                         ListRow(
                             stringResource(section.title),
                             { query = ""; key = section.key },

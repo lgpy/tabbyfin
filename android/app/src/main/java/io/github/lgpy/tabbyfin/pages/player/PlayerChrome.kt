@@ -703,14 +703,14 @@ fun SkipRippleLayer(
     }
 }
 
-private fun seekIcons(step: Double): Pair<ImageVector, ImageVector> = when (step.roundToInt()) {
+internal fun seekIcons(step: Double): Pair<ImageVector, ImageVector> = when (step.roundToInt()) {
     5 -> Icons.Replay5 to Icons.Forward5
     10 -> Icons.Replay10 to Icons.Forward10
     30 -> Icons.Replay30 to Icons.Forward30
     else -> Icons.FastRewind to Icons.FastForward
 }
 
-private fun clockText(state: PlayerState, positionMs: Long, showRemaining: Boolean): String {
+internal fun clockText(state: PlayerState, positionMs: Long, showRemaining: Boolean): String {
     val duration = state.durationMs?.toLong()
     val whole = if (duration != null) timestamp(duration) else "--:--"
     var time = if (duration != null && showRemaining) {

@@ -1,5 +1,7 @@
 package io.github.lgpy.tabbyfin.pages.item
 
+import io.github.lgpy.tabbyfin.ui.tv
+import io.github.lgpy.tabbyfin.remembersFocus
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.lgpy.tabbyfin.ui.focusRing
 import io.github.lgpy.tabbyfin.LocalNavigator
 import io.github.lgpy.tabbyfin.R
 import io.github.lgpy.tabbyfin.Route
@@ -66,7 +69,7 @@ import io.github.lgpy.tabbyfin.ui.look
 fun SeasonsShelf(seasons: List<Card>, openId: String, onOpen: (String) -> Unit) {
     val look = look
     LazyRow(
-        contentPadding = PaddingValues(horizontal = Side),
+        contentPadding = PaddingValues(horizontal = Side, vertical = if (tv) 12.dp else 0.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(seasons, key = { it.id }) { season ->
@@ -74,6 +77,7 @@ fun SeasonsShelf(seasons: List<Card>, openId: String, onOpen: (String) -> Unit) 
             Column(
                 Modifier
                     .width(64.dp)
+                    .focusRing(Shapes.card)
                     .clickable(role = Role.Button) { onOpen(season.id) }
                     .semantics {
                         contentDescription = season.title
@@ -153,7 +157,7 @@ fun EpisodeShelf(
         val state = rememberLazyListState(initialFirstVisibleItemIndex = initial)
         LazyRow(
             state = state,
-            contentPadding = PaddingValues(horizontal = Side),
+            contentPadding = PaddingValues(horizontal = Side, vertical = if (tv) 12.dp else 0.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(episodes, key = { it.card.id }) { episode ->
@@ -173,12 +177,17 @@ private fun EpisodeItem(episode: Episode, next: Boolean, onOpen: (String) -> Uni
             Modifier
                 .width(280.dp)
                 .height(157.5.dp)
+                .remembersFocus(card.id)
+                .focusRing(Shapes.card)
                 .clip(Shapes.card)
                 .clickable(role = Role.Button) { onOpen(card.id) }
                 .semantics { contentDescription = title },
         ) {
             Picture(card.landscape ?: card.backdrop ?: card.poster, Modifier.fillMaxSize(), card.blurHash)
-            if (next) {
+            // A television plays the next one from the page's main button.
+            if (next && tv) {
+                card.progress?.let { ProgressLine(it, Modifier.align(Alignment.BottomCenter).padding(10.dp)) }
+            } else if (next) {
                 Box(Modifier.fillMaxSize().border(2.dp, look.brand, Shapes.card))
                 card.progress?.let { fraction ->
                     ProgressLine(fraction, Modifier.align(Alignment.BottomCenter).padding(horizontal = 10.dp, vertical = 10.dp))
@@ -188,6 +197,7 @@ private fun EpisodeItem(episode: Episode, next: Boolean, onOpen: (String) -> Uni
                     Modifier
                         .align(Alignment.Center)
                         .size(48.dp)
+                        .focusRing(CircleShape)
                         .clip(CircleShape)
                         .background(look.brand)
                         .clickable(role = Role.Button) { onPlay(episode) }
@@ -224,13 +234,14 @@ fun ChaptersShelf(chapters: List<Chapter>, onPlay: (ULong) -> Unit) {
     Column {
         Heading(stringResource(R.string.item_chapters))
         LazyRow(
-            contentPadding = PaddingValues(horizontal = Side),
+            contentPadding = PaddingValues(horizontal = Side, vertical = if (tv) 12.dp else 0.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             itemsIndexed(chapters, key = { index, _ -> "chapter-$index" }) { _, chapter ->
                 Column(
                         Modifier
                             .width(220.dp)
+                            .focusRing(Shapes.card)
                             .clickable(role = Role.Button) { onPlay(chapter.startMs) }
                             .semantics { contentDescription = "${chapter.name}, ${chapter.startText}" },
                     ) {
@@ -266,7 +277,7 @@ fun CastShelf(cast: List<Person>) {
     val navigator = LocalNavigator.current
     Column {
         Heading(stringResource(R.string.item_cast_and_crew))
-        LazyRow(contentPadding = PaddingValues(horizontal = Side)) {
+        LazyRow(contentPadding = PaddingValues(horizontal = Side, vertical = if (tv) 12.dp else 0.dp)) {
             items(cast, key = { it.id }) { person ->
                 val label = listOfNotNull(person.name, person.role).joinToString(" · ")
                 Column(
@@ -332,6 +343,7 @@ fun PlaylistRow(
         Column(
             Modifier
                 .fillMaxWidth()
+                .focusRing(Shapes.card)
                 .clip(Shapes.card)
                 .background(look.inset)
                 .combinedClickable(role = Role.Button, onLongClick = onMenu, onClick = onOpen),

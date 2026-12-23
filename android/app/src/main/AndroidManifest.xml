@@ -17,7 +17,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- The same app is a television's. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
 
     <!-- The tokens and the config name the server and the user, so none of it leaves the phone:
          allowBackup ends backups, and dataExtractionRules device-to-device transfer. Home
@@ -26,6 +28,7 @@
         android:name=".TabbyfinApp"
         android:label="Tabbyfin"
         android:icon="@mipmap/ic_launcher"
+        android:banner="@drawable/banner"
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Tabbyfin"
         android:usesCleartextTraffic="true"
@@ -49,6 +52,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
 

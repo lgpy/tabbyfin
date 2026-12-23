@@ -1,5 +1,10 @@
 package io.github.lgpy.tabbyfin
 
+import io.github.lgpy.tabbyfin.ui.isTv
+import io.github.lgpy.tabbyfin.ui.TvScroll
+import io.github.lgpy.tabbyfin.ui.LocalTv
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.ExperimentalFoundationApi
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -69,6 +74,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalFoundationApi::class)
 class MainActivity : ComponentActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var watching: Job? = null
@@ -101,9 +107,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        val television = isTv(this)
         setContent {
             val inPicture by pip.inPicture.collectAsStateWithLifecycle()
-            val dark = darkTheme()
+            val dark = television || darkTheme()
             // Turning the phone puts the system's own choice back.
             val screen = LocalConfiguration.current
             LaunchedEffect(dark, screen) {
@@ -114,6 +121,8 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(
                 LocalInPicture provides inPicture,
                 LocalPictureInPicture provides pip,
+                LocalTv provides television,
+                LocalBringIntoViewSpec provides if (television) TvScroll else LocalBringIntoViewSpec.current,
             ) {
                 Themed { App(accounts) }
             }

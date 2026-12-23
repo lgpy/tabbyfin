@@ -53,6 +53,7 @@ fun VideoButton(
             .minimumInteractiveComponentSize()
             .size(size)
             .alpha(if (enabled) 1f else 0.4f)
+            .focusRing(CircleShape)
             .clip(CircleShape)
             .background(if (pressed || on) OverVideo.RoundHover else Color.Transparent)
             .clickable(

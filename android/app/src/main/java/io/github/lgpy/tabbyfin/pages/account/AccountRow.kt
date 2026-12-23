@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.lgpy.tabbyfin.ui.focusRing
 import io.github.lgpy.tabbyfin.R
 import io.github.lgpy.tabbyfin.bridge.DiscoveredServerInfo
 import io.github.lgpy.tabbyfin.bridge.SavedAccount
@@ -58,6 +59,7 @@ fun AccountRow(
         modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
+            .focusRing(Shapes.card)
             .clip(Shapes.card)
             .background(look.inset)
             .then(pressable)
@@ -95,6 +97,7 @@ fun DiscoveredRow(server: DiscoveredServerInfo, onClick: () -> Unit, modifier: M
         modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
+            .focusRing(Shapes.card)
             .clip(Shapes.card)
             .background(look.inset)
             .clickable(role = Role.Button, onClick = onClick)

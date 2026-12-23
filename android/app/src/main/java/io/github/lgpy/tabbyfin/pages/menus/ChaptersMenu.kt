@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.lgpy.tabbyfin.ui.focusRing
 import io.github.lgpy.tabbyfin.LocalSigned
 import io.github.lgpy.tabbyfin.R
 import io.github.lgpy.tabbyfin.bridge.PlayerChapter
@@ -76,6 +77,7 @@ private fun ChapterRow(chapter: PlayerChapter, onClick: () -> Unit) {
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .padding(horizontal = 8.dp)
+            .focusRing(Shapes.card)
             .clip(Shapes.card)
             .then(if (chapter.current) Modifier.background(look.brand.copy(alpha = 0.16f)) else Modifier)
             .clickable(role = Role.Button, onClick = onClick)

@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.lgpy.tabbyfin.ui.focusRing
 import io.github.lgpy.tabbyfin.LocalNavigator
 import io.github.lgpy.tabbyfin.LocalSigned
 import io.github.lgpy.tabbyfin.R
@@ -268,6 +269,7 @@ private fun DiscoveryContent(
                         Box(
                             Modifier
                                 .minimumInteractiveComponentSize()
+                                .focusRing(Shapes.control)
                                 .clip(Shapes.control)
                                 .clickable(role = Role.Button, onClick = onClear)
                                 .semantics { contentDescription = clearLabel }

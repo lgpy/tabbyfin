@@ -1,5 +1,6 @@
 package io.github.lgpy.tabbyfin.pages
 
+import io.github.lgpy.tabbyfin.ui.tv
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -89,7 +90,7 @@ fun ItemMenu(card: Card, onClose: () -> Unit) {
             ListRow(stringResource(R.string.item_add_to_queue), act { run { enqueue(card.id, false) } }, icon = Icons.AddToQueue)
         }
         ListRow(stringResource(R.string.item_sheet_add_to_playlist), { sheet = ItemSheet.Playlist }, icon = Icons.PlaylistAdd)
-        ListRow(stringResource(R.string.item_download), { sheet = ItemSheet.Download }, icon = Icons.Download)
+        if (!tv) ListRow(stringResource(R.string.item_download), { sheet = ItemSheet.Download }, icon = Icons.Download)
     }
 }
 

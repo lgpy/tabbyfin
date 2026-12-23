@@ -117,6 +117,7 @@ fun RoundButton(
             .minimumInteractiveComponentSize()
             .size(size)
             .alpha(if (enabled) 1f else 0.4f)
+            .focusRing(CircleShape)
             .clip(CircleShape)
             .then(if (frosted) Modifier.background(look.frost).border(1.dp, look.surfaceBorder, CircleShape) else Modifier)
             .clickable(enabled, role = Role.Button, onClick = onClick)
@@ -148,6 +149,7 @@ fun Pill(
         modifier
             .alpha(if (enabled) 1f else 0.45f)
             .minimumInteractiveComponentSize()
+            .focusRing(CircleShape)
             .clip(CircleShape)
             .background(if (chosen) look.brand else look.surface)
             .then(if (chosen) Modifier else Modifier.border(1.dp, look.surfaceBorder, CircleShape))

@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.lgpy.tabbyfin.ui.focusRing
 import io.github.lgpy.tabbyfin.Navigator
 import io.github.lgpy.tabbyfin.R
 import io.github.lgpy.tabbyfin.Route
@@ -61,6 +62,7 @@ private fun TrackOpener(picker: TrackLanguagePicker, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
+            .focusRing(Shapes.control)
             .clip(Shapes.control)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = picker.summary },

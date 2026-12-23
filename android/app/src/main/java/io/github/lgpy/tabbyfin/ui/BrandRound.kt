@@ -36,6 +36,7 @@ fun BrandRoundButton(
             .minimumInteractiveComponentSize()
             .size(size)
             .alpha(if (enabled) 1f else 0.4f)
+            .focusRing(CircleShape)
             .clip(CircleShape)
             .background(look.brand)
             .clickable(enabled, role = Role.Button, onClick = onClick)
