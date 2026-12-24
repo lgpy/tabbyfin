@@ -52,9 +52,6 @@ sealed interface Route {
     data object Search : Route
     data object Downloads : Route
 
-    /** *Pick for me*. */
-    data object Pick : Route
-
     /** [section] is the settings page to open, or `null` for the list of them. */
     data class Settings(val section: String? = null) : Route
 }

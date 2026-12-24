@@ -1,9 +1,5 @@
 package io.github.lgpy.tabbyfin
 
-import androidx.lifecycle.repeatOnLifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.Lifecycle
-import io.github.lgpy.tabbyfin.pages.PickPage
 import io.github.lgpy.tabbyfin.ui.isTv
 import io.github.lgpy.tabbyfin.ui.TvScroll
 import io.github.lgpy.tabbyfin.ui.LocalTv
@@ -181,10 +177,6 @@ private fun SignedIn(accounts: Accounts, signed: Signed) {
     var libraries by remember(signed) { mutableStateOf(emptyList<LibraryInfo>()) }
     var account by remember { mutableStateOf(false) }
     val playing by signed.playing.collectAsStateWithLifecycle()
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(signed, lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { signed.keepWatched() }
-    }
     CompositionLocalProvider(LocalSigned provides signed, LocalNavigator provides navigator) {
         // From Home, Back is the system's: it leaves the app.
         BackHandler(navigator.goesBack) { navigator.back() }
@@ -213,7 +205,6 @@ private fun Page(route: Route, onLibraries: (List<LibraryInfo>) -> Unit) {
         is Route.Person -> PersonPage(route.id)
         is Route.Item -> ItemPage(route.id)
         Route.Downloads -> DownloadsPage()
-        Route.Pick -> PickPage()
         is Route.Settings -> SettingsPage(route.section)
     }
 }

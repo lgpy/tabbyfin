@@ -1014,8 +1014,6 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_favorites(
     ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_film_picks(
-    ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_home(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_item_children(
@@ -1025,8 +1023,6 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_library(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_library_filters(
-    ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_pass_pick(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_person(
     ): Int
@@ -1116,33 +1112,11 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_together(
     ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_connect_simkl(
-    ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_disconnect_simkl(
-    ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_finish_simkl(
-    ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_forget_deleted(
-    ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_keep_watched(
-    ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_watched_info(
-    ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_sessionlistener_on_player(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_sessionlistener_on_subtitles(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_sessionlistener_on_event(
-    ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_method_filmpicks_count(
-    ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_method_filmpicks_deal(
-    ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_method_filmpicks_moods(
-    ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_method_simklcode_code(
-    ): Int
-    external fun uniffi_tabbyfin_android_bridge_checksum_method_simklcode_url(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_phone_set_system_volume(
     ): Int
@@ -1336,8 +1310,6 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_favorites(`ptr`: Long,
     ): Long
-    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_film_picks(`ptr`: Long,
-    ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_home(`ptr`: Long,
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_item_children(`ptr`: Long,`id`: RustBuffer.ByValue,`page`: Int,
@@ -1348,8 +1320,6 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_library_filters(`ptr`: Long,`id`: RustBuffer.ByValue,
     ): Long
-    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_pass_pick(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
-    ): Unit
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_person(`ptr`: Long,`id`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_search(`ptr`: Long,`term`: RustBuffer.ByValue,
@@ -1438,18 +1408,6 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_together(`ptr`: Long,
     ): Long
-    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_connect_simkl(`ptr`: Long,
-    ): Long
-    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_disconnect_simkl(`ptr`: Long,
-    ): Long
-    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_finish_simkl(`ptr`: Long,`code`: Long,
-    ): Long
-    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_forget_deleted(`ptr`: Long,
-    ): Long
-    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_keep_watched(`ptr`: Long,`opening`: Byte,
-    ): Long
-    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_watched_info(`ptr`: Long,
-    ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_clone_sessionlistener(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_free_sessionlistener(`handle`: Long,uniffi_out_err: Pointer, 
@@ -1462,24 +1420,6 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_tabbyfin_android_bridge_fn_method_sessionlistener_on_event(`ptr`: Long,`event`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_tabbyfin_android_bridge_fn_clone_filmpicks(`handle`: Long,uniffi_out_err: Pointer, 
-    ): Long
-    external fun uniffi_tabbyfin_android_bridge_fn_free_filmpicks(`handle`: Long,uniffi_out_err: Pointer, 
-    ): Unit
-    external fun uniffi_tabbyfin_android_bridge_fn_method_filmpicks_count(`ptr`: Long,`mood`: RustBuffer.ByValue,`roomMs`: Long,uniffi_out_err: Pointer, 
-    ): Int
-    external fun uniffi_tabbyfin_android_bridge_fn_method_filmpicks_deal(`ptr`: Long,`mood`: RustBuffer.ByValue,`roomMs`: Long,uniffi_out_err: Pointer, 
-    ): RustBuffer.ByValue
-    external fun uniffi_tabbyfin_android_bridge_fn_method_filmpicks_moods(`ptr`: Long,uniffi_out_err: Pointer, 
-    ): RustBuffer.ByValue
-    external fun uniffi_tabbyfin_android_bridge_fn_clone_simklcode(`handle`: Long,uniffi_out_err: Pointer, 
-    ): Long
-    external fun uniffi_tabbyfin_android_bridge_fn_free_simklcode(`handle`: Long,uniffi_out_err: Pointer, 
-    ): Unit
-    external fun uniffi_tabbyfin_android_bridge_fn_method_simklcode_code(`ptr`: Long,uniffi_out_err: Pointer, 
-    ): RustBuffer.ByValue
-    external fun uniffi_tabbyfin_android_bridge_fn_method_simklcode_url(`ptr`: Long,uniffi_out_err: Pointer, 
-    ): RustBuffer.ByValue
     external fun uniffi_tabbyfin_android_bridge_fn_clone_phone(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_free_phone(`handle`: Long,uniffi_out_err: Pointer, 
@@ -1915,9 +1855,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_favorites() and 0xFFFF) != 28443) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_film_picks() and 0xFFFF) != 13258) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_home() and 0xFFFF) != 18760) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1931,9 +1868,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_library_filters() and 0xFFFF) != 35225) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_pass_pick() and 0xFFFF) != 21107) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_person() and 0xFFFF) != 32805) {
@@ -2068,24 +2002,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_together() and 0xFFFF) != 58936) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_connect_simkl() and 0xFFFF) != 54567) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_disconnect_simkl() and 0xFFFF) != 50514) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_finish_simkl() and 0xFFFF) != 8499) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_forget_deleted() and 0xFFFF) != 37284) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_keep_watched() and 0xFFFF) != 60601) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_watched_info() and 0xFFFF) != 60454) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_sessionlistener_on_player() and 0xFFFF) != 3493) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2093,21 +2009,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_sessionlistener_on_event() and 0xFFFF) != 55687) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_filmpicks_count() and 0xFFFF) != 55336) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_filmpicks_deal() and 0xFFFF) != 51301) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_filmpicks_moods() and 0xFFFF) != 56355) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_simklcode_code() and 0xFFFF) != 2757) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_simklcode_url() and 0xFFFF) != 15148) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_phone_set_system_volume() and 0xFFFF) != 51101) {
@@ -3829,326 +3730,6 @@ public object FfiConverterTypeAndroidBridge: FfiConverter<AndroidBridge, Long> {
 
 
 /**
- * The films not watched yet, ranked by what the user has watched. It stays as it is: Back finds
- * the same cards.
- */
-public interface FilmPicksInterface {
-    
-    /**
-     * How many films suit `mood` and are over within `room_ms`.
-     */
-    fun `count`(`mood`: PickMood, `roomMs`: kotlin.ULong): kotlin.UInt
-    
-    /**
-     * Those films, the best for the user first.
-     */
-    fun `deal`(`mood`: PickMood, `roomMs`: kotlin.ULong): List<PickedFilm>
-    
-    /**
-     * The moods there's a film for.
-     */
-    fun `moods`(): List<PickMood>
-    
-    companion object
-}
-
-/**
- * The films not watched yet, ranked by what the user has watched. It stays as it is: Back finds
- * the same cards.
- */
-open class FilmPicks: Disposable, AutoCloseable, FilmPicksInterface
-{
-
-    @Suppress("UNUSED_PARAMETER")
-    /**
-     * @suppress
-     */
-    constructor(withHandle: UniffiWithHandle, handle: Long) {
-        this.handle = handle
-        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
-    }
-
-    /**
-     * @suppress
-     *
-     * This constructor can be used to instantiate a fake object. Only used for tests. Any
-     * attempt to actually use an object constructed this way will fail as there is no
-     * connected Rust object.
-     */
-    @Suppress("UNUSED_PARAMETER")
-    constructor(noHandle: NoHandle) {
-        this.handle = 0
-        this.cleanable = null
-    }
-
-    protected val handle: Long
-    protected val cleanable: UniffiCleaner.Cleanable?
-
-    private val wasDestroyed = AtomicBoolean(false)
-    private val callCounter = AtomicLong(1)
-
-    /**
-     * Whether the current object has been destroyed and its reference is gone in the Rust side.
-     */
-    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
-
-    override fun destroy() {
-        // Only allow a single call to this method.
-        // TODO: maybe we should log a warning if called more than once?
-        if (this.wasDestroyed.compareAndSet(false, true)) {
-            // This decrement always matches the initial count of 1 given at creation time.
-            if (this.callCounter.decrementAndGet() == 0L) {
-                cleanable?.clean()
-            }
-        }
-    }
-
-    @Synchronized
-    override fun close() {
-        this.destroy()
-    }
-
-    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
-        // Check and increment the call counter, to keep the object alive.
-        // This needs a compare-and-set retry loop in case of concurrent updates.
-        do {
-            val c = this.callCounter.get()
-            if (c == 0L) {
-                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
-            }
-            if (c == Long.MAX_VALUE) {
-                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
-            }
-        } while (! this.callCounter.compareAndSet(c, c + 1L))
-        // Now we can safely do the method call without the handle being freed concurrently.
-        try {
-            return block(this.uniffiCloneHandle())
-        } finally {
-            // This decrement always matches the increment we performed above.
-            if (this.callCounter.decrementAndGet() == 0L) {
-                cleanable?.clean()
-            }
-        }
-    }
-
-    // Use a static inner class instead of a closure so as not to accidentally
-    // capture `this` as part of the cleanable's action.
-    private class UniffiCleanAction(private val handle: Long) : Runnable {
-        override fun run() {
-            if (handle == 0.toLong()) {
-                // Fake object created with `NoHandle`, don't try to free.
-                return;
-            }
-            uniffiRustCall { status ->
-                UniffiLib.uniffi_tabbyfin_android_bridge_fn_free_filmpicks(handle, status)
-            }
-        }
-    }
-
-    /**
-     * @suppress
-     */
-    fun uniffiCloneHandle(): Long {
-        if (handle == 0.toLong()) {
-            throw InternalException("uniffiCloneHandle() called on NoHandle object");
-        }
-        return uniffiRustCall() { status ->
-            UniffiLib.uniffi_tabbyfin_android_bridge_fn_clone_filmpicks(handle, status).also {
-                // Use a reachability fence to ensure this object isn't finalized while `handle` is
-                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
-                // finalize this object and free the handle before Rust can clone it.
-                java.lang.ref.Reference.reachabilityFence(this)
-            }
-        }
-    }
-
-    
-    /**
-     * How many films suit `mood` and are over within `room_ms`.
-     */override fun `count`(`mood`: PickMood, `roomMs`: kotlin.ULong): kotlin.UInt {
-            return FfiConverterUInt.lift(
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_filmpicks_count(
-        it,
-        
-        FfiConverterTypePickMood.lower(`mood`),
-        FfiConverterULong.lower(`roomMs`),_status)
-}
-    }
-    )
-    }
-    
-
-    
-    /**
-     * Those films, the best for the user first.
-     */override fun `deal`(`mood`: PickMood, `roomMs`: kotlin.ULong): List<PickedFilm> {
-            return FfiConverterSequenceTypePickedFilm.lift(
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_filmpicks_deal(
-        it,
-        
-        FfiConverterTypePickMood.lower(`mood`),
-        FfiConverterULong.lower(`roomMs`),_status)
-}
-    }
-    )
-    }
-    
-
-    
-    /**
-     * The moods there's a film for.
-     */override fun `moods`(): List<PickMood> {
-            return FfiConverterSequenceTypePickMood.lift(
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_filmpicks_moods(
-        it,
-        _status)
-}
-    }
-    )
-    }
-    
-
-    
-
-    
-
-
-    
-    
-    /**
-     * @suppress
-     */
-    companion object
-    
-}
-
-
-/**
- * @suppress
- */
-public object FfiConverterTypeFilmPicks: FfiConverter<FilmPicks, Long> {
-    override fun lower(value: FilmPicks): Long {
-        return value.uniffiCloneHandle()
-    }
-
-    override fun lift(value: Long): FilmPicks {
-        return FilmPicks(UniffiWithHandle, value)
-    }
-
-    override fun read(buf: ByteBuffer): FilmPicks {
-        return lift(buf.getLong())
-    }
-
-    override fun allocationSize(value: FilmPicks) = 8UL
-
-    override fun write(value: FilmPicks, buf: ByteBuffer) {
-        buf.putLong(lower(value))
-    }
-}
-
-
-// This template implements a class for working with a Rust struct via a handle
-// to the live Rust struct on the other side of the FFI.
-//
-// There's some subtlety here, because we have to be careful not to operate on a Rust
-// struct after it has been dropped, and because we must expose a public API for freeing
-// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
-//
-//   * Each instance holds an opaque handle to the underlying Rust struct.
-//     Method calls need to read this handle from the object's state and pass it in to
-//     the Rust FFI.
-//
-//   * When an instance is no longer needed, its handle should be passed to a
-//     special destructor function provided by the Rust FFI, which will drop the
-//     underlying Rust struct.
-//
-//   * Given an instance, calling code is expected to call the special
-//     `destroy` method in order to free it after use, either by calling it explicitly
-//     or by using a higher-level helper like the `use` method. Failing to do so risks
-//     leaking the underlying Rust struct.
-//
-//   * We can't assume that calling code will do the right thing, and must be prepared
-//     to handle Kotlin method calls executing concurrently with or even after a call to
-//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
-//
-//   * We must never allow Rust code to operate on the underlying Rust struct after
-//     the destructor has been called, and must never call the destructor more than once.
-//     Doing so may trigger memory unsafety.
-//
-//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
-//     is implemented to call the destructor when the Kotlin object becomes unreachable.
-//     This is done in a background thread. This is not a panacea, and client code should be aware that
-//      1. the thread may starve if some there are objects that have poorly performing
-//     `drop` methods or do significant work in their `drop` methods.
-//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
-//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
-//
-// If we try to implement this with mutual exclusion on access to the handle, there is the
-// possibility of a race between a method call and a concurrent call to `destroy`:
-//
-//    * Thread A starts a method call, reads the value of the handle, but is interrupted
-//      before it can pass the handle over the FFI to Rust.
-//    * Thread B calls `destroy` and frees the underlying Rust struct.
-//    * Thread A resumes, passing the already-read handle value to Rust and triggering
-//      a use-after-free.
-//
-// One possible solution would be to use a `ReadWriteLock`, with each method call taking
-// a read lock (and thus allowed to run concurrently) and the special `destroy` method
-// taking a write lock (and thus blocking on live method calls). However, we aim not to
-// generate methods with any hidden blocking semantics, and a `destroy` method that might
-// block if called incorrectly seems to meet that bar.
-//
-// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
-// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
-// has been called. These are updated according to the following rules:
-//
-//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
-//      The initial value for the flag is false.
-//
-//    * At the start of each method call, we atomically check the counter.
-//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
-//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
-//
-//    * At the end of each method call, we atomically decrement and check the counter.
-//      If it has reached zero then we destroy the underlying Rust struct.
-//
-//    * When `destroy` is called, we atomically flip the flag from false to true.
-//      If the flag was already true we silently fail.
-//      Otherwise we atomically decrement and check the counter.
-//      If it has reached zero then we destroy the underlying Rust struct.
-//
-// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
-// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
-//
-// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
-// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
-// of the underlying Rust code.
-//
-// This makes a cleaner a better alternative to _not_ calling `destroy()` as
-// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
-// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
-// thread may be starved, and the app will leak memory.
-//
-// In this case, `destroy`ing manually may be a better solution.
-//
-// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
-// with Rust peers are reclaimed:
-//
-// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
-// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
-// 3. The memory is reclaimed when the process terminates.
-//
-// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
-//
-
-
-/**
  * See the module's words. Dropping the last reference, or [`LiveSession::end`], ends it.
  */
 public interface LiveSessionInterface {
@@ -4405,11 +3986,6 @@ public interface LiveSessionInterface {
      */
     suspend fun `favorites`(): FavoritesData
     
-    /**
-     * The films not watched yet, for *Pick for me*.
-     */
-    suspend fun `filmPicks`(): FilmPicks
-    
     suspend fun `home`(): HomePage
     
     /**
@@ -4428,11 +4004,6 @@ public interface LiveSessionInterface {
      * What a library's filters can be set to. Nothing for one that takes none.
      */
     suspend fun `libraryFilters`(`id`: kotlin.String): LibraryFilters
-    
-    /**
-     * Notes that *Pick for me*'s film was waved away: it's offered later for some days.
-     */
-    fun `passPick`(`id`: kotlin.String)
     
     /**
      * A person: who they are, the first page of their works, and why those failed if they did.
@@ -4619,31 +4190,6 @@ public interface LiveSessionInterface {
      * the remote.
      */
     suspend fun `together`(): Together
-    
-    /**
-     * Starts connecting to Simkl: open the code's page, and [`Self::finish_simkl`].
-     */
-    suspend fun `connectSimkl`(): SimklCode
-    
-    suspend fun `disconnectSimkl`()
-    
-    /**
-     * Waits for the code to be approved, then reads the user's list.
-     */
-    suspend fun `finishSimkl`(`code`: SimklCode)
-    
-    /**
-     * Forgets the titles the server has no more.
-     */
-    suspend fun `forgetDeleted`()
-    
-    /**
-     * Notes what was watched, before it can be deleted: all the server tells as the app opens,
-     * with the Simkl list, and only the latest after a change. It fails silently.
-     */
-    suspend fun `keepWatched`(`opening`: kotlin.Boolean)
-    
-    suspend fun `watchedInfo`(): WatchedInfo
     
     companion object
 }
@@ -5853,30 +5399,6 @@ open class LiveSession: Disposable, AutoCloseable, LiveSessionInterface
     }
 
     
-    /**
-     * The films not watched yet, for *Pick for me*.
-     */
-    @Throws(BridgeException::class)
-    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-    override suspend fun `filmPicks`() : FilmPicks {
-        return uniffiRustCallAsync(
-        callWithHandle { uniffiHandle ->
-            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_film_picks(
-                uniffiHandle,
-                
-            )
-        },
-        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_u64(future, callback, continuation) },
-        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_u64(future, continuation) },
-        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_u64(future) },
-        // lift function
-        { FfiConverterTypeFilmPicks.lift(it) },
-        // Error FFI converter
-        BridgeException.ErrorHandler,
-    )
-    }
-
-    
     @Throws(BridgeException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `home`() : HomePage {
@@ -5995,22 +5517,6 @@ open class LiveSession: Disposable, AutoCloseable, LiveSessionInterface
         BridgeException.ErrorHandler,
     )
     }
-
-    
-    /**
-     * Notes that *Pick for me*'s film was waved away: it's offered later for some days.
-     */override fun `passPick`(`id`: kotlin.String)
-        = 
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_pass_pick(
-        it,
-        
-        FfiConverterString.lower(`id`),_status)
-}
-    }
-    
-    
 
     
     /**
@@ -6894,150 +6400,6 @@ open class LiveSession: Disposable, AutoCloseable, LiveSessionInterface
         { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
         // lift function
         { FfiConverterTypeTogether.lift(it) },
-        // Error FFI converter
-        BridgeException.ErrorHandler,
-    )
-    }
-
-    
-    /**
-     * Starts connecting to Simkl: open the code's page, and [`Self::finish_simkl`].
-     */
-    @Throws(BridgeException::class)
-    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-    override suspend fun `connectSimkl`() : SimklCode {
-        return uniffiRustCallAsync(
-        callWithHandle { uniffiHandle ->
-            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_connect_simkl(
-                uniffiHandle,
-                
-            )
-        },
-        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_u64(future, callback, continuation) },
-        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_u64(future, continuation) },
-        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_u64(future) },
-        // lift function
-        { FfiConverterTypeSimklCode.lift(it) },
-        // Error FFI converter
-        BridgeException.ErrorHandler,
-    )
-    }
-
-    
-    @Throws(BridgeException::class)
-    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-    override suspend fun `disconnectSimkl`() {
-        return uniffiRustCallAsync(
-        callWithHandle { uniffiHandle ->
-            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_disconnect_simkl(
-                uniffiHandle,
-                
-            )
-        },
-        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_void(future, callback, continuation) },
-        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_void(future, continuation) },
-        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_void(future) },
-        // lift function
-        { },
-        
-        // Error FFI converter
-        BridgeException.ErrorHandler,
-    )
-    }
-
-    
-    /**
-     * Waits for the code to be approved, then reads the user's list.
-     */
-    @Throws(BridgeException::class)
-    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-    override suspend fun `finishSimkl`(`code`: SimklCode) {
-        return uniffiRustCallAsync(
-        callWithHandle { uniffiHandle ->
-            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_finish_simkl(
-                uniffiHandle,
-                
-        FfiConverterTypeSimklCode.lower(`code`),
-            )
-        },
-        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_void(future, callback, continuation) },
-        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_void(future, continuation) },
-        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_void(future) },
-        // lift function
-        { },
-        
-        // Error FFI converter
-        BridgeException.ErrorHandler,
-    )
-    }
-
-    
-    /**
-     * Forgets the titles the server has no more.
-     */
-    @Throws(BridgeException::class)
-    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-    override suspend fun `forgetDeleted`() {
-        return uniffiRustCallAsync(
-        callWithHandle { uniffiHandle ->
-            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_forget_deleted(
-                uniffiHandle,
-                
-            )
-        },
-        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_void(future, callback, continuation) },
-        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_void(future, continuation) },
-        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_void(future) },
-        // lift function
-        { },
-        
-        // Error FFI converter
-        BridgeException.ErrorHandler,
-    )
-    }
-
-    
-    /**
-     * Notes what was watched, before it can be deleted: all the server tells as the app opens,
-     * with the Simkl list, and only the latest after a change. It fails silently.
-     */
-    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-    override suspend fun `keepWatched`(`opening`: kotlin.Boolean) {
-        return uniffiRustCallAsync(
-        callWithHandle { uniffiHandle ->
-            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_keep_watched(
-                uniffiHandle,
-                
-        FfiConverterBoolean.lower(`opening`),
-            )
-        },
-        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_void(future, callback, continuation) },
-        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_void(future, continuation) },
-        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_void(future) },
-        // lift function
-        { },
-        
-        // Error FFI converter
-        UniffiNullRustCallStatusErrorHandler,
-    )
-    }
-
-    
-    @Throws(BridgeException::class)
-    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-    override suspend fun `watchedInfo`() : WatchedInfo {
-        return uniffiRustCallAsync(
-        callWithHandle { uniffiHandle ->
-            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_watched_info(
-                uniffiHandle,
-                
-            )
-        },
-        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
-        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
-        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
-        // lift function
-        { FfiConverterTypeWatchedInfo.lift(it) },
         // Error FFI converter
         BridgeException.ErrorHandler,
     )
@@ -8172,299 +7534,6 @@ public object FfiConverterTypeSessionListener: FfiConverter<SessionListener, Lon
     override fun allocationSize(value: SessionListener) = 8UL
 
     override fun write(value: SessionListener, buf: ByteBuffer) {
-        buf.putLong(lower(value))
-    }
-}
-
-
-// This template implements a class for working with a Rust struct via a handle
-// to the live Rust struct on the other side of the FFI.
-//
-// There's some subtlety here, because we have to be careful not to operate on a Rust
-// struct after it has been dropped, and because we must expose a public API for freeing
-// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
-//
-//   * Each instance holds an opaque handle to the underlying Rust struct.
-//     Method calls need to read this handle from the object's state and pass it in to
-//     the Rust FFI.
-//
-//   * When an instance is no longer needed, its handle should be passed to a
-//     special destructor function provided by the Rust FFI, which will drop the
-//     underlying Rust struct.
-//
-//   * Given an instance, calling code is expected to call the special
-//     `destroy` method in order to free it after use, either by calling it explicitly
-//     or by using a higher-level helper like the `use` method. Failing to do so risks
-//     leaking the underlying Rust struct.
-//
-//   * We can't assume that calling code will do the right thing, and must be prepared
-//     to handle Kotlin method calls executing concurrently with or even after a call to
-//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
-//
-//   * We must never allow Rust code to operate on the underlying Rust struct after
-//     the destructor has been called, and must never call the destructor more than once.
-//     Doing so may trigger memory unsafety.
-//
-//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
-//     is implemented to call the destructor when the Kotlin object becomes unreachable.
-//     This is done in a background thread. This is not a panacea, and client code should be aware that
-//      1. the thread may starve if some there are objects that have poorly performing
-//     `drop` methods or do significant work in their `drop` methods.
-//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
-//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
-//
-// If we try to implement this with mutual exclusion on access to the handle, there is the
-// possibility of a race between a method call and a concurrent call to `destroy`:
-//
-//    * Thread A starts a method call, reads the value of the handle, but is interrupted
-//      before it can pass the handle over the FFI to Rust.
-//    * Thread B calls `destroy` and frees the underlying Rust struct.
-//    * Thread A resumes, passing the already-read handle value to Rust and triggering
-//      a use-after-free.
-//
-// One possible solution would be to use a `ReadWriteLock`, with each method call taking
-// a read lock (and thus allowed to run concurrently) and the special `destroy` method
-// taking a write lock (and thus blocking on live method calls). However, we aim not to
-// generate methods with any hidden blocking semantics, and a `destroy` method that might
-// block if called incorrectly seems to meet that bar.
-//
-// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
-// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
-// has been called. These are updated according to the following rules:
-//
-//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
-//      The initial value for the flag is false.
-//
-//    * At the start of each method call, we atomically check the counter.
-//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
-//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
-//
-//    * At the end of each method call, we atomically decrement and check the counter.
-//      If it has reached zero then we destroy the underlying Rust struct.
-//
-//    * When `destroy` is called, we atomically flip the flag from false to true.
-//      If the flag was already true we silently fail.
-//      Otherwise we atomically decrement and check the counter.
-//      If it has reached zero then we destroy the underlying Rust struct.
-//
-// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
-// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
-//
-// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
-// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
-// of the underlying Rust code.
-//
-// This makes a cleaner a better alternative to _not_ calling `destroy()` as
-// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
-// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
-// thread may be starved, and the app will leak memory.
-//
-// In this case, `destroy`ing manually may be a better solution.
-//
-// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
-// with Rust peers are reclaimed:
-//
-// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
-// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
-// 3. The memory is reclaimed when the process terminates.
-//
-// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
-//
-
-
-/**
- * A connection to Simkl waiting for the user to approve it.
- */
-public interface SimklCodeInterface {
-    
-    /**
-     * What that page may ask for.
-     */
-    fun `code`(): kotlin.String
-    
-    /**
-     * The page to approve it on.
-     */
-    fun `url`(): kotlin.String
-    
-    companion object
-}
-
-/**
- * A connection to Simkl waiting for the user to approve it.
- */
-open class SimklCode: Disposable, AutoCloseable, SimklCodeInterface
-{
-
-    @Suppress("UNUSED_PARAMETER")
-    /**
-     * @suppress
-     */
-    constructor(withHandle: UniffiWithHandle, handle: Long) {
-        this.handle = handle
-        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
-    }
-
-    /**
-     * @suppress
-     *
-     * This constructor can be used to instantiate a fake object. Only used for tests. Any
-     * attempt to actually use an object constructed this way will fail as there is no
-     * connected Rust object.
-     */
-    @Suppress("UNUSED_PARAMETER")
-    constructor(noHandle: NoHandle) {
-        this.handle = 0
-        this.cleanable = null
-    }
-
-    protected val handle: Long
-    protected val cleanable: UniffiCleaner.Cleanable?
-
-    private val wasDestroyed = AtomicBoolean(false)
-    private val callCounter = AtomicLong(1)
-
-    /**
-     * Whether the current object has been destroyed and its reference is gone in the Rust side.
-     */
-    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
-
-    override fun destroy() {
-        // Only allow a single call to this method.
-        // TODO: maybe we should log a warning if called more than once?
-        if (this.wasDestroyed.compareAndSet(false, true)) {
-            // This decrement always matches the initial count of 1 given at creation time.
-            if (this.callCounter.decrementAndGet() == 0L) {
-                cleanable?.clean()
-            }
-        }
-    }
-
-    @Synchronized
-    override fun close() {
-        this.destroy()
-    }
-
-    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
-        // Check and increment the call counter, to keep the object alive.
-        // This needs a compare-and-set retry loop in case of concurrent updates.
-        do {
-            val c = this.callCounter.get()
-            if (c == 0L) {
-                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
-            }
-            if (c == Long.MAX_VALUE) {
-                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
-            }
-        } while (! this.callCounter.compareAndSet(c, c + 1L))
-        // Now we can safely do the method call without the handle being freed concurrently.
-        try {
-            return block(this.uniffiCloneHandle())
-        } finally {
-            // This decrement always matches the increment we performed above.
-            if (this.callCounter.decrementAndGet() == 0L) {
-                cleanable?.clean()
-            }
-        }
-    }
-
-    // Use a static inner class instead of a closure so as not to accidentally
-    // capture `this` as part of the cleanable's action.
-    private class UniffiCleanAction(private val handle: Long) : Runnable {
-        override fun run() {
-            if (handle == 0.toLong()) {
-                // Fake object created with `NoHandle`, don't try to free.
-                return;
-            }
-            uniffiRustCall { status ->
-                UniffiLib.uniffi_tabbyfin_android_bridge_fn_free_simklcode(handle, status)
-            }
-        }
-    }
-
-    /**
-     * @suppress
-     */
-    fun uniffiCloneHandle(): Long {
-        if (handle == 0.toLong()) {
-            throw InternalException("uniffiCloneHandle() called on NoHandle object");
-        }
-        return uniffiRustCall() { status ->
-            UniffiLib.uniffi_tabbyfin_android_bridge_fn_clone_simklcode(handle, status).also {
-                // Use a reachability fence to ensure this object isn't finalized while `handle` is
-                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
-                // finalize this object and free the handle before Rust can clone it.
-                java.lang.ref.Reference.reachabilityFence(this)
-            }
-        }
-    }
-
-    
-    /**
-     * What that page may ask for.
-     */override fun `code`(): kotlin.String {
-            return FfiConverterString.lift(
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_simklcode_code(
-        it,
-        _status)
-}
-    }
-    )
-    }
-    
-
-    
-    /**
-     * The page to approve it on.
-     */override fun `url`(): kotlin.String {
-            return FfiConverterString.lift(
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_simklcode_url(
-        it,
-        _status)
-}
-    }
-    )
-    }
-    
-
-    
-
-    
-
-
-    
-    
-    /**
-     * @suppress
-     */
-    companion object
-    
-}
-
-
-/**
- * @suppress
- */
-public object FfiConverterTypeSimklCode: FfiConverter<SimklCode, Long> {
-    override fun lower(value: SimklCode): Long {
-        return value.uniffiCloneHandle()
-    }
-
-    override fun lift(value: Long): SimklCode {
-        return SimklCode(UniffiWithHandle, value)
-    }
-
-    override fun read(buf: ByteBuffer): SimklCode {
-        return lift(buf.getLong())
-    }
-
-    override fun allocationSize(value: SimklCode) = 8UL
-
-    override fun write(value: SimklCode, buf: ByteBuffer) {
         buf.putLong(lower(value))
     }
 }
@@ -12312,50 +11381,6 @@ public object FfiConverterTypePersonWorks: FfiConverterRustBuffer<PersonWorks> {
 
 
 
-/**
- * A film *Pick for me* offers.
- */
-data class PickedFilm (
-    var `card`: Card
-    , 
-    /**
-     * What about the user it was chosen by, in the interface's language.
-     */
-    var `why`: kotlin.String?
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypePickedFilm: FfiConverterRustBuffer<PickedFilm> {
-    override fun read(buf: ByteBuffer): PickedFilm {
-        return PickedFilm(
-            FfiConverterTypeCard.read(buf),
-            FfiConverterOptionalString.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: PickedFilm) = (
-            FfiConverterTypeCard.allocationSize(value.`card`) +
-            FfiConverterOptionalString.allocationSize(value.`why`)
-    )
-
-    override fun write(value: PickedFilm, buf: ByteBuffer) {
-            FfiConverterTypeCard.write(value.`card`, buf)
-            FfiConverterOptionalString.write(value.`why`, buf)
-    }
-}
-
-
-
 data class PlayRequest (
     var `itemId`: kotlin.String
     , 
@@ -15426,50 +14451,6 @@ public object FfiConverterTypeTrickplaySlot: FfiConverterRustBuffer<TrickplaySlo
 
 
 /**
- * What's kept to pick by.
- */
-data class WatchedInfo (
-    /**
-     * How many titles it remembers that the server has no more.
-     */
-    var `gone`: kotlin.UInt
-    , 
-    var `simkl`: SimklStatus
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeWatchedInfo: FfiConverterRustBuffer<WatchedInfo> {
-    override fun read(buf: ByteBuffer): WatchedInfo {
-        return WatchedInfo(
-            FfiConverterUInt.read(buf),
-            FfiConverterTypeSimklStatus.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: WatchedInfo) = (
-            FfiConverterUInt.allocationSize(value.`gone`) +
-            FfiConverterTypeSimklStatus.allocationSize(value.`simkl`)
-    )
-
-    override fun write(value: WatchedInfo, buf: ByteBuffer) {
-            FfiConverterUInt.write(value.`gone`, buf)
-            FfiConverterTypeSimklStatus.write(value.`simkl`, buf)
-    }
-}
-
-
-
-/**
  * What choosing a saved account should do to the session parked behind
  * the sign-in form (core `session::AccountUse`).
  */
@@ -17370,47 +16351,6 @@ public object FfiConverterTypeNoticeKind: FfiConverterRustBuffer<NoticeKind> {
 
 
 
-/**
- * What a film can be asked to be, in *Pick for me*.
- */
-
-enum class PickMood {
-    
-    ANY,
-    FUNNY,
-    TENSE,
-    COSY,
-    STRANGE,
-    CRY;
-
-    
-
-
-    companion object
-}
-
-
-/**
- * @suppress
- */
-public object FfiConverterTypePickMood: FfiConverterRustBuffer<PickMood> {
-    override fun read(buf: ByteBuffer) = try {
-        PickMood.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
-
-    override fun allocationSize(value: PickMood) = 4UL
-
-    override fun write(value: PickMood, buf: ByteBuffer) {
-        buf.putInt(value.ordinal + 1)
-    }
-}
-
-
-
-
-
 sealed class PlayerCommand {
     
     object TogglePause : PlayerCommand()
@@ -19273,99 +18213,6 @@ public object FfiConverterTypeShape: FfiConverterRustBuffer<Shape> {
 
     override fun write(value: Shape, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
-    }
-}
-
-
-
-
-
-sealed class SimklStatus {
-    
-    /**
-     * This build has no way to connect to it.
-     */
-    object Unavailable : SimklStatus()
-    
-    
-    object Off : SimklStatus()
-    
-    
-    /**
-     * Connected, with this many watched titles read from it.
-     */
-    data class On(
-        val `titles`: kotlin.UInt) : SimklStatus()
-        
-    {
-        
-
-        companion object
-    }
-    
-
-    
-
-    
-    
-
-
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeSimklStatus : FfiConverterRustBuffer<SimklStatus>{
-    override fun read(buf: ByteBuffer): SimklStatus {
-        return when(buf.getInt()) {
-            1 -> SimklStatus.Unavailable
-            2 -> SimklStatus.Off
-            3 -> SimklStatus.On(
-                FfiConverterUInt.read(buf),
-                )
-            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
-        }
-    }
-
-    override fun allocationSize(value: SimklStatus): ULong = when(value) {
-        is SimklStatus.Unavailable -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-            )
-        }
-        is SimklStatus.Off -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-            )
-        }
-        is SimklStatus.On -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterUInt.allocationSize(value.`titles`)
-            )
-        }
-    }
-
-    override fun write(value: SimklStatus, buf: ByteBuffer) {
-        when(value) {
-            is SimklStatus.Unavailable -> {
-                buf.putInt(1)
-                Unit
-            }
-            is SimklStatus.Off -> {
-                buf.putInt(2)
-                Unit
-            }
-            is SimklStatus.On -> {
-                buf.putInt(3)
-                FfiConverterUInt.write(value.`titles`, buf)
-                Unit
-            }
-        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
     }
 }
 
@@ -21782,34 +20629,6 @@ public object FfiConverterSequenceTypePerson: FfiConverterRustBuffer<List<Person
 /**
  * @suppress
  */
-public object FfiConverterSequenceTypePickedFilm: FfiConverterRustBuffer<List<PickedFilm>> {
-    override fun read(buf: ByteBuffer): List<PickedFilm> {
-        val len = buf.getInt()
-        return List<PickedFilm>(len) {
-            FfiConverterTypePickedFilm.read(buf)
-        }
-    }
-
-    override fun allocationSize(value: List<PickedFilm>): ULong {
-        val sizeForLength = 4UL
-        val sizeForItems = value.map { FfiConverterTypePickedFilm.allocationSize(it) }.sum()
-        return sizeForLength + sizeForItems
-    }
-
-    override fun write(value: List<PickedFilm>, buf: ByteBuffer) {
-        buf.putInt(value.size)
-        value.iterator().forEach {
-            FfiConverterTypePickedFilm.write(it, buf)
-        }
-    }
-}
-
-
-
-
-/**
- * @suppress
- */
 public object FfiConverterSequenceTypePlayerChapter: FfiConverterRustBuffer<List<PlayerChapter>> {
     override fun read(buf: ByteBuffer): List<PlayerChapter> {
         val len = buf.getInt()
@@ -22388,34 +21207,6 @@ public object FfiConverterSequenceTypeTrackLanguagePicker: FfiConverterRustBuffe
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeTrackLanguagePicker.write(it, buf)
-        }
-    }
-}
-
-
-
-
-/**
- * @suppress
- */
-public object FfiConverterSequenceTypePickMood: FfiConverterRustBuffer<List<PickMood>> {
-    override fun read(buf: ByteBuffer): List<PickMood> {
-        val len = buf.getInt()
-        return List<PickMood>(len) {
-            FfiConverterTypePickMood.read(buf)
-        }
-    }
-
-    override fun allocationSize(value: List<PickMood>): ULong {
-        val sizeForLength = 4UL
-        val sizeForItems = value.map { FfiConverterTypePickMood.allocationSize(it) }.sum()
-        return sizeForLength + sizeForItems
-    }
-
-    override fun write(value: List<PickMood>, buf: ByteBuffer) {
-        buf.putInt(value.size)
-        value.iterator().forEach {
-            FfiConverterTypePickMood.write(it, buf)
         }
     }
 }

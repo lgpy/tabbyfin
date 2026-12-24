@@ -11,14 +11,6 @@ package io.github.lgpy.tabbyfin
  */
 object StringArgs {
     val byMessageId: Map<String, List<String>> = mapOf(
-        "pick-room" to listOf("now", "length"),
-        "pick-fit" to listOf("count"),
-        "pick-asked" to listOf("mood", "time"),
-        "pick-why-director" to listOf("name", "title"),
-        "pick-why-actor" to listOf("name", "title"),
-        "pick-why-led" to listOf("title"),
-        "pick-why-like" to listOf("title"),
-        "pick-why-genre" to listOf("genre"),
         "home-hero-show" to listOf("name"),
         "library-count-movies" to listOf("shown"),
         "library-count-shows" to listOf("shown"),
@@ -99,9 +91,6 @@ object StringArgs {
         "settings-track-languages-server-subtitles" to listOf("subtitles"),
         "settings-track-languages-opener-value" to listOf("audio", "subtitles"),
         "settings-audio-device-missing" to listOf("name"),
-        "settings-watched-count" to listOf("count"),
-        "settings-simkl-connected" to listOf("count"),
-        "settings-simkl-waiting" to listOf("code"),
         "settings-latest-library" to listOf("library"),
         "settings-no-match" to listOf("query"),
         "settings-signed-in-as" to listOf("user", "server"),
@@ -206,7 +195,6 @@ object StringArgs {
         "settings-image-cache-size" to listOf("size"),
     )
     val pluralSelector: Map<String, String> = mapOf(
-        "pick-fit" to "count",
         "library-count-movies" to "count",
         "library-count-shows" to "count",
         "library-count-collections" to "count",

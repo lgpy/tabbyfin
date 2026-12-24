@@ -9,12 +9,8 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.Icon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -234,31 +230,5 @@ private fun LeadCard(card: Card, line: String, onPlay: () -> Unit, onOpen: () ->
                 )
             }
         }
-    }
-}
-
-/** A row of its own that leads somewhere, with the mascot at its start. */
-@Composable
-fun LeadRow(title: String, words: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val look = look
-    Row(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = Side)
-            .focusRing(Shapes.panel)
-            .clip(Shapes.panel)
-            .background(look.surface)
-            .border(1.dp, look.surfaceBorder, Shapes.panel)
-            .combinedClickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Mascot(Face.Cute, size = 42.dp)
-        Column(Modifier.weight(1f)) {
-            Text(title, style = Type.base, fontWeight = FontWeight.SemiBold)
-            Text(words, color = look.inkMuted, style = Type.sm)
-        }
-        Icon(Icons.ChevronRight, null, tint = look.brand)
     }
 }

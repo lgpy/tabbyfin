@@ -2,7 +2,6 @@ package io.github.lgpy.tabbyfin.pages
 
 import io.github.lgpy.tabbyfin.ui.wide
 import io.github.lgpy.tabbyfin.ui.Lead
-import io.github.lgpy.tabbyfin.ui.LeadRow
 import io.github.lgpy.tabbyfin.topRoom
 import io.github.lgpy.tabbyfin.bridge.HomePage as HomePageData
 import io.github.lgpy.tabbyfin.ui.tv
@@ -34,7 +33,7 @@ import io.github.lgpy.tabbyfin.ui.Failed
 import io.github.lgpy.tabbyfin.ui.Loading
 import io.github.lgpy.tabbyfin.ui.TurningHero
 
-/** A phone's Home: what to carry on with, help choosing, then what's new. */
+/** A phone's Home: what to carry on with, then what's new. */
 @Composable
 private fun PhoneHome(page: HomePageData, play: (Card) -> Unit, onMenu: (Card) -> Unit) {
     val navigator = LocalNavigator.current
@@ -57,9 +56,6 @@ private fun PhoneHome(page: HomePageData, play: (Card) -> Unit, onMenu: (Card) -
                     onMenu,
                 )
             }
-        }
-        item("pick") {
-            LeadRow(stringResource(R.string.home_pick), stringResource(R.string.home_pick_note), { navigator.open(Route.Pick) })
         }
         // Two libraries can share a name.
         itemsIndexed(page.shelves.filterNot { it.landscape }, key = { index, shelf -> "$index ${shelf.title}" }) { _, shelf ->
