@@ -1,7 +1,6 @@
 package io.github.lgpy.tabbyfin.pages.item
 
 import io.github.lgpy.tabbyfin.ui.tv
-import io.github.lgpy.tabbyfin.ui.clock
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -55,6 +54,8 @@ import io.github.lgpy.tabbyfin.ui.Tag
 import io.github.lgpy.tabbyfin.ui.Type
 import io.github.lgpy.tabbyfin.ui.look
 import java.util.Locale
+import java.time.Instant
+import java.time.ZoneId
 
 /** Whether the More sheet would have anything in it. */
 internal val ItemPageData.hasMore: Boolean
@@ -222,4 +223,10 @@ private fun TagGroup(name: Int, values: List<String>) {
 internal fun noteText(note: Note): String {
     val ends = note.endsAtMs?.let { stringResource(R.string.item_ends_note, clock(it.toLong())) }
     return listOfNotNull(note.left, ends).joinToString(" · ")
+}
+
+/** A moment on the reader's own clock, `23:41`. */
+private fun clock(ms: Long): String {
+    val time = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalTime()
+    return String.format(Locale.ROOT, "%02d:%02d", time.hour, time.minute)
 }

@@ -9,7 +9,6 @@
     <string name="home_latest_shows">Séries recentes</string>
     <string name="home_favorites">Favoritos</string>
     <string name="home_details">Detalhes</string>
-    <string name="home_never_watched">Nunca visto</string>
     <string name="home_hero_show">Mostrar %1$s</string>
     <string name="library_empty">O servidor ainda não tem bibliotecas.</string>
     <string name="library_title">Bibliotecas</string>

@@ -9,7 +9,6 @@ home-latest-movies = Latest Movies
 home-latest-shows = Latest TV Shows
 home-favorites = Favorites
 home-details = Details
-home-never-watched = Never watched
 # A bar at the bottom right of Home's hero, one per item it takes turns with: what a screen reader calls it.
 home-hero-show = Show { $name }
 library-empty = Your server has no libraries yet.

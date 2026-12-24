@@ -9,7 +9,6 @@ home-latest-movies = Filmes recentes
 home-latest-shows = Séries recentes
 home-favorites = Favoritos
 home-details = Detalhes
-home-never-watched = Nunca visto
 home-hero-show = Mostrar { $name }
 library-empty = O servidor ainda não tem bibliotecas.
 library-title = Bibliotecas

@@ -1,9 +1,7 @@
 package io.github.lgpy.tabbyfin.pages
 
 import io.github.lgpy.tabbyfin.ui.wide
-import io.github.lgpy.tabbyfin.ui.Lead
 import io.github.lgpy.tabbyfin.topRoom
-import io.github.lgpy.tabbyfin.bridge.HomePage as HomePageData
 import io.github.lgpy.tabbyfin.ui.tv
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,7 +13,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -33,44 +30,7 @@ import io.github.lgpy.tabbyfin.ui.Failed
 import io.github.lgpy.tabbyfin.ui.Loading
 import io.github.lgpy.tabbyfin.ui.TurningHero
 
-/** A phone's Home: what to carry on with, then what's new. */
-@Composable
-private fun PhoneHome(page: HomePageData, play: (Card) -> Unit, onMenu: (Card) -> Unit) {
-    val navigator = LocalNavigator.current
-    val watching = page.shelves.firstOrNull { it.landscape }?.cards.orEmpty()
-    // With nothing under way it's one thing that hasn't been seen.
-    val lead = watching.ifEmpty { listOfNotNull(page.hero.firstOrNull { it.playable && !it.watched } ?: page.hero.firstOrNull()) }
-    val unseen = stringResource(R.string.home_never_watched)
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = topRoom() + 4.dp, bottom = pageEnd()),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        if (lead.isNotEmpty()) {
-            item("lead") {
-                Lead(
-                    lead,
-                    { card -> if (watching.isEmpty() && !card.watched) listOf(card.line, unseen).filter { it.isNotEmpty() }.joinToString(" \u00b7 ") else card.line },
-                    play,
-                    navigator::open,
-                    onMenu,
-                )
-            }
-        }
-        // Two libraries can share a name.
-        itemsIndexed(page.shelves.filterNot { it.landscape }, key = { index, shelf -> "$index ${shelf.title}" }) { _, shelf ->
-            CardShelf(
-                shelf.title,
-                shelf.cards,
-                onOpen = navigator::open,
-                onMenu = onMenu,
-                onTitle = shelf.library?.let { { navigator.open(Route.LibraryTab(it)) } },
-            )
-        }
-    }
-}
-
-/** What's under way and what's new, headed by a few items taking turns. */
+/** What's under way and what's new, headed by a few items taking turns where there's room. */
 @Composable
 fun HomePage(onLibraries: (List<LibraryInfo>) -> Unit) {
     val navigator = LocalNavigator.current
@@ -78,18 +38,20 @@ fun HomePage(onLibraries: (List<LibraryInfo>) -> Unit) {
     val home = load("home") { home() }
     val page = home.value
     LaunchedEffect(page) { page?.let { onLibraries(it.libraries) } }
+    // The hero runs up under the status bar; a phone has none, and its shelves start below it.
+    val roomy = wide
+    val top = if (roomy) 0.dp else topRoom() + 4.dp
     var menu by remember { mutableStateOf<Card?>(null) }
     when {
         page == null -> home.problem?.let { Failed(it, home::retry) } ?: Loading()
         page.shelves.isEmpty() -> Empty(stringResource(R.string.library_empty))
         tv -> TvHome(page) { menu = it }
-        !wide -> PhoneHome(page, play) { menu = it }
         else -> LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = pageEnd()),
+            contentPadding = PaddingValues(top = top, bottom = pageEnd()),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            if (page.hero.isNotEmpty()) item("hero") { TurningHero(page.hero, play, navigator::open) }
+            if (roomy && page.hero.isNotEmpty()) item("hero") { TurningHero(page.hero, play, navigator::open) }
             // Two libraries can share a name.
             itemsIndexed(page.shelves, key = { index, shelf -> "$index ${shelf.title}" }) { _, shelf ->
                 CardShelf(

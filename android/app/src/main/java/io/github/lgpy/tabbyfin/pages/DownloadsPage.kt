@@ -1,8 +1,6 @@
 package io.github.lgpy.tabbyfin.pages
 
 import io.github.lgpy.tabbyfin.ui.tv
-import io.github.lgpy.tabbyfin.ui.outTo
-import io.github.lgpy.tabbyfin.ui.Lead
 import io.github.lgpy.tabbyfin.ui.wide
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -58,23 +56,14 @@ fun DownloadsPage() {
         else -> {
             val top = topRoom()
             val bottom = pageEnd()
-            val leads = navigator.offline && !wide
             LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = top + 8.dp, bottom = bottom, start = Side, end = Side),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // With no connection this is Home: it opens on something to watch.
-                val lead = here.entries.filter { it.phase == DownloadPhase.DONE && !it.card.watched }.map { it.card }
-                // One item: a lead that comes in later would be over the top of the list.
                 item(key = "header") {
-                    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                        if (leads && lead.isNotEmpty()) {
-                            Lead(lead.take(5), { it.line }, play, { navigator.open(Route.Item(it.id)) }, {}, Modifier.outTo(Side))
-                        }
-                        // On a phone its pill, or its tab in the dock, says its name.
-                        DownloadsHeader(here, titled = wide || tv || !navigator.atRoot)
-                    }
+                    // On a phone its pill, or its tab in the dock, says its name.
+                    DownloadsHeader(here, titled = wide || tv || !navigator.atRoot)
                 }
                 itemsIndexed(here.entries, key = { _, row -> row.id }) { index, row ->
                     val group = row.group
