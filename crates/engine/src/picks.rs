@@ -3,9 +3,14 @@
 //! It goes by what they did: the films and shows they finished, watched again, made favorites or
 //! left halfway. Each unwatched film is compared with those by genre, theme (the server's tags),
 //! who made it and who's in it, its synopsis, its years and its language, where what few titles
-//! share counts for more. All of it is worked out here, from the record in [`crate::history`].
+//! share counts for more. With Simkl connected, a film its users recommend to who liked what this
+//! user liked goes up too. All of it is worked out here, from the record in [`crate::history`].
+//!
+//! The weights in [`Picks::rank`] were tried on a real history of 861 films, hiding some to see how
+//! high they'd come among 1000 others and whether those rated high came before those rated low.
+//! What a user watches most says little of what they rate high, so it isn't in the score.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, SystemTime};
 
 use jellyfin::models::{BaseItemDto, BaseItemKind, ItemFilter, ItemSortBy};
@@ -248,6 +253,8 @@ struct Ranked {
     score: f32,
     /// What they liked that's most like it: which of `seen`, and how alike.
     near: Vec<(usize, f32)>,
+    /// What they liked that Simkl's users recommend it for, the best liked first: which of `seen`.
+    led: Vec<usize>,
 }
 
 /// The user's history with one title.
@@ -257,6 +264,8 @@ pub struct Seen {
     /// How much it says they like what's like it: 1 for a film watched once lately, below 0 for
     /// one they left.
     pub liking: f32,
+    /// The ids of the films it leads to: see [`Title::leads`].
+    pub leads: Vec<BTreeMap<String, String>>,
 }
 
 /// Asks the server for the unwatched films and what's new in the user's history, and ranks the
@@ -300,6 +309,7 @@ fn apart(films: Vec<BaseItemDto>, titles: Vec<Title>, now: u64) -> (Vec<BaseItem
         .map(|title| Seen {
             item: title.to_item(),
             liking: title.liking(now),
+            leads: title.leads.clone().unwrap_or_default(),
         })
         .filter(|seen| seen.liking != 0.)
         .collect();
@@ -477,12 +487,26 @@ fn standing(values: &[f32]) -> Vec<f32> {
     values.iter().map(|v| ((v - mean) / spread).clamp(-2.5, 2.5)).collect()
 }
 
-/// The middle direction of the titles' traits, each by its weight.
-fn middle<'a>(of: impl Iterator<Item = (&'a Weights, f32)>) -> Weights {
-    unit(
-        of.flat_map(|(weights, by)| weights.iter().map(move |(key, w)| (*key, w * by)))
-            .collect(),
-    )
+/// Which of `seen` lead to each of `films`.
+fn links(films: &[BaseItemDto], seen: &[Seen]) -> Vec<Vec<usize>> {
+    let ids: Vec<BTreeMap<String, String>> = films.iter().map(history::ids_of).collect();
+    let mut at: HashMap<(&String, &String), Vec<usize>> = HashMap::new();
+    for (film, ids) in ids.iter().enumerate() {
+        ids.iter().for_each(|id| at.entry(id).or_default().push(film));
+    }
+    let mut links = vec![Vec::new(); films.len()];
+    for (from, seen) in seen.iter().enumerate() {
+        let to: HashSet<usize> = seen
+            .leads
+            .iter()
+            .flatten()
+            .filter_map(|id| at.get(&id))
+            .flatten()
+            .copied()
+            .collect();
+        to.into_iter().for_each(|film| links[film].push(from));
+    }
+    links
 }
 
 /// A name without its article, up to its colon and its number: "The Matrix: Reloaded" is a matrix.
@@ -541,23 +565,11 @@ impl Picks {
         let mut traits = traits_of(&items);
         let seen_traits = traits.split_off(films.len());
 
-        // The taste as a whole, against what the library has anyway.
-        let liked = || seen.iter().zip(&seen_traits).filter(|(seen, _)| seen.liking > 0.);
-        let taste = |of: fn(&Traits) -> &Weights| {
-            (
-                middle(liked().map(|(seen, traits)| (of(traits), seen.liking))),
-                middle(traits.iter().map(|traits| (of(traits), 1.))),
-            )
-        };
-        let tastes = [
-            (0.5, taste(|t| &t.genres), (|t| &t.genres) as fn(&Traits) -> &Weights),
-            (0.35, taste(|t| &t.tags), |t| &t.tags),
-            (0.15, taste(|t| &t.people), |t| &t.people),
-        ];
-        let sagas: HashSet<String> = liked().map(|(seen, _)| saga(&seen.item.name)).collect();
+        let liked = || seen.iter().filter(|seen| seen.liking > 0.);
+        let sagas: HashSet<String> = liked().map(|seen| saga(&seen.item.name)).collect();
 
         let mut near = Vec::with_capacity(films.len());
-        let (mut close, mut overall, mut rated) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut close, mut rated) = (Vec::new(), Vec::new());
         let mut away = Vec::new();
         for (film, own) in films.iter().zip(&traits) {
             let mut alike: Vec<(usize, f32, f32)> = Vec::new();
@@ -579,12 +591,6 @@ impl Picks {
             const BY: [f32; 5] = [1., 0.7, 0.5, 0.35, 0.25];
             close.push(alike.iter().zip(BY).map(|((.., worth), by)| worth * by).sum::<f32>());
             away.push(off);
-            overall.push(
-                tastes
-                    .iter()
-                    .map(|(by, (theirs, all), of)| by * (dot(of(own), theirs) - 0.6 * dot(of(own), all)))
-                    .sum(),
-            );
             // Unrated isn't bad: it's unknown.
             rated.push(film.community_rating.filter(|r| *r > 0.).unwrap_or(6.2).clamp(4., 8.5));
             near.push(alike.into_iter().map(|(at, like, _)| (at, like)).collect::<Vec<_>>());
@@ -592,7 +598,37 @@ impl Picks {
         let mut ratings: Vec<f32> = films.iter().filter_map(|film| film.community_rating).collect();
         ratings.sort_by(|a, b| b.total_cmp(a));
         let best = ratings.get(ratings.len() / 10).copied().unwrap_or(10.).max(7.8);
-        let (close, overall, rated) = (standing(&close), standing(&overall), standing(&rated));
+        let (close, rated) = (standing(&close), standing(&rated));
+
+        // How much they liked what leads to it: all of it together, and against what they like of
+        // what leads anywhere. Many films they didn't care for lead to a famous one as well.
+        let mut links = links(&films, &seen);
+        let leading: Vec<f32> = seen
+            .iter()
+            .filter(|seen| !seen.leads.is_empty())
+            .map(|seen| seen.liking)
+            .collect();
+        let usual = leading.iter().sum::<f32>() / leading.len().max(1) as f32;
+        let total = |links: &Vec<usize>| links.iter().map(|at| seen[*at].liking).sum::<f32>();
+        let led = standing(
+            &links
+                .iter()
+                .map(|links| total(links).max(0.).ln_1p())
+                .collect::<Vec<_>>(),
+        );
+        let better: Vec<f32> = links
+            .iter()
+            .map(|links| {
+                let count = links.len() as f32;
+                (total(links) - usual * count) / (count + 3.)
+            })
+            .collect();
+        let better = standing(&better);
+        for links in &mut links {
+            links.retain(|at| seen[*at].liking > 0.);
+            links.sort_by(|a, b| seen[*b].liking.total_cmp(&seen[*a].liking).then(a.cmp(b)));
+            links.truncate(6);
+        }
 
         // With little history the ratings lead.
         let count = liked().count() as f32;
@@ -604,11 +640,12 @@ impl Picks {
         let films: Vec<Ranked> = films
             .into_iter()
             .zip(traits)
-            .zip(near)
+            .zip(near.into_iter().zip(links))
             .enumerate()
-            .map(|(at, ((item, traits), near))| {
-                let mut score = sure * (0.95 * close[at] + 0.7 * overall[at]) + (1.2 - 0.9 * sure) * rated[at];
-                score -= 2.5 * away[at];
+            .map(|(at, ((item, traits), (near, links)))| {
+                let mut score = 0.6 * sure * close[at] + (1.2 - 0.5 * sure) * rated[at];
+                score += 0.8 * led[at] + 0.3 * better[at];
+                score -= 1.2 * away[at];
                 if item.user_data.as_ref().is_some_and(|data| data.is_favorite) {
                     score += 1.6;
                 }
@@ -632,13 +669,14 @@ impl Picks {
                     traits,
                     score,
                     near,
+                    led: links,
                 }
             })
             .collect();
 
-        let total: f32 = liked().map(|(seen, _)| seen.liking).sum();
+        let total: f32 = liked().map(|seen| seen.liking).sum();
         let mut genres: HashMap<String, f32> = HashMap::new();
-        for (seen, _) in liked() {
+        for seen in liked() {
             for genre in &seen.item.genres {
                 *genres.entry(genre.clone()).or_default() += seen.liking / total;
             }
@@ -737,6 +775,10 @@ impl Picks {
                 return Some(tr!("pick-why-actor", name = name, title = theirs.name.clone()));
             }
         }
+        if let Some(at) = film.led.iter().find(|at| !recent.contains(at) && watched(**at)) {
+            told.push(*at);
+            return Some(tr!("pick-why-led", title = self.seen[*at].name.clone()));
+        }
         if let Some((at, _)) = fresh().find(|(at, like)| *like >= 0.15 && watched(*at)) {
             told.push(*at);
             return Some(tr!("pick-why-like", title = self.seen[*at].name.clone()));
@@ -805,7 +847,11 @@ mod tests {
             played: true,
             ..Default::default()
         });
-        Seen { item, liking }
+        Seen {
+            item,
+            liking,
+            leads: Vec::new(),
+        }
     }
 
     fn library() -> Vec<BaseItemDto> {
@@ -877,6 +923,7 @@ mod tests {
                     Seen {
                         item: left.clone(),
                         liking,
+                        leads: Vec::new(),
                     },
                 ],
             );
@@ -886,6 +933,23 @@ mod tests {
                 .unwrap()
         };
         assert!(dealt(-0.6) > dealt(1.));
+    }
+
+    #[test]
+    fn what_simkls_users_recommend_for_a_liked_film_goes_up() {
+        let mut films = library();
+        films[3].provider_ids.insert("Tmdb".into(), "7".into());
+        let first = |liking| {
+            let mut old = seen(film("Old", &[], &[], &[]), liking);
+            old.leads = vec![BTreeMap::from([("tmdb".to_owned(), "7".to_owned())])];
+            let picks = rank(films.clone(), vec![old, seen(film("Plain", &[], &[], &[]), 1.)]);
+            let dealt = picks.deal(Mood::Any, EVENING);
+            (dealt[0].film.name.clone(), dealt[0].why.clone())
+        };
+        let (name, why) = first(1.);
+        assert_eq!(name, "Farm");
+        assert!(why.unwrap().contains("Old"));
+        assert_ne!(first(-0.8).0, "Farm", "one they didn't like leads nowhere");
     }
 
     #[test]

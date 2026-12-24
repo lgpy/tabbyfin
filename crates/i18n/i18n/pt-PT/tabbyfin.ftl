@@ -33,6 +33,7 @@ pick-skip = Este não
 pick-why-favorite = Nos seus favoritos, e ainda por ver
 pick-why-director = { $name } realizou este e { $title }
 pick-why-actor = Com { $name }, de { $title }
+pick-why-led = O Simkl sugere-o a quem gostou de { $title }
 pick-why-like = Porque viu { $title }
 pick-why-rated = Dos mais bem avaliados que ainda não viu
 pick-why-genre = Vê muito { $genre }

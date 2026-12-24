@@ -33,6 +33,7 @@ pick-skip = Not this one
 pick-why-favorite = In your favorites, and not watched yet
 pick-why-director = { $name } directed this and { $title }
 pick-why-actor = With { $name }, from { $title }
+pick-why-led = Simkl suggests it if you liked { $title }
 pick-why-like = Because you watched { $title }
 pick-why-rated = One of the best rated you haven't seen
 pick-why-genre = You watch a lot of { $genre }

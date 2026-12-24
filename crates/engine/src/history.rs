@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 /// The most titles kept from the server, the latest watched first.
-const MOST: usize = 1500;
+const MOST: usize = 3000;
 /// How many ids fit in one request's address.
 const IDS_AT_ONCE: usize = 80;
 const SHOWS_SEEN: usize = 60;
@@ -56,6 +56,9 @@ pub struct Title {
     pub gone: bool,
     /// A Simkl title's genres and so on were asked for.
     pub detailed: bool,
+    /// The ids of the films Simkl's users recommend to who liked this one. Not asked for yet if
+    /// there's no list.
+    pub leads: Option<Vec<BTreeMap<String, String>>>,
     pub deed: Deed,
 }
 
@@ -125,6 +128,7 @@ impl Title {
             ids: ids_of(item),
             gone: false,
             detailed: true,
+            leads: None,
             deed: Deed {
                 finished: data.played,
                 plays: data.play_count,
@@ -248,6 +252,9 @@ impl Title {
         }
         if self.overview.is_none() {
             self.overview.clone_from(&other.overview);
+        }
+        if self.leads.is_none() {
+            self.leads.clone_from(&other.leads);
         }
     }
 }

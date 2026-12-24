@@ -23,7 +23,7 @@ pub const CLIENT_ID: &str = match option_env!("TABBYFIN_SIMKL_CLIENT_ID") {
 };
 const API: &str = "https://api.simkl.com";
 /// How many titles to ask the details of in one go, and how long between two.
-const DETAILS_AT_ONCE: usize = 60;
+const DETAILS_AT_ONCE: usize = 40;
 const BETWEEN: Duration = Duration::from_millis(250);
 
 /// One at a time: a second refresh of the token would cut the first's off.
@@ -320,17 +320,27 @@ impl Simkl {
         Ok(())
     }
 
-    /// Asks for the genres, makers and story of the listed titles the server can't tell them of:
-    /// the latest watched first, some at a time.
+    /// Asks for what the listed titles are and lead to, the latest watched first. Some are asked
+    /// for and kept at a time: a long list takes minutes, and the app may be closed.
     pub async fn detail(&self) {
+        while self.detail_some().await {}
+    }
+
+    /// Whether there may be more to ask for.
+    async fn detail_some(&self) -> bool {
         let _one = TALKING.lock().await;
         let record = history::load(&self.account).await;
         let mut wanted: Vec<&Title> = record
             .simkl
             .iter()
-            .filter(|title| !title.detailed && !record.server.iter().any(|own| own.is(title.show, &title.ids)))
+            .filter(|title| {
+                // What a film leads to only Simkl knows; the rest the server tells of what it has.
+                (!title.show && title.leads.is_none())
+                    || (!title.detailed && !record.server.iter().any(|own| own.is(title.show, &title.ids)))
+            })
             .collect();
         wanted.sort_by_key(|title| std::cmp::Reverse(title.deed.last));
+        let mut more = wanted.len() > DETAILS_AT_ONCE;
         let mut found: BTreeMap<String, Title> = BTreeMap::new();
         for title in wanted.into_iter().take(DETAILS_AT_ONCE) {
             tokio::time::sleep(BETWEEN).await;
@@ -344,6 +354,7 @@ impl Simkl {
                 }
                 Err(err) => {
                     tracing::info!("stopped asking Simkl for details: {err}");
+                    more = false;
                     break;
                 }
             }
@@ -359,6 +370,7 @@ impl Simkl {
             })
             .await;
         }
+        more
     }
 }
 
@@ -482,6 +494,23 @@ fn titles(list: &Value) -> Vec<Title> {
 /// `title` with what its own page at Simkl says.
 fn detailed(mut title: Title, details: &Value) -> Title {
     title.detailed = true;
+    title.leads = Some(
+        details["users_recommendations"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|lead| lead["type"] == "movie")
+            .filter_map(|lead| {
+                let ids: BTreeMap<String, String> = lead["ids"]
+                    .as_object()?
+                    .iter()
+                    .filter(|(name, _)| matches!(name.as_str(), "imdb" | "tmdb"))
+                    .filter_map(|(name, id)| Some((name.clone(), text(id)?)))
+                    .collect();
+                (!ids.is_empty()).then_some(ids)
+            })
+            .collect(),
+    );
     // An unknown one answers with an empty list.
     if !details.is_object() {
         return title;
@@ -657,7 +686,11 @@ mod tests {
             .await;
         Mock::given(path("/movies/472214"))
             .respond_with(answer(
-                json!({ "director": "Christopher Nolan", "genres": ["Science Fiction"], "overview": "Dreams." }),
+                json!({ "director": "Christopher Nolan", "genres": ["Science Fiction"], "overview": "Dreams.",
+                    "users_recommendations": [
+                        { "type": "movie", "ids": { "simkl": 250822, "imdb": "tt0816692", "tmdb": "157336" } },
+                        { "type": "tv", "ids": { "simkl": 3, "imdb": "tt3" } }
+                    ] }),
             ))
             .expect(1)
             .mount(&server)
@@ -701,6 +734,9 @@ mod tests {
         assert_eq!(record.simkl.len(), 3);
         let inception = record.simkl.iter().find(|title| title.name == "Inception").unwrap();
         assert_eq!(inception.people[0].0, "Christopher Nolan");
+        let leads = inception.leads.as_ref().unwrap();
+        assert_eq!(leads.len(), 1, "only films");
+        assert_eq!(leads[0]["tmdb"], "157336");
         assert_eq!(record.simkl_as_of["all"], "T2");
 
         simkl.disconnect().await;

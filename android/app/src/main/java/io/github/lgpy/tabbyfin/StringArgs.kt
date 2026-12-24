@@ -16,6 +16,7 @@ object StringArgs {
         "pick-asked" to listOf("mood", "time"),
         "pick-why-director" to listOf("name", "title"),
         "pick-why-actor" to listOf("name", "title"),
+        "pick-why-led" to listOf("title"),
         "pick-why-like" to listOf("title"),
         "pick-why-genre" to listOf("genre"),
         "home-hero-show" to listOf("name"),

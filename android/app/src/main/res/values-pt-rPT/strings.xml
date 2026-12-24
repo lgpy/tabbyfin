@@ -33,6 +33,7 @@
     <string name="pick_why_favorite">Nos seus favoritos, e ainda por ver</string>
     <string name="pick_why_director">%1$s realizou este e %2$s</string>
     <string name="pick_why_actor">Com %1$s, de %2$s</string>
+    <string name="pick_why_led">O Simkl sugere-o a quem gostou de %1$s</string>
     <string name="pick_why_like">Porque viu %1$s</string>
     <string name="pick_why_rated">Dos mais bem avaliados que ainda não viu</string>
     <string name="pick_why_genre">Vê muito %1$s</string>
