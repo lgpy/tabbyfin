@@ -1,5 +1,10 @@
 package io.github.lgpy.tabbyfin.ui
 
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -81,10 +86,14 @@ private val VEIL = 780.dp
  * under the picture, over its fade; with a tablet's room they're on it, over a veil at its start.
  */
 @Composable
-fun HeroFrame(picture: @Composable (Modifier) -> Unit, modifier: Modifier = Modifier, words: @Composable ColumnScope.() -> Unit) {
+fun HeroFrame(
+    picture: @Composable (Modifier) -> Unit,
+    modifier: Modifier = Modifier,
+    height: Dp = heroHeight,
+    words: @Composable ColumnScope.() -> Unit,
+) {
     val look = look
     val wide = wide
-    val height = heroHeight
     Box(modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().height(height)) {
             picture(if (tv) Modifier.align(Alignment.TopEnd).width(720.dp).fillMaxHeight().runsOut() else Modifier.fillMaxSize().fadesOut(FADE))
@@ -128,14 +137,28 @@ fun RowScope.heroAction(): Modifier = if (wide) Modifier.widthIn(min = 200.dp, m
 fun HeroTitle(card: Card, modifier: Modifier = Modifier) {
     var lettering by remember(card.id) { mutableStateOf(card.logo != null) }
     if (lettering) {
-        AsyncImage(
-            card.logo,
-            card.title,
-            modifier.widthIn(max = 260.dp).height(84.dp).semantics { heading() },
-            onError = { lettering = false },
-            alignment = Alignment.BottomStart,
-            contentScale = ContentScale.Fit,
-        )
+        val room = Modifier.widthIn(max = 260.dp).height(84.dp)
+        Box(modifier) {
+            // White lettering shows on a light page by the shade around it.
+            if (!look.dark) {
+                AsyncImage(
+                    card.logo,
+                    null,
+                    room.blur(5.dp, BlurredEdgeTreatment.Unbounded).alpha(0.55f),
+                    alignment = Alignment.BottomStart,
+                    contentScale = ContentScale.Fit,
+                    colorFilter = ColorFilter.tint(look.ink),
+                )
+            }
+            AsyncImage(
+                card.logo,
+                card.title,
+                room.semantics { heading() },
+                onError = { lettering = false },
+                alignment = Alignment.BottomStart,
+                contentScale = ContentScale.Fit,
+            )
+        }
     } else {
         Text(
             card.title,

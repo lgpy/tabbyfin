@@ -9,6 +9,27 @@ home-latest-movies = Latest Movies
 home-latest-shows = Latest TV Shows
 home-favorites = Favorites
 home-details = Details
+home-never-watched = Never watched
+home-pick = Pick for me
+home-pick-note = Three films for the time you have
+pick-title = What are we watching?
+pick-finish = Finished by
+pick-room = It’s { $now }, so up to { $length }
+pick-mood = In the mood for
+pick-mood-funny = Funny
+pick-mood-tense = Tense
+pick-mood-cosy = Cosy
+pick-mood-strange = Strange
+pick-mood-cry = A good cry
+pick-mood-any = Anything
+pick-fit = { $count ->
+    [one] { $count } film fits
+   *[other] { $count } films fit
+    }
+pick-nothing = Nothing fits. Try a later time or another mood.
+pick-deal = Deal me three
+pick-asked = { $mood }, done by { $time }
+pick-skip = Not this one
 # A bar at the bottom right of Home's hero, one per item it takes turns with: what a screen reader calls it.
 home-hero-show = Show { $name }
 library-empty = Your server has no libraries yet.
@@ -108,6 +129,12 @@ item-seasons = Seasons
 item-in-this-collection = In this collection
 item-playlist = Playlist
 item-episodes = Episodes
+item-up-next = Up next, { $episode }
+item-season-seen = { $watched } of { $count }
+item-all-episodes = All { $count } episodes
+item-all-seasons = All { $count } seasons
+item-fewer = Show fewer
+item-about = About the show
 item-episode-count = { $count ->
     [one] { $count } episode
    *[other] { $count } episodes
@@ -732,6 +759,8 @@ shell-new-group-name = { $user }'s group
 
 shell-offline = Offline
 shell-offline-hint = The server can't be reached. Your downloads are here, and the app keeps trying.
+shell-library = Library
+shell-offline-downloads = Offline, showing your downloads
 
 shell-update-message = Version { $version } is out (this is { $current }).
 shell-update-title = Update available

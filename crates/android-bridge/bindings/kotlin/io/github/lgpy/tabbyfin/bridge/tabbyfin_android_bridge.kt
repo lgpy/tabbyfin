@@ -1014,6 +1014,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_favorites(
     ): Int
+    external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_films_to_pick(
+    ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_home(
     ): Int
     external fun uniffi_tabbyfin_android_bridge_checksum_method_livesession_item_children(
@@ -1309,6 +1311,8 @@ internal object UniffiLib {
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_enqueue(`ptr`: Long,`id`: RustBuffer.ByValue,`next`: Byte,
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_favorites(`ptr`: Long,
+    ): Long
+    external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_films_to_pick(`ptr`: Long,
     ): Long
     external fun uniffi_tabbyfin_android_bridge_fn_method_livesession_home(`ptr`: Long,
     ): Long
@@ -1853,6 +1857,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_favorites() and 0xFFFF) != 28443) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_films_to_pick() and 0xFFFF) != 64388) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_tabbyfin_android_bridge_checksum_method_livesession_home() and 0xFFFF) != 18760) {
@@ -3986,6 +3993,11 @@ public interface LiveSessionInterface {
      */
     suspend fun `favorites`(): FavoritesData
     
+    /**
+     * The films not watched yet, in a random order, for *Pick for me*.
+     */
+    suspend fun `filmsToPick`(): List<FilmToPick>
+    
     suspend fun `home`(): HomePage
     
     /**
@@ -5393,6 +5405,30 @@ open class LiveSession: Disposable, AutoCloseable, LiveSessionInterface
         { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
         // lift function
         { FfiConverterTypeFavoritesData.lift(it) },
+        // Error FFI converter
+        BridgeException.ErrorHandler,
+    )
+    }
+
+    
+    /**
+     * The films not watched yet, in a random order, for *Pick for me*.
+     */
+    @Throws(BridgeException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `filmsToPick`() : List<FilmToPick> {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_tabbyfin_android_bridge_fn_method_livesession_films_to_pick(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_tabbyfin_android_bridge_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeFilmToPick.lift(it) },
         // Error FFI converter
         BridgeException.ErrorHandler,
     )
@@ -7680,6 +7716,11 @@ data class Card (
     var `left`: kotlin.String?
     , 
     /**
+     * How long it is, all of it.
+     */
+    var `runtimeMs`: kotlin.ULong?
+    , 
+    /**
      * How far it's been watched, 0 to 1, while it's under way.
      */
     var `progress`: kotlin.Float?
@@ -7692,6 +7733,11 @@ data class Card (
      * Episodes still to watch, in a show or a season.
      */
     var `unwatched`: kotlin.UInt
+    , 
+    /**
+     * How many episodes there are in all in a season, where that was asked for.
+     */
+    var `episodes`: kotlin.UInt?
     , 
     /**
      * An unwatched episode: its picture and overview give the story away.
@@ -7737,10 +7783,12 @@ public object FfiConverterTypeCard: FfiConverterRustBuffer<Card> {
             FfiConverterSequenceString.read(buf),
             FfiConverterOptionalULong.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalULong.read(buf),
             FfiConverterOptionalFloat.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterUInt.read(buf),
+            FfiConverterOptionalUInt.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
@@ -7763,10 +7811,12 @@ public object FfiConverterTypeCard: FfiConverterRustBuffer<Card> {
             FfiConverterSequenceString.allocationSize(value.`facts`) +
             FfiConverterOptionalULong.allocationSize(value.`resumeMs`) +
             FfiConverterOptionalString.allocationSize(value.`left`) +
+            FfiConverterOptionalULong.allocationSize(value.`runtimeMs`) +
             FfiConverterOptionalFloat.allocationSize(value.`progress`) +
             FfiConverterBoolean.allocationSize(value.`watched`) +
             FfiConverterBoolean.allocationSize(value.`favorite`) +
             FfiConverterUInt.allocationSize(value.`unwatched`) +
+            FfiConverterOptionalUInt.allocationSize(value.`episodes`) +
             FfiConverterBoolean.allocationSize(value.`spoiler`) +
             FfiConverterBoolean.allocationSize(value.`playable`) +
             FfiConverterOptionalString.allocationSize(value.`seriesId`) +
@@ -7788,10 +7838,12 @@ public object FfiConverterTypeCard: FfiConverterRustBuffer<Card> {
             FfiConverterSequenceString.write(value.`facts`, buf)
             FfiConverterOptionalULong.write(value.`resumeMs`, buf)
             FfiConverterOptionalString.write(value.`left`, buf)
+            FfiConverterOptionalULong.write(value.`runtimeMs`, buf)
             FfiConverterOptionalFloat.write(value.`progress`, buf)
             FfiConverterBoolean.write(value.`watched`, buf)
             FfiConverterBoolean.write(value.`favorite`, buf)
             FfiConverterUInt.write(value.`unwatched`, buf)
+            FfiConverterOptionalUInt.write(value.`episodes`, buf)
             FfiConverterBoolean.write(value.`spoiler`, buf)
             FfiConverterBoolean.write(value.`playable`, buf)
             FfiConverterOptionalString.write(value.`seriesId`, buf)
@@ -9732,6 +9784,47 @@ public object FfiConverterTypeFavoritesView: FfiConverterRustBuffer<FavoritesVie
             FfiConverterTypeFavoritesQuery.write(value.`query`, buf)
             FfiConverterSequenceTypeFavoritesSort.write(value.`sorts`, buf)
             FfiConverterSequenceTypeFavoritesProgress.write(value.`progressOptions`, buf)
+    }
+}
+
+
+
+/**
+ * A film for *Pick for me*, with every genre it has: its card says only two.
+ */
+data class FilmToPick (
+    var `card`: Card
+    , 
+    var `genres`: List<kotlin.String>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFilmToPick: FfiConverterRustBuffer<FilmToPick> {
+    override fun read(buf: ByteBuffer): FilmToPick {
+        return FilmToPick(
+            FfiConverterTypeCard.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FilmToPick) = (
+            FfiConverterTypeCard.allocationSize(value.`card`) +
+            FfiConverterSequenceString.allocationSize(value.`genres`)
+    )
+
+    override fun write(value: FilmToPick, buf: ByteBuffer) {
+            FfiConverterTypeCard.write(value.`card`, buf)
+            FfiConverterSequenceString.write(value.`genres`, buf)
     }
 }
 
@@ -20267,6 +20360,34 @@ public object FfiConverterSequenceTypeFavoritesSort: FfiConverterRustBuffer<List
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeFavoritesSort.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFilmToPick: FfiConverterRustBuffer<List<FilmToPick>> {
+    override fun read(buf: ByteBuffer): List<FilmToPick> {
+        val len = buf.getInt()
+        return List<FilmToPick>(len) {
+            FfiConverterTypeFilmToPick.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FilmToPick>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFilmToPick.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FilmToPick>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFilmToPick.write(it, buf)
         }
     }
 }

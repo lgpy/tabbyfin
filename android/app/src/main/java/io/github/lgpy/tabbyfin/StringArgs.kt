@@ -11,6 +11,9 @@ package io.github.lgpy.tabbyfin
  */
 object StringArgs {
     val byMessageId: Map<String, List<String>> = mapOf(
+        "pick-room" to listOf("now", "length"),
+        "pick-fit" to listOf("count"),
+        "pick-asked" to listOf("mood", "time"),
         "home-hero-show" to listOf("name"),
         "library-count-movies" to listOf("shown"),
         "library-count-shows" to listOf("shown"),
@@ -25,6 +28,10 @@ object StringArgs {
         "library-values-count" to listOf("count"),
         "library-values-two" to listOf("first", "second"),
         "favorites-count-shows" to listOf("count"),
+        "item-up-next" to listOf("episode"),
+        "item-season-seen" to listOf("watched", "count"),
+        "item-all-episodes" to listOf("count"),
+        "item-all-seasons" to listOf("count"),
         "item-episode-count" to listOf("count"),
         "item-season-count" to listOf("count"),
         "item-under-way" to listOf("count"),
@@ -191,6 +198,7 @@ object StringArgs {
         "settings-image-cache-size" to listOf("size"),
     )
     val pluralSelector: Map<String, String> = mapOf(
+        "pick-fit" to "count",
         "library-count-movies" to "count",
         "library-count-shows" to "count",
         "library-count-collections" to "count",

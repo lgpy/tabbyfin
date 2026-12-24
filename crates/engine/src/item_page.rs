@@ -262,7 +262,7 @@ pub async fn load(client: Client, item_id: String) -> jellyfin::Result<ItemData>
     let item = client.item(&item_id, FIELDS).await?;
     let (mut children, mut children_paged) = (Vec::new(), None);
     match item.kind {
-        BaseItemKind::Series => children = client.seasons(&item.id, &[]).await?.items,
+        BaseItemKind::Series => children = client.seasons(&item.id, &[ItemField::ChildCount]).await?.items,
         BaseItemKind::Season => {
             let series_id = item.series_id.as_deref().unwrap_or_default();
             children = season_episodes(&client, series_id, &item.id).await?;
@@ -318,7 +318,7 @@ pub async fn load(client: Client, item_id: String) -> jellyfin::Result<ItemData>
                     .inspect_err(|err| tracing::warn!("couldn't load a season's series: {err}"))
                     .ok();
                 let seasons = client
-                    .seasons(&series_id, &[])
+                    .seasons(&series_id, &[ItemField::ChildCount])
                     .await
                     .inspect_err(|err| tracing::warn!("couldn't load a season's series' seasons: {err}"))
                     .map(|result| result.items)

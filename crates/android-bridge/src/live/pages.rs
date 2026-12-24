@@ -1,6 +1,6 @@
 //! The pages' requests, as records to draw.
 
-use jellyfin::models::{BaseItemDto, BaseItemKind, CollectionType, MediaSourceInfo};
+use jellyfin::models::{BaseItemDto, BaseItemKind, CollectionType, ItemField, ItemFilter, ItemSortBy, MediaSourceInfo};
 use jellyfin::{Client, ItemsQuery};
 use tabbyfin_core::config::{Config, LibraryView};
 use tabbyfin_core::item_menu::Mark;
@@ -14,6 +14,9 @@ use super::LiveSession;
 use super::cards::{Card, Person};
 use super::{find, item};
 use crate::error::BridgeError;
+
+/// The most films *Pick for me* chooses among.
+const PICK_LIMIT: u32 = 500;
 
 /// A titled row of cards.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -55,6 +58,13 @@ pub struct HomePage {
     /// Only the rows with something in them.
     pub shelves: Vec<Shelf>,
     pub libraries: Vec<LibraryInfo>,
+}
+
+/// A film for *Pick for me*, with every genre it has: its card says only two.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FilmToPick {
+    pub card: Card,
+    pub genres: Vec<String>,
 }
 
 /// What a library or folder lists. The keys are the config's: see `sort_keys` and the like.
@@ -254,6 +264,29 @@ impl LiveSession {
                 .map(|view| LibraryInfo::of(&self.client, view))
                 .collect(),
         })
+    }
+
+    /// The films not watched yet, in a random order, for *Pick for me*.
+    pub async fn films_to_pick(&self) -> Result<Vec<FilmToPick>, BridgeError> {
+        let query = ItemsQuery {
+            include_item_types: vec![BaseItemKind::Movie],
+            recursive: true,
+            filters: vec![ItemFilter::IsUnplayed],
+            sort_by: vec![ItemSortBy::Random],
+            fields: vec![ItemField::Overview, ItemField::Genres, ItemField::CanDownload],
+            limit: Some(PICK_LIMIT),
+            ..Default::default()
+        };
+        let client = self.client.clone();
+        let films = self.ask(async move { client.items(&query).await }).await?.items;
+        self.keep(&films);
+        Ok(films
+            .iter()
+            .map(|film| FilmToPick {
+                card: Card::of(&self.client, film),
+                genres: film.genres.clone(),
+            })
+            .collect())
     }
 
     /// One page of a library or folder, from the item at `start`.

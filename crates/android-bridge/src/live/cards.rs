@@ -47,12 +47,16 @@ pub struct Card {
     pub resume_ms: Option<u64>,
     /// "12m left" while it's under way, else how long it is.
     pub left: Option<String>,
+    /// How long it is, all of it.
+    pub runtime_ms: Option<u64>,
     /// How far it's been watched, 0 to 1, while it's under way.
     pub progress: Option<f32>,
     pub watched: bool,
     pub favorite: bool,
     /// Episodes still to watch, in a show or a season.
     pub unwatched: u32,
+    /// How many episodes there are in all in a season, where that was asked for.
+    pub episodes: Option<u32>,
     /// An unwatched episode: its picture and overview give the story away.
     pub spoiler: bool,
     /// It plays by itself, rather than opening on what's in it.
@@ -92,6 +96,10 @@ impl Card {
                     .filter(|ticks| ticks.0 > 0)
                     .map(item_text::runtime_text),
             },
+            runtime_ms: item
+                .run_time_ticks
+                .filter(|ticks| ticks.0 > 0)
+                .map(|ticks| super::millis(ticks.into())),
             progress: item_menu::progress(item),
             watched: item_menu::is_played(item),
             favorite: item_menu::is_favorite(item),
@@ -100,6 +108,7 @@ impl Card {
                 .as_ref()
                 .and_then(|data| data.unplayed_item_count)
                 .unwrap_or(0),
+            episodes: item.child_count.filter(|_| item.kind == BaseItemKind::Season),
             spoiler: item_menu::is_spoiler(item),
             playable: item_menu::is_playable(item),
             series_id: item.series_id.clone(),

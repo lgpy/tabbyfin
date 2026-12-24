@@ -9,6 +9,27 @@ home-latest-movies = Películas recientes
 home-latest-shows = Series recientes
 home-favorites = Favoritos
 home-details = Detalles
+home-never-watched = Sin ver
+home-pick = Elige por mí
+home-pick-note = Tres películas para el tiempo que tienes
+pick-title = ¿Qué vemos?
+pick-finish = Terminar antes de
+pick-room = Son las { $now }: hasta { $length }
+pick-mood = Me apetece
+pick-mood-funny = Reírme
+pick-mood-tense = Tensión
+pick-mood-cosy = Algo tierno
+pick-mood-strange = Algo raro
+pick-mood-cry = Llorar un poco
+pick-mood-any = Lo que sea
+pick-fit = { $count ->
+    [one] { $count } película encaja
+   *[other] { $count } películas encajan
+    }
+pick-nothing = Nada encaja. Prueba con más tiempo u otro ánimo.
+pick-deal = Dame tres
+pick-asked = { $mood }, antes de las { $time }
+pick-skip = Esta no
 home-hero-show = Mostrar { $name }
 library-empty = Tu servidor aún no tiene bibliotecas.
 library-title = Bibliotecas
@@ -107,6 +128,12 @@ item-seasons = Temporadas
 item-in-this-collection = En esta colección
 item-playlist = Lista de reproducción
 item-episodes = Episodios
+item-up-next = A continuación, { $episode }
+item-season-seen = { $watched } de { $count }
+item-all-episodes = Los { $count } episodios
+item-all-seasons = Las { $count } temporadas
+item-fewer = Mostrar menos
+item-about = Sobre la serie
 item-episode-count = { $count ->
     [one] { $count } episodio
    *[other] { $count } episodios
@@ -733,6 +760,8 @@ shell-new-group-name = Grupo de { $user }
 
 shell-offline = Sin conexión
 shell-offline-hint = No se puede contactar con el servidor. Tus descargas están aquí, y la aplicación sigue intentándolo.
+shell-library = Biblioteca
+shell-offline-downloads = Sin conexión: estas son tus descargas
 
 shell-update-message = Ya está disponible la versión { $version } (esta es la { $current }).
 shell-update-title = Actualización disponible

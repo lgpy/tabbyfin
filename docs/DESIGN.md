@@ -641,3 +641,14 @@ Positions are from the left of the page's block: the whole window until the colu
 ## Testing
 
 The desktop's headless UI tests are beside its pages in `crates/rune-shell`; hardware checks are in `docs/TESTING.md`. To look at a page without opening a window, see *Pictures without a window* in `dev/README.md`.
+
+## The Android phone's own layout
+
+A trial, on Android phones in portrait only: a tablet and a television keep the layouts above, and where this differs from what's said of a phone there, this holds.
+
+- **Three places.** The dock has Home, Library and Search, as wide as they need. Library opens what it was last on; its shelves (each library, Favorites, Downloads) are pills across the top row, fading out before the account. The top row has the mascot or Back at its start and the account, or an item's More, at its end. SyncPlay and Cast are beside Play on an item's page; SyncPlay is in the account's sheet too, and in the top row while in a group.
+- **Home** opens on the *lead* (`ui/LeadCard.kt`): what's under way as cards 56 % of the screen tall (radius 28), one at a time with the next showing at the side, dark in either theme, with what's left and when it ends on Play. A still takes the card's top and runs out under the words; a poster fills it. With nothing under way it's one unwatched film. Under it *Pick for me*, then the latest shelves. Offline, the downloads page opens on the same lead, and the mascot sleeps.
+- **A page wears its poster** (`ui/Tint.kt`): the hue most of the poster is, in the place of lavender through the whole `Look`, with each token's lightness as it was and `brand` moved until its text is 4.6:1. A grey poster leaves the page as it is. The colours come in over 400 ms.
+- **A show's page is its next episode**: its still, *Up next, S1:E2*, its name, Play. Each season is a strip with a tick an episode (filled watched, ringed next; one bar past 26), and the four episodes after the next are rows, with the rest behind *All n episodes*. Until something of it has been watched the page says what the show is; after that, that's under the episodes. Once all is watched there's no *Up next*.
+- **A film's page** has its poster (196 × 294) over itself out of focus, its words centred, and *More like this* straight after the synopsis.
+- **Pick for me** (`pages/PickPage.kt`) asks when it's to be over and for a mood, and deals three unwatched films that fit. A mood is a few genres, since that's what a server knows; only those with a film are offered.

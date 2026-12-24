@@ -1,5 +1,6 @@
 package io.github.lgpy.tabbyfin
 
+import io.github.lgpy.tabbyfin.pages.PickPage
 import io.github.lgpy.tabbyfin.ui.isTv
 import io.github.lgpy.tabbyfin.ui.TvScroll
 import io.github.lgpy.tabbyfin.ui.LocalTv
@@ -205,6 +206,7 @@ private fun Page(route: Route, onLibraries: (List<LibraryInfo>) -> Unit) {
         is Route.Person -> PersonPage(route.id)
         is Route.Item -> ItemPage(route.id)
         Route.Downloads -> DownloadsPage()
+        Route.Pick -> PickPage()
         is Route.Settings -> SettingsPage(route.section)
     }
 }

@@ -1,5 +1,18 @@
 package io.github.lgpy.tabbyfin
 
+import io.github.lgpy.tabbyfin.ui.fadesAside
+import io.github.lgpy.tabbyfin.ui.tinted
+import io.github.lgpy.tabbyfin.ui.lerp
+import io.github.lgpy.tabbyfin.ui.Wear
+import io.github.lgpy.tabbyfin.ui.Avatar
+import io.github.lgpy.tabbyfin.ui.Pill
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.core.tween
@@ -100,12 +113,9 @@ fun pageEnd(): Dp {
     return bar + if (LocalNavigator.current.docked && !wide) DockRoom else 16.dp
 }
 
-/** The most tabs in the dock: more libraries go in a menu. */
-private const val TABS = 5
-
 /**
- * The frame: the page edge to edge, under a floating top row. A phone has the tabs in a dock under
- * the pages they open, and a tablet in the top row, over every page. They slide away as the page scrolls down and come back as it scrolls up.
+ * The frame: the page edge to edge, under a floating top row. A phone has its three places in a dock,
+ * and a tablet has the tabs in the top row, over every page. They slide away as the page scrolls down and come back as it scrolls up.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -123,7 +133,10 @@ fun Frame(navigator: Navigator, libraries: List<LibraryInfo>, onAccount: () -> U
             }
         }
     }
-    Box(Modifier.fillMaxSize().background(look.backdrop).nestedScroll(follows)) {
+    // A page in its poster's colours has the bars over it in them too.
+    val base = look
+    val worn = entry.hue?.let { hue -> lerp(base, remember(base, hue) { base.tinted(hue) }, entry.tint.value) } ?: base
+    Wear(worn) { Box(Modifier.fillMaxSize().background(worn.backdrop).nestedScroll(follows)) {
         page()
         // The clock stays readable over what scrolls under it once the top row is away.
         AnimatedVisibility(away, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
@@ -141,7 +154,7 @@ fun Frame(navigator: Navigator, libraries: List<LibraryInfo>, onAccount: () -> U
             Modifier.align(Alignment.TopCenter),
             enter = slideInVertically(slide) { -it },
             exit = slideOutVertically(slide) { -it },
-        ) { if (wide) WideRow(navigator, libraries, onAccount) else TopRow(navigator, onAccount) }
+        ) { if (wide) WideRow(navigator, libraries, onAccount) else TopRow(navigator, libraries, onAccount) }
         if (!WindowInsets.isImeVisible) {
             val docked = !away && navigator.docked && !wide
             Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -154,28 +167,51 @@ fun Frame(navigator: Navigator, libraries: List<LibraryInfo>, onAccount: () -> U
                 ) { Dock(navigator, libraries) }
             }
         }
-    }
+    } }
 }
 
+/** A phone's top row: the mascot or Back, what the library holds, and the account or the page's More. */
 @Composable
-private fun TopRow(navigator: Navigator, onAccount: () -> Unit) {
+private fun TopRow(navigator: Navigator, libraries: List<LibraryInfo>, onAccount: () -> Unit) {
     Row(
         Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).height(TopRoom).padding(horizontal = 12.dp).fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (navigator.atRoot) {
-            // On a ground of its own, like the buttons across from it: a picture may be under it.
-            Box(
-                Modifier.padding(start = 4.dp).size(40.dp).clip(CircleShape).background(look.surface)
-                    .border(1.dp, look.surfaceBorder, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) { Mascot(Face.Cute, size = 28.dp) }
-        } else {
+        if (!navigator.atRoot) {
             RoundButton(Icons.ArrowBack, stringResource(R.string.shell_back), { navigator.back() })
+            Box(Modifier.weight(1f))
+            navigator.current.more?.let { RoundButton(Icons.MoreHoriz, stringResource(R.string.item_more), it) }
+            return@Row
         }
-        Box(Modifier.weight(1f))
-        Actions(navigator, onAccount)
+        if (navigator.place == Place.Library && !navigator.offline) {
+            Shelves(navigator, libraries, Modifier.weight(1f))
+        } else {
+            Mascot(if (navigator.offline) Face.Asleep else Face.Cute, Modifier.padding(start = 4.dp), 44.dp)
+            Text(
+                if (navigator.offline) stringResource(R.string.shell_offline_downloads) else "",
+                Modifier.weight(1f).padding(horizontal = 8.dp),
+                color = look.inkMuted,
+                style = Type.sm,
+                textAlign = TextAlign.Center,
+            )
+        }
+        SyncPlayButton(joined = true)
+        AccountButton(onAccount)
     }
+}
+
+/** The account, as its avatar. */
+@Composable
+private fun AccountButton(onAccount: () -> Unit) {
+    val label = stringResource(R.string.settings_section_account)
+    Box(
+        Modifier
+            .minimumInteractiveComponentSize()
+            .focusRing(CircleShape)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onAccount)
+            .semantics { contentDescription = label },
+    ) { Avatar(LocalSigned.current.info.username, size = 38.dp) }
 }
 
 @Composable
@@ -309,54 +345,47 @@ internal fun tabsOf(libraries: List<LibraryInfo>): List<TabChoice> = buildList {
     add(TabChoice(Route.Favorites, Icons.Favorite, stringResource(R.string.home_favorites)))
 }
 
+/** A phone's dock: Home, the library and Search. */
 @Composable
 private fun Dock(navigator: Navigator, libraries: List<LibraryInfo>) {
     val look = look
-    val all = tabsOf(libraries)
-    val home = all.first()
-    val favorites = all.last()
-    val tabs = all.subList(1, all.lastIndex)
-    val fits = if (tabs.size + 2 <= TABS) tabs.size else TABS - 3
-    val folded = tabs.drop(fits)
-    var more by remember { mutableStateOf(false) }
     val shape = CircleShape
     Row(
         Modifier
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-            .padding(start = 24.dp, end = 24.dp, bottom = 8.dp)
-            .widthIn(max = 480.dp)
-            .fillMaxWidth()
+            .padding(bottom = 8.dp)
             .height(60.dp)
             .shadow(12.dp, shape)
             .background(look.surface, shape)
             .border(1.dp, look.surfaceBorder, shape)
             .padding(6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         @Composable
-        fun tab(tab: TabChoice, chosen: Boolean, onClick: () -> Unit) {
+        fun tab(place: Place, icon: ImageVector, name: String, onClick: () -> Unit) {
+            val chosen = navigator.place == place
             val ink = if (chosen) look.brandForeground else look.inkMuted
             Row(
                 Modifier
-                    .then(if (chosen) Modifier else Modifier.weight(1f))
                     .height(48.dp)
+                    .widthIn(min = 76.dp)
                     .focusRing(shape)
                     .clip(shape)
                     .then(if (chosen) Modifier.background(look.brand) else Modifier)
                     .clickable(role = Role.Tab, onClick = onClick)
                     .semantics {
-                        contentDescription = tab.name
+                        contentDescription = name
                         selected = chosen
                     }
-                    .padding(horizontal = if (chosen) 16.dp else 0.dp),
+                    .padding(horizontal = if (chosen) 20.dp else 0.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(tab.icon, null, Modifier.size(24.dp), tint = ink)
+                Icon(icon, null, Modifier.size(24.dp), tint = ink)
                 if (chosen) {
                     Text(
-                        tab.name,
+                        name,
                         Modifier.widthIn(max = 120.dp),
                         color = ink,
                         style = Type.sm,
@@ -367,15 +396,35 @@ private fun Dock(navigator: Navigator, libraries: List<LibraryInfo>) {
                 }
             }
         }
-        for (choice in listOf(home) + tabs.take(fits)) {
-            tab(choice, navigator.tab == choice.route) { navigator.open(choice.route) }
+        tab(Place.Home, Icons.Home, stringResource(R.string.home_title)) { navigator.start(Route.Home) }
+        tab(Place.Library, Icons.VideoLibrary, stringResource(R.string.shell_library)) {
+            navigator.start(navigator.shelf ?: libraries.firstOrNull()?.let(Route::LibraryTab) ?: Route.Favorites)
         }
-        if (folded.isNotEmpty()) {
-            val open = folded.find { it.route == navigator.tab }
-            val name = stringResource(R.string.shell_more_tabs)
-            tab(open ?: TabChoice(Route.Home, Icons.MoreHoriz, name), open != null) { more = true }
-        }
-        tab(favorites, navigator.tab == Route.Favorites) { navigator.open(Route.Favorites) }
+        tab(Place.Search, Icons.Search, stringResource(R.string.shell_search)) { navigator.start(Route.Search) }
     }
-    if (more) FoldedTabs(navigator, folded) { more = false }
+}
+
+/** Where the row of shelves fades out beside the account; its last pill stops short of it. */
+private val FADE = 24.dp
+
+/** What the library holds, across a phone's top: each library, the favorites and the downloads. */
+@Composable
+private fun Shelves(navigator: Navigator, libraries: List<LibraryInfo>, modifier: Modifier) {
+    val here = navigator.current.route
+    val row = rememberScrollState()
+    Row(
+        modifier.fadesAside(FADE).horizontalScroll(row).padding(start = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val shelves = libraries.map { Route.LibraryTab(it) to it.name } +
+            (Route.Favorites to stringResource(R.string.home_favorites)) +
+            (Route.Downloads to stringResource(R.string.shell_downloads))
+        for ((route, name) in shelves) {
+            val chosen = route == here
+            val into = remember { BringIntoViewRequester() }
+            if (chosen) LaunchedEffect(Unit) { into.bringIntoView() }
+            Pill(name, chosen, { if (!chosen) navigator.start(route) }, Modifier.bringIntoViewRequester(into).padding(end = if (route == Route.Downloads) FADE else 0.dp))
+        }
+    }
 }

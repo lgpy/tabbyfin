@@ -1,5 +1,7 @@
 package io.github.lgpy.tabbyfin.pages
 
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,7 +57,7 @@ private sealed interface SyncAction {
 
 /** Opens the list of devices to cast to. Not there while there's none and nothing is cast. */
 @Composable
-fun CastButton() {
+fun CastButton(size: Dp = 40.dp, shape: Shape = CircleShape) {
     val signed = LocalSigned.current
     val state = watch(signed.together) { together() } ?: return
     if (!state.cast.visible) return
@@ -66,6 +68,8 @@ fun CastButton() {
         if (state.cast.casting) Icons.CastConnected else Icons.Cast,
         state.cast.label,
         { open = true },
+        size = size,
+        shape = shape,
         enabled = state.cast.enabled,
         on = if (state.cast.casting) true else null,
     )
@@ -85,37 +89,52 @@ fun CastButton() {
 
 /** Opens the groups to watch with. */
 @Composable
-fun SyncPlayButton() {
+fun SyncPlayButton(
+    size: Dp = 40.dp,
+    shape: Shape = CircleShape,
+    /** Only while in a group, for a page that offers no way to watch. */
+    joined: Boolean = false,
+) {
     val signed = LocalSigned.current
     val state = watch(signed.together) { together() } ?: return
-    if (!state.online) return
-    val act = rememberDo()
+    if (!state.online || (joined && !state.syncplay.inGroup)) return
     var open by remember { mutableStateOf(false) }
-    var pending by remember { mutableStateOf<SyncAction?>(null) }
     RoundButton(
         Icons.Groups,
         stringResource(R.string.shell_syncplay),
         { open = true },
+        size = size,
+        shape = shape,
         on = if (state.syncplay.inGroup) true else null,
     )
-    if (open) {
+    if (open) SyncPlayGroups { open = false }
+}
+
+/** The groups to watch with, and the question whether to stop a cast for one. */
+@Composable
+fun SyncPlayGroups(onClose: () -> Unit) {
+    val signed = LocalSigned.current
+    val state = watch(signed.together) { together() } ?: return
+    val act = rememberDo()
+    var pending by remember { mutableStateOf<SyncAction?>(null) }
+    if (pending == null) {
         SyncPlaySheet(
             state.syncplay,
             act,
-            onClose = { open = false },
+            onClose = onClose,
             onJoin = { id ->
-                open = false
                 if (state.cast.casting) {
                     pending = SyncAction.Join(id)
                 } else {
+                    onClose()
                     act { syncplayJoin(id) }
                 }
             },
             onNewGroup = {
-                open = false
                 if (state.cast.casting) {
                     pending = SyncAction.NewGroup
                 } else {
+                    onClose()
                     act { syncplayNewGroup() }
                 }
             },
@@ -130,13 +149,13 @@ fun SyncPlayButton() {
             words = stringResource(R.string.cast_stop_note, device),
             action = stringResource(R.string.cast_stop),
             onConfirm = {
-                pending = null
+                onClose()
                 when (action) {
                     is SyncAction.Join -> act { syncplayJoin(action.id) }
                     SyncAction.NewGroup -> act { syncplayNewGroup() }
                 }
             },
-            onClose = { pending = null },
+            onClose = onClose,
             cancel = stringResource(R.string.widget_cancel),
         )
     }

@@ -242,6 +242,16 @@ fun Modifier.fadesOut(length: Dp): Modifier = graphicsLayer { compositingStrateg
         )
     }
 
+/** Lets a row that scrolls sideways fade out over its last [length], rather than be cut off. */
+fun Modifier.fadesAside(length: Dp): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        drawRect(
+            Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), size.width - length.toPx(), size.width),
+            blendMode = BlendMode.DstIn,
+        )
+    }
+
 /** [SidePanel] with a list that may be long. */
 @Composable
 fun SideList(title: String?, onClose: () -> Unit, rows: LazyListScope.() -> Unit) {

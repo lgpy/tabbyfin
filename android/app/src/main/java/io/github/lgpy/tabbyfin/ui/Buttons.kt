@@ -1,5 +1,6 @@
 package io.github.lgpy.tabbyfin.ui
 
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +29,7 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -85,15 +87,24 @@ fun Button(
         }
         Text(
             text,
-            // With a note the words keep to the left and the note to the right.
-            if (note != null) Modifier.weight(1f) else Modifier,
             color = ink,
             style = Type.base,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (note != null) Text(note, color = ink.copy(alpha = 0.8f), style = Type.xs, maxLines = 1)
+        // The note has the room the words leave, at the end of it.
+        if (note != null) {
+            Text(
+                note,
+                Modifier.weight(1f),
+                color = ink.copy(alpha = 0.8f),
+                style = Type.xs,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -111,6 +122,7 @@ fun RoundButton(
     enabled: Boolean = true,
     /** Lit, for a toggle that's on; `null` for what isn't a toggle. */
     on: Boolean? = null,
+    shape: Shape = CircleShape,
 ) {
     val look = look
     Box(
@@ -118,9 +130,9 @@ fun RoundButton(
             .minimumInteractiveComponentSize()
             .size(size)
             .alpha(if (enabled) 1f else 0.4f)
-            .focusRing(CircleShape)
-            .clip(CircleShape)
-            .then(if (frosted) Modifier.background(look.surface).border(1.dp, look.surfaceBorder, CircleShape) else Modifier)
+            .focusRing(shape)
+            .clip(shape)
+            .then(if (frosted) Modifier.background(look.surface).border(1.dp, look.surfaceBorder, shape) else Modifier)
             .clickable(enabled, role = Role.Button, onClick = onClick)
             .semantics {
                 contentDescription = label
