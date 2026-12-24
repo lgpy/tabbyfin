@@ -25,6 +25,7 @@ gethostname.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "sync", "time"] }
 futures-util.workspace = true
 url.workspace = true

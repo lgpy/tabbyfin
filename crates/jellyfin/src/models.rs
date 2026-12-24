@@ -360,6 +360,15 @@ pub struct BaseItemDto {
     /// Only present when requested with [`crate::models::ItemField::Tags`].
     #[serde(default, deserialize_with = "nullable")]
     pub tags: Vec<String>,
+    /// Its ids in film databases (`Tmdb`, `Imdb`, ...). Only present when requested with
+    /// [`crate::models::ItemField::ProviderIds`].
+    /// Left out when empty, so that what was saved without them reads and writes the same.
+    #[serde(
+        default,
+        deserialize_with = "map_skip_nulls",
+        skip_serializing_if = "HashMap::is_empty"
+    )]
+    pub provider_ids: HashMap<String, String>,
     /// Where it was filmed, or for a person where they were born. Only present when requested
     /// with [`crate::models::ItemField::ProductionLocations`].
     #[serde(default, deserialize_with = "nullable")]

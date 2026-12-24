@@ -1,5 +1,6 @@
 package io.github.lgpy.tabbyfin
 
+import android.os.SystemClock
 import io.github.lgpy.tabbyfin.bridge.NoticeDoes
 import io.github.lgpy.tabbyfin.bridge.NoticeAction
 import io.github.lgpy.tabbyfin.bridge.LiveSession
@@ -59,6 +60,16 @@ class Signed(val info: SessionInfo, val offline: Boolean = false) : SessionListe
 
     /** What to say in passing. */
     val notices: SharedFlow<SessionEvent.Notice> = said
+
+    private var kept = 0L
+
+    /** Has what was watched noted, for *Pick for me*: as the app comes to the front, at most every quarter of an hour. */
+    suspend fun keepWatched() {
+        val now = SystemClock.elapsedRealtime()
+        if (offline || kept != 0L && now - kept < 15 * 60_000) return
+        live.keepWatched(opening = true)
+        kept = now
+    }
 
     /** Says that something went wrong. */
     fun say(problem: String) {

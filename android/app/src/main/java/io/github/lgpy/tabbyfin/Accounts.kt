@@ -30,6 +30,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -383,6 +385,8 @@ class Accounts(private val context: Context, private val bridge: AndroidBridge) 
         val signed = Signed(session)
         signed.live = checkNotNull(bridge.openSession(session.sessionHandle, signed)) { "the session was just made" }
         val job = scope.launch {
+            // Noted while the server still has it: some delete what they've watched.
+            launch { signed.userData.drop(1).collectLatest { signed.live.keepWatched(opening = false) } }
             signed.expired.collect { expired -> if (expired) onExpired(signed) }
         }
         expiryJobs[signed] = job

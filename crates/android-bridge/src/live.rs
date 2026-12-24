@@ -21,6 +21,7 @@ mod settings;
 mod subtitles;
 mod system;
 mod together;
+pub(crate) mod watched;
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -46,6 +47,7 @@ pub use pages::{HomePage, ItemPage, LibraryInfo, LibraryPage, LibraryQuery, Shel
 pub use player::{PlayRequest, PlayerCommand, PlayerState};
 pub use playlists::{Playlist, PlaylistAddOutcome, PlaylistChoice, QueueSnapshot};
 pub use subtitles::{Subtitle, Subtitles};
+pub use watched::{SimklCode, SimklStatus, WatchedInfo};
 
 use crate::error::BridgeError;
 
@@ -131,6 +133,8 @@ enum Message {
 pub struct LiveSession {
     jobs: mpsc::Sender<Message>,
     client: Client,
+    /// Whose it is, by the key of [`Session::account_key`].
+    account: String,
     /// The items the shell has been shown, by id.
     items: Arc<Mutex<HashMap<String, BaseItemDto>>>,
 }
@@ -139,6 +143,7 @@ impl LiveSession {
     pub(crate) fn open(session: Session, listener: Arc<dyn SessionListener>) -> Arc<Self> {
         let (jobs, queue) = mpsc::channel();
         let client = session.client.clone();
+        let account = session.account_key();
         let waker = jobs.clone();
         let wake = Wake::from_waker(move || {
             // The thread is gone once the session closed.
@@ -151,6 +156,7 @@ impl LiveSession {
         Arc::new(Self {
             jobs,
             client,
+            account,
             items: Arc::default(),
         })
     }

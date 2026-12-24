@@ -27,6 +27,7 @@ enum class SettingsSection(
     Subtitles("subtitles", SettingsStore.Device, R.string.settings_section_subtitles, Icons.Subtitles),
     Downloads("downloads", SettingsStore.Device, R.string.settings_section_downloads, Icons.Download),
     Storage("storage", SettingsStore.Device, R.string.settings_section_storage, Icons.Storage),
+    Picks("picks", SettingsStore.Device, R.string.settings_section_picks, Icons.History),
     About("about", SettingsStore.Device, R.string.settings_section_about, Icons.Info),
     SubtitleSync("subtitle-sync", SettingsStore.Integrations, R.string.settings_section_subtitle_sync, Icons.Sync),
     IntroSkipper("intro-skipper", SettingsStore.Integrations, R.string.settings_section_intro_skipper, Icons.SkipNext),
@@ -92,6 +93,9 @@ fun settingsRowSpecs(): List<SettingsRowSpec> = listOf(
 
     SettingsRowSpec(SettingsSection.Storage, R.string.settings_image_cache, R.string.settings_image_cache_description, R.string.settings_image_cache_detail),
     SettingsRowSpec(SettingsSection.Storage, R.string.settings_logs, R.string.settings_logs_detail),
+
+    SettingsRowSpec(SettingsSection.Picks, R.string.settings_watched, detail = R.string.settings_watched_detail),
+    SettingsRowSpec(SettingsSection.Picks, R.string.settings_simkl, detail = R.string.settings_simkl_detail),
 
     SettingsRowSpec(SettingsSection.About, R.string.settings_version),
     SettingsRowSpec(SettingsSection.About, R.string.settings_check_for_updates, R.string.settings_check_for_updates_description, R.string.settings_check_for_updates_detail, "check_for_updates"),

@@ -587,6 +587,7 @@ impl AndroidBridge {
         let url = saved.url.clone();
         let client_info = self.client_info.clone();
         let credentials = Credentials::new(Arc::clone(&self.credentials));
+        crate::live::watched::forget(&saved.credential_account());
         session::remove_account(
             &saved,
             &credentials,

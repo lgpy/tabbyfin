@@ -453,6 +453,7 @@ fn info(session: &Session) -> SessionInfo {
 fn open_offline(session: Session, listener: Arc<dyn SessionListener>) -> Arc<LiveSession> {
     let (jobs, queue) = std::sync::mpsc::channel();
     let client = session.client.clone();
+    let account = session.account_key();
     let waker = jobs.clone();
     let wake = Wake::from_waker(move || {
         let _ = waker.send(Message::Wake);
@@ -464,6 +465,7 @@ fn open_offline(session: Session, listener: Arc<dyn SessionListener>) -> Arc<Liv
     Arc::new(LiveSession {
         jobs,
         client,
+        account,
         items: Arc::default(),
     })
 }

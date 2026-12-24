@@ -339,9 +339,9 @@ impl LiveSession {
     /// The films not watched yet, for *Pick for me*.
     pub async fn film_picks(&self) -> Result<Arc<FilmPicks>, BridgeError> {
         let passed = self.see(|_| Config::load().passed_picks).await?;
-        let client = self.client.clone();
+        let (client, account) = (self.client.clone(), self.account.clone());
         let picks = self
-            .ask(async move { picks::load(client, passed.into_iter().collect()).await })
+            .ask(async move { picks::load(client, account, passed.into_iter().collect()).await })
             .await?;
         self.keep(picks.films());
         Ok(Arc::new(FilmPicks {

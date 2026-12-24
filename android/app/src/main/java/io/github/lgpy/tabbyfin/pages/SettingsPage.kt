@@ -59,6 +59,7 @@ import io.github.lgpy.tabbyfin.pages.settings.downloadsItems
 import io.github.lgpy.tabbyfin.pages.settings.homeItems
 import io.github.lgpy.tabbyfin.pages.settings.introSkipperItems
 import io.github.lgpy.tabbyfin.pages.settings.languageItems
+import io.github.lgpy.tabbyfin.pages.settings.picksItems
 import io.github.lgpy.tabbyfin.pages.settings.playbackItems
 import io.github.lgpy.tabbyfin.pages.settings.rememberDeviceSave
 import io.github.lgpy.tabbyfin.pages.settings.rememberDeviceSettings
@@ -285,6 +286,7 @@ private fun LazyListScope.sectionItems(
         SettingsSection.Subtitles -> subtitlesItems(context, query, settings, save)
         SettingsSection.Downloads -> downloadsItems(context, query, settings, save)
         SettingsSection.Storage -> storageItems(context, query, signed, controllers)
+        SettingsSection.Picks -> picksItems(context, query, signed, controllers)
         SettingsSection.About -> aboutItems(context, query, settings, save)
         SettingsSection.SubtitleSync -> subtitleSyncItems(context, query, settings, controllers, save)
         SettingsSection.IntroSkipper -> introSkipperItems(context, query, settings, controllers, save)

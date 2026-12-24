@@ -359,6 +359,7 @@ class SettingsControllers(
     val serverLanguages: ServerLanguageState,
     val account: AccountState,
     val storage: StorageState,
+    val watched: WatchedState,
     val trackLanguages: TrackLanguageSettings?,
 )
 
@@ -380,6 +381,7 @@ fun rememberSettingsControllers(
         SettingsSection.Account in active || SettingsSection.IntroSkipper in active,
     )
     val storage = rememberStorageState(signed, SettingsSection.Storage in active)
+    val watched = rememberWatchedState(signed, SettingsSection.Picks in active)
     val trackActive = SettingsSection.TrackLanguages in active
     val trackLanguages = remember(settings, trackActive) {
         if (trackActive) loadTrackLanguageSettings() else null
@@ -393,6 +395,7 @@ fun rememberSettingsControllers(
         languages,
         account,
         storage,
+        watched,
         trackLanguages,
     )
 }

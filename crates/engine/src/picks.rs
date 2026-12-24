@@ -3,32 +3,21 @@
 //! It goes by what they did: the films and shows they finished, watched again, made favorites or
 //! left halfway. Each unwatched film is compared with those by genre, theme (the server's tags),
 //! who made it and who's in it, its synopsis, its years and its language, where what few titles
-//! share counts for more. All of it is worked out here from the user's own server; nobody else
-//! is asked.
+//! share counts for more. All of it is worked out here, from the record in [`crate::history`].
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, SystemTime};
 
-use jellyfin::models::{BaseItemDto, BaseItemKind, ItemField, ItemFilter, ItemSortBy};
-use jellyfin::{Client, ItemsQuery, SortOrder};
+use jellyfin::models::{BaseItemDto, BaseItemKind, ItemFilter, ItemSortBy};
+use jellyfin::{Client, ItemsQuery};
 use tabbyfin_i18n::tr;
+
+use crate::history::{self, Title};
 
 /// The most films it chooses among: of a bigger library, another sample each time.
 const CANDIDATES: u32 = 600;
-/// How far back it looks, in films and in episodes.
-const FILMS_SEEN: u32 = 300;
-const EPISODES_SEEN: u32 = 400;
-const SHOWS_SEEN: usize = 60;
 /// The most films dealt, one after another.
 const DECK: usize = 60;
-const FIELDS: &[ItemField] = &[
-    ItemField::Overview,
-    ItemField::Genres,
-    ItemField::Tags,
-    ItemField::People,
-    ItemField::DateCreated,
-    ItemField::CanDownload,
-];
 const DAY: f32 = 86_400.;
 
 /// What a film can be asked to be.
@@ -270,139 +259,56 @@ pub struct Seen {
     pub liking: f32,
 }
 
-/// Asks the server for the unwatched films and the user's history, and ranks the first by the
-/// second. `passed` is when each film was last waved away here, in seconds since 1970.
-pub async fn load(client: Client, passed: HashMap<String, u64>) -> jellyfin::Result<Picks> {
-    let films = |filters: Vec<ItemFilter>, sort: ItemSortBy, limit: u32| ItemsQuery {
+/// Asks the server for the unwatched films and what's new in the user's history, and ranks the
+/// first by the second. `passed` is when each film was last waved away here, in seconds since 1970.
+pub async fn load(client: Client, account: String, passed: HashMap<String, u64>) -> jellyfin::Result<Picks> {
+    let unwatched = ItemsQuery {
         include_item_types: vec![BaseItemKind::Movie],
         recursive: true,
-        filters,
-        sort_by: vec![sort],
-        sort_order: Some(SortOrder::Descending),
-        fields: FIELDS.to_vec(),
-        limit: Some(limit),
+        filters: vec![ItemFilter::IsUnplayed],
+        sort_by: vec![ItemSortBy::Random],
+        fields: history::FIELDS.to_vec(),
+        limit: Some(CANDIDATES),
         ..Default::default()
     };
-    let unwatched = films(vec![ItemFilter::IsUnplayed], ItemSortBy::Random, CANDIDATES);
-    let watched = films(vec![ItemFilter::IsPlayed], ItemSortBy::DatePlayed, FILMS_SEEN);
-    let started = films(vec![ItemFilter::IsResumable], ItemSortBy::DatePlayed, 50);
-    let favorites = ItemsQuery {
-        include_item_types: vec![BaseItemKind::Movie, BaseItemKind::Series],
-        ..films(vec![ItemFilter::IsFavorite], ItemSortBy::DateCreated, 200)
-    };
-    let episodes = ItemsQuery {
-        include_item_types: vec![BaseItemKind::Episode],
-        fields: Vec::new(),
-        ..films(vec![ItemFilter::IsPlayed], ItemSortBy::DatePlayed, EPISODES_SEEN)
-    };
-    // Without some of the history it still chooses, only less well.
-    let history = async |query: ItemsQuery| {
-        client
-            .items(&query)
-            .await
-            .map(|result| result.items)
-            .inspect_err(|err| tracing::warn!("couldn't load what was watched, to pick by: {err}"))
-            .unwrap_or_default()
-    };
-    let (unwatched, watched, started, favorites, episodes) = tokio::join!(
+    let (unwatched, record) = tokio::join!(
         client.items(&unwatched),
-        history(watched),
-        history(started),
-        history(favorites),
-        history(episodes),
+        history::refresh(&client, &account, history::Back::All),
     );
-    let unwatched = unwatched?.items;
-
-    let mut shows: HashMap<String, (u32, Option<SystemTime>)> = HashMap::new();
-    for episode in &episodes {
-        if let Some(id) = &episode.series_id {
-            let show = shows.entry(id.clone()).or_default();
-            show.0 += 1;
-            show.1 = show.1.max(last_played(episode));
-        }
-    }
-    let mut most: Vec<(&String, u32)> = shows.iter().map(|(id, show)| (id, show.0)).collect();
-    most.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
-    let ids: Vec<String> = most.into_iter().take(SHOWS_SEEN).map(|(id, _)| id.clone()).collect();
-    let series = match ids.is_empty() {
-        true => Vec::new(),
-        false => {
-            history(ItemsQuery {
-                include_item_types: vec![BaseItemKind::Series],
-                recursive: true,
-                ids,
-                fields: FIELDS.to_vec(),
-                ..Default::default()
-            })
-            .await
-        }
-    };
-
+    let (films, seen) = apart(unwatched?.items, record.all(), history::now());
     let now = SystemTime::now();
-    let mut seen: Vec<Seen> = Vec::new();
-    let mut known = HashSet::new();
-    let films = watched
-        .into_iter()
-        .chain(started)
-        .map(|film| (liking_of_film(&film, now), film));
-    let series = series.into_iter().map(|show| {
-        let (count, last) = shows.get(&show.id).copied().unwrap_or_default();
-        (liking_of_show(&show, count, last, now), show)
-    });
-    // A favorite they haven't watched says what they like too.
-    let favorites = favorites.into_iter().map(|item| (0.8, item));
-    for (liking, item) in films.chain(series).chain(favorites) {
-        if liking != 0. && known.insert(item.id.clone()) {
-            seen.push(Seen { item, liking });
-        }
-    }
     let seed = now
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_or(1, |since| since.as_nanos() as u64);
-    Ok(Picks::rank(unwatched, seen, &passed, now, Some(seed)))
+    Ok(Picks::rank(films, seen, &passed, now, Some(seed)))
 }
 
-fn last_played(item: &BaseItemDto) -> Option<SystemTime> {
-    jellyfin::time::parse_utc(item.user_data.as_ref()?.last_played_date.as_deref()?)
+/// The films without those watched before under another copy or elsewhere, and what the rest are
+/// ranked by.
+fn apart(films: Vec<BaseItemDto>, titles: Vec<Title>, now: u64) -> (Vec<BaseItemDto>, Vec<Seen>) {
+    let finished: HashSet<(&String, &String)> = titles
+        .iter()
+        .filter(|title| !title.show && title.deed.finished)
+        .flat_map(|title| &title.ids)
+        .collect();
+    let films = films
+        .into_iter()
+        .filter(|film| !history::ids_of(film).iter().any(|id| finished.contains(&id)))
+        .collect();
+    let seen = titles
+        .iter()
+        .map(|title| Seen {
+            item: title.to_item(),
+            liking: title.liking(now),
+        })
+        .filter(|seen| seen.liking != 0.)
+        .collect();
+    (films, seen)
 }
 
 /// How long ago, in days.
 fn days_since(then: SystemTime, now: SystemTime) -> f32 {
     now.duration_since(then).unwrap_or(Duration::ZERO).as_secs_f32() / DAY
-}
-
-/// Tastes move: what was watched a year ago counts for half as much more as what was just now, and
-/// never for less than 0.4.
-fn lately(then: Option<SystemTime>, now: SystemTime) -> f32 {
-    let days = then.map_or(365., |then| days_since(then, now));
-    0.4 + 0.6 * 0.5_f32.powf(days / 365.)
-}
-
-fn liking_of_film(film: &BaseItemDto, now: SystemTime) -> f32 {
-    let Some(data) = &film.user_data else { return 0. };
-    let last = last_played(film);
-    if !data.played {
-        // Left partway, and weeks ago: it didn't hold them. One left at its end was watched.
-        let left = data.played_percentage.unwrap_or(0.);
-        let long_ago = last.is_some_and(|then| days_since(then, now) > 21.);
-        return match left {
-            2.0..70.0 if long_ago => -0.6,
-            70.0.. => 0.8,
-            _ => 0.,
-        };
-    }
-    let again = 0.4 * data.play_count.saturating_sub(1).min(2) as f32;
-    (1. + again + if data.is_favorite { 1. } else { 0. }) * lately(last, now)
-}
-
-fn liking_of_show(show: &BaseItemDto, episodes: u32, last: Option<SystemTime>, now: SystemTime) -> f32 {
-    let favorite = show.user_data.as_ref().is_some_and(|data| data.is_favorite);
-    // An episode or two and never again: tried, and left.
-    if episodes <= 2 && !favorite && last.is_some_and(|then| days_since(then, now) > 45.) {
-        return -0.3;
-    }
-    let much = ((1 + episodes) as f32).ln() / 11_f32.ln();
-    (much.min(1.3) + if favorite { 1. } else { 0. }) * lately(last, now)
 }
 
 /// What a title is, as weights over things titles share, each list of length 1 and by key.
@@ -521,7 +427,8 @@ fn people_of(item: &BaseItemDto) -> Vec<(String, f32)> {
                 }
                 _ => return None,
             };
-            Some((person.id.clone(), weight))
+            // By name: a deleted title's people have no id here.
+            Some((person.name.to_lowercase(), weight))
         })
         .collect()
 }
@@ -851,19 +758,18 @@ fn shared(film: &BaseItemDto, other: &BaseItemDto, job: &str, most: usize) -> Op
             .iter()
             .filter(|person| person.kind.as_deref() == Some(job))
             .take(most)
-            .map(|person| (person.id.clone(), person.name.clone()))
+            .map(|person| person.name.clone())
             .collect::<Vec<_>>()
     };
     let theirs = of(other);
-    of(film)
-        .into_iter()
-        .find(|(id, _)| theirs.iter().any(|(other, _)| other == id))
-        .map(|(_, name)| name)
+    of(film).into_iter().find(|name| theirs.contains(name))
 }
 
 #[cfg(test)]
 mod tests {
     use jellyfin::models::{BaseItemPerson, UserItemDataDto};
+
+    use crate::history::Deed;
 
     use super::*;
 
@@ -1056,25 +962,34 @@ mod tests {
     }
 
     #[test]
-    fn history_says_how_much_something_was_liked() {
-        let now = SystemTime::now();
-        let ago = |days: u64| jellyfin::time::format_utc(now - Duration::from_secs(days * 86_400));
-        let film = |played, percent, count, favorite, days| {
-            let mut film = film("X", &[], &[], &[]);
-            film.user_data = Some(UserItemDataDto {
-                played,
-                played_percentage: percent,
-                play_count: count,
-                is_favorite: favorite,
-                last_played_date: Some(ago(days)),
+    fn a_film_deleted_since_still_says_what_they_like_and_isnt_offered_again() {
+        let gone = |name: &str, tmdb: &str, director: &str| Title {
+            id: format!("gone-{name}"),
+            name: name.into(),
+            genres: vec!["Science Fiction".into()],
+            people: vec![(director.into(), "Director".into())],
+            ids: [("tmdb".to_owned(), tmdb.to_owned())].into(),
+            gone: true,
+            deed: Deed {
+                finished: true,
+                plays: 1,
+                last: Some(history::now()),
                 ..Default::default()
-            });
-            liking_of_film(&film, now)
+            },
+            ..Default::default()
         };
-        assert!(film(true, None, 1, true, 5) > film(true, None, 3, false, 5));
-        assert!(film(true, None, 3, false, 5) > film(true, None, 1, false, 5));
-        assert!(film(true, None, 1, false, 5) > film(true, None, 1, false, 900));
-        assert!(film(false, Some(30.), 0, false, 60) < 0.);
-        assert_eq!(film(false, Some(30.), 0, false, 2), 0.);
+        let mut films = library();
+        films[2].provider_ids.insert("Tmdb".into(), "42".into());
+        let (films, seen) = apart(
+            films,
+            vec![gone("Dreams", "1", "Nolan"), gone("Robots", "42", "Bo")],
+            history::now(),
+        );
+        assert!(films.iter().all(|film| film.name != "Robots"));
+        let picks = rank(films, seen);
+        let dealt = picks.deal(Mood::Any, EVENING);
+        assert_eq!(dealt[0].film.name, "Space");
+        let why = dealt[0].why.as_deref().unwrap();
+        assert!(why.contains("Nolan") && why.contains("Dreams"), "{why}");
     }
 }
