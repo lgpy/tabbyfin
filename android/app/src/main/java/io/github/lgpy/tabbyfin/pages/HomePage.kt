@@ -30,7 +30,7 @@ import io.github.lgpy.tabbyfin.ui.Failed
 import io.github.lgpy.tabbyfin.ui.Loading
 import io.github.lgpy.tabbyfin.ui.TurningHero
 
-/** What's under way and what's new, headed by a few items taking turns where there's room. */
+/** What's under way and what's new, headed by a few items taking turns: on a phone, ones not watched yet. */
 @Composable
 fun HomePage(onLibraries: (List<LibraryInfo>) -> Unit) {
     val navigator = LocalNavigator.current
@@ -38,9 +38,9 @@ fun HomePage(onLibraries: (List<LibraryInfo>) -> Unit) {
     val home = load("home") { home() }
     val page = home.value
     LaunchedEffect(page) { page?.let { onLibraries(it.libraries) } }
-    // The hero runs up under the status bar; a phone has none, and its shelves start below it.
-    val roomy = wide
-    val top = if (roomy) 0.dp else topRoom() + 4.dp
+    val hero = (if (wide) page?.hero else page?.unwatched).orEmpty()
+    // The hero runs up under the status bar. Without one the shelves start below it.
+    val top = if (wide || hero.isNotEmpty()) 0.dp else topRoom() + 4.dp
     var menu by remember { mutableStateOf<Card?>(null) }
     when {
         page == null -> home.problem?.let { Failed(it, home::retry) } ?: Loading()
@@ -51,7 +51,7 @@ fun HomePage(onLibraries: (List<LibraryInfo>) -> Unit) {
             contentPadding = PaddingValues(top = top, bottom = pageEnd()),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            if (roomy && page.hero.isNotEmpty()) item("hero") { TurningHero(page.hero, play, navigator::open) }
+            if (hero.isNotEmpty()) item("hero") { TurningHero(hero, play, navigator::open) }
             // Two libraries can share a name.
             itemsIndexed(page.shelves, key = { index, shelf -> "$index ${shelf.title}" }) { _, shelf ->
                 CardShelf(

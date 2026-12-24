@@ -10003,6 +10003,11 @@ data class HomePage (
     var `hero`: List<Card>
     , 
     /**
+     * A phone's hero: a few things not watched yet, in a random order.
+     */
+    var `unwatched`: List<Card>
+    , 
+    /**
      * Only the rows with something in them.
      */
     var `shelves`: List<Shelf>
@@ -10025,6 +10030,7 @@ public object FfiConverterTypeHomePage: FfiConverterRustBuffer<HomePage> {
     override fun read(buf: ByteBuffer): HomePage {
         return HomePage(
             FfiConverterSequenceTypeCard.read(buf),
+            FfiConverterSequenceTypeCard.read(buf),
             FfiConverterSequenceTypeShelf.read(buf),
             FfiConverterSequenceTypeLibraryInfo.read(buf),
         )
@@ -10032,12 +10038,14 @@ public object FfiConverterTypeHomePage: FfiConverterRustBuffer<HomePage> {
 
     override fun allocationSize(value: HomePage) = (
             FfiConverterSequenceTypeCard.allocationSize(value.`hero`) +
+            FfiConverterSequenceTypeCard.allocationSize(value.`unwatched`) +
             FfiConverterSequenceTypeShelf.allocationSize(value.`shelves`) +
             FfiConverterSequenceTypeLibraryInfo.allocationSize(value.`libraries`)
     )
 
     override fun write(value: HomePage, buf: ByteBuffer) {
             FfiConverterSequenceTypeCard.write(value.`hero`, buf)
+            FfiConverterSequenceTypeCard.write(value.`unwatched`, buf)
             FfiConverterSequenceTypeShelf.write(value.`shelves`, buf)
             FfiConverterSequenceTypeLibraryInfo.write(value.`libraries`, buf)
     }

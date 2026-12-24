@@ -103,6 +103,21 @@ pub fn select<'a>(
     chosen
 }
 
+/// A phone's hero: up to [`ITEM_LIMIT`] things to start, all of them not watched yet. It leaves out
+/// what's in `watching`, or has an episode there: a film half seen counts as unwatched.
+pub fn unwatched<'a>(unwatched: &'a [BaseItemDto], watching: &[BaseItemDto]) -> Vec<&'a BaseItemDto> {
+    let under_way = |item: &BaseItemDto| {
+        watching
+            .iter()
+            .any(|other| other.id == item.id || other.series_id.as_ref() == Some(&item.id))
+    };
+    unwatched
+        .iter()
+        .filter(|item| item.backdrop_image().is_some() && !under_way(item))
+        .take(ITEM_LIMIT)
+        .collect()
+}
+
 /// How long until the hero needs its next frame, `elapsed` into a turn: the moment the shown
 /// bar's fill reaches its next physical pixel at `pixels_per_point` (`None` with animations
 /// off, when the bar doesn't fill), and never past the turn's end. At least a millisecond, so a
@@ -237,7 +252,9 @@ impl Crossfade {
 mod tests {
     use jellyfin::models::BaseItemDto;
 
-    use super::{BAR_SHOWN_W, CROSSFADE, Crossfade, HeroFrom, HeroSize, TURN, Turn, TurnTick, next_frame, select};
+    use super::{
+        BAR_SHOWN_W, CROSSFADE, Crossfade, HeroFrom, HeroSize, TURN, Turn, TurnTick, next_frame, select, unwatched,
+    };
 
     fn item(id: &str) -> BaseItemDto {
         serde_json::from_value(serde_json::json!({ "Id": id, "Name": id, "Type": "Movie" })).expect("item")
@@ -373,6 +390,22 @@ mod tests {
                 ("old-film", HeroFrom::Unwatched),
             ]
         );
+    }
+
+    /// A phone's hero has only what hasn't been started, five at most.
+    #[test]
+    fn a_phones_hero_is_what_hasnt_been_started() {
+        let mut episode = item("episode");
+        episode.series_id = Some("show".into());
+        let watching = vec![with_backdrop("half-seen"), episode];
+        let random: Vec<BaseItemDto> = ["half-seen", "a", "show", "b", "c", "d", "e", "f"]
+            .into_iter()
+            .map(with_backdrop)
+            .chain([item("no-backdrop")])
+            .collect();
+        let ids = |items: Vec<&BaseItemDto>| items.iter().map(|item| item.id.to_string()).collect::<Vec<_>>();
+        assert_eq!(ids(unwatched(&random, &watching)), ["a", "b", "c", "d", "e"]);
+        assert!(unwatched(&[item("no-backdrop")], &[]).is_empty());
     }
 
     #[test]
