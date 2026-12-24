@@ -15,10 +15,11 @@ use tokio::sync::Mutex;
 
 use crate::history::{self, Deed, Record, Title};
 
-/// Tabbyfin's id at Simkl. It's public, not a secret; without one there's no connecting.
+/// Tabbyfin's id at Simkl (simkl.com/settings/developer). It's public, not a secret. A build can
+/// have another, or an empty one to go without Simkl.
 pub const CLIENT_ID: &str = match option_env!("TABBYFIN_SIMKL_CLIENT_ID") {
     Some(id) => id,
-    None => "",
+    None => "ee1ce9d93bd87ffeb1c7424880c13675b65d232382f12cfb307beeb7dfdefff2",
 };
 const API: &str = "https://api.simkl.com";
 /// How many titles to ask the details of in one go, and how long between two.
