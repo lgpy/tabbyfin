@@ -1,7 +1,6 @@
 package io.github.lgpy.tabbyfin
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -65,6 +64,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import io.github.lgpy.tabbyfin.ui.Motion
+import io.github.lgpy.tabbyfin.ui.unlessStill
 import io.github.lgpy.tabbyfin.ui.focusRing
 import io.github.lgpy.tabbyfin.bridge.LibraryInfo
 import io.github.lgpy.tabbyfin.pages.CastBar
@@ -126,7 +127,7 @@ fun Frame(navigator: Navigator, libraries: List<LibraryInfo>, onAccount: () -> U
     Box(Modifier.fillMaxSize().background(look.backdrop).nestedScroll(follows)) {
         page()
         // The clock stays readable over what scrolls under it once the top row is away.
-        AnimatedVisibility(away, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(away, Modifier.align(Alignment.TopCenter), enter = fadeIn(tween(Motion.SLIDE)).unlessStill(), exit = fadeOut(tween(Motion.SLIDE)).unlessStill()) {
             val top = look.backdropTop
             Box(
                 Modifier
@@ -135,12 +136,12 @@ fun Frame(navigator: Navigator, libraries: List<LibraryInfo>, onAccount: () -> U
                     .background(Brush.verticalGradient(0.78f to top, 1f to top.copy(alpha = 0f))),
             )
         }
-        val slide = tween<IntOffset>(200, easing = EaseOutCubic)
+        val slide = tween<IntOffset>(Motion.SLIDE, easing = Motion.EaseOut)
         AnimatedVisibility(
             !away && (wide || entry.route !is Route.Settings),
             Modifier.align(Alignment.TopCenter),
-            enter = slideInVertically(slide) { -it },
-            exit = slideOutVertically(slide) { -it },
+            enter = slideInVertically(slide) { -it }.unlessStill(),
+            exit = slideOutVertically(slide) { -it }.unlessStill(),
         ) { if (wide) WideRow(navigator, libraries, onAccount) else TopRow(navigator, onAccount) }
         if (!WindowInsets.isImeVisible) {
             val docked = !away && navigator.docked && !wide
@@ -149,8 +150,8 @@ fun Frame(navigator: Navigator, libraries: List<LibraryInfo>, onAccount: () -> U
                 if (!docked) Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
                 AnimatedVisibility(
                     docked,
-                    enter = slideInVertically(slide) { it },
-                    exit = slideOutVertically(slide) { it },
+                    enter = slideInVertically(slide) { it }.unlessStill(),
+                    exit = slideOutVertically(slide) { it }.unlessStill(),
                 ) { Dock(navigator, libraries) }
             }
         }

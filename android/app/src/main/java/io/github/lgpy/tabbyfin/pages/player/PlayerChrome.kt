@@ -1,6 +1,15 @@
 package io.github.lgpy.tabbyfin.pages.player
 
 import androidx.compose.ui.unit.Dp
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import io.github.lgpy.tabbyfin.bridge.Skip
+import io.github.lgpy.tabbyfin.ui.Motion
+import io.github.lgpy.tabbyfin.ui.unlessStill
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -54,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import io.github.lgpy.tabbyfin.ui.look
 import io.github.lgpy.tabbyfin.R
 import io.github.lgpy.tabbyfin.bridge.PlayerState
 import io.github.lgpy.tabbyfin.bridge.Shape
@@ -383,12 +393,33 @@ fun PlayerBottom(
     }
 }
 
+/** What the player offers over the film, with what it says, which it keeps while it fades out. */
+private sealed interface Prompt {
+    data class Skipped(val skip: Skip) : Prompt
+    data class CanSkip(val skip: Skip) : Prompt
+    data class UpNext(val state: PlayerState, val label: String) : Prompt
+    data class Resumed(val fromMs: Long) : Prompt
+}
+
+private fun promptFor(state: PlayerState, skippedNotice: Skip?): Prompt? {
+    val skip = state.skip
+    val nextLabel = state.nextLabel
+    val resumed = state.resumedFromMs
+    return when {
+        skippedNotice != null -> Prompt.Skipped(skippedNotice)
+        skip != null -> Prompt.CanSkip(skip)
+        state.showNext && state.next != null && nextLabel != null -> Prompt.UpNext(state, nextLabel)
+        resumed != null -> Prompt.Resumed(resumed.toLong())
+        else -> null
+    }
+}
+
 /** The skip, up-next and start-over prompts, anchored above the bottom bars whether they show. */
 @Composable
 fun PlayerPrompts(
     state: PlayerState,
     positionMs: Long,
-    skippedNotice: io.github.lgpy.tabbyfin.bridge.Skip?,
+    skippedNotice: Skip?,
     safe: PlayerSafeArea,
     onUndoSkip: () -> Unit,
     onSkip: () -> Unit,
@@ -397,13 +428,10 @@ fun PlayerPrompts(
     onStartOver: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val skip = state.skip
-    val next = state.next
-    val nextLabel = state.nextLabel
-    val resumed = state.resumedFromMs?.toLong()
-    val hasNotice = skippedNotice != null
-    val hasUpNext = state.showNext && next != null && nextLabel != null
-    if (!hasNotice && skip == null && !hasUpNext && resumed == null) return
+    val rise = with(LocalDensity.current) { 12.dp.roundToPx() }
+    val enter = (fadeIn(tween(Motion.SLIDE, easing = Motion.EaseOut)) +
+        slideInVertically(tween(Motion.SLIDE, easing = Motion.EaseOut)) { rise }).unlessStill()
+    val exit = fadeOut(tween(Motion.QUICK, easing = Motion.EaseOut)).unlessStill()
     Box(
         modifier
             .fillMaxSize()
@@ -414,16 +442,23 @@ fun PlayerPrompts(
                 bottom = safe.bottom,
             ),
     ) {
-        Box(
+        AnimatedContent(
+            promptFor(state, skippedNotice),
             Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 12.dp, bottom = 92.dp),
-        ) {
-            when {
-                skippedNotice != null -> PromptCard {
+            transitionSpec = { ContentTransform(enter, exit, sizeTransform = null) },
+            contentAlignment = Alignment.BottomEnd,
+            contentKey = { prompt -> prompt?.let { it::class } },
+            label = "prompt",
+        ) { prompt ->
+            // One on its way out isn't there to press.
+            val here = transition.targetState == EnterExitState.Visible
+            when (prompt) {
+                is Prompt.Skipped -> PromptCard {
                     Icon(Icons.Undo, null, Modifier.size(20.dp), tint = OverVideo.Foreground)
                     Text(
-                        skippedNotice!!.skippedLabel,
+                        prompt.skip.skippedLabel,
                         color = OverVideo.Foreground,
                         style = Type.sm,
                         maxLines = 1,
@@ -432,31 +467,31 @@ fun PlayerPrompts(
                         stringResource(R.string.player_undo),
                         Icons.Undo,
                         null,
-                        onUndoSkip,
+                        { if (here) onUndoSkip() },
                     )
                 }
-                skip != null -> {
-                    val from = skip.fromMs.toLong()
-                    val span = skip.toMs.toLong() - from
+                is Prompt.CanSkip -> {
+                    val from = prompt.skip.fromMs.toLong()
+                    val span = prompt.skip.toMs.toLong() - from
                     val progress = if (span > 0L) {
                         ((positionMs - from).toFloat() / span.toFloat()).coerceIn(0f, 1f)
                     } else {
                         1f
                     }
-                    CountdownPill(skip.label, Icons.SkipNext, progress, onSkip)
+                    CountdownPill(prompt.skip.label, Icons.SkipNext, progress, { if (here) onSkip() })
                 }
-                hasUpNext -> UpNextCard(
-                    state = state,
+                is Prompt.UpNext -> UpNextCard(
+                    state = prompt.state,
                     positionMs = positionMs,
-                    nextLabel = nextLabel!!,
-                    nextUrl = next?.landscape ?: next?.backdrop ?: next?.poster,
-                    onNext = onNext,
-                    onCancelNext = onCancelNext,
+                    nextLabel = prompt.label,
+                    nextUrl = prompt.state.next?.let { it.landscape ?: it.backdrop ?: it.poster },
+                    onNext = { if (here) onNext() },
+                    onCancelNext = { if (here) onCancelNext() },
                 )
-                resumed != null -> PromptCard {
+                is Prompt.Resumed -> PromptCard {
                     Icon(Icons.RestartAlt, null, Modifier.size(20.dp), tint = OverVideo.Brand)
                     Text(
-                        stringResource(R.string.player_resumed_from, timestamp(resumed)),
+                        stringResource(R.string.player_resumed_from, timestamp(prompt.fromMs)),
                         color = OverVideo.Foreground,
                         style = Type.sm,
                     )
@@ -464,14 +499,14 @@ fun PlayerPrompts(
                         stringResource(R.string.player_start_over),
                         Icons.RestartAlt,
                         null,
-                        onStartOver,
+                        { if (here) onStartOver() },
                     )
                 }
+                null -> Unit
             }
         }
     }
 }
-
 @Composable
 private fun PromptCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Row(
@@ -630,6 +665,7 @@ fun SkipRippleLayer(
     onDone: (Long) -> Unit,
 ) {
     if (ripple == null) return
+    val still = look.still
     val progress = remember(ripple.id) { Animatable(0f) }
     LaunchedEffect(ripple.id) {
         progress.snapTo(0f)
@@ -645,11 +681,13 @@ fun SkipRippleLayer(
         val cx = ripple.x.coerceIn(marginX, (width - marginX).coerceAtLeast(marginX))
         val cy = ripple.y.coerceIn(marginY, (height - marginY).coerceAtLeast(marginY))
         val p = progress.value
-        val fade = if (p < 0.75f) 1f else ((1f - p) / 0.25f).coerceIn(0f, 1f)
+        // With animations off it shows for its moment, full grown.
+        val grown = if (still) 1f else p
+        val fade = if (still || p < 0.75f) 1f else ((1f - p) / 0.25f).coerceIn(0f, 1f)
         Canvas(Modifier.fillMaxSize()) {
             val small = 24.dp.toPx()
             val large = 72.dp.toPx()
-            val radius = small + (large - small) * p
+            val radius = small + (large - small) * grown
             drawCircle(
                 color = OverVideo.Foreground.copy(alpha = 0.14f * fade),
                 radius = radius,
@@ -676,8 +714,8 @@ fun SkipRippleLayer(
                 }
                 .graphicsLayer {
                     alpha = fade
-                    scaleX = 0.9f + 0.1f * p
-                    scaleY = 0.9f + 0.1f * p
+                    scaleX = 0.9f + 0.1f * grown
+                    scaleY = 0.9f + 0.1f * grown
                 }
                 .size(104.dp, 44.dp)
                 .clip(CircleShape)

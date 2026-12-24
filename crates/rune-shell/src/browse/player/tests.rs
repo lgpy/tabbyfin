@@ -945,3 +945,80 @@ async fn a_trickplay_sheet_shows_the_picture_over_the_seek_bar() {
     })
     .await;
 }
+
+/// How strong `key` is drawn, and whether it's on its way out.
+fn drawn(it: &Playing, key: &str) -> Option<(f32, bool)> {
+    let elements = it.on.rt.elements().into_iter();
+    elements
+        .filter(|element| element.key.as_deref() == Some(key))
+        .map(|element| (element.opacity, element.exiting))
+        .next()
+}
+
+fn partly((opacity, _): (f32, bool)) -> bool {
+    opacity > 0. && opacity < 1.
+}
+
+#[test]
+fn the_bars_fade_out_by_themselves_and_in_with_the_pointer() {
+    let mut it = playing("player-bars-fade");
+    let mut out = 0;
+    for _ in 0..300 {
+        it.on.rt.step_headless(1. / 60.);
+        out += usize::from(drawn(&it, "player-controls").is_some_and(|bars| bars.1 && partly(bars)));
+    }
+    assert!((8..=13).contains(&out), "200 ms: {out} frames");
+    assert_eq!(drawn(&it, "player-controls"), None);
+    it.on.rt.pointer_move(500., 500.);
+    it.on.rt.step_headless(1. / 60.);
+    it.on.rt.step_headless(1. / 60.);
+    assert!(drawn(&it, "player-controls").is_some_and(partly), "they fade in");
+    for _ in 0..10 {
+        it.on.rt.step_headless(1. / 60.);
+    }
+    assert_eq!(drawn(&it, "player-controls"), Some((1., false)), "whole within 200 ms");
+}
+
+#[test]
+fn a_prompt_fades_in_and_out_as_playback_reaches_and_passes_it() {
+    let mut it = playing("player-prompt-fade");
+    let at = |it: &mut Playing, seconds: u64| {
+        let browser = it.on.rt.state.browser_mut().expect("signed in");
+        let state = browser.services.playback.now_playing_mut().expect("playing");
+        state.segments = vec![markers::Segment {
+            kind: SegmentKind::Intro,
+            start: Duration::from_secs(5),
+            end: Duration::from_secs(20),
+        }];
+        state.position = Duration::from_secs(seconds);
+        state.position_known = true;
+        it.on.rt.state.redraw();
+        it.on.rt.step_headless(1. / 60.);
+        it.on.rt.step_headless(1. / 60.);
+    };
+    at(&mut it, 6);
+    assert!(drawn(&it, "corner-skip").is_some_and(partly), "it comes");
+    it.on.settle();
+    assert_eq!(drawn(&it, "corner-skip"), Some((1., false)));
+    at(&mut it, 30);
+    assert!(
+        drawn(&it, "corner-skip").is_some_and(|prompt| prompt.1 && partly(prompt)),
+        "it goes"
+    );
+    it.on.settle();
+    assert_eq!(drawn(&it, "corner-skip"), None);
+}
+
+#[test]
+fn a_toast_as_the_player_closes_does_not_hold_the_player_up() {
+    let mut it = playing("player-toast-close");
+    let browser = it.on.rt.state.browser_mut().expect("signed in");
+    browser
+        .services
+        .toast(tabbyfin_engine::toast::Toast::error("Playback failed"));
+    browser.services.events.push(AppEvent::PlaybackEnded);
+    it.on.rt.state.redraw();
+    it.on.rt.step_headless(1. / 60.);
+    assert!(it.on.shows("toast-0"));
+    assert_eq!(drawn(&it, "player"), None);
+}

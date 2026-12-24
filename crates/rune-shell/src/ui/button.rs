@@ -2,7 +2,7 @@
 
 use rune::{El, Icon, Transition, col, el, icon, row};
 
-use super::{control, phrase, ring, spinner, unavailable};
+use super::{control, motion, phrase, ring, spinner, unavailable};
 use crate::theme::{self, Look};
 
 /// Whether a button can be pressed.
@@ -178,7 +178,7 @@ impl Button {
         button = ring(control(button.child(words), "button", self.label), look);
         match self.ready {
             Ready::Usable if bare => button,
-            Ready::Usable => button.press_scale(0.97),
+            Ready::Usable => button.press_scale(motion::PRESS),
             Ready::Disabled => unavailable(button),
             // In the label's place, so the button keeps its width.
             Ready::Loading => unavailable(button).busy(true).child(
@@ -276,7 +276,7 @@ impl Round {
             .center()
             .radius(self.size / 2.)
             .hover_group()
-            .press_scale(0.94)
+            .press_scale(motion::PRESS)
             .child(glyph);
         button = match (self.frosted, on) {
             (true, false) => button

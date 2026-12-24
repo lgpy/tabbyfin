@@ -311,3 +311,55 @@ async fn an_expired_session_goes_back_to_signing_in() {
         Some("shell-error-expired")
     );
 }
+
+/// What's still on screen on its way out.
+fn leaving(app: &Browsing) -> Vec<Option<String>> {
+    let elements = app.rt.elements().into_iter();
+    elements
+        .filter(|element| element.exiting)
+        .map(|element| element.key)
+        .collect()
+}
+
+#[tokio::test]
+async fn a_page_gives_way_to_the_next_at_once() {
+    let mut app = browsing("at-once", 500, false).await;
+    app.wait_for("shelf-movies");
+    app.press(&format!("tab-{MOVIES}"));
+    assert_eq!(leaving(&app), [], "a tab");
+    app.wait_for("at-0-0");
+    app.press("at-0-0");
+    assert_eq!(leaving(&app), [], "an item");
+    app.wait_for("hero-name");
+    app.settle();
+    app.rt.key(KeyEvent::from(Key::Escape));
+    app.rt.step_headless(1. / 60.);
+    assert_eq!(leaving(&app), [], "Back");
+}
+
+#[tokio::test]
+async fn a_menu_grows_from_its_button_and_is_gone_soon_after_it_closes() {
+    let mut app = browsing("menu-motion", 500, false).await;
+    app.wait_for("shelf-movies");
+    app.press("account");
+    let popup = |app: &Browsing| {
+        let mut elements = app.rt.elements().into_iter();
+        elements.rfind(|element| element.key.as_deref() == Some("popup"))
+    };
+    let opening = popup(&app).expect("the open menu");
+    assert!(
+        opening.scale >= 0.97 && opening.scale < 1.,
+        "it grows: {}",
+        opening.scale
+    );
+    for _ in 0..12 {
+        app.rt.step_headless(1. / 60.);
+    }
+    let open = popup(&app).expect("the open menu");
+    assert!(open.scale == 1. && open.opacity == 1., "whole within 200 ms");
+    app.rt.key(KeyEvent::from(Key::Escape));
+    for _ in 0..10 {
+        app.rt.step_headless(1. / 60.);
+    }
+    assert!(popup(&app).is_none(), "gone within 170 ms");
+}

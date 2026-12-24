@@ -1017,6 +1017,7 @@ fn setup(state: &mut State, wake: Waker) {
 fn poll(state: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let copied_expired = state.now < state.code_copied_until && clock >= state.code_copied_until;
     state.now = clock;
+    let signed_in = state.browser.is_some();
     let mut changed = std::mem::take(&mut state.fresh) || copied_expired;
     if let Some(progress) = &mut state.progress {
         for item in progress.drain() {
@@ -1106,7 +1107,14 @@ fn poll(state: &mut State, clock: f64, tx: &mut Tx) -> bool {
             tx.wake_after(resume.due.saturating_duration_since(now));
         }
     }
-    changed |= state.layers.tick(clock, tx);
+    let turned = state.browser.as_mut().is_some_and(Browser::take_turned);
+    if state.layers.tick(clock, tx) {
+        changed = true;
+        // A toast moves, but not the page that changed under it.
+        if !turned && state.browser.is_some() == signed_in {
+            tx.animated();
+        }
+    }
     if let Some(key) = state.focus.take() {
         tx.focus_when_shown(key, true);
         changed = true;
@@ -1847,11 +1855,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         return browser.view(state, cx);
     }
     let look = Appearance::of(&state.config).look(cx);
-    let mut root = screen_view(state, look, watch(state, cx), cx.window_size().1);
-    if let Some(toasts) = state.layers.toasts_view(look) {
-        root = root.child(toasts);
-    }
-    root
+    screen_view(state, look, watch(state, cx), cx.window_size().1).child(state.layers.toasts_view(look))
 }
 
 /// The Rune app specification for the sign-in and signed-in shell.

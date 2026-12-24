@@ -148,14 +148,48 @@ fn a_toast_goes_when_its_time_is_up_or_when_it_is_closed() {
     assert!(on.shows("toast-0") && on.shows("toast-1"));
     // The same words again only stay longer.
     on.press("toast");
-    assert!(!on.shows("toast-0") && !on.shows("toast-1") && on.shows("toast-2") && on.shows("toast-3"));
-    on.press("toast-3-close");
-    assert!(!on.shows("toast-3"));
+    assert!(on.shows("toast-0") && on.shows("toast-1") && !on.shows("toast-2"));
+    on.press("toast-1-close");
+    assert!(!on.shows("toast-1"));
     for _ in 0..70 {
         on.rt.step_headless(0.1);
     }
     on.settle();
-    assert!(!on.shows("toast-2"));
+    assert!(!on.shows("toast-0"));
+}
+
+#[test]
+fn a_toast_slides_in_and_out_by_itself() {
+    let mut on = gallery("toast-motion");
+    let toast = |on: &Gallery| {
+        let elements = on.rt.elements().into_iter();
+        elements
+            .filter(|element| element.key.as_deref() == Some("toast-0"))
+            .map(|element| (element.rect[0], element.opacity, element.exiting))
+            .next()
+    };
+    // From the engine rather than a press, as most are.
+    let browser = on.rt.state.browser_mut().expect("signed in");
+    browser.services.toast(Toast::info("Saved"));
+    on.rt.state.redraw();
+    let mut coming = Vec::new();
+    for _ in 0..40 {
+        on.rt.step_headless(1. / 60.);
+        coming.extend(toast(&on));
+    }
+    let (rest, whole, _) = *coming.last().expect("the toast");
+    assert_eq!(whole, 1.);
+    assert!(
+        coming.iter().any(|(_, opacity, _)| *opacity > 0. && *opacity < 1.),
+        "{coming:?}"
+    );
+    let mut going = false;
+    for _ in 0..500 {
+        on.rt.step_headless(1. / 60.);
+        going |= toast(&on).is_some_and(|(_, opacity, exiting)| exiting && opacity > 0. && opacity < 1.);
+    }
+    assert!(going, "it fades when its time is up");
+    assert!(toast(&on).is_none(), "and is gone: {rest}");
 }
 
 #[test]

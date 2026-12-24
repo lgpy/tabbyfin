@@ -78,6 +78,8 @@ pub struct PlayerPage {
     playthrough: Option<u64>,
     /// The segment just skipped by itself, and until when its notice shows.
     skipped: Option<(SegmentKind, Duration, f64)>,
+    /// The prompt last offered, to move a change of it.
+    offered: Option<&'static str>,
     /// The bars show until this time; `None` once they're hidden.
     controls_until: Option<f64>,
     /// Show the time left instead of the time played.
@@ -113,6 +115,7 @@ impl PlayerPage {
             auto_skipped: Vec::new(),
             playthrough: None,
             skipped: None,
+            offered: None,
             controls_until: Some(clock + HIDE_AFTER),
             show_remaining: config.show_remaining_time.unwrap_or(false),
             full_screen: Cell::new(false),
@@ -126,6 +129,9 @@ impl PlayerPage {
     }
 
     fn show_controls(&mut self, tx: &mut Tx) {
+        if self.controls_until.is_none() {
+            tx.animated();
+        }
         let until = tx.clock() + HIDE_AFTER;
         self.controls_until = Some(until);
         tx.wake_at(until);
@@ -197,6 +203,7 @@ impl PlayerPage {
             self.controls_until = Some(work.clock + HIDE_AFTER);
         } else if work.clock >= until {
             self.controls_until = None;
+            work.tx.animated();
         } else {
             work.tx.wake_at(until);
         }
@@ -328,6 +335,12 @@ impl Page for PlayerPage {
 
     fn tick(&mut self, work: &mut Work) -> bool {
         self.auto_skip(work);
+        let playing = work.services.playback.now_playing();
+        let offered = playing.and_then(|playing| self.offered(playing));
+        if offered != self.offered {
+            self.offered = offered;
+            work.tx.animated();
+        }
         self.hide_controls(work);
         self.poll_info(work);
         if matches!(

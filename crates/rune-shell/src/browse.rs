@@ -85,6 +85,8 @@ pub struct Browser {
     home_seen: u64,
     /// The pages over Home, the open one last.
     pages: Vec<Slot>,
+    /// Another page came up since the shell last asked.
+    turned: bool,
     /// The window's size when it was last drawn, and whether it was full screen.
     window: Cell<(f32, f32, bool)>,
     /// Device pixels in a point.
@@ -148,6 +150,7 @@ impl Browser {
             home_place: Place::default(),
             home_seen: seen,
             pages,
+            turned: false,
             window: Cell::default(),
             scale: Cell::new(1.),
             woken,
@@ -192,7 +195,12 @@ impl Browser {
             self.video_ready = true;
             self.services.playback.set_video_import(import);
         }
-        let mut changed = self.woken.swap(false, Ordering::Relaxed) | self.bar.take_dirty();
+        let mut changed = self.woken.swap(false, Ordering::Relaxed);
+        if self.bar.take_dirty() {
+            // The scroll's report woke the app, and what a wake changes would land at once.
+            tx.animated();
+            changed = true;
+        }
         self.services.tick();
         // A cast's progress moves between the receiver's reports: redraw the bar and panel card.
         if cast::has_bar(&self.services)
@@ -252,6 +260,17 @@ impl Browser {
         self.pages.last().map_or(&self.home_place, |slot| &slot.place)
     }
 
+    /// Pages change all day: the old one doesn't linger over the new.
+    fn turn(&mut self, tx: &mut Tx) {
+        tx.instant();
+        self.turned = true;
+    }
+
+    /// Whether another page came up since the last call.
+    pub fn take_turned(&mut self) -> bool {
+        std::mem::take(&mut self.turned)
+    }
+
     /// Opens a page over the open one.
     pub fn push(&mut self, page: impl Page, tx: &mut Tx) {
         // The card this opened from, for the way back.
@@ -259,6 +278,7 @@ impl Browser {
             self.place().cursor.set(at);
         }
         self.bar.reset();
+        self.turn(tx);
         self.pages.push(Slot {
             page: Box::new(page),
             place: Place::default(),
@@ -268,6 +288,7 @@ impl Browser {
 
     /// Opens a page of the bar's: alone over Home.
     pub fn open_tab(&mut self, page: Option<impl Page>, tx: &mut Tx) {
+        self.turn(tx);
         self.leave_all();
         self.bar.reset();
         match page {
@@ -401,6 +422,7 @@ impl Browser {
             return false;
         };
         slot.page.on_leave(&mut self.services);
+        self.turn(tx);
         self.bar.reset();
         let place = self.place();
         let scroll = place.scroll.get();

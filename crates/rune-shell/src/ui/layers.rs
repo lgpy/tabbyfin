@@ -11,7 +11,7 @@ use rune::{Align, El, Side, Tx, col, el, icon, row};
 use tabbyfin_engine::toast::{Kind, Toast, ToastAction};
 use tabbyfin_i18n::tr;
 
-use super::{Button, Dialog, Entry, Round, icons, menu_panel, phrase, popover, surface};
+use super::{Button, Dialog, Entry, Round, icons, menu_panel, motion, phrase, popover, surface};
 use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme::{self, Look};
@@ -191,7 +191,11 @@ impl Layers {
 
     pub fn toast(&mut self, toast: Toast) {
         // The same words again only stay longer.
-        self.toasts.retain(|shown| shown.toast.text != toast.text);
+        if let Some(shown) = self.toasts.iter_mut().find(|shown| shown.toast.text == toast.text) {
+            shown.toast = toast;
+            shown.until = 0.;
+            return;
+        }
         self.toasts.push(Shown {
             id: self.next_toast,
             toast,
@@ -221,19 +225,15 @@ impl Layers {
         changed || self.toasts.len() != before
     }
 
-    /// The toasts alone, for a screen with no session to build a `Scene` from.
-    pub fn toasts_view(&self, look: Look) -> Option<El> {
-        if self.toasts.is_empty() {
-            return None;
-        }
-        Some(
-            col()
-                .key("toasts")
-                .pin(None, None, Some(20.), Some(20.))
-                .w(340.)
-                .gap(8.)
-                .children(self.toasts.iter().map(|shown| toast_card(look, shown))),
-        )
+    /// The toasts' corner. It's there with none in it, so the first one moves by itself rather
+    /// than with the corner.
+    pub fn toasts_view(&self, look: Look) -> El {
+        col()
+            .key("toasts")
+            .pin(None, None, Some(20.), Some(20.))
+            .w(340.)
+            .gap(8.)
+            .children(self.toasts.iter().map(|shown| toast_card(look, shown)))
     }
 
     /// The layers over `scene`'s page, bottom first.
@@ -245,16 +245,7 @@ impl Layers {
         for (index, dialog) in self.dialogs.iter().enumerate() {
             layers.push(dialog_layer(scene, index, dialog.as_ref()));
         }
-        if !self.toasts.is_empty() {
-            layers.push(
-                col()
-                    .key("toasts")
-                    .pin(None, None, Some(20.), Some(20.))
-                    .w(340.)
-                    .gap(8.)
-                    .children(self.toasts.iter().map(|shown| toast_card(scene.look, shown))),
-            );
-        }
+        layers.push(self.toasts_view(scene.look));
         layers
     }
 }
@@ -266,7 +257,9 @@ impl Popup {
             Content::Menu(menu) => menu_panel(look, menu(state)),
             Content::Panel(panel) => popover(look).padding(16.).child(panel(state, scene)),
         };
-        let content = content.key(POPUP).modal(true, |state: &mut State| state.close_popup());
+        let content = motion::popup(content, self.side, self.align)
+            .key(POPUP)
+            .modal(true, |state: &mut State| state.close_popup());
         match &self.anchor {
             Anchor::Key(key) => content
                 .anchored_fit(key.clone(), self.side, self.align, 8.)
@@ -279,7 +272,7 @@ impl Popup {
 fn dialog_layer(scene: Scene, index: usize, dialog: &dyn Dialog) -> El {
     let look = scene.look;
     let busy = dialog.busy();
-    let panel = surface(look)
+    let panel = motion::dialog(surface(look))
         .key("dialog")
         .w(dialog.width().min(scene.width - 48.))
         .max_h(scene.height - 48.)
@@ -290,7 +283,8 @@ fn dialog_layer(scene: Scene, index: usize, dialog: &dyn Dialog) -> El {
                 state.close_dialog();
             }
         });
-    el().key(format!("dialog-{index}"))
+    motion::scrim(el())
+        .key(format!("dialog-{index}"))
         .pin(Some(0.), Some(0.), Some(0.), Some(0.))
         .center()
         .fill(look.scrim)
@@ -339,7 +333,7 @@ fn toast_card(look: Look, shown: &Shown) -> El {
             .build(look)
             .on_press(move |state: &mut State| state.layers.toasts.retain(|shown| shown.id != id)),
     );
-    popover(look)
+    motion::toast(popover(look))
         .key(format!("toast-{id}"))
         .w_full()
         .padding(14.)

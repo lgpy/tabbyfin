@@ -37,7 +37,7 @@ pub fn button(_: &State, scene: Scene) -> El {
         .press_on_return()
         .focus_ring(2., 2., look.brand)
         .cursor(Cursor::Pointer)
-        .press_scale(0.96)
+        .press_scale(crate::ui::motion::PRESS)
         .on_press(|state: &mut State, _: &mut Tx| state.toggle_panel("account", menu))
         .child(avatar(look, &saved.username, 40.))
 }

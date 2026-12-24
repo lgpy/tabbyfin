@@ -1,6 +1,8 @@
 package io.github.lgpy.tabbyfin.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -177,6 +179,7 @@ fun TurningHero(cards: List<Card>, onPlay: (Card) -> Unit, onOpen: (Card) -> Uni
     var turned by remember { mutableFloatStateOf(0f) }
     val card = cards.getOrNull(index) ?: cards.first()
     val turns = cards.size > 1 && animated()
+    val still = look.still
     fun show(next: Int) {
         index = next.mod(cards.size)
         turned = 0f
@@ -230,13 +233,20 @@ fun TurningHero(cards: List<Card>, onPlay: (Card) -> Unit, onOpen: (Card) -> Uni
         },
     ) {
         Box { HeroFrame({ fill ->
-            Crossfade(card, fill, animationSpec = tween(600), label = "hero") {
+            Crossfade(card, fill, animationSpec = tween(if (still) 0 else Motion.CROSSFADE), label = "hero") {
                 Picture(it.backdrop ?: it.landscape, Modifier.fillMaxSize())
             }
         }) {
             AnimatedContent(
                 card,
-                transitionSpec = { fadeIn(tween(400, 100)) togetherWith fadeOut(tween(200)) },
+                transitionSpec = {
+                    if (still) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else {
+                        fadeIn(tween(Motion.WORDS_IN, Motion.WORDS_OUT, Motion.EaseOut)) togetherWith
+                            fadeOut(tween(Motion.WORDS_OUT, easing = Motion.EaseOut))
+                    }
+                },
                 contentAlignment = Alignment.BottomStart,
                 label = "words",
             ) { shown ->

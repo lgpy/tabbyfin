@@ -99,7 +99,7 @@ fun Modifier.ring(focus: Focus, shape: Shape, grows: Boolean = false): Modifier 
     val ink = look.ink
     val size by animateFloatAsState(
         if (focus.on && grows) 1.06f else 1f,
-        if (still) tween(0) else tween(150),
+        tween(if (still) 0 else Motion.QUICK, easing = Motion.EaseOut),
         label = "ring",
     )
     return zIndex(if (focus.on) 1f else 0f)

@@ -37,6 +37,8 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.lgpy.tabbyfin.ui.Motion
+import io.github.lgpy.tabbyfin.ui.movingHeight
 import io.github.lgpy.tabbyfin.LocalNavigator
 import io.github.lgpy.tabbyfin.R
 import io.github.lgpy.tabbyfin.Route
@@ -80,17 +82,18 @@ fun TvHome(page: HomePage, onMenu: (Card) -> Unit) {
         }
     }
     val still = look.still
-    val top by animateDpAsState(if (atTop) 316.dp else 158.dp, tween(if (still) 0 else 250), label = "top")
+    val top = animateDpAsState(if (atTop) 316.dp else 158.dp, tween(if (still) 0 else 250), label = "top")
     Box(Modifier.fillMaxSize()) {
         Crossfade(
             shown.backdrop ?: shown.landscape,
             Modifier.align(Alignment.TopEnd).width(720.dp).height(if (atTop) 370.dp else 290.dp).runsOut(),
-            animationSpec = tween(if (still) 0 else 400),
+            // Walking a row turns it at every press, so it's over before the next.
+            animationSpec = tween(if (still) 0 else if (atTop) Motion.CROSSFADE else Motion.SLIDE),
             label = "picture",
         ) { Picture(it, Modifier.fillMaxSize()) }
         Column(Modifier.fillMaxSize()) {
             Column(
-                Modifier.height(top).padding(start = Side, top = 27.dp).widthIn(max = 460.dp),
+                Modifier.movingHeight(top).padding(start = Side, top = 27.dp).widthIn(max = 460.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp, if (atTop) Alignment.Bottom else Alignment.Top),
             ) {
                 if (atTop) {
