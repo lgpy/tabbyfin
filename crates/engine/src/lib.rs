@@ -20,6 +20,7 @@ pub mod live;
 pub mod markers;
 pub mod menus;
 pub mod person;
+pub mod picks;
 pub mod platform;
 pub mod playback;
 pub mod playlists;

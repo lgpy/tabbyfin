@@ -1,5 +1,7 @@
 package io.github.lgpy.tabbyfin.pages.library
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -25,10 +27,10 @@ import io.github.lgpy.tabbyfin.ui.SelectPill
 import io.github.lgpy.tabbyfin.ui.Type
 import io.github.lgpy.tabbyfin.ui.look
 
-/** A library's name with its count on the same baseline, then sort and Filters. */
+/** A library's name with its count on the same baseline, then sort and Filters. With no [title] the count is between those. */
 @Composable
 internal fun LibraryToolbar(
-    title: String,
+    title: String?,
     total: Int?,
     view: LibraryViewState,
     setup: LibrarySetup,
@@ -38,7 +40,7 @@ internal fun LibraryToolbar(
 ) {
     val look = look
     Column(modifier) {
-        Row(Modifier.fillMaxWidth()) {
+        if (title != null) Row(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
             Text(
                 title,
                 Modifier.weight(1f, fill = false).alignByBaseline(),
@@ -56,9 +58,8 @@ internal fun LibraryToolbar(
                 )
             }
         }
-        Spacer(Modifier.height(16.dp))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val maxSort = (maxWidth - 104.dp - 16.dp).coerceAtLeast(126.dp)
+            val maxSort = (maxWidth - 104.dp - 16.dp - if (title == null) 64.dp else 0.dp).coerceAtLeast(126.dp)
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -70,7 +71,15 @@ internal fun LibraryToolbar(
                     trailing = Icons.ArrowDropDown,
                     modifier = Modifier.widthIn(min = 126.dp, max = maxSort),
                 )
-                Spacer(Modifier.weight(1f))
+                Text(
+                    if (title == null && total != null) pluralStringResource(R.plurals.library_item_count, total, total) else "",
+                    Modifier.weight(1f),
+                    color = look.inkMuted,
+                    style = Type.sm,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 SelectPill(
                     text = stringResource(R.string.library_filters),
                     onClick = onFilters,

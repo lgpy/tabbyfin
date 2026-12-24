@@ -31,7 +31,7 @@ FILLED = """
 account_circle add add_to_queue arrow_back arrow_downward arrow_drop_down arrow_upward
 aspect_ratio audiotrack brightness_medium calendar_month cast cast_connected check check_box check_box_outline_blank check_circle
 chevron_left chevron_right close closed_caption cloud_done cloud_off computer content_copy delete
-dns download download_done downloading drag_handle edit error expand_less expand_more fast_forward fast_rewind high_quality
+dns download download_done downloading drag_handle edit error expand_less expand_more fast_forward fast_rewind high_quality history
 favorite folder forward_5 forward_10 forward_30 fullscreen fullscreen_exit groups hide_image home home_storage info layers
 replay_5 replay_10 replay_30
 library_add library_music link_off lock lock_open logout more_horiz more_vert movie open_in_full open_in_new palette pause

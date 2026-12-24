@@ -58,12 +58,15 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import io.github.lgpy.tabbyfin.LocalNavigator
+import io.github.lgpy.tabbyfin.LocalSigned
 import io.github.lgpy.tabbyfin.R
 import io.github.lgpy.tabbyfin.bridge.Card
-import io.github.lgpy.tabbyfin.bridge.FilmToPick
+import io.github.lgpy.tabbyfin.bridge.PickMood
+import io.github.lgpy.tabbyfin.bridge.PickedFilm
 import io.github.lgpy.tabbyfin.load
 import io.github.lgpy.tabbyfin.pageEnd
 import io.github.lgpy.tabbyfin.topRoom
@@ -97,31 +100,24 @@ private const val QUARTER = 15 * MINUTE
 private const val LEAST = 4
 private const val MOST = 20
 
-/**
- * What a film can be asked to be. A server knows genres and not moods, so each is the genres that
- * come nearest to it.
- */
-private enum class Mood(@StringRes val words: Int, vararg genres: String) {
-    Any(R.string.pick_mood_any),
-    Funny(R.string.pick_mood_funny, "comedy"),
-    Tense(R.string.pick_mood_tense, "thriller", "horror", "mystery", "crime"),
-    Cosy(R.string.pick_mood_cosy, "family", "animation", "romance"),
-    Strange(R.string.pick_mood_strange, "science fiction", "sci-fi", "fantasy"),
-    Cry(R.string.pick_mood_cry, "drama");
-
-    private val genres = genres.toSet()
-
-    fun takes(film: FilmToPick) = this == Any || film.genres.any { it.lowercase() in genres }
-}
+private val PickMood.words: Int
+    @StringRes get() = when (this) {
+        PickMood.ANY -> R.string.pick_mood_any
+        PickMood.FUNNY -> R.string.pick_mood_funny
+        PickMood.TENSE -> R.string.pick_mood_tense
+        PickMood.COSY -> R.string.pick_mood_cosy
+        PickMood.STRANGE -> R.string.pick_mood_strange
+        PickMood.CRY -> R.string.pick_mood_cry
+    }
 
 /** *Pick for me*: when it's to be over and what it's to be like, then three films to choose from. */
 @Composable
 fun PickPage() {
-    val films = load("films-to-pick", live = false) { filmsToPick() }
-    var quarters by rememberSaveable { mutableIntStateOf(10) }
-    var moodName by rememberSaveable { mutableStateOf(Mood.Any.name) }
+    val films = load("film-picks", live = false) { filmPicks() }
+    var quarters by rememberSaveable { mutableIntStateOf(MOST) }
+    var moodName by rememberSaveable { mutableStateOf(PickMood.ANY.name) }
     var dealt by rememberSaveable { mutableStateOf(false) }
-    val mood = Mood.valueOf(moodName)
+    val mood = PickMood.valueOf(moodName)
     val all = films.value
     // The end is on a quarter of an hour, and moves on with the clock only once the page is asked again.
     val opened = rememberSaveable { System.currentTimeMillis() }
@@ -131,10 +127,11 @@ fun PickPage() {
     when {
         all == null -> films.problem?.let { Failed(it, films::retry) } ?: Loading()
         else -> {
-            val fits = all.filter { film -> film.card.runtimeMs?.let { it.toLong() <= room } == true }
-            val chosen = fits.filter(mood::takes)
-            if (dealt && chosen.isNotEmpty()) {
-                val hand = remember(moodName, quarters) { chosen.map { it.card } }
+            val minutes = room / MINUTE
+            val fits = remember(all, mood, minutes) { all.count(mood, room.toULong()).toInt() }
+            if (dealt && fits > 0) {
+                // Dealt once for what was asked: the clock moving on doesn't change the cards.
+                val hand = remember(all, mood, quarters) { all.deal(mood, room.toULong()) }
                 Hand(hand, stringResource(R.string.pick_asked, stringResource(mood.words), clock(end)))
             } else {
                 Question(
@@ -143,10 +140,10 @@ fun PickPage() {
                     clock(end),
                     room,
                     // Only the moods there's a film for.
-                    Mood.entries.filter { it == mood || it == Mood.Any || all.any(it::takes) },
+                    remember(all) { all.moods() },
                     mood,
                     { moodName = it.name },
-                    chosen.size,
+                    fits,
                 ) { dealt = true }
             }
         }
@@ -160,9 +157,9 @@ private fun Question(
     onQuarters: (Int) -> Unit,
     end: String,
     room: Long,
-    moods: List<Mood>,
-    mood: Mood,
-    onMood: (Mood) -> Unit,
+    moods: List<PickMood>,
+    mood: PickMood,
+    onMood: (PickMood) -> Unit,
     fits: Int,
     onDeal: () -> Unit,
 ) {
@@ -222,21 +219,24 @@ private fun Question(
  * the one it uncovers to the front, and *Not this one* the next.
  */
 @Composable
-private fun Hand(films: List<Card>, asked: String) {
+private fun Hand(films: List<PickedFilm>, asked: String) {
     val look = look
     val navigator = LocalNavigator.current
     val play = rememberPlay()
+    val live = LocalSigned.current.live
     var away by rememberSaveable { mutableIntStateOf(0) }
     fun turn(by: Int) {
+        // Next time it's offered later.
+        if (by > 0) live.passPick(films[away].card.id)
         away = (away + by).mod(films.size)
     }
     val hand = listOf(0, 1, -1).take(films.size).map { films[(away + it).mod(films.size)] }
-    val first = hand.first()
+    val first = hand.first().card
     Column(Modifier.fillMaxSize().padding(top = topRoom(), bottom = pageEnd()), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(asked, Modifier.padding(horizontal = 64.dp), color = look.inkMuted, style = Type.sm, textAlign = TextAlign.Center)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
             val width = minOf(maxWidth * 0.64f, maxHeight * (2f / 3))
-            hand.forEachIndexed { place, card ->
+            hand.forEachIndexed { place, (card) ->
                 key(card.id) {
                     FanCard(card, place, Modifier.widthIn(max = width), ::turn.takeIf { films.size > 1 }) { navigator.open(card) }
                 }
@@ -253,9 +253,21 @@ private fun Hand(films: List<Card>, asked: String) {
             )
             Text(
                 listOfNotNull(first.line.ifEmpty { null }, first.left).joinToString(" \u00b7 "),
-                Modifier.padding(top = 4.dp, bottom = 20.dp),
+                Modifier.padding(top = 4.dp),
                 color = look.inkMuted,
                 style = Type.base,
+            )
+            Text(
+                hand.first().why.orEmpty(),
+                Modifier.padding(top = 6.dp, bottom = 20.dp),
+                color = look.brand,
+                style = Type.sm,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                // The card keeps its size, whatever there is to say of it.
+                minLines = 2,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
             val ends = stringResource(R.string.item_ends_note, clock(now() + (first.runtimeMs?.toLong() ?: 0)))
             Button(

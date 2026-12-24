@@ -209,6 +209,10 @@ pub struct Config {
     /// ([`RECENT_SEARCHES`] at most).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recent_searches: Vec<String>,
+    /// The films *Pick for me* offered that were waved away, by id, and when, in seconds since
+    /// 1970: see [`Config::pass_pick`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub passed_picks: BTreeMap<String, u64>,
     /// The main window's last placement (frame position, content size and scale factor);
     /// restored at launch when it still lands on a display.
     #[serde(default)]
@@ -546,6 +550,14 @@ impl Config {
         self.recent_searches.retain(|recent| recent.to_lowercase() != lower);
         self.recent_searches.insert(0, term.to_owned());
         self.recent_searches.truncate(RECENT_SEARCHES);
+    }
+
+    /// Notes that a film was offered and waved away at `now`, in seconds since 1970. It matters
+    /// for a while only, so older ones go.
+    pub fn pass_pick(&mut self, id: String, now: u64) {
+        self.passed_picks
+            .retain(|_, then| now.saturating_sub(*then) < 40 * 86_400);
+        self.passed_picks.insert(id, now);
     }
 
     /// Whether downloads wait for Wi-Fi: the setting on Android, never elsewhere.
@@ -1931,6 +1943,7 @@ volume = 80.0
                 },
             )]),
             recent_searches: vec!["Dune".into(), "Arrival".into()],
+            passed_picks: Default::default(),
             window_bounds: Some(WindowGeometry {
                 x: 10.5,
                 y: 20.25,

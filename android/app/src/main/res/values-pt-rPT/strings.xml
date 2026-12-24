@@ -11,7 +11,7 @@
     <string name="home_details">Detalhes</string>
     <string name="home_never_watched">Nunca visto</string>
     <string name="home_pick">Escolher por mim</string>
-    <string name="home_pick_note">Três filmes para o tempo que tem</string>
+    <string name="home_pick_note">Três filmes escolhidos pelo que gosta</string>
     <string name="pick_title">O que vamos ver?</string>
     <string name="pick_finish">Terminar até</string>
     <string name="pick_room">São %1$s: até %2$s</string>
@@ -30,6 +30,12 @@
     <string name="pick_deal">Mostrar três</string>
     <string name="pick_asked">%1$s, até às %2$s</string>
     <string name="pick_skip">Este não</string>
+    <string name="pick_why_favorite">Nos seus favoritos, e ainda por ver</string>
+    <string name="pick_why_director">%1$s realizou este e %2$s</string>
+    <string name="pick_why_actor">Com %1$s, de %2$s</string>
+    <string name="pick_why_like">Porque viu %1$s</string>
+    <string name="pick_why_rated">Dos mais bem avaliados que ainda não viu</string>
+    <string name="pick_why_genre">Vê muito %1$s</string>
     <string name="home_hero_show">Mostrar %1$s</string>
     <string name="library_empty">O servidor ainda não tem bibliotecas.</string>
     <string name="library_title">Bibliotecas</string>

@@ -104,7 +104,14 @@ val DockRoom = 76.dp
 
 /** The room to keep at a page's top, when it isn't headed by a picture: the status bar's and the top row's. */
 @Composable
-fun topRoom(): Dp = if (tv) 27.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + TopRoom
+fun topRoom(): Dp {
+    if (tv) return 27.dp
+    val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    return bar + if (!wide && LocalNavigator.current.bare) 8.dp else TopRoom
+}
+
+/** A phone's Home and Search have nothing in the top row. */
+private val Navigator.bare: Boolean get() = atRoot && !offline && place != Place.Library
 
 /** The room to keep at a page's end: the gesture bar's, and on a tab the dock's. */
 @Composable
@@ -155,7 +162,7 @@ fun Frame(navigator: Navigator, libraries: List<LibraryInfo>, onAccount: () -> U
             Modifier.align(Alignment.TopCenter),
             enter = slideInVertically(slide) { -it }.unlessStill(),
             exit = slideOutVertically(slide) { -it }.unlessStill(),
-        ) { if (wide) WideRow(navigator, libraries, onAccount) else TopRow(navigator, libraries, onAccount) }
+        ) { if (wide) WideRow(navigator, libraries, onAccount) else if (!navigator.bare) TopRow(navigator, libraries) }
         if (!WindowInsets.isImeVisible) {
             val docked = !away && navigator.docked && !wide
             Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -165,15 +172,15 @@ fun Frame(navigator: Navigator, libraries: List<LibraryInfo>, onAccount: () -> U
                     docked,
                     enter = slideInVertically(slide) { it }.unlessStill(),
                     exit = slideOutVertically(slide) { it }.unlessStill(),
-                ) { Dock(navigator, libraries) }
+                ) { Dock(navigator, libraries, onAccount) }
             }
         }
     } }
 }
 
-/** A phone's top row: the mascot or Back, what the library holds, and the account or the page's More. */
+/** A phone's top row: Back and the page's More, or what the library holds. */
 @Composable
-private fun TopRow(navigator: Navigator, libraries: List<LibraryInfo>, onAccount: () -> Unit) {
+private fun TopRow(navigator: Navigator, libraries: List<LibraryInfo>) {
     Row(
         Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).height(TopRoom).padding(horizontal = 12.dp).fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -184,35 +191,46 @@ private fun TopRow(navigator: Navigator, libraries: List<LibraryInfo>, onAccount
             navigator.current.more?.let { RoundButton(Icons.MoreHoriz, stringResource(R.string.item_more), it) }
             return@Row
         }
-        if (navigator.place == Place.Library && !navigator.offline) {
-            Shelves(navigator, libraries, Modifier.weight(1f))
-        } else {
-            Mascot(if (navigator.offline) Face.Asleep else Face.Cute, Modifier.padding(start = 4.dp), 44.dp)
+        if (navigator.offline) {
             Text(
-                if (navigator.offline) stringResource(R.string.shell_offline_downloads) else "",
-                Modifier.weight(1f).padding(horizontal = 8.dp),
+                stringResource(R.string.shell_offline_downloads),
+                Modifier.weight(1f),
                 color = look.inkMuted,
                 style = Type.sm,
                 textAlign = TextAlign.Center,
             )
+        } else {
+            Shelves(navigator, libraries, Modifier.weight(1f))
         }
-        SyncPlayButton(joined = true)
-        AccountButton(onAccount)
     }
 }
 
-/** The account, as its avatar. */
+/** The account, as its avatar at the end of the dock; marked while watching with others. */
 @Composable
 private fun AccountButton(onAccount: () -> Unit) {
     val label = stringResource(R.string.settings_section_account)
+    val signed = LocalSigned.current
+    val grouped = watch(signed.together) { together() }?.syncplay?.inGroup == true
+    val look = look
     Box(
         Modifier
-            .minimumInteractiveComponentSize()
+            .size(48.dp)
             .focusRing(CircleShape)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onAccount)
             .semantics { contentDescription = label },
-    ) { Avatar(LocalSigned.current.info.username, size = 38.dp) }
+        contentAlignment = Alignment.Center,
+    ) {
+        Avatar(signed.info.username, size = 38.dp)
+        if (grouped) {
+            Icon(
+                Icons.Groups,
+                null,
+                Modifier.align(Alignment.BottomEnd).size(20.dp).background(look.brand, CircleShape).padding(3.dp),
+                tint = look.brandForeground,
+            )
+        }
+    }
 }
 
 @Composable
@@ -346,9 +364,9 @@ internal fun tabsOf(libraries: List<LibraryInfo>): List<TabChoice> = buildList {
     add(TabChoice(Route.Favorites, Icons.Favorite, stringResource(R.string.home_favorites)))
 }
 
-/** A phone's dock: Home, the library and Search. */
+/** A phone's dock: Home, the library, Search and the account. Offline there are only the downloads. */
 @Composable
-private fun Dock(navigator: Navigator, libraries: List<LibraryInfo>) {
+private fun Dock(navigator: Navigator, libraries: List<LibraryInfo>, onAccount: () -> Unit) {
     val look = look
     val shape = CircleShape
     Row(
@@ -370,7 +388,7 @@ private fun Dock(navigator: Navigator, libraries: List<LibraryInfo>) {
             Row(
                 Modifier
                     .height(48.dp)
-                    .widthIn(min = 76.dp)
+                    .widthIn(min = 64.dp)
                     .focusRing(shape)
                     .clip(shape)
                     .then(if (chosen) Modifier.background(look.brand) else Modifier)
@@ -387,7 +405,7 @@ private fun Dock(navigator: Navigator, libraries: List<LibraryInfo>) {
                 if (chosen) {
                     Text(
                         name,
-                        Modifier.widthIn(max = 120.dp),
+                        Modifier.widthIn(max = 104.dp),
                         color = ink,
                         style = Type.sm,
                         fontWeight = FontWeight.SemiBold,
@@ -397,15 +415,21 @@ private fun Dock(navigator: Navigator, libraries: List<LibraryInfo>) {
                 }
             }
         }
+        if (navigator.offline) {
+            tab(Place.Library, Icons.Download, stringResource(R.string.shell_downloads)) {}
+            AccountButton(onAccount)
+            return@Row
+        }
         tab(Place.Home, Icons.Home, stringResource(R.string.home_title)) { navigator.start(Route.Home) }
         tab(Place.Library, Icons.VideoLibrary, stringResource(R.string.shell_library)) {
             navigator.start(navigator.shelf ?: libraries.firstOrNull()?.let(Route::LibraryTab) ?: Route.Favorites)
         }
         tab(Place.Search, Icons.Search, stringResource(R.string.shell_search)) { navigator.start(Route.Search) }
+        AccountButton(onAccount)
     }
 }
 
-/** Where the row of shelves fades out beside the account; its last pill stops short of it. */
+/** Where the row of shelves fades out at the edge; its last pill stops short of it. */
 private val FADE = 24.dp
 
 /** What the library holds, across a phone's top: each library, the favorites and the downloads. */

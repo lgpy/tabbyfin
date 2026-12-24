@@ -1,5 +1,6 @@
 package io.github.lgpy.tabbyfin.pages.library
 
+import io.github.lgpy.tabbyfin.ui.tv
 import io.github.lgpy.tabbyfin.rememberHideBars
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -141,6 +142,8 @@ private fun LibraryContent(id: String, name: String, setup: io.github.lgpy.tabby
         val total = pager.total
         val letters = pager.letters
         val problem = pager.problem
+        // On a phone a library's own pill says its name.
+        val title = name.takeIf { wide || tv || !navigator.atRoot }
         val top = topRoom()
         val bottom = pageEnd()
         val end = Side + if (letters) LETTERS_ROOM else 0.dp
@@ -173,7 +176,7 @@ private fun LibraryContent(id: String, name: String, setup: io.github.lgpy.tabby
             ) {
                 item(key = "toolbar", span = { GridItemSpan(maxLineSpan) }) {
                     LibraryToolbar(
-                        title = name,
+                        title = title,
                         total = total,
                         view = view,
                         setup = setup,
@@ -246,7 +249,7 @@ private fun LibraryContent(id: String, name: String, setup: io.github.lgpy.tabby
                 Modifier.fillMaxSize().padding(start = Side, end = Side, top = top + 8.dp, bottom = bottom),
             ) {
                 LibraryToolbar(
-                    title = name,
+                    title = title,
                     total = total,
                     view = view,
                     setup = setup,

@@ -1,5 +1,7 @@
 package io.github.lgpy.tabbyfin.pages
 
+import io.github.lgpy.tabbyfin.ui.tv
+import io.github.lgpy.tabbyfin.ui.outTo
 import io.github.lgpy.tabbyfin.ui.Lead
 import io.github.lgpy.tabbyfin.ui.wide
 import androidx.compose.foundation.layout.Arrangement
@@ -68,9 +70,10 @@ fun DownloadsPage() {
                 item(key = "header") {
                     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
                         if (leads && lead.isNotEmpty()) {
-                            Lead(lead.take(5), { it.line }, play, { navigator.open(Route.Item(it.id)) }, {}, side = 0.dp)
+                            Lead(lead.take(5), { it.line }, play, { navigator.open(Route.Item(it.id)) }, {}, Modifier.outTo(Side))
                         }
-                        DownloadsHeader(here)
+                        // On a phone its pill, or its tab in the dock, says its name.
+                        DownloadsHeader(here, titled = wide || tv || !navigator.atRoot)
                     }
                 }
                 itemsIndexed(here.entries, key = { _, row -> row.id }) { index, row ->
@@ -126,10 +129,10 @@ fun DownloadsPage() {
 }
 
 @Composable
-private fun DownloadsHeader(page: Downloads) {
+private fun DownloadsHeader(page: Downloads, titled: Boolean) {
     val look = look
     Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
-        Text(
+        if (titled) Text(
             stringResource(R.string.downloads_title),
             Modifier.semantics { heading() },
             style = Type.title,

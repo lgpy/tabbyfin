@@ -1,10 +1,14 @@
 //! The pages' requests, as records to draw.
 
-use jellyfin::models::{BaseItemDto, BaseItemKind, CollectionType, ItemField, ItemFilter, ItemSortBy, MediaSourceInfo};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use jellyfin::models::{BaseItemDto, BaseItemKind, CollectionType, MediaSourceInfo};
 use jellyfin::{Client, ItemsQuery};
 use tabbyfin_core::config::{Config, LibraryView};
 use tabbyfin_core::item_menu::Mark;
 use tabbyfin_core::{hero, home, library as core_library, library_query};
+use tabbyfin_engine::picks::{self, Mood, Picks};
 use tabbyfin_engine::{
     favorites as engine_favorites, item_page, person as engine_person, search as engine_search, tracks,
 };
@@ -14,9 +18,6 @@ use super::LiveSession;
 use super::cards::{Card, Person};
 use super::{find, item};
 use crate::error::BridgeError;
-
-/// The most films *Pick for me* chooses among.
-const PICK_LIMIT: u32 = 500;
 
 /// A titled row of cards.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -60,11 +61,80 @@ pub struct HomePage {
     pub libraries: Vec<LibraryInfo>,
 }
 
-/// A film for *Pick for me*, with every genre it has: its card says only two.
+/// What a film can be asked to be, in *Pick for me*.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PickMood {
+    Any,
+    Funny,
+    Tense,
+    Cosy,
+    Strange,
+    Cry,
+}
+
+impl PickMood {
+    fn mood(self) -> Mood {
+        match self {
+            Self::Any => Mood::Any,
+            Self::Funny => Mood::Funny,
+            Self::Tense => Mood::Tense,
+            Self::Cosy => Mood::Cosy,
+            Self::Strange => Mood::Strange,
+            Self::Cry => Mood::Cry,
+        }
+    }
+
+    fn of(mood: Mood) -> Self {
+        match mood {
+            Mood::Any => Self::Any,
+            Mood::Funny => Self::Funny,
+            Mood::Tense => Self::Tense,
+            Mood::Cosy => Self::Cosy,
+            Mood::Strange => Self::Strange,
+            Mood::Cry => Self::Cry,
+        }
+    }
+}
+
+/// A film *Pick for me* offers.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct FilmToPick {
+pub struct PickedFilm {
     pub card: Card,
-    pub genres: Vec<String>,
+    /// What about the user it was chosen by, in the interface's language.
+    pub why: Option<String>,
+}
+
+/// The films not watched yet, ranked by what the user has watched. It stays as it is: Back finds
+/// the same cards.
+#[derive(uniffi::Object)]
+pub struct FilmPicks {
+    client: Client,
+    picks: Picks,
+}
+
+#[uniffi::export]
+impl FilmPicks {
+    /// The moods there's a film for.
+    pub fn moods(&self) -> Vec<PickMood> {
+        self.picks.moods().into_iter().map(PickMood::of).collect()
+    }
+
+    /// How many films suit `mood` and are over within `room_ms`.
+    pub fn count(&self, mood: PickMood, room_ms: u64) -> u32 {
+        self.picks.count(mood.mood(), Duration::from_millis(room_ms)) as u32
+    }
+
+    /// Those films, the best for the user first.
+    pub fn deal(&self, mood: PickMood, room_ms: u64) -> Vec<PickedFilm> {
+        self.picks
+            .deal(mood.mood(), Duration::from_millis(room_ms))
+            .into_iter()
+            .map(|pick| PickedFilm {
+                card: Card::of(&self.client, pick.film),
+                why: pick.why,
+            })
+            .collect()
+    }
 }
 
 /// What a library or folder lists. The keys are the config's: see `sort_keys` and the like.
@@ -266,27 +336,28 @@ impl LiveSession {
         })
     }
 
-    /// The films not watched yet, in a random order, for *Pick for me*.
-    pub async fn films_to_pick(&self) -> Result<Vec<FilmToPick>, BridgeError> {
-        let query = ItemsQuery {
-            include_item_types: vec![BaseItemKind::Movie],
-            recursive: true,
-            filters: vec![ItemFilter::IsUnplayed],
-            sort_by: vec![ItemSortBy::Random],
-            fields: vec![ItemField::Overview, ItemField::Genres, ItemField::CanDownload],
-            limit: Some(PICK_LIMIT),
-            ..Default::default()
-        };
+    /// The films not watched yet, for *Pick for me*.
+    pub async fn film_picks(&self) -> Result<Arc<FilmPicks>, BridgeError> {
+        let passed = self.see(|_| Config::load().passed_picks).await?;
         let client = self.client.clone();
-        let films = self.ask(async move { client.items(&query).await }).await?.items;
-        self.keep(&films);
-        Ok(films
-            .iter()
-            .map(|film| FilmToPick {
-                card: Card::of(&self.client, film),
-                genres: film.genres.clone(),
-            })
-            .collect())
+        let picks = self
+            .ask(async move { picks::load(client, passed.into_iter().collect()).await })
+            .await?;
+        self.keep(picks.films());
+        Ok(Arc::new(FilmPicks {
+            client: self.client.clone(),
+            picks,
+        }))
+    }
+
+    /// Notes that *Pick for me*'s film was waved away: it's offered later for some days.
+    pub fn pass_pick(&self, id: String) {
+        let now = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs());
+        self.act(move |_| {
+            Config::update_store(|config| config.pass_pick(id, now));
+        });
     }
 
     /// One page of a library or folder, from the item at `start`.

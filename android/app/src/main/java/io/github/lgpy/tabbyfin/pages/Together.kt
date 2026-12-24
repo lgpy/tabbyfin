@@ -92,12 +92,10 @@ fun CastButton(size: Dp = 40.dp, shape: Shape = CircleShape) {
 fun SyncPlayButton(
     size: Dp = 40.dp,
     shape: Shape = CircleShape,
-    /** Only while in a group, for a page that offers no way to watch. */
-    joined: Boolean = false,
 ) {
     val signed = LocalSigned.current
     val state = watch(signed.together) { together() } ?: return
-    if (!state.online || (joined && !state.syncplay.inGroup)) return
+    if (!state.online) return
     var open by remember { mutableStateOf(false) }
     RoundButton(
         Icons.Groups,

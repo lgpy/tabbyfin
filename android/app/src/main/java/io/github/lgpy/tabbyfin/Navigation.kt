@@ -108,7 +108,7 @@ class Navigator(val offline: Boolean = false) {
     val atRoot: Boolean get() = stack.size == 1
 
     /** Whether the page has a dock. */
-    val docked: Boolean get() = atRoot && !offline
+    val docked: Boolean get() = atRoot
 
     /** Whether Back has a page to go to. From the first one it's the system's: it leaves the app. */
     val goesBack: Boolean get() = !atRoot || (!offline && tab != Route.Home)

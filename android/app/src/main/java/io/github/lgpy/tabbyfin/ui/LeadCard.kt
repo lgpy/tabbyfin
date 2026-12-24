@@ -1,5 +1,14 @@
 package io.github.lgpy.tabbyfin.ui
 
+import kotlinx.coroutines.launch
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Icon
@@ -15,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -83,7 +93,21 @@ fun endsNote(card: Card): String? {
     return listOfNotNull(card.left, ends).joinToString(" \u00b7 ")
 }
 
-/** What Home opens on: the thing to carry on with, and beside it the next ones. */
+/** How far each card in the stack stands out over the one before it, and how many do. */
+private val Peek = 11.dp
+private const val BEHIND = 2
+
+/** Lets what's inside reach [side] further out at both ends than its page's margins. */
+fun Modifier.outTo(side: Dp): Modifier = layout { measurable, constraints ->
+    val out = side.roundToPx()
+    val placed = measurable.measure(constraints.copy(minWidth = 0, maxWidth = constraints.maxWidth + out * 2))
+    layout(constraints.maxWidth, placed.height) { placed.place(-out, 0) }
+}
+
+/**
+ * What Home opens on: the thing to carry on with, on top of a stack of the next ones. A swipe to the
+ * left flips the top card off it, and one to the right puts the last one back.
+ */
 @Composable
 fun Lead(
     cards: List<Card>,
@@ -91,21 +115,60 @@ fun Lead(
     onPlay: (Card) -> Unit,
     onOpen: (Card) -> Unit,
     onMenu: (Card) -> Unit,
-    /** How far it keeps from its sides, on a page that doesn't already. */
-    side: Dp = Side,
+    modifier: Modifier = Modifier,
 ) {
     val once = remember(cards) { cards.distinctBy { it.id } }
     val pager = rememberPagerState { once.size }
+    val scope = rememberCoroutineScope()
+    val still = look.still
+    val apart = Side * 2
     HorizontalPager(
         pager,
-        Modifier.fillMaxWidth(),
-        // The next one shows at the side.
-        contentPadding = PaddingValues(start = side, end = side + if (once.size > 1) 20.dp else 0.dp),
-        pageSpacing = 10.dp,
+        modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(start = Side, end = Side, top = Peek * minOf(once.size - 1, BEHIND)),
+        beyondViewportPageCount = BEHIND + 1,
+        // A quarter of the way is enough, however slow.
+        flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = 0.25f),
+        pageSpacing = apart,
         key = { once[it].id },
     ) { page ->
         val card = once[page]
-        LeadCard(card, line(card), { onPlay(card) }, { onOpen(card) }, { onMenu(card) })
+        val front = page == pager.currentPage
+        // How deep in the stack it is: 0 on top, less once it's on its way off.
+        fun depth() = page - pager.currentPage - pager.currentPageOffsetFraction
+        Box(
+            Modifier
+                .zIndex(-page.toFloat())
+                .graphicsLayer {
+                    val depth = depth()
+                    if (depth > 0f) {
+                        // The pager would have it beside the top one.
+                        translationX = -depth * (size.width + apart.toPx())
+                        translationY = -minOf(depth, BEHIND.toFloat()) * Peek.toPx()
+                        scaleX = 1f - depth * 0.06f
+                        scaleY = scaleX
+                        alpha = (BEHIND + 1 - depth).coerceIn(0f, 1f)
+                        transformOrigin = TransformOrigin(0.5f, 0f)
+                    } else if (!still) {
+                        rotationZ = depth * 7f
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                    }
+                }
+                .drawWithContent {
+                    drawContent()
+                    val shade = depth().coerceIn(0f, BEHIND.toFloat()) * 0.22f
+                    if (shade > 0f) drawRoundRect(Color.Black, alpha = shade, cornerRadius = CornerRadius(28.dp.toPx()))
+                }
+                .then(if (front) Modifier else Modifier.clearAndSetSemantics {}),
+        ) {
+            LeadCard(
+                card,
+                line(card),
+                { onPlay(card) },
+                { if (front) onOpen(card) else scope.launch { pager.animateScrollToPage(page) } },
+                { onMenu(card) },
+            )
+        }
     }
 }
 
