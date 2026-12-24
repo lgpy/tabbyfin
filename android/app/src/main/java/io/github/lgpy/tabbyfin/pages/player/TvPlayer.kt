@@ -46,6 +46,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.lgpy.tabbyfin.ui.Motion
+import io.github.lgpy.tabbyfin.ui.unlessStill
 import io.github.lgpy.tabbyfin.Playing
 import io.github.lgpy.tabbyfin.R
 import io.github.lgpy.tabbyfin.Signed
@@ -207,7 +209,12 @@ fun TvPlayer(signed: Signed, now: Playing, subtitles: Subtitles) {
                 }.focusable(),
             )
             if (state.loading) Mascot(Face.Loading, Modifier.align(Alignment.Center), 128.dp)
-            AnimatedVisibility(shown, Modifier.align(Alignment.BottomCenter), enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) {
+            AnimatedVisibility(
+                shown,
+                Modifier.align(Alignment.BottomCenter),
+                enter = fadeIn(tween(Motion.QUICK, easing = Motion.EaseOut)).unlessStill(),
+                exit = fadeOut(tween(Motion.SLIDE, easing = Motion.EaseOut)).unlessStill(),
+            ) {
                 Bars(
                     now, positionMs, scrub, menu, seekBar,
                     Modifier.onSizeChanged { bars = it.height },

@@ -3,6 +3,7 @@ package io.github.lgpy.tabbyfin
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.SideEffect
+import io.github.lgpy.tabbyfin.ui.Motion
 import io.github.lgpy.tabbyfin.ui.hueOf
 import io.github.lgpy.tabbyfin.ui.look
 import io.github.lgpy.tabbyfin.ui.tv
@@ -173,7 +174,7 @@ fun PageColours(poster: String?) {
         if (still) entry.tint.snapTo(1f)
     }
     // Leaving before they're all in doesn't leave the page halfway.
-    LaunchedEffect(entry.hue) { if (entry.hue != null) entry.tint.animateTo(1f, tween(if (still) 0 else 400)) }
+    LaunchedEffect(entry.hue) { if (entry.hue != null) entry.tint.animateTo(1f, tween(if (still) 0 else Motion.CROSSFADE)) }
 }
 
 /** Puts a More button in the page's corner, across from Back. */

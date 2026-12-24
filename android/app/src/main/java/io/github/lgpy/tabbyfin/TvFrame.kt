@@ -25,7 +25,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +41,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.lgpy.tabbyfin.ui.Motion
+import io.github.lgpy.tabbyfin.ui.movingWidth
 import io.github.lgpy.tabbyfin.bridge.LibraryInfo
 import io.github.lgpy.tabbyfin.ui.Face
 import io.github.lgpy.tabbyfin.ui.Focus
@@ -86,7 +87,7 @@ private fun SideMenu(
     onLeave: () -> Unit,
 ) {
     val look = look
-    val width by animateDpAsState(if (menu.on) OPEN else STRIP, tween(if (look.still) 0 else 180), label = "menu")
+    val width = animateDpAsState(if (menu.on) OPEN else STRIP, tween(if (look.still) 0 else Motion.SLIDE, easing = Motion.EaseOut), label = "menu")
     val here = remember { FocusRequester() }
     val route = navigator.current.route
     val tabs = if (navigator.offline) emptyList() else tabsOf(libraries)
@@ -100,7 +101,7 @@ private fun SideMenu(
     Column(
         Modifier
             .fillMaxHeight()
-            .width(width)
+            .movingWidth(width)
             .background(
                 if (menu.on) Brush.horizontalGradient(0f to ground, 0.86f to ground.copy(alpha = 0.98f), 1f to ground.copy(alpha = 0f))
                 else Brush.horizontalGradient(listOf(ground.copy(alpha = 0f), ground.copy(alpha = 0f))),

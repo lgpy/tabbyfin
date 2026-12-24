@@ -17,6 +17,7 @@ pub mod icons;
 pub mod layers;
 pub mod mascot;
 mod menu;
+pub mod motion;
 mod rows;
 mod status;
 mod surface;

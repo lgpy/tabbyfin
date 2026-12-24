@@ -1,6 +1,7 @@
 //! Home: the hero, *Continue Watching* rising into its bottom edge, then Latest Movies and
 //! Latest TV Shows side by side.
 
+use std::cell::Cell;
 use std::time::Duration;
 
 use jellyfin::models::BaseItemDto;
@@ -20,7 +21,7 @@ use crate::screens::State;
 use crate::theme;
 use crate::ui::{
     BACKDROP_W, LANDSCAPE_W, Link, Round, SIDE, Shape, Shelf, ShelfScroll, empty, hero_name, hero_picture, icons,
-    item_card_playing, loading, meta_line, place_key, place_of, progress_bar, shelf,
+    item_card_playing, loading, meta_line, motion, place_key, place_of, progress_bar, shelf,
 };
 
 const CONTINUE_SCALE: f32 = 214. / LANDSCAPE_W;
@@ -48,6 +49,8 @@ pub struct HomePage {
     progress: Option<f32>,
     /// The pointer is on the hero, which holds its turn.
     hovered: bool,
+    /// Animations were off when it was last drawn: the hero turns at once and its bar stays full.
+    still: Cell<bool>,
     watching: ShelfScroll,
     movies: ShelfScroll,
     shows: ShelfScroll,
@@ -75,6 +78,7 @@ impl HomePage {
             turning: None,
             progress: None,
             hovered: false,
+            still: Cell::new(false),
             watching: ShelfScroll::default(),
             movies: ShelfScroll::default(),
             shows: ShelfScroll::default(),
@@ -96,6 +100,7 @@ impl HomePage {
             turning: None,
             progress: None,
             hovered: false,
+            still: Cell::new(false),
             watching: ShelfScroll::default(),
             movies: ShelfScroll::default(),
             shows: ShelfScroll::default(),
@@ -163,28 +168,29 @@ impl Page for HomePage {
             .and_then(place_of)
             .is_some_and(|at| at.section == HERO);
         let before = self.turn.index();
+        let still = self.still.get();
         let tick = self.turn.tick(
             work.clock,
             data.hero.len(),
             self.hovered || on_hero,
-            Some(work.tx.scale()),
+            (!still).then(|| work.tx.scale()),
         );
         if let Some(next_frame) = tick.next_frame() {
             work.tx.wake_after(Duration::from_secs_f64(next_frame));
         }
-        self.progress = tick.progress();
-        let mut changed = tick.index() != before || tick.progress().is_some();
+        self.progress = tick.progress().filter(|_| !still);
+        let mut changed = tick.index() != before || self.progress.is_some();
         if !data.hero.is_empty()
             && let Some(item) = data.hero.get(tick.index() % data.hero.len())
         {
             let was_turning = self.turning.is_some();
             match self.fade.update(item, work.clock) {
-                Some((from, since)) => {
+                Some((from, since)) if !still => {
                     let elapsed = ((work.clock - since) / CROSSFADE).clamp(0., 1.) as f32;
                     self.turning = Some((from.clone(), elapsed));
                     work.tx.wake_after(Duration::from_secs_f64(1. / 60.));
                 }
-                None => self.turning = None,
+                _ => self.turning = None,
             }
             changed |= self.turning.is_some() != was_turning || self.turning.is_some();
         }
@@ -204,6 +210,7 @@ impl Page for HomePage {
     }
 
     fn view(&self, _state: &State, scene: Scene) -> El {
+        self.still.set(scene.look.still);
         let data = match &self.data {
             Load::Loading => return el().w_full().h(scene.height).child(loading(scene.look)),
             Load::Failed(error) => return failure(scene.look, scene.height, error),
@@ -321,11 +328,11 @@ impl HomePage {
         if let Some((from, through)) = turning {
             hero = hero.child(
                 hero_picture(scene, from, size.height, HERO_FADE)
-                    .opacity(1. - through)
+                    .opacity(1. - motion::EASE_IN_OUT.eval(*through))
                     .instant_changes(),
             );
         }
-        let through = turning.map_or(1., |(_, through)| *through);
+        let through = turning.map_or(1., |(_, through)| motion::EASE_OUT.eval(*through));
         let words = col()
             .pin(Some(SIDE), None, None, Some(size.flow - size.actions + 16.))
             .max_w((scene.width - 2. * SIDE).max(1.))

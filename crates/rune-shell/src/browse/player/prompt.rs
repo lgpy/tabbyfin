@@ -14,13 +14,27 @@ use super::{PlayerPage, cancel_next, with};
 use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme;
-use crate::ui::{Round, countdown, icons, item_picture, phrase, popover};
+use crate::ui::{Round, countdown, icons, item_picture, motion, phrase, popover};
 
 const UP_NEXT_W: f32 = 360.;
 const STILL_H: f32 = 168.;
 
 impl PlayerPage {
+    /// Which prompt shows, if any.
+    pub(super) fn offered(&self, playing: &NowPlaying) -> Option<&'static str> {
+        if self.skipped.is_some() {
+            Some("skipped")
+        } else if playing.skippable().is_some() {
+            Some("skip")
+        } else if playing.show_up_next() {
+            Some("up-next")
+        } else {
+            playing.resume_prompt().map(|_| "resumed")
+        }
+    }
+
     pub(super) fn prompt(&self, scene: Scene, playing: &NowPlaying) -> Option<El> {
+        let offered = self.offered(playing)?;
         let prompt = if let Some((kind, _, _)) = self.skipped {
             note(
                 scene,
@@ -56,7 +70,8 @@ impl PlayerPage {
             .key("prompt-resumed")
         };
         Some(
-            el().key("prompt")
+            motion::prompt(el())
+                .key(format!("corner-{offered}"))
                 .pin(None, None, Some(24.), Some(120.))
                 .hit()
                 .child(prompt),

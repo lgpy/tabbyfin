@@ -1,6 +1,7 @@
 package io.github.lgpy.tabbyfin.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -71,8 +72,8 @@ fun Notices(signed: Signed, onDownloads: () -> Unit) {
         AnimatedVisibility(
             shown,
             Modifier.align(Alignment.TopCenter),
-            enter = slideInVertically { -it } + fadeIn(),
-            exit = slideOutVertically { -it } + fadeOut(),
+            enter = (slideInVertically(tween(Motion.NOTICE, easing = Motion.EaseOut)) { -it } + fadeIn(tween(Motion.NOTICE, easing = Motion.EaseOut))).unlessStill(),
+            exit = (slideOutVertically(tween(Motion.SLIDE, easing = Motion.EaseOut)) { -it } + fadeOut(tween(Motion.SLIDE, easing = Motion.EaseOut))).unlessStill(),
         ) {
             val said = notice ?: return@AnimatedVisibility
             Row(

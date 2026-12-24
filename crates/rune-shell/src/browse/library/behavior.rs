@@ -525,6 +525,14 @@ async fn the_bar_slides_away_on_scroll_down_and_returns() {
     it.wait("the bar to hide", |rt| {
         rt.state.browser().expect("signed in").bar.hidden()
     });
+    it.rt.step_headless(1. / 60.);
+    let elements = it.rt.elements();
+    let tabs = elements.iter().find(|element| element.key.as_deref() == Some("tabs"));
+    let through = tabs.expect("the tabs").opacity;
+    assert!(
+        through > 0. && through < 1.,
+        "it fades rather than vanishing: {through}"
+    );
     it.rt.wheel(640., 500., 120.);
     it.wait("the bar to return", |rt| {
         !rt.state.browser().expect("signed in").bar.hidden()
@@ -572,4 +580,19 @@ async fn home_hero_turns_and_its_bars_pick_an_item() {
             .iter()
             .any(|element| element.key.as_deref() == Some("hero-name") && element.text.as_deref() == Some("Alpha"))
     });
+    // With animations off the next one is there whole.
+    it.rt.update(|state: &mut State, _: &mut rune::Tx| {
+        let config = Config {
+            animations: Some(false),
+            ..Config::default()
+        };
+        state.browser_mut().expect("signed in").restyle(&config);
+    });
+    it.press("at-0-3");
+    let elements = it.rt.elements();
+    let name = elements
+        .iter()
+        .find(|element| element.key.as_deref() == Some("hero-name"));
+    let name = name.expect("the hero's name");
+    assert_eq!((name.text.as_deref(), name.opacity), (Some("Beta"), 1.));
 }

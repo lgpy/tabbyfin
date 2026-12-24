@@ -74,6 +74,7 @@ import io.github.lgpy.tabbyfin.ui.Icons
 import io.github.lgpy.tabbyfin.ui.Kind
 import io.github.lgpy.tabbyfin.ui.Loading
 import io.github.lgpy.tabbyfin.ui.Mascot
+import io.github.lgpy.tabbyfin.ui.Motion
 import io.github.lgpy.tabbyfin.ui.Picture
 import io.github.lgpy.tabbyfin.ui.Pill
 import io.github.lgpy.tabbyfin.ui.Side
@@ -283,38 +284,49 @@ private fun Hand(films: List<Card>, asked: String) {
 @Composable
 private fun FanCard(card: Card, place: Int, modifier: Modifier, onTurn: ((Int) -> Unit)?, onOpen: () -> Unit) {
     val still = look.still
-    val motion = if (still) snap() else tween<Float>(320)
+    val motion = if (still) snap() else tween<Float>(Motion.CARD, easing = Motion.EaseOut)
     val turn by rememberUpdatedState(onTurn)
     val scope = rememberCoroutineScope()
     val fling = with(LocalDensity.current) { 400.dp.toPx() }
     var wide by remember { mutableFloatStateOf(1f) }
     var slide by remember { mutableFloatStateOf(0f) }
     var moving by remember { mutableStateOf<Job?>(null) }
+    // On its way out it's still over the others, though the next is the first by now and can be swiped.
+    var leaving by remember { mutableStateOf(false) }
     fun letGo(speed: Float) {
         val far = abs(slide) > wide * 0.25f || (abs(speed) > fling && speed.sign == slide.sign)
         val side = slide.sign
+        leaving = far && !still
+        if (far) turn?.invoke(-side.toInt())
         moving = scope.launch {
-            if (far) {
-                // Out from over the others first, then back in under them.
-                if (!still) animate(slide, side * wide, speed, tween(160)) { at, _ -> slide = at }
-                turn?.invoke(-side.toInt())
-            }
+            // Out from over the others first, then back in under them.
+            if (leaving) animate(slide, side * wide, speed, tween(Motion.QUICK, easing = Motion.EaseOut)) { at, _ -> slide = at }
+            leaving = false
             animate(slide, 0f, animationSpec = motion) { at, _ -> slide = at }
         }
     }
+    val drag = rememberDraggableState { slide += it }
     val lean by animateFloatAsState(floatArrayOf(0f, 9f, -9f)[place], motion, label = "lean")
     val size by animateFloatAsState(if (place == 0) 1f else 0.94f, motion, label = "size")
     val shape = RoundedCornerShape(20.dp)
     Box(
         modifier
-            .zIndex(-place.toFloat())
+            .zIndex(if (leaving) 1f else -place.toFloat())
             .onSizeChanged { wide = it.width.toFloat() }
-            .draggable(
-                rememberDraggableState { slide += it },
-                Orientation.Horizontal,
-                enabled = place == 0 && onTurn != null,
-                onDragStarted = { moving?.cancel() },
-                onDragStopped = { letGo(it) },
+            .then(
+                if (place == 0 && onTurn != null) {
+                    Modifier.draggable(
+                        drag,
+                        Orientation.Horizontal,
+                        onDragStarted = {
+                            moving?.cancel()
+                            leaving = false
+                        },
+                        onDragStopped = { letGo(it) },
+                    )
+                } else {
+                    Modifier
+                },
             )
             .graphicsLayer {
                 translationX = slide

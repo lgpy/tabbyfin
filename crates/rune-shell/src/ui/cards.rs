@@ -10,7 +10,7 @@ use std::rc::Rc;
 use jellyfin::ImageRequest;
 use jellyfin::models::BaseItemDto;
 use rune::image::Image;
-use rune::{Color, Cursor, El, Icon, Pixels, PointerKind, SurfaceFit, Tx, col, el, icon, row, text};
+use rune::{Color, Cursor, El, Icon, Pixels, PointerKind, ScrollSource, SurfaceFit, Tx, col, el, icon, row, text};
 use tabbyfin_core::browse::Position;
 use tabbyfin_core::item_menu;
 use tabbyfin_engine::downloads::DownloadState;
@@ -343,7 +343,12 @@ struct ShelfAt {
     offset: f32,
     max: f32,
     viewport: f32,
+    /// Where an arrow is taking it, and until when: a second press goes on from there.
+    going: Option<(f32, f64)>,
 }
+
+/// How long an arrow's glide counts as under way.
+const GLIDING: f64 = 0.4;
 
 /// What pressing a shelf's title does.
 pub type Link = Box<dyn Fn(&mut State, &mut Tx)>;
@@ -415,10 +420,14 @@ fn shelf_inner(scene: Scene, spec: Shelf, action: Option<El>, cards: impl IntoIt
             .focusable(false)
             .label(label)
             .on_press(move |_: &mut State, tx: &mut Tx| {
-                let ShelfAt { offset, max, viewport } = at.get();
-                let page = (viewport - 2. * SIDE).max(0.);
-                let to = if forward { offset + page } else { offset - page };
-                tx.scroll_to_x(key, to.clamp(0., max));
+                let mut shelf = at.get();
+                let page = (shelf.viewport - 2. * SIDE).max(0.);
+                let going = shelf.going.filter(|(_, until)| tx.clock() < *until);
+                let from = going.map_or(shelf.offset, |(to, _)| to);
+                let to = if forward { from + page } else { from - page }.clamp(0., shelf.max);
+                shelf.going = Some((to, tx.clock() + GLIDING));
+                at.set(shelf);
+                tx.scroll_to(key, to, 0.);
             })
             .child(icon(glyph, 20.).color(look.ink))
     };
@@ -453,6 +462,8 @@ fn shelf_inner(scene: Scene, spec: Shelf, action: Option<El>, cards: impl IntoIt
                         offset: pos.offset[0],
                         max: pos.max[0],
                         viewport: pos.viewport[0],
+                        // A drag takes over from the arrow.
+                        going: seen.get().going.filter(|_| pos.source == ScrollSource::Programmatic),
                     });
                 })
                 .children(cards),

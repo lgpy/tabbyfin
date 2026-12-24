@@ -160,6 +160,29 @@ async fn the_hero_says_who_they_are_and_the_biography_opens_and_the_shelf_pages(
     app.settle();
     assert_eq!(app.label("at-0-0").as_deref(), Some("More"));
 
+    // Its arrow glides a page along, and a second press on the way goes on to the next page.
+    let x = |app: &Browsing| app.rect("at-1-0").expect("the first work")[0];
+    let start = x(&app);
+    app.press("shelf-works-forward");
+    app.rt.step_headless(1. / 60.);
+    app.rt.step_headless(1. / 60.);
+    let under_way = x(&app);
+    app.settle();
+    let page = start - x(&app);
+    assert!(
+        start > under_way && start - under_way < page,
+        "{start} {under_way} {page}"
+    );
+    app.rt
+        .update(|_state: &mut State, tx: &mut rune::Tx| tx.scroll_to_x("shelf-works", 0.));
+    app.press("shelf-works-forward");
+    let (at_x, at_y) = app.at("shelf-works-forward");
+    app.rt.pointer_down(at_x, at_y);
+    app.rt.pointer_up(at_x, at_y);
+    app.settle();
+    let max = start - x(&app);
+    assert!(max > page * 1.5, "{max} is past {page}");
+
     // The works shelf scrolls sideways: bring its Show more tile into view before pressing it.
     app.rt
         .update(|_state: &mut State, tx: &mut rune::Tx| tx.scroll_to_x("shelf-works", 100_000.));

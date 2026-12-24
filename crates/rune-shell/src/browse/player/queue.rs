@@ -46,6 +46,8 @@ impl PlayerPage {
         if work.services.playback.queued().len() == 0 {
             return true;
         }
+        // A shortcut's panel is there at once.
+        work.tx.instant();
         if let Some(layers) = work.layers.as_mut() {
             layers.toggle_panel_above(QUEUE_KEY, queue_panel);
         }

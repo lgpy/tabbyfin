@@ -14,7 +14,7 @@ use super::{PlayerPage, picture, with};
 use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme;
-use crate::ui::{Round, Slider, icons, phrase, tag};
+use crate::ui::{Round, Slider, icons, motion, phrase, tag};
 
 /// The edge of the bars, and the space between their buttons.
 pub(super) const PADDING: f32 = 16.;
@@ -87,7 +87,7 @@ impl PlayerPage {
                 badges.push(tr!("player-badge-transcoding"));
             }
         }
-        row()
+        motion::bars(row())
             .key("player-top")
             .pin(Some(0.), Some(0.), Some(0.), None)
             .h(TOP_H)
@@ -160,7 +160,7 @@ impl PlayerPage {
         if playing.aspect != Aspect::Fit {
             left = left.child(tag(look, None, aspect_text(playing.aspect)));
         }
-        col()
+        motion::bars(col())
             .key("player-controls")
             .pin(Some(0.), None, Some(0.), Some(0.))
             .h(BOTTOM_H)

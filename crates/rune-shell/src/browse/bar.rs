@@ -6,7 +6,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use jellyfin::models::BaseItemDto;
-use rune::{Cursor, Curve, Easing, El, ScrollPos, Tx, Waker, el, icon, row};
+use rune::{Cursor, Curve, El, ScrollPos, Tx, Waker, el, icon, row};
 use tabbyfin_core::layout::SPOTLIGHT_BAR_H;
 use tabbyfin_i18n::tr;
 
@@ -15,7 +15,7 @@ use super::{Browser, account, cast, syncplay};
 use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme::{self, Look};
-use crate::ui::{Entry, Item, Round, icons, phrase, tag};
+use crate::ui::{Entry, Item, Round, icons, motion, phrase, tag};
 
 /// How long the bar takes to slide away or back, in seconds.
 const SLIDE: f32 = 0.2;
@@ -166,7 +166,7 @@ impl Browser {
         let mut content = el()
             .pin(Some(0.), Some(0.), Some(0.), Some(0.))
             .opacity(if hidden { 0. } else { 1. })
-            .opacity_motion(Curve::tween(SLIDE, Easing::EASE_OUT));
+            .opacity_motion(Curve::tween(SLIDE, motion::EASE_OUT));
         if online {
             let room = (scene.width - 2. * 232.).max(120.);
             let libraries = self.home.libraries();
@@ -243,6 +243,7 @@ impl Browser {
             );
         }
         let bar = el()
+            .key("bar")
             .pin(Some(0.), Some(0.), Some(0.), None)
             .h(SPOTLIGHT_BAR_H)
             .child(content.child(right.child(account::button(state, scene))));

@@ -170,8 +170,8 @@ private fun DownloadPicture(row: DownloadRow, modifier: Modifier) {
             Icon(row.card.kind.icon, null, Modifier.size(32.dp), tint = look.inkMuted)
         } else {
             AsyncImage(
-                model = remember(data, context) {
-                    ImageRequest.Builder(context).data(data).crossfade(true).build()
+                model = remember(data, context, look.still) {
+                    ImageRequest.Builder(context).data(data).crossfade(!look.still).build()
                 },
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),

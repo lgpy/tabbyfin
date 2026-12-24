@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.lgpy.tabbyfin.ui.Motion
+import io.github.lgpy.tabbyfin.ui.unlessStill
 import io.github.lgpy.tabbyfin.LocalSigned
 import io.github.lgpy.tabbyfin.R
 import io.github.lgpy.tabbyfin.VideoSurface
@@ -229,8 +231,8 @@ fun PlayerPage() {
             AnimatedVisibility(
                 visible = controlsVisible && !locked,
                 modifier = Modifier.fillMaxSize(),
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(150)),
+                enter = fadeIn(tween(Motion.QUICK, easing = Motion.EaseOut)).unlessStill(),
+                exit = fadeOut(tween(Motion.SLIDE, easing = Motion.EaseOut)).unlessStill(),
             ) {
                 Box(Modifier.fillMaxSize()) {
                     PlayerTopBar(
