@@ -107,7 +107,7 @@ internal fun PanelTitle(text: String) {
 
 /**
  * A row of a menu or a list: an icon, words with a quieter line under them, and at its end a
- * value, a tick when it's [chosen], or [end].
+ * value, a tick (or [mark]) when it's [chosen], or [end].
  */
 @Composable
 fun ListRow(
@@ -118,6 +118,9 @@ fun ListRow(
     line: String? = null,
     value: String? = null,
     chosen: Boolean = false,
+    mark: ImageVector = Icons.Check,
+    /** What [mark] says to a screen reader, when it's more than a tick. */
+    markLabel: String? = null,
     danger: Boolean = false,
     enabled: Boolean = true,
     /** It opens something further. */
@@ -158,7 +161,7 @@ fun ListRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (chosen) Icon(Icons.Check, null, Modifier.size(24.dp), tint = look.brand)
+        if (chosen) Icon(mark, markLabel, Modifier.size(24.dp), tint = look.brand)
         if (leads) Icon(Icons.ChevronRight, null, Modifier.size(24.dp), tint = look.inkMuted)
         end?.invoke()
     }

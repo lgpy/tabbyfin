@@ -64,16 +64,40 @@ internal fun LibrarySortSheet(
 ) {
     Sheet(stringResource(R.string.library_filter_sort), onClose) {
         for (choice in setup.sorts) {
-            ListRow(
-                choice.label,
-                {
-                    onChange(LibraryChange.Sort(choice.key))
-                    onClose()
-                },
-                chosen = choice.key == view.sort,
-            )
+            val chosen = choice.key == view.sort
+            SortRow(choice.key, choice.label, chosen, view.descending) {
+                onChange(if (chosen) LibraryChange.Order else LibraryChange.Sort(choice.key))
+            }
         }
     }
+}
+
+/**
+ * A sort to choose. The chosen one has its order's arrow, and pressed again turns it round (or
+ * shuffles again), so the sheet stays open.
+ */
+@Composable
+internal fun SortRow(key: String, label: String, chosen: Boolean, descending: Boolean, onClick: () -> Unit) {
+    val random = key == "random"
+    ListRow(
+        label,
+        onClick,
+        icon = when (key) {
+            "added" -> Icons.LibraryAdd
+            "released" -> Icons.CalendarMonth
+            "rating" -> Icons.Star
+            "runtime" -> Icons.Schedule
+            "random" -> Icons.Shuffle
+            else -> Icons.SortByAlpha
+        },
+        chosen = chosen,
+        mark = if (random) Icons.Refresh else if (descending) Icons.ArrowDownward else Icons.ArrowUpward,
+        markLabel = stringResource(
+            if (random) R.string.library_shuffle_again
+            else if (descending) R.string.library_sort_descending
+            else R.string.library_sort_ascending,
+        ),
+    )
 }
 
 @Composable

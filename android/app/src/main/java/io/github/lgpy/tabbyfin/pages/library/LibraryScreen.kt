@@ -177,7 +177,6 @@ private fun LibraryContent(id: String, name: String, setup: io.github.lgpy.tabby
                         total = total,
                         view = view,
                         setup = setup,
-                        onChange = onChange,
                         onSort = { sheet = LibrarySheet.Sort },
                         onFilters = { sheet = LibrarySheet.Filters },
                         modifier = Modifier
@@ -251,7 +250,6 @@ private fun LibraryContent(id: String, name: String, setup: io.github.lgpy.tabby
                     total = total,
                     view = view,
                     setup = setup,
-                    onChange = onChange,
                     onSort = { sheet = LibrarySheet.Sort },
                     onFilters = { sheet = LibrarySheet.Filters },
                 )

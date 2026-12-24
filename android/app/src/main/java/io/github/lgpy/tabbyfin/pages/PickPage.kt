@@ -2,11 +2,15 @@ package io.github.lgpy.tabbyfin.pages
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,6 +36,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,6 +48,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -75,7 +83,11 @@ import io.github.lgpy.tabbyfin.ui.clock
 import io.github.lgpy.tabbyfin.ui.look
 import io.github.lgpy.tabbyfin.ui.now
 import io.github.lgpy.tabbyfin.ui.wide
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sign
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 private const val MINUTE = 60_000L
 private const val QUARTER = 15 * MINUTE
@@ -83,9 +95,6 @@ private const val QUARTER = 15 * MINUTE
 /** The least and the most time there can be to watch in, in quarters of an hour. */
 private const val LEAST = 4
 private const val MOST = 20
-
-/** How many cards are dealt at once. */
-private const val HAND = 3
 
 /**
  * What a film can be asked to be. A server knows genres and not moods, so each is the genres that
@@ -207,21 +216,29 @@ private fun Question(
     }
 }
 
-/** Three of [films] in a fan. *Not this one* puts the first one away and deals another behind. */
+/**
+ * Three of [films] in a fan: the next one leans right and the one before leans left. A swipe brings
+ * the one it uncovers to the front, and *Not this one* the next.
+ */
 @Composable
 private fun Hand(films: List<Card>, asked: String) {
     val look = look
     val navigator = LocalNavigator.current
     val play = rememberPlay()
     var away by rememberSaveable { mutableIntStateOf(0) }
-    val hand = List(minOf(HAND, films.size)) { films[(away + it) % films.size] }
+    fun turn(by: Int) {
+        away = (away + by).mod(films.size)
+    }
+    val hand = listOf(0, 1, -1).take(films.size).map { films[(away + it).mod(films.size)] }
     val first = hand.first()
     Column(Modifier.fillMaxSize().padding(top = topRoom(), bottom = pageEnd()), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(asked, Modifier.padding(horizontal = 64.dp), color = look.inkMuted, style = Type.sm, textAlign = TextAlign.Center)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
             val width = minOf(maxWidth * 0.64f, maxHeight * (2f / 3))
             hand.forEachIndexed { place, card ->
-                key(card.id) { FanCard(card, place, Modifier.widthIn(max = width)) { navigator.open(card) } }
+                key(card.id) {
+                    FanCard(card, place, Modifier.widthIn(max = width), ::turn.takeIf { films.size > 1 }) { navigator.open(card) }
+                }
             }
         }
         Column(Modifier.padding(horizontal = Side), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -249,7 +266,7 @@ private fun Hand(films: List<Card>, asked: String) {
             )
             Button(
                 stringResource(R.string.pick_skip),
-                { away = (away + 1) % films.size },
+                { turn(1) },
                 Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(top = 10.dp),
                 kind = Kind.Quiet,
                 enabled = films.size > 1,
@@ -258,18 +275,50 @@ private fun Hand(films: List<Card>, asked: String) {
     }
 }
 
-/** A dealt card: the first upright, the second and the third behind it, leaning to either side. */
+/**
+ * A dealt card: the first upright, the second and the third behind it, leaning to either side. The
+ * first follows the finger, and let go far enough out it goes behind: [onTurn] gets 1 for a swipe to
+ * the left and -1 for one to the right.
+ */
 @Composable
-private fun FanCard(card: Card, place: Int, modifier: Modifier, onOpen: () -> Unit) {
-    val motion = if (look.still) snap() else tween<Float>(320)
+private fun FanCard(card: Card, place: Int, modifier: Modifier, onTurn: ((Int) -> Unit)?, onOpen: () -> Unit) {
+    val still = look.still
+    val motion = if (still) snap() else tween<Float>(320)
+    val turn by rememberUpdatedState(onTurn)
+    val scope = rememberCoroutineScope()
+    val fling = with(LocalDensity.current) { 400.dp.toPx() }
+    var wide by remember { mutableFloatStateOf(1f) }
+    var slide by remember { mutableFloatStateOf(0f) }
+    var moving by remember { mutableStateOf<Job?>(null) }
+    fun letGo(speed: Float) {
+        val far = abs(slide) > wide * 0.25f || (abs(speed) > fling && speed.sign == slide.sign)
+        val side = slide.sign
+        moving = scope.launch {
+            if (far) {
+                // Out from over the others first, then back in under them.
+                if (!still) animate(slide, side * wide, speed, tween(160)) { at, _ -> slide = at }
+                turn?.invoke(-side.toInt())
+            }
+            animate(slide, 0f, animationSpec = motion) { at, _ -> slide = at }
+        }
+    }
     val lean by animateFloatAsState(floatArrayOf(0f, 9f, -9f)[place], motion, label = "lean")
     val size by animateFloatAsState(if (place == 0) 1f else 0.94f, motion, label = "size")
     val shape = RoundedCornerShape(20.dp)
     Box(
         modifier
             .zIndex(-place.toFloat())
+            .onSizeChanged { wide = it.width.toFloat() }
+            .draggable(
+                rememberDraggableState { slide += it },
+                Orientation.Horizontal,
+                enabled = place == 0 && onTurn != null,
+                onDragStarted = { moving?.cancel() },
+                onDragStopped = { letGo(it) },
+            )
             .graphicsLayer {
-                rotationZ = lean
+                translationX = slide
+                rotationZ = lean + slide / wide * 8f
                 scaleX = size
                 scaleY = size
                 transformOrigin = TransformOrigin(0.5f, 1.1f)

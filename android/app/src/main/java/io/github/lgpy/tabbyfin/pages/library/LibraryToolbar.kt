@@ -18,23 +18,20 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.lgpy.tabbyfin.R
-import io.github.lgpy.tabbyfin.bridge.LibraryChange
 import io.github.lgpy.tabbyfin.bridge.LibrarySetup
 import io.github.lgpy.tabbyfin.bridge.LibraryViewState
 import io.github.lgpy.tabbyfin.ui.Icons
-import io.github.lgpy.tabbyfin.ui.RoundButton
 import io.github.lgpy.tabbyfin.ui.SelectPill
 import io.github.lgpy.tabbyfin.ui.Type
 import io.github.lgpy.tabbyfin.ui.look
 
-/** A library's name with its count on the same baseline, then sort, order and Filters. */
+/** A library's name with its count on the same baseline, then sort and Filters. */
 @Composable
 internal fun LibraryToolbar(
     title: String,
     total: Int?,
     view: LibraryViewState,
     setup: LibrarySetup,
-    onChange: (LibraryChange) -> Unit,
     onSort: () -> Unit,
     onFilters: () -> Unit,
     modifier: Modifier = Modifier,
@@ -61,7 +58,7 @@ internal fun LibraryToolbar(
         }
         Spacer(Modifier.height(16.dp))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val maxSort = (maxWidth - 104.dp - 48.dp - 24.dp).coerceAtLeast(126.dp)
+            val maxSort = (maxWidth - 104.dp - 16.dp).coerceAtLeast(126.dp)
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -72,17 +69,6 @@ internal fun LibraryToolbar(
                     onClick = onSort,
                     trailing = Icons.ArrowDropDown,
                     modifier = Modifier.widthIn(min = 126.dp, max = maxSort),
-                )
-                val ascending = stringResource(R.string.library_sort_ascending)
-                val descending = stringResource(R.string.library_sort_descending)
-                val shuffleAgain = stringResource(R.string.library_shuffle_again)
-                val order = if (view.descending) ascending else descending
-                RoundButton(
-                    icon = if (view.descending) Icons.ArrowDownward else Icons.ArrowUpward,
-                    label = if (view.sort == "random") shuffleAgain else order,
-                    onClick = { onChange(LibraryChange.Order) },
-                    size = 36.dp,
-                    iconSize = 20.dp,
                 )
                 Spacer(Modifier.weight(1f))
                 SelectPill(
