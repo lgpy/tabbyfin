@@ -216,6 +216,11 @@ impl Turn {
         self.started = None;
     }
 
+    /// Goes on with a turn that waited, as if it had started at `started`.
+    pub fn resume(&mut self, started: f64) {
+        self.started = Some(started);
+    }
+
     pub fn index(&self) -> usize {
         self.index
     }

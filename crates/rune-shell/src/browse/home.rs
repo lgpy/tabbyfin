@@ -8,7 +8,7 @@ use jellyfin::models::BaseItemDto;
 use rune::{Cursor, El, Tx, col, el, row, text};
 use tabbyfin_core::browse::{Position, Section};
 use tabbyfin_core::config::HomeSettings;
-use tabbyfin_core::hero::{BAR_SHOWN_W, CROSSFADE, Crossfade, Turn, unwatched};
+use tabbyfin_core::hero::{BAR_SHOWN_W, CROSSFADE, Crossfade, TURN, Turn, unwatched};
 use tabbyfin_core::home::{Home, Latest};
 use tabbyfin_core::layout::SPOTLIGHT_BAR_H;
 use tabbyfin_core::runtime::Task;
@@ -53,7 +53,7 @@ pub struct HomePage {
     fade: Crossfade,
     /// The item the hero is turning from and how far the fade is (0 to 1).
     turning: Option<(BaseItemDto, f32)>,
-    /// How far through its turn the hero is; none while it waits (the bar shows full).
+    /// How far through its turn the hero is; it holds while the turn waits.
     progress: Option<f32>,
     /// The pointer is on the hero, which holds its turn.
     hovered: bool,
@@ -177,18 +177,27 @@ impl Page for HomePage {
             .is_some_and(|at| at.section == HERO);
         let before = self.turn.index();
         let still = self.still.get();
+        let waiting = self.hovered || on_hero;
+        // A turn that waited goes on from where it was.
+        if !waiting
+            && self.turn.started().is_none()
+            && let Some(through) = self.progress
+        {
+            self.turn.resume(work.clock - f64::from(through) * TURN);
+        }
         let tick = self.turn.tick(
             work.clock,
             data.hero.len(),
-            self.hovered || on_hero,
+            waiting,
             // The turn runs along a still, a frame for each of its pixels.
             (!still).then(|| work.tx.scale() * PICK_W / BAR_SHOWN_W),
         );
         if let Some(next_frame) = tick.next_frame() {
             work.tx.wake_after(Duration::from_secs_f64(next_frame));
         }
-        self.progress = tick.progress().filter(|_| !still);
-        let mut changed = tick.index() != before || self.progress.is_some();
+        let progress = if waiting { self.progress } else { tick.progress() }.filter(|_| !still);
+        let mut changed = tick.index() != before || self.progress != progress;
+        self.progress = progress;
         if !data.hero.is_empty()
             && let Some(item) = data.hero.get(tick.index() % data.hero.len())
         {
@@ -402,10 +411,11 @@ impl HomePage {
             .on_press(move |state: &mut State| {
                 if let Some(browser) = state.browser_mut() {
                     browser.home.turn.show(index);
+                    browser.home.progress = None;
                 }
             });
         if on {
-            let done = w * self.progress.unwrap_or(1.).clamp(0., 1.);
+            let done = w * self.progress.unwrap_or(0.).clamp(0., 1.);
             still.outline(2., 3., look.brand).child(
                 el().pin(Some(0.), Some(0.), Some(0.), Some(0.)).clip_rounded(9.).child(
                     el().key("hero-progress")

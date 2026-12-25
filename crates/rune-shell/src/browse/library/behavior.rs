@@ -570,6 +570,26 @@ async fn home_hero_turns_and_its_bars_pick_an_item() {
             .iter()
             .any(|element| element.key.as_deref() == Some("hero-name") && element.text.as_deref() == Some("Alpha"))
     });
+    // The pointer on it holds the turn where it is, and off it the turn goes on from there.
+    let steps = |it: &mut App, count: usize| {
+        for _ in 0..count {
+            it.rt.step_headless(0.05);
+        }
+        let elements = it.rt.elements();
+        let bar = elements
+            .iter()
+            .find(|element| element.key.as_deref() == Some("hero-progress"));
+        bar.expect("the turn's bar").rect[2]
+    };
+    let ran = steps(&mut it, 40);
+    let (x, y) = it.rt.find("hero").expect("the hero");
+    it.rt.pointer_move(x, y);
+    let held = steps(&mut it, 2);
+    assert!(held >= ran && held < 60., "{ran} then {held}");
+    assert_eq!(steps(&mut it, 200), held, "it moved while the pointer was on the hero");
+    it.rt.pointer_move(5., 850.);
+    let on = steps(&mut it, 10);
+    assert!(on > held && on < held + 20., "{held} then {on}");
     for _ in 0..260 {
         it.rt.step_headless(0.05);
     }
