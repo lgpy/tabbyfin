@@ -34,7 +34,7 @@ pub fn play_button(scene: Scene, key: String, item: &BaseItemDto) -> Option<El> 
     let action = play_action(item)?;
     let resume = resume_point(item).is_some();
     let words = if resume { tr!("item-resume") } else { tr!("item-play") };
-    let mut button = Button::brand(key, words).icon(&icons::PLAY_ARROW).height(44.);
+    let mut button = Button::brand(key, words).icon(&icons::PLAY_ARROW).height(52.);
     if let Some(left) = resume.then(|| time_left(item, item.run_time_ticks)).flatten() {
         button = button.note(left);
     }

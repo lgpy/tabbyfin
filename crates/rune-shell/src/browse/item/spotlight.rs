@@ -1,11 +1,11 @@
-//! Spotlight's top for an item's page: the hero at 520 (a collection's 360, a playlist's 280),
-//! its words, its actions row and notes, and the version picker under it.
+//! Spotlight's top for an item's page: the hero (a collection's 360 tall, a playlist's 296), its
+//! words, its actions and notes, and the version picker under it.
 
 use std::time::{Duration, SystemTime};
 
 use jellyfin::Ticks;
 use jellyfin::models::{BaseItemDto, BaseItemKind, MediaSourceInfo};
-use rune::{Cursor, El, Icon, Tx, col, el, icon, row, text};
+use rune::{Cursor, El, Icon, Tx, col, row, text};
 use tabbyfin_core::item_menu;
 use tabbyfin_engine::downloads::{ChildrenProgress, DownloadState, Downloads};
 use tabbyfin_engine::item_menu::{is_favorite, is_played};
@@ -20,34 +20,32 @@ use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme::{self, Look};
 use crate::ui::{
-    Button, Entry, Item, Round, SIDE, genres, hero_name, hero_picture, icons, place_key, progress_bar, select,
+    Button, Entry, Item, SIDE, action, genres, hero_name, hero_picture, icons, meta_line, place_key, select,
 };
 
-/// An item's hero on its page.
-pub(super) const HERO_H: f32 = 520.;
-/// How far that hero fades into the page.
-pub(super) const HERO_FADE: f32 = 200.;
-/// A collection's hero and its fade.
+/// An item's hero on its page, in a window 1080 tall.
+const HERO_H: f32 = 666.;
+/// A collection's hero.
 pub(super) const COLLECTION_H: f32 = 360.;
-const COLLECTION_FADE: f32 = 140.;
-/// A playlist's hero and its fade.
-pub(super) const PLAYLIST_H: f32 = 280.;
-const PLAYLIST_FADE: f32 = 120.;
-const NAME_SIZE: f32 = 48.;
-const WORDS_TOP: f32 = 104.;
-/// Where a show's hero words start.
-pub(super) const HERO_WORDS_TOP: f32 = WORDS_TOP;
+/// A playlist's hero.
+pub(super) const PLAYLIST_H: f32 = 296.;
+/// How far a hero's picture runs on under what's below it, and how much of its foot fades.
+pub(super) const PICTURE_BELOW: f32 = 130.;
+pub(super) const PICTURE_FADE: f32 = 250.;
+const NAME_SIZE: f32 = 46.;
+const BUTTON_H: f32 = 52.;
+const RESUME_W: f32 = 340.;
 const VERSION_W: f32 = 260.;
 
 /// What a hero's Play and Resume say where pages differ: their labels (a show's name the
-/// episode they start), their notes (when it ends, the time left and when it ends) and whether
-/// Shuffle is written out beside Play all.
+/// episode they start), their notes (when it ends, the time left and when it ends) and how far
+/// through it Resume carries on.
 pub(super) struct HeroLook {
     pub play: String,
     pub play_note: Option<String>,
     pub resume: String,
     pub resume_note: Option<String>,
-    pub shuffle_button: bool,
+    pub progress: Option<f32>,
     /// Which toggles were just turned on.
     pub popped: Popped,
 }
@@ -93,7 +91,7 @@ pub(super) fn first_art(data: &ItemData) -> &BaseItemDto {
         .unwrap_or(&data.item)
 }
 
-/// An item's hero on its page, and its actions row.
+/// An item's hero on its page, and its actions.
 pub(super) fn top(
     scene: Scene,
     data: &ItemData,
@@ -105,17 +103,12 @@ pub(super) fn top(
     let item = &data.item;
     let source = selected_source(item, version);
     let runtime = source.and_then(|source| source.run_time_ticks).or(item.run_time_ticks);
-    let height = match item.kind {
-        BaseItemKind::Playlist => PLAYLIST_H,
-        BaseItemKind::BoxSet => COLLECTION_H,
-        _ => HERO_H,
+    let list = matches!(item.kind, BaseItemKind::BoxSet | BaseItemKind::Playlist);
+    let (words_top, height) = match item.kind {
+        BaseItemKind::Playlist => (84., PLAYLIST_H),
+        BaseItemKind::BoxSet => (84., COLLECTION_H),
+        _ => hero_room(scene.height, HERO_H),
     };
-    let fade = match item.kind {
-        BaseItemKind::Playlist => PLAYLIST_FADE,
-        BaseItemKind::BoxSet => COLLECTION_FADE,
-        _ => HERO_FADE,
-    };
-    let words_w = (scene.width - 2. * SIDE).max(1.);
     let name = match item.kind {
         BaseItemKind::Episode => [episode_label(item), item.name.clone()]
             .into_iter()
@@ -124,44 +117,19 @@ pub(super) fn top(
             .join(" · "),
         _ => item.name.clone(),
     };
-    let words_top = match item.kind {
-        BaseItemKind::Playlist => 64.,
-        BaseItemKind::BoxSet => 84.,
-        _ => WORDS_TOP,
-    };
     let look = scene.look;
-    let mut words = col()
-        .pin(Some(SIDE), Some(words_top), None, None)
-        .w(words_w)
-        .items_start()
-        .gap(10.);
+    let words_w = words_width(scene);
+    let mut words = words_column(words_top);
+    let overline = |words: String| text(words).font(look.medium(theme::SM)).color(look.brand);
     match item.kind {
-        BaseItemKind::BoxSet => {
-            words = words.child(
-                text(tr!("item-collection"))
-                    .key("overline")
-                    .font(look.text(theme::XS))
-                    .color(look.brand),
-            );
-        }
-        BaseItemKind::Playlist => {
-            words = words.child(
-                text(tr!("item-playlist-overline"))
-                    .key("overline")
-                    .font(look.text(theme::XS))
-                    .color(look.brand),
-            );
-        }
+        BaseItemKind::BoxSet => words = words.child(overline(tr!("item-collection")).key("overline")),
+        BaseItemKind::Playlist => words = words.child(overline(tr!("item-playlist-overline")).key("overline")),
         BaseItemKind::Episode => {
             if let Some(series) = &item.series_name {
-                let mut overline = text(series.to_uppercase())
-                    .key("series")
-                    .font(look.text(theme::XS))
-                    .color(look.brand)
-                    .label(series.clone());
+                let mut line = overline(series.clone()).key("series");
                 if let Some(id) = &item.series_id {
                     let id = id.clone();
-                    overline = overline
+                    line = line
                         .role("link")
                         .focusable(true)
                         .press_on_return()
@@ -173,7 +141,7 @@ pub(super) fn top(
                             }
                         });
                 }
-                words = words.child(overline);
+                words = words.child(line);
             }
         }
         _ => {}
@@ -183,42 +151,12 @@ pub(super) fn top(
         BaseItemKind::Playlist => Some(playlist_meta(data)),
         _ => genres(item),
     };
+    let logo = if list { [360., 80.] } else { [470., 132.] };
     words = words
-        // The room of the tallest logo, the name at its bottom, so what's under it stays put.
-        .child(
-            col()
-                .min_h(97.)
-                .justify_end()
-                .child(hero_name(scene, item, NAME_SIZE, name)),
-        )
-        .child(hero_meta(look, item, runtime, true, tail));
-    if !matches!(item.kind, BaseItemKind::BoxSet | BaseItemKind::Playlist) {
-        if let Some(tagline) = item.taglines.first() {
-            words = words.child(
-                text(tagline.clone())
-                    .font(look.text(theme::BASE))
-                    .color(look.ink_muted)
-                    .truncate()
-                    .max_w(520_f32.min(words_w)),
-            );
-        }
-        if let Some(overview) = item
-            .overview
-            .as_ref()
-            .filter(|words| !words.is_empty() && !scene.hides(item))
-        {
-            words = words.child(
-                text(overview.clone())
-                    .key("overview")
-                    .font(look.text(theme::BASE))
-                    .color(look.ink)
-                    .max_lines(3)
-                    .w(520_f32.min(words_w)),
-            );
-        }
-    }
-    if let Some(fraction) = item_menu::progress(item) {
-        words = words.child(progress_bar(fraction, 300., 4.));
+        .child(hero_name(scene, item, NAME_SIZE, logo, name).mb(if list { 0. } else { 8. }))
+        .child(meta_line(look, item, runtime, tail));
+    if !list && let Some(overview) = item.overview.as_ref().filter(|_| !scene.hides(item)) {
+        words = words.children(overview_words(look, overview, words_w));
     }
     let (ends, resume_note) = notes(item, runtime);
     let hero_look = HeroLook {
@@ -226,19 +164,52 @@ pub(super) fn top(
         play_note: ends,
         resume: tr!("item-resume"),
         resume_note,
-        shuffle_button: true,
+        progress: item_menu::progress(item),
         popped,
     };
-    words = words.child(action_row(scene, item, actions, &hero_look, action_section));
-    let picture = match item.kind {
-        BaseItemKind::BoxSet | BaseItemKind::Playlist => first_art(data),
-        _ => item,
+    words = words.child(action_rows(scene, item, actions, &hero_look, action_section).mt(10.));
+    let picture = if list { first_art(data) } else { item };
+    let (below, fade) = if list {
+        (0., 160.)
+    } else {
+        (PICTURE_BELOW, PICTURE_FADE)
     };
-    el().w_full()
-        .h(height)
+    col()
+        .w_full()
+        .min_h(height)
         .shrink_by(0.)
-        .child(hero_picture(scene, picture, height, fade))
+        .child(hero_picture(scene, picture, height + below, fade))
         .child(words)
+}
+
+/// Where a hero's words start and how tall it is in a window `height` tall, `most` at the tallest.
+pub(super) fn hero_room(height: f32, most: f32) -> (f32, f32) {
+    let top = (height * 0.139).clamp(96., 150.);
+    (top, (height * most / 1080.).clamp(540., most))
+}
+
+/// How wide the words over a hero's picture are.
+pub(super) fn words_width(scene: Scene) -> f32 {
+    (scene.width * 0.42)
+        .clamp(1., 560.)
+        .min((scene.width - 2. * SIDE).max(1.))
+}
+
+/// The column a hero's words stand in, `top` down from the window's.
+pub(super) fn words_column(top: f32) -> El {
+    col().w_full().px(SIDE).pt(top).shrink_by(0.).items_start().gap(12.)
+}
+
+/// An item's overview over its picture, four lines of it.
+pub(super) fn overview_words(look: Look, overview: &str, width: f32) -> Option<El> {
+    (!overview.is_empty()).then(|| {
+        text(overview.to_owned())
+            .key("overview")
+            .font(look.text(theme::BASE).lh(1.5 * look.text(theme::BASE).size))
+            .color(look.ink)
+            .max_lines(4)
+            .w(width)
+    })
 }
 
 /// What Play and Resume say at their right: when the item will be over, and what's left and when
@@ -246,12 +217,11 @@ pub(super) fn top(
 pub(super) fn notes(item: &BaseItemDto, runtime: Option<Ticks>) -> (Option<String>, Option<String>) {
     let ends = ends_note(item, runtime);
     let resume = match (time_left(item, runtime), &ends) {
-        (Some(left), Some(ends)) => Some(format!("{left} · {ends}")),
+        (Some(left), Some(ends)) => Some(format!("{left}, {ends}")),
         (left, ends) => left.or_else(|| ends.clone()),
     };
     (ends, resume)
 }
-
 /// When the item will be over: `ends 23:41`, from `runtime` and its position.
 fn ends_note(item: &BaseItemDto, runtime: Option<Ticks>) -> Option<String> {
     let runtime = runtime.filter(|ticks| ticks.0 > 0)?;
@@ -264,9 +234,9 @@ fn ends_note(item: &BaseItemDto, runtime: Option<Ticks>) -> Option<String> {
     Some(tr!("item-ends-note", time = format!("{hour:02}:{minute:02}")))
 }
 
-/// The hero's actions row: Play or Resume as the brand button, Play all and Shuffle written out
-/// for a list, then the frosted round toggles and More.
-pub(super) fn action_row(
+/// The hero's actions: Play or Resume on a line of its own (Play all beside Shuffle, for a list),
+/// and under it the rest, each with its name, and More.
+pub(super) fn action_rows(
     scene: Scene,
     item: &BaseItemDto,
     actions: &[ItemAction],
@@ -277,150 +247,135 @@ pub(super) fn action_row(
     let played = is_played(item);
     let favorite = is_favorite(item);
     let download = download_look(&scene.services.downloads, item);
-    let mut line = row().gap(10.).items_center();
-    for (index, &action) in actions.iter().enumerate() {
+    let mut main = row().gap(12.).items_center();
+    let mut rest = row().gap(10.).items_center().flex_wrap();
+    let (mut mains, mut others) = (0, 0);
+    for (index, &chosen) in actions.iter().enumerate() {
         let key = place_key(tabbyfin_core::browse::Position {
             section: action_section,
             index,
         });
-        let pressed = move |state: &mut State, tx: &mut Tx| super::run_action(state, action, tx);
-        let button = match action {
-            ItemAction::PlayAll => Button::brand(key, tr!("item-play-all"))
+        let pressed = move |state: &mut State, tx: &mut Tx| super::run_action(state, chosen, tx);
+        let first = |label: String| {
+            Button::brand(key.clone(), label)
                 .icon(&icons::PLAY_ARROW)
-                .height(44.)
-                .build(theme_look)
-                .on_press(pressed),
-            ItemAction::Resume(_) => Button::brand(key, look.resume.clone())
-                .icon(&icons::PLAY_ARROW)
-                .height(44.)
-                .note(look.resume_note.clone().unwrap_or_default())
-                .build(theme_look)
-                .on_press(pressed),
-            ItemAction::Play => Button::brand(key, look.play.clone())
-                .icon(&icons::PLAY_ARROW)
-                .height(44.)
-                .note(look.play_note.clone().unwrap_or_default())
-                .build(theme_look)
-                .on_press(pressed),
-            ItemAction::Shuffle if look.shuffle_button => Button::frosted(key, tr!("item-shuffle"))
-                .icon(&icons::SHUFFLE)
-                .height(44.)
-                .build(theme_look)
-                .on_press(pressed),
-            ItemAction::PlayFromStart => {
-                round(theme_look, key, &icons::REPLAY, tr!("item-play-from-beginning"), None).on_press(pressed)
-            }
+                .height(theme_look.grown(BUTTON_H))
+        };
+        let main_button = match chosen {
+            ItemAction::PlayAll => Some(first(tr!("item-play-all"))),
+            ItemAction::Resume(_) => Some(
+                first(look.resume.clone())
+                    .note(look.resume_note.clone().unwrap_or_default())
+                    .filled(look.progress)
+                    .min_w(RESUME_W),
+            ),
+            ItemAction::Play => Some(first(look.play.clone()).note(look.play_note.clone().unwrap_or_default())),
+            ItemAction::Shuffle => Some(
+                Button::frosted(key.clone(), tr!("item-shuffle"))
+                    .icon(&icons::SHUFFLE)
+                    .height(theme_look.grown(BUTTON_H)),
+            ),
+            _ => None,
+        };
+        if let Some(button) = main_button {
+            main = main.child(button.build(theme_look).on_press(pressed));
+            mains += 1;
+            continue;
+        }
+        let plain =
+            |glyph, label: String| action(theme_look, key.clone(), glyph, Some(label.clone()), label, None, false);
+        let button = match chosen {
+            ItemAction::PlayFromStart => action(
+                theme_look,
+                key.clone(),
+                &icons::REPLAY,
+                Some(tr!("item-from-start")),
+                tr!("item-play-from-beginning"),
+                None,
+                false,
+            ),
             ItemAction::Trailer => {
-                let glyph = if item.local_trailer_count.unwrap_or(0) > 0 {
-                    &icons::MOVIE
-                } else {
-                    &icons::OPEN_IN_NEW
-                };
-                round(theme_look, key, glyph, tr!("item-trailer"), None).on_press(pressed)
+                let own = item.local_trailer_count.unwrap_or(0) > 0;
+                plain(
+                    if own { &icons::MOVIE } else { &icons::OPEN_IN_NEW },
+                    tr!("item-trailer"),
+                )
             }
-            ItemAction::TogglePlayed => {
-                let glyph = if played {
-                    &icons::CHECK_CIRCLE
-                } else {
-                    &icons::CHECK_OUTLINE
-                };
-                hero_round(key, glyph, tr!("item-watched"))
-                    .on(played)
-                    .popped(played && look.popped.played)
-                    .build(theme_look)
-                    .on_press(pressed)
-            }
-            ItemAction::ToggleFavorite => {
-                let glyph = if favorite {
+            ItemAction::TogglePlayed => action(
+                theme_look,
+                key.clone(),
+                if played { &icons::CHECK_CIRCLE } else { &icons::CHECK },
+                Some(tr!("item-watched")),
+                tr!("item-watched"),
+                Some(played),
+                played && look.popped.played,
+            ),
+            ItemAction::ToggleFavorite => action(
+                theme_look,
+                key.clone(),
+                if favorite {
                     &icons::FAVORITE
                 } else {
                     &icons::FAVORITE_OUTLINE
-                };
-                hero_round(key, glyph, tr!("item-favorite"))
-                    .on(favorite)
-                    .popped(favorite && look.popped.favorite)
-                    .build(theme_look)
-                    .on_press(pressed)
-            }
-            ItemAction::Download => {
-                round(theme_look, key, download.icon, download.tooltip.clone(), download.on).on_press(pressed)
-            }
+                },
+                Some(tr!("item-favorite")),
+                tr!("item-favorite"),
+                Some(favorite),
+                favorite && look.popped.favorite,
+            ),
+            ItemAction::Download => action(
+                theme_look,
+                key.clone(),
+                download.icon,
+                Some(download.label.clone()),
+                download.tooltip.clone(),
+                download.on,
+                false,
+            ),
             ItemAction::More => {
                 let menu_key = key.clone();
                 let menu_item = item.clone();
-                round(theme_look, key, &icons::MORE_HORIZ, tr!("item-more"), None).on_press(
-                    move |state: &mut State, _: &mut Tx| {
-                        state.toggle_menu(&menu_key, super::more_menu(menu_item.clone()));
-                    },
+                action(
+                    theme_look,
+                    key.clone(),
+                    &icons::MORE_HORIZ,
+                    None,
+                    tr!("item-more"),
+                    None,
+                    false,
                 )
+                .on_press(move |state: &mut State, _: &mut Tx| {
+                    state.toggle_menu(&menu_key, super::more_menu(menu_item.clone()));
+                })
             }
             _ => continue,
         };
-        line = line.child(button);
+        let button = if chosen == ItemAction::More {
+            button
+        } else {
+            button.on_press(pressed)
+        };
+        rest = rest.child(button);
+        others += 1;
     }
-    line
+    // A list has only More besides, which goes on the same line.
+    if mains > 0 && others == 1 {
+        return main.child(rest);
+    }
+    let mut lines = col().items_start().gap(12.);
+    if mains > 0 {
+        lines = lines.child(main);
+    }
+    if others > 0 {
+        lines = lines.child(rest);
+    }
+    lines
 }
-
-fn hero_round(key: String, glyph: &'static Icon, label: String) -> Round {
-    Round::new(key, glyph, label).size(44., 22.).frosted()
-}
-
-/// One of the hero's frosted round toggles, optionally a toggle that's on.
-fn round(look: Look, key: String, glyph: &'static Icon, label: String, on: Option<bool>) -> El {
-    let mut button = hero_round(key, glyph, label);
-    if let Some(on) = on {
-        button = button.on(on);
-    }
-    button.build(look)
-}
-
-/// An item's meta line, `2024 · 1h 42m · PG-13 · ★ 7.8 · tail`, with the runtime the page shows
-/// (the chosen version's) and without it on a show's page.
-pub(super) fn hero_meta(
-    look: Look,
-    item: &BaseItemDto,
-    runtime: Option<Ticks>,
-    show_runtime: bool,
-    tail: Option<String>,
-) -> El {
-    let font = look.text(theme::SM);
-    let words = |words: String| text(words).font(font).color(look.ink_muted);
-    let mut parts = Vec::new();
-    if let Some(year) = item.production_year {
-        parts.push(year.to_string());
-    }
-    if let Some(ticks) = runtime.filter(|ticks| show_runtime && ticks.0 > 0) {
-        parts.push(runtime_text(ticks));
-    }
-    if let Some(rating) = item.official_rating.clone().filter(|rating| !rating.is_empty()) {
-        parts.push(rating);
-    }
-    let mut line = row().items_center().gap(4.);
-    let mut started = !parts.is_empty();
-    if started {
-        line = line.child(words(parts.join(" · ")));
-    }
-    if let Some(score) = item.community_rating {
-        if started {
-            line = line.child(words("·".into()));
-        }
-        started = true;
-        line = line
-            .child(icon(&icons::STAR, 14.).color(look.warning))
-            .child(words(tabbyfin_i18n::decimal(format!("{score:.1}"))));
-    }
-    if let Some(tail) = tail.filter(|tail| !tail.is_empty()) {
-        if started {
-            line = line.child(words("·".into()));
-        }
-        line = line.child(words(tail));
-    }
-    line
-}
-
 /// How a Download button looks, from where the item's download stands.
 pub(super) struct DownloadLook {
     pub icon: &'static Icon,
+    /// Where it stands, in a word.
+    pub label: String,
     /// What it is now and what a click does, as its tooltip and accessible name.
     pub tooltip: String,
     pub on: Option<bool>,
@@ -428,7 +383,19 @@ pub(super) struct DownloadLook {
 
 /// The Download button for `item`. A series or season counts its episodes.
 pub(super) fn download_look(downloads: &Downloads, item: &BaseItemDto) -> DownloadLook {
-    let look = |icon, tooltip: String, on| DownloadLook { icon, tooltip, on };
+    let look = |icon, tooltip: String, on| {
+        let label = match on {
+            Some(true) => tr!("item-downloaded"),
+            Some(false) => tr!("item-download"),
+            None => tr!("item-downloading"),
+        };
+        DownloadLook {
+            icon,
+            label,
+            tooltip,
+            on,
+        }
+    };
     if let Some(children) = downloads.children_progress(item) {
         return children_look(children);
     }
@@ -454,11 +421,12 @@ pub(super) fn download_look(downloads: &Downloads, item: &BaseItemDto) -> Downlo
             tr!("item-downloaded-size", size = tabbyfin_engine::downloads::bytes(size)),
             Some(true),
         ),
-        Some(DownloadState::Failed(message)) => look(
-            &icons::ERROR_OUTLINE,
-            tr!("item-download-failed", message = message.as_str()),
-            None,
-        ),
+        Some(DownloadState::Failed(message)) => DownloadLook {
+            icon: &icons::ERROR_OUTLINE,
+            label: tr!("item-retry-download"),
+            tooltip: tr!("item-download-failed", message = message.as_str()),
+            on: None,
+        },
     }
 }
 
@@ -466,18 +434,21 @@ fn children_look(children: ChildrenProgress) -> DownloadLook {
     if children.pending > 0 {
         DownloadLook {
             icon: &icons::DOWNLOADING,
+            label: tr!("item-downloading"),
             tooltip: tr!("item-downloading-episodes", count = children.pending),
             on: None,
         }
     } else if children.done > 0 {
         DownloadLook {
             icon: &icons::DOWNLOAD_DONE,
+            label: tr!("item-downloaded"),
             tooltip: tr!("item-downloaded-rest", count = children.done),
             on: Some(true),
         }
     } else {
         DownloadLook {
             icon: &icons::DOWNLOAD,
+            label: tr!("item-download"),
             tooltip: tr!("item-download-all-episodes"),
             on: Some(false),
         }

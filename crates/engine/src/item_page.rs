@@ -281,7 +281,7 @@ pub async fn load(client: Client, item_id: String) -> jellyfin::Result<ItemData>
         }
         _ => {}
     }
-    let next = up_next(&client, &item, &children).await;
+    let mut next = up_next(&client, &item, &children).await;
     let extras = extras(&client, &item).await;
     let similar = similar(&client, &item).await;
     let preloaded = match item.kind {
@@ -301,6 +301,13 @@ pub async fn load(client: Client, item_id: String) -> jellyfin::Result<ItemData>
         }
         _ => None,
     };
+    // The next episode comes from a list of them all, which goes without their overviews.
+    if let (Some(next), Some((_, _, episodes))) = (&mut next, &preloaded)
+        && next.overview.is_none()
+        && let Some(episode) = episodes.iter().find(|episode| episode.id == next.id)
+    {
+        next.overview.clone_from(&episode.overview);
+    }
     let (series, seasons) = match item.kind {
         BaseItemKind::Season => match item.series_id.clone() {
             Some(series_id) => {

@@ -397,8 +397,8 @@ pub fn pill(look: Look, key: impl Into<String>, label: impl Into<String>, open: 
     let label = label.into();
     let pill = row()
         .key(owned(key))
-        .h(36.)
-        .px(14.)
+        .h(38.)
+        .px(16.)
         .gap(6.)
         .shrink_by(0.)
         .items_center()
@@ -424,8 +424,8 @@ pub fn pill_on(look: Look, key: impl Into<String>, label: impl Into<String>, on:
     };
     let pill = row()
         .key(owned(key))
-        .h(36.)
-        .px(14.)
+        .h(38.)
+        .px(16.)
         .gap(6.)
         .shrink_by(0.)
         .items_center()

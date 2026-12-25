@@ -116,6 +116,7 @@
         <item quantity="other">%1$s seasons</item>
     </plurals>
     <string name="item_under_way">%1$s under way</string>
+    <string name="item_watched_of">%1$s of %2$s watched</string>
     <string name="item_mark_watched">Mark watched</string>
     <string name="item_to_watch">%1$s to watch</string>
     <string name="item_watched">Watched</string>

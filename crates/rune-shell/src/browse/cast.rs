@@ -45,7 +45,7 @@ pub fn button(_: &State, scene: Scene) -> Option<El> {
     let glyph = if casting { &icons::CAST_CONNECTED } else { &icons::CAST };
     let label = cast_button_label(services);
     let enabled = casting || !services.in_group();
-    let mut round = Round::new("cast", glyph, label).frosted();
+    let mut round = Round::new("cast", glyph, label).size(42., 22.).frosted();
     if casting {
         round = round.on(true);
     }
@@ -56,6 +56,11 @@ pub fn button(_: &State, scene: Scene) -> Option<El> {
     } else {
         button
     })
+}
+
+/// Whether [`button`] shows.
+pub fn shows_button(scene: Scene) -> bool {
+    scene.services.cast.has_devices()
 }
 
 /// What the cast button says, as its tooltip and to a screen reader: in a SyncPlay group, why

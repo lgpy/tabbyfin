@@ -24,7 +24,7 @@ mod surface;
 
 use rune::{Color, Cursor, El};
 
-pub use button::{Button, Ready, Round};
+pub use button::{Button, Ready, Round, action};
 pub use cards::*;
 pub use choice::{
     Mark, Slider, Step, filter_pill, pill, pill_on, segmented, select, stepper, switch, tabs, tag, toggle_row,

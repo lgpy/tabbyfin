@@ -347,6 +347,13 @@ fn shut_by(eyes: Eyes, shut: f32) -> Eyes {
     }
 }
 
+/// The mascot as the app's mark, in a `size` square: it holds still, so a page isn't drawn over
+/// and over for it.
+pub fn mark(size: f32) -> El {
+    el().size(size, size)
+        .shrink_by(0.)
+        .shape(paint(Shape::new(), &Pose::rest(), Face::Cute, size, false))
+}
 /// The mascot as a loader in a `size` square.
 pub fn loader(look: Look, size: f32) -> El {
     drawn(look, size, |beat| beat.loader, true, |_, _| {})

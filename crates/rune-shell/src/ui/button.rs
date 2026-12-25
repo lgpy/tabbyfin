@@ -1,8 +1,8 @@
 //! Buttons: the view's main action and its alternatives, and the round ones that hold an icon.
 
-use rune::{El, Icon, Transition, col, el, icon, row};
+use rune::{Color, El, Icon, Transition, el, icon, row};
 
-use super::{control, motion, phrase, ring, spinner, unavailable};
+use super::{control, motion, phrase, ring, spinner, spread, unavailable};
 use crate::theme::{self, Look};
 
 /// Whether a button can be pressed.
@@ -34,6 +34,8 @@ pub struct Button {
     kind: Kind,
     icon: Option<&'static Icon>,
     note: Option<String>,
+    filled: Option<f32>,
+    min_w: f32,
     ready: Ready,
     height: f32,
     wide: bool,
@@ -47,6 +49,8 @@ impl Button {
             kind,
             icon: None,
             note: None,
+            filled: None,
+            min_w: 0.,
             ready: Ready::Usable,
             height: 42.,
             wide: false,
@@ -93,9 +97,20 @@ impl Button {
         self
     }
 
-    /// A second, smaller line under the label: a resume point's time left.
+    /// Smaller words after the label: a resume point's time left.
     pub fn note(mut self, note: impl Into<String>) -> Self {
         self.note = Some(note.into()).filter(|note: &String| !note.is_empty());
+        self
+    }
+
+    /// How far through it is what the button carries on: that much of it is darker.
+    pub fn filled(mut self, fraction: Option<f32>) -> Self {
+        self.filled = fraction;
+        self
+    }
+
+    pub fn min_w(mut self, width: f32) -> Self {
+        self.min_w = width;
         self
     }
 
@@ -133,14 +148,18 @@ impl Button {
         };
         let size = if compact { theme::SM } else { theme::BASE };
         let mut words = phrase(look, size, ink, self.label.clone()).nowrap();
+        if matches!(self.kind, Kind::Brand | Kind::Danger) {
+            words = words.font(look.medium(size));
+        }
         if self.kind == Kind::Link {
             words = words.border_sides([0., 0., 1., 0.], ink.alpha(0.5));
         }
         let words = match self.note.clone() {
-            Some(note) => col()
+            Some(note) => row()
                 .items_center()
+                .gap(14.)
                 .child(words)
-                .child(phrase(look, theme::XS, ink.alpha(0.75), note).nowrap()),
+                .child(phrase(look, 13., ink.alpha(0.85), note).nowrap()),
             None => words,
         };
         let mut button = row()
@@ -151,6 +170,9 @@ impl Button {
             .gap(if compact { 6. } else { 10. })
             .radius(if compact { 10. } else { theme::RADIUS });
         button = if self.wide { button.w_full() } else { button };
+        if self.min_w > 0. {
+            button = button.min_w(self.min_w).justify_start();
+        }
         button = match (bare, compact) {
             (true, _) => button.px(4.),
             (_, true) => button.px(12.),
@@ -170,6 +192,14 @@ impl Button {
                 .hover_border(look.ink_muted),
             Kind::Link | Kind::Text => button,
         };
+        if let Some(filled) = self.filled.map(|filled| filled.clamp(0., 1.)) {
+            let done = Color::BLACK.alpha(0.18);
+            let left = Color::BLACK.alpha(0.);
+            button = button.child(spread(el()).radius(theme::RADIUS).linear_gradient(
+                std::f32::consts::FRAC_PI_2,
+                [(0., done), (filled, done), (filled, left), (1., left)],
+            ));
+        }
         if let Some(glyph) = self.icon {
             button = button.child(icon(glyph, if compact { 16. } else { 20. }).color(ink));
         }
@@ -190,6 +220,53 @@ impl Button {
     }
 }
 
+/// One of a page's smaller actions over its picture: an icon and what it does. `help` says more,
+/// `on` is for a toggle, and `popped` for one just turned on, whose icon pops in.
+pub fn action(
+    look: Look,
+    key: String,
+    glyph: &'static Icon,
+    label: Option<String>,
+    help: String,
+    on: Option<bool>,
+    popped: bool,
+) -> El {
+    let lit = on == Some(true);
+    let ink = if lit { look.brand } else { look.ink };
+    let mut mark = icon(glyph, 20.).color(ink);
+    if popped && !look.still {
+        mark = mark
+            .key(format!("{key}-popped"))
+            .transition(Transition::scale(0.7).allow_small_scale());
+    }
+    let mut button = row()
+        .key(key)
+        .h(look.grown(44.))
+        .px(if label.is_some() { 14. } else { 12. })
+        .gap(8.)
+        .shrink_by(0.)
+        .center()
+        .radius(theme::RADIUS)
+        .press_scale(motion::PRESS)
+        .child(mark);
+    if let Some(label) = label {
+        button = button.child(phrase(look, theme::SM, look.ink, label).nowrap());
+    }
+    button = if lit {
+        button.fill(look.inset_hover).border(1., look.brand)
+    } else {
+        button
+            .fill(look.frost())
+            .border(1., look.surface_border)
+            .hover_fill(look.surface)
+            .hover_border(look.ink_muted)
+    };
+    button = ring(control(button, "button", help.clone()), look).help(help);
+    match on {
+        Some(on) => button.a11y_selected(on),
+        None => button,
+    }
+}
 /// A round button holding an icon, named by its label, which is also its tooltip.
 #[must_use]
 pub struct Round {
@@ -201,8 +278,8 @@ pub struct Round {
     icon_size: f32,
     on: Option<bool>,
     frosted: bool,
+    plain: bool,
     disabled: bool,
-    popped: bool,
 }
 
 impl Round {
@@ -216,8 +293,8 @@ impl Round {
             icon_size: 24.,
             on: None,
             frosted: false,
+            plain: false,
             disabled: false,
-            popped: false,
         }
     }
 
@@ -232,15 +309,15 @@ impl Round {
         self
     }
 
-    /// A toggle that was just turned on: its icon pops in.
-    pub fn popped(mut self, popped: bool) -> Self {
-        self.popped = popped;
-        self
-    }
-
     /// Over a picture: it keeps a see-through surface behind it.
     pub fn frosted(mut self) -> Self {
         self.frosted = true;
+        self
+    }
+
+    /// Over a picture with nothing behind it, its icon in ink.
+    pub fn on_picture(mut self) -> Self {
+        self.plain = true;
         self
     }
 
@@ -257,17 +334,15 @@ impl Round {
 
     pub fn build(self, look: Look) -> El {
         let on = self.on == Some(true);
-        let rest = if self.frosted { look.ink } else { look.ink_muted };
+        let rest = if self.frosted || self.plain {
+            look.ink
+        } else {
+            look.ink_muted
+        };
         let ink = if on { look.brand } else { rest };
         let mut glyph = icon(self.icon, self.icon_size).color(ink);
         if !on {
             glyph = glyph.group_color(look.ink);
-        }
-        // A key of its own, so turning on puts a new icon in, which enters.
-        if self.popped && !look.still {
-            glyph = glyph
-                .key(format!("{}-popped", self.key))
-                .transition(Transition::scale(0.7).allow_small_scale());
         }
         let mut button = el()
             .key(self.key)

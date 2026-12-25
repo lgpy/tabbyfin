@@ -117,6 +117,7 @@ item-season-count = { $count ->
    *[other] { $count } seasons
     }
 item-under-way = { $count } under way
+item-watched-of = { $done } of { $total } watched
 item-mark-watched = Mark watched
 item-to-watch = { $count } to watch
 item-watched = Watched

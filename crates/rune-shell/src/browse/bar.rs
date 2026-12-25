@@ -1,6 +1,6 @@
-//! The bar floating over the pages: Back, the tabs in the middle, the account. Libraries that
-//! don't fit fold into a More menu, and the bar slides away while the page scrolls down and
-//! comes back as it scrolls up.
+//! The bar floating over the pages: the mascot or Back and the tabs at the left, Search and the
+//! account at the right. Libraries that don't fit fold into a More menu, and the bar slides away
+//! while the page scrolls down and comes back as it scrolls up.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -11,22 +11,32 @@ use tabbyfin_core::layout::SPOTLIGHT_BAR_H;
 use tabbyfin_i18n::tr;
 
 use super::library::LibraryPage;
+use super::search::SearchPage;
 use super::{Browser, account, cast, syncplay};
 use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme::{self, Look};
-use crate::ui::{Entry, Item, Round, icons, motion, phrase, tag};
+use crate::ui::{Entry, Item, Round, SIDE, icons, mascot, motion, phrase, tag};
 
 /// How long the bar takes to slide away or back, in seconds.
 const SLIDE: f32 = 0.2;
+/// Where the bar's row starts, how tall it is, and the mascot at its start.
+const TOP: f32 = 21.;
+const ROUND: f32 = 42.;
+const MARK: f32 = 42.;
+/// Between the mascot and the first tab's word.
+const LEAD_GAP: f32 = 30.;
 /// A tab's room either side of its label.
-const TAB_PAD: f32 = 16.;
-/// The room inside the tabs' pill, above and below and at either end.
-const TAB_INSET: f32 = 4.;
+const TAB_PAD: f32 = 15.;
+/// Search is a box this wide in a window at least that wide, and a round button in a narrower one.
+const SEARCH_W: f32 = 300.;
+const SEARCH_BOX_FROM: f32 = 1100.;
 /// The room More's caret takes after its word.
 const MORE_CARET: f32 = 18.;
 /// The scroll down in one direction that slides the bar away.
 const RUN: f32 = 24.;
+/// How far the page has to have scrolled for the bar to need something behind it.
+const OVER: f32 = 16.;
 /// The scroll up that brings the bar back: any real movement.
 const RETURN: f32 = 4.;
 
@@ -85,6 +95,11 @@ impl BarState {
         self.inner.hidden.get()
     }
 
+    /// Whether the page has scrolled under the bar.
+    fn over_page(&self) -> bool {
+        !self.inner.fresh.get() && self.inner.last.get() > OVER
+    }
+
     /// Takes whether the bar moved since the app last looked.
     pub(super) fn take_dirty(&self) -> bool {
         self.inner.dirty.replace(false)
@@ -100,6 +115,10 @@ impl BarState {
             return;
         }
         let last = self.inner.last.replace(offset);
+        if (last > OVER) != (offset > OVER) {
+            self.inner.dirty.set(true);
+            (self.inner.wake)();
+        }
         let hide = |hidden: bool| {
             self.inner.hidden.set(hidden);
             self.inner.dirty.set(true);
@@ -161,75 +180,67 @@ impl Browser {
     pub(super) fn bar(&self, state: &State, scene: Scene) -> El {
         let look = scene.look;
         let online = self.services.online;
-        let open = self.open_tab_id();
         let hidden = self.bar.hidden();
         let mut content = el()
             .pin(Some(0.), Some(0.), Some(0.), Some(0.))
             .opacity(if hidden { 0. } else { 1. })
             .opacity_motion(Curve::tween(SLIDE, motion::EASE_OUT));
-        if online {
-            let room = (scene.width - 2. * 232.).max(120.);
-            let libraries = self.home.libraries();
-            let home = tr!("shell-home");
-            let favorites = tr!("home-favorites");
-            let fit = fit_tabs(look, &home, libraries, &favorites, room);
-            self.bar.set_fit(fit);
-            let mut tabs = row()
-                .key("tabs")
-                .h(42.)
-                .padding(4.)
-                .max_w(room)
-                .radius(21.)
-                .fill(look.frost())
-                .border(1., look.surface_border)
-                .scroll_x()
-                .focus_group()
-                .child(tab(look, None, home, open.is_none()));
-            for library in libraries.iter().take(fit.shown.min(libraries.len())) {
-                let on = open == Some(library.id.as_str());
-                tabs = tabs.child(tab(look, Some(library.clone()), library.name.clone(), on));
-            }
-            if fit.more && fit.shown < libraries.len() {
-                tabs = tabs.child(more_tab(look, state.popup_open("more")).on_press(|state: &mut State| {
-                    if let Some(browser) = state.browser_mut() {
-                        browser.bar.show();
-                    }
-                    state.toggle_menu("more", more_menu);
-                }));
-            }
-            tabs = tabs.child(
-                tab_pill(look, Some(FAVORITES), favorites, open == Some(FAVORITES)).on_press(
-                    |state: &mut State, tx: &mut Tx| {
-                        if let Some(browser) = state.browser_mut() {
-                            browser.open_favorites(tx);
-                        }
-                    },
-                ),
-            );
-            content = content.child(row().pin(Some(0.), Some(0.), Some(0.), Some(0.)).center().child(tabs));
-        }
-        if self.can_go_back() {
+        if self.bar.over_page() {
+            // The page runs under the bar here, and the tabs have nothing of their own behind them.
+            let solid = look.backdrop_top.alpha(0.96);
             content = content.child(
+                el().pin(Some(0.), Some(0.), Some(0.), None)
+                    .h(SPOTLIGHT_BAR_H + 36.)
+                    .linear_gradient(
+                        std::f32::consts::PI,
+                        [(0., solid), (0.6, solid), (1., look.backdrop_top.alpha(0.))],
+                    ),
+            );
+        }
+        let mut left = row()
+            .pin(Some(SIDE), Some(TOP), None, None)
+            .h(ROUND)
+            .items_center()
+            .gap(LEAD_GAP - TAB_PAD);
+        // Its arrow, not its button's edge, is in line with the page.
+        const REACH: f32 = 10.;
+        if self.offers_back() {
+            left = left.child(
                 Round::new("back", &icons::ARROW_BACK, tr!("widget-back"))
-                    .frosted()
+                    .size(ROUND, 24.)
+                    .on_picture()
                     .build(look)
-                    .pin(Some(32.), Some(18.), None, None)
+                    .ml(-REACH)
+                    .mr(REACH - 4.)
                     .on_press(|state: &mut State, tx: &mut Tx| state.back(tx)),
             );
+        } else {
+            left = left.child(mascot::mark(MARK).key("mark"));
         }
-        let mut right = row().pin(None, Some(18.), Some(32.), None).gap(10.).items_center();
+        let boxed = scene.width >= SEARCH_BOX_FROM;
         if online {
+            let room = tabs_room(scene.width, boxed, cast::shows_button(scene));
+            left = left.child(self.tabs(state, scene, room));
+        }
+        let mut right = row().pin(None, Some(TOP), Some(SIDE), None).gap(10.).items_center();
+        if online {
+            let search = if boxed {
+                search_box(look)
+            } else {
+                Round::new("search", &icons::SEARCH, tr!("shell-search"))
+                    .size(ROUND, 22.)
+                    .frosted()
+                    .build(look)
+            };
+            // The search page has its own box.
+            if self.page::<SearchPage>().is_none() {
+                right = right.child(search.on_press(|state: &mut State, tx: &mut Tx| {
+                    if let Some(browser) = state.browser_mut() {
+                        browser.open_search(tx);
+                    }
+                }));
+            }
             right = right
-                .child(
-                    Round::new("search", &icons::SEARCH, tr!("shell-search"))
-                        .frosted()
-                        .build(look)
-                        .on_press(|state: &mut State, tx: &mut Tx| {
-                            if let Some(browser) = state.browser_mut() {
-                                browser.open_search(tx);
-                            }
-                        }),
-                )
                 .children(syncplay::button(state, scene))
                 .children(cast::button(state, scene));
         } else {
@@ -246,11 +257,82 @@ impl Browser {
             .key("bar")
             .pin(Some(0.), Some(0.), Some(0.), None)
             .h(SPOTLIGHT_BAR_H)
-            .child(content.child(right.child(account::button(state, scene))));
+            .child(content.child(left).child(right.child(account::button(state, scene))));
         if hidden { bar.inert() } else { bar }
+    }
+
+    /// Home, the libraries that fit in `room`, and Favorites, in plain words.
+    fn tabs(&self, state: &State, scene: Scene, room: f32) -> El {
+        let look = scene.look;
+        let open = self.open_tab_id();
+        let libraries = self.home.libraries();
+        let home = tr!("shell-home");
+        let favorites = tr!("home-favorites");
+        let fit = fit_tabs(look, &home, libraries, &favorites, room);
+        self.bar.set_fit(fit);
+        let mut tabs = row()
+            .key("tabs")
+            .h(ROUND)
+            .items_center()
+            .max_w(room)
+            .scroll_x()
+            .focus_group()
+            .child(tab(look, None, home, open.is_none()));
+        for library in libraries.iter().take(fit.shown.min(libraries.len())) {
+            let on = open == Some(library.id.as_str());
+            tabs = tabs.child(tab(look, Some(library.clone()), library.name.clone(), on));
+        }
+        if fit.more && fit.shown < libraries.len() {
+            tabs = tabs.child(more_tab(look, state.popup_open("more")).on_press(|state: &mut State| {
+                if let Some(browser) = state.browser_mut() {
+                    browser.bar.show();
+                }
+                state.toggle_menu("more", more_menu);
+            }));
+        }
+        tabs.child(
+            tab_words(look, Some(FAVORITES), favorites, open == Some(FAVORITES)).on_press(
+                |state: &mut State, tx: &mut Tx| {
+                    if let Some(browser) = state.browser_mut() {
+                        browser.open_favorites(tx);
+                    }
+                },
+            ),
+        )
     }
 }
 
+/// The room the tabs have between the mark and what's at the bar's right.
+fn tabs_room(width: f32, boxed: bool, cast: bool) -> f32 {
+    let search = if boxed { SEARCH_W } else { ROUND };
+    let rounds = if cast { 3. } else { 2. };
+    let right = search + rounds * (ROUND + 10.);
+    (width - 2. * SIDE - ROUND - LEAD_GAP - right).max(120.)
+}
+
+/// Search as a box to type in: it opens the search page, whose field takes the typing.
+fn search_box(look: Look) -> El {
+    row()
+        .key("search")
+        .size(SEARCH_W, ROUND)
+        .shrink_by(0.)
+        .px(16.)
+        .gap(10.)
+        .items_center()
+        .radius(ROUND / 2.)
+        .fill(look.frost())
+        .border(1., look.surface_border)
+        .hover_fill(look.surface)
+        .hover_border(look.ink_muted)
+        .role("button")
+        .label(tr!("shell-search"))
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(2., 2., look.brand)
+        .cursor(Cursor::Pointer)
+        .child(icon(&icons::SEARCH, 20.).color(look.ink_muted))
+        .child(phrase(look, theme::SM, look.ink_muted, tr!("shell-search")).nowrap())
+}
 /// The libraries that didn't fit, in the server's order, the open one marked.
 fn more_menu(state: &State) -> Vec<Entry> {
     let Some(browser) = state.browser() else {
@@ -286,7 +368,7 @@ pub(super) fn tab_key(tab: Option<&str>) -> String {
 /// Home's tab, or a library's.
 fn tab(look: Look, library: Option<BaseItemDto>, name: String, on: bool) -> El {
     let id = library.as_ref().map(|library| library.id.as_str());
-    tab_pill(look, id, name, on).on_press(move |state: &mut State, tx: &mut Tx| {
+    tab_words(look, id, name, on).on_press(move |state: &mut State, tx: &mut Tx| {
         if let Some(browser) = state.browser_mut() {
             let page = library
                 .as_ref()
@@ -296,64 +378,70 @@ fn tab(look: Look, library: Option<BaseItemDto>, name: String, on: bool) -> El {
     })
 }
 
-fn tab_pill(look: Look, id: Option<&str>, name: String, on: bool) -> El {
-    let ink = if on { look.brand_foreground } else { look.ink };
+/// A tab: its name, with a line under the open one's.
+fn tab_words(look: Look, id: Option<&str>, name: String, on: bool) -> El {
+    let words = if on {
+        phrase(look, theme::BASE, look.ink, name.clone()).font(look.medium(theme::BASE))
+    } else {
+        phrase(look, theme::BASE, look.ink_muted, name.clone()).group_color(look.ink)
+    };
     let tab = el()
         .key(tab_key(id))
-        .h(34.)
-        .px(16.)
+        .h(ROUND)
+        .px(TAB_PAD)
         .shrink_by(0.)
         .center()
-        .radius(17.)
+        .radius(10.)
+        .hover_group()
         .role("tab")
-        .label(name.clone())
+        .label(name)
         .focusable(true)
         .focus_selected(on)
         .press_on_return()
-        .focus_ring(2., 1., look.brand)
+        .focus_ring(2., -4., look.brand)
         .cursor(Cursor::Pointer)
-        .child(phrase(look, theme::SM, ink, name).nowrap());
+        .child(words.nowrap());
     if on {
-        tab.fill(look.brand)
+        tab.child(
+            el().pin(Some(TAB_PAD), None, Some(TAB_PAD), Some(0.))
+                .h(3.)
+                .radius(1.5)
+                .fill(look.brand),
+        )
     } else {
-        tab.hover(look.ink.alpha(0.08))
+        tab
     }
 }
 
 /// The More tab, which opens the menu of the libraries that didn't fit.
 fn more_tab(look: Look, open: bool) -> El {
     let name = tr!("shell-more-tabs");
-    let mut tab = el()
-        .key("more")
-        .h(34.)
-        .px(16.)
+    let ink = if open { look.ink } else { look.ink_muted };
+    el().key("more")
+        .h(ROUND)
+        .px(TAB_PAD)
         .shrink_by(0.)
         .center()
-        .radius(17.)
+        .radius(10.)
+        .hover_group()
         .role("button")
         .label(name.clone())
         .focusable(true)
         .press_on_return()
         .expanded(open)
-        .focus_ring(2., 1., look.brand)
+        .focus_ring(2., -4., look.brand)
         .cursor(Cursor::Pointer)
-        .hover(look.ink.alpha(0.08))
         .child(
             row()
                 .gap(2.)
                 .items_center()
-                .child(phrase(look, theme::SM, look.ink, name).nowrap())
-                .child(icon(&icons::EXPAND_MORE, 18.).color(look.ink_muted)),
-        );
-    if open {
-        tab = tab.fill(look.inset_hover);
-    }
-    tab
+                .child(phrase(look, theme::BASE, ink, name).group_color(look.ink).nowrap())
+                .child(icon(&icons::EXPAND_MORE, 18.).color(ink)),
+        )
 }
-
 /// How wide a tab's label lays out, estimated from the text size so the tabs fit the pill.
 fn tab_label_width(look: Look, name: &str) -> f32 {
-    let size = look.text(theme::SM).size;
+    let size = look.text(theme::BASE).size;
     name.chars().count() as f32 * size * 0.56 + 2. * TAB_PAD
 }
 
@@ -375,14 +463,13 @@ fn fit_tabs(look: Look, home: &str, libraries: &[BaseItemDto], favorites: &str, 
 }
 
 fn fit_widths(home: f32, libraries: &[f32], favorites: f32, more: f32, room: f32) -> Fit {
-    let inset = 2. * TAB_INSET;
     let libs = libraries.len();
-    let all = home + libraries.iter().sum::<f32>() + favorites + inset;
+    let all = home + libraries.iter().sum::<f32>() + favorites;
     if all <= room {
         return Fit::all(libs);
     }
     for shown in (0..libs).rev() {
-        let width = home + libraries[..shown].iter().sum::<f32>() + more + favorites + inset;
+        let width = home + libraries[..shown].iter().sum::<f32>() + more + favorites;
         if width <= room {
             return Fit { shown, more: true };
         }
@@ -396,7 +483,7 @@ mod tests {
 
     #[test]
     fn libraries_that_do_not_fit_fold_into_more() {
-        let fit = fit_widths(60., &[80., 90., 70.], 80., 70., 400.);
+        let fit = fit_widths(60., &[80., 90., 70.], 80., 70., 380.);
         assert_eq!(fit, Fit::all(3));
         let fit = fit_widths(60., &[80., 90., 70.], 80., 70., 300.);
         assert_eq!(fit, Fit { shown: 1, more: true });

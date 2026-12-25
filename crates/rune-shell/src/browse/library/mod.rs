@@ -33,17 +33,20 @@ use crate::ui::{
     pill_on, place_key, place_of, spinner,
 };
 
-const CARD_W: f32 = 112.;
-const GAP: f32 = 21.;
+const CARD_W: f32 = 118.;
+const GAP: f32 = 18.;
 /// The room the letter bar takes at the grid's right: the bar and the gap before it.
 const LETTER_ROOM: f32 = 36.;
 const LETTER_BAR_W: f32 = 28.;
+/// How far the letter bar is from the window's right edge.
+const LETTERS_RIGHT: f32 = 30.;
 /// The jump bar's letters; `#` is the top (names starting with digits or symbols).
 const LETTERS: &str = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-/// The room each letter takes down the jump bar: its line and the gap between letters.
-const LETTER_PITCH: f32 = 17.2;
+/// The least and most room each letter takes down the jump bar, which goes down the window: its
+/// line and the gap between letters.
+const LETTER_PITCH: (f32, f32) = (17.2, 34.);
 /// Where the jump bar starts below the top of the window: under the bar and the toolbar.
-const LETTERS_TOP: f32 = SPOTLIGHT_BAR_H + 16. + 106.;
+const LETTERS_TOP: f32 = SPOTLIGHT_BAR_H + 16. + 66.;
 /// The grid is the page's first section, so its cards are keyed `at-0-…`.
 const GRID: usize = 0;
 
@@ -484,11 +487,12 @@ impl LibraryPage {
     }
 
     fn header(&self, state: &State, look: Look) -> El {
-        let mut title = row().items_baseline().gap(12.).child(
+        let mut title = row().items_baseline().gap(18.).shrink_by(0.).mr(24.).child(
             text(self.name.clone())
                 .key("library-title")
-                .font(look.text(theme::XXL))
-                .color(look.ink),
+                .font(look.medium(30.))
+                .color(look.ink)
+                .nowrap(),
         );
         if let Some(total) = self.total {
             title = title.child(
@@ -521,7 +525,7 @@ impl LibraryPage {
             .unwrap_or_else(|| tr!("library-filter-resolution"));
         let values_on = filters::chosen_count(&self.view) > 0;
         let values_label = filters::summary(&self.view);
-        let mut filter_pills = row().flex_wrap().gap(8.).items_center().child(on_enter(
+        let mut filter_pills = row().flex_wrap().gap(10.).items_center().child(title).child(on_enter(
             menu("progress", progress_label, Self::progress_choices, progress_on),
             step_progress,
         ));
@@ -583,12 +587,8 @@ impl LibraryPage {
             .items_center()
             .child(
                 on_enter(
-                    pill(
-                        look,
-                        "sort",
-                        tr!("library-sort-pill", name = sort),
-                        state.popup_open("sort"),
-                    ),
+                    pill(look, "sort", sort.clone(), state.popup_open("sort"))
+                        .label(tr!("library-sort-pill", name = sort)),
                     step_sort,
                 )
                 .on_press(|state: &mut State| {
@@ -599,23 +599,27 @@ impl LibraryPage {
             )
             .child(
                 Round::new("sort-direction", glyph, hint)
-                    .size(36., 18.)
+                    .size(38., 18.)
                     .frosted()
                     .build(look)
                     .on_press(|state: &mut State| change(state, |view| view.descending = !view.descending)),
             );
-        col().w_full().gap(16.).child(title).child(
-            row()
-                .w_full()
-                .gap(8.)
-                .items_center()
-                .justify_between()
-                .child(filter_pills)
-                .child(sort_controls),
-        )
+        row()
+            .w_full()
+            .pr(LETTER_ROOM)
+            .gap(24.)
+            .items_start()
+            .justify_between()
+            .child(filter_pills.shrink())
+            .child(sort_controls.min_h(look.line(30.)).shrink_by(0.))
     }
 
-    fn letters(&self, look: Look) -> El {
+    /// How far apart the jump bar's letters are in a window `height` tall.
+    fn letter_pitch(height: f32) -> f32 {
+        ((height - LETTERS_TOP - 24.) / LETTERS.len() as f32).clamp(LETTER_PITCH.0, LETTER_PITCH.1)
+    }
+
+    fn letters(&self, look: Look, pitch: f32) -> El {
         let letters = LETTERS.chars().enumerate().map(|(position, letter)| {
             let on = self.letter_current == Some(letter);
             let name = tr!("library-jump-to", letter = letter.to_string());
@@ -644,10 +648,10 @@ impl LibraryPage {
                         page.scrub = None;
                         return;
                     }
-                    let y = position as f32 * LETTER_PITCH + drag.y;
-                    let index = (y / LETTER_PITCH).floor().clamp(0., (LETTERS.len() - 1) as f32) as usize;
+                    let y = position as f32 * pitch + drag.y;
+                    let index = (y / pitch).floor().clamp(0., (LETTERS.len() - 1) as f32) as usize;
                     let letter = LETTERS.chars().nth(index).unwrap_or('#');
-                    let y = LETTERS_TOP + y.clamp(0., LETTER_PITCH * LETTERS.len() as f32);
+                    let y = LETTERS_TOP + y.clamp(0., pitch * LETTERS.len() as f32);
                     let changed = page.scrub.is_none_or(|(scrubbed, _)| scrubbed != letter);
                     page.scrub = Some((letter, y));
                     if changed {
@@ -656,7 +660,7 @@ impl LibraryPage {
                 })
                 .child(
                     text(letter.to_string())
-                        .font(look.text(if on { 13. } else { 11. }))
+                        .font(look.fixed(if on { 13. } else { theme::XS }))
                         .color(if on { look.brand } else { look.ink_muted }),
                 )
         });
@@ -664,7 +668,7 @@ impl LibraryPage {
             .key("letters")
             .w(LETTER_BAR_W)
             .shrink_by(0.)
-            .gap(1.2)
+            .gap(pitch - 16.)
             .items_center()
             .children(letters)
     }
@@ -1077,7 +1081,7 @@ impl Page for LibraryPage {
             .pt(SPOTLIGHT_BAR_H + 16.)
             .pb(32.)
             .px(SIDE)
-            .gap(24.);
+            .gap(28.);
         let page = page.child(self.header(state, look));
         if let Some(error) = &self.error {
             return page.child(failure(look, scene.height, error));
@@ -1148,16 +1152,20 @@ impl Page for LibraryPage {
             return Vec::new();
         }
         let look = scene.look;
-        let mut overlay = vec![self.letters(look).pin(None, Some(LETTERS_TOP), Some(4.), None)];
+        let pitch = Self::letter_pitch(scene.height);
+        let mut overlay = vec![
+            self.letters(look, pitch)
+                .pin(None, Some(LETTERS_TOP), Some(LETTERS_RIGHT), None),
+        ];
         if let Some((letter, y)) = self.scrub {
-            let top = (y - 28.).clamp(LETTERS_TOP, LETTERS_TOP + LETTER_PITCH * LETTERS.len() as f32 - 56.);
+            let top = (y - 28.).clamp(LETTERS_TOP, LETTERS_TOP + pitch * LETTERS.len() as f32 - 56.);
             overlay.push(
                 el().key("letter-bubble")
                     .size(56., 56.)
                     .center()
                     .radius(28.)
                     .fill(look.brand)
-                    .pin(None, Some(top), Some(4. + LETTER_BAR_W + 24.), None)
+                    .pin(None, Some(top), Some(LETTERS_RIGHT + LETTER_BAR_W + 24.), None)
                     .child(
                         text(letter.to_string())
                             .font(look.text(theme::XXL))
@@ -1222,7 +1230,8 @@ mod tests {
             let taken = columns as f32 * POSTER_W * scale + (columns - 1) as f32 * GAP;
             assert!((taken - inner).abs() < 0.5, "{columns} posters take {taken} of {inner}");
         }
-        assert_eq!(columns(1000. - 2. * SIDE - LETTER_ROOM, 1000.).0, 7);
+        assert_eq!(columns(1000. - 2. * SIDE - LETTER_ROOM, 1000.).0, 6);
+        assert_eq!(columns(1920. - 2. * SIDE - LETTER_ROOM, 1920.).0, 9);
         let narrow = columns(1000. - 2. * SIDE - LETTER_ROOM, 1000.).1;
         let wide = columns(1920. - 2. * SIDE - LETTER_ROOM, 1920.).1;
         assert!(wide > narrow);

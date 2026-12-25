@@ -1,15 +1,13 @@
-//! A show's page on Spotlight, and a season's: the show's hero, the seasons as one line with the
-//! open one's facts beside them, and the open season's episodes as a grid across the page.
+//! A show's page on Spotlight, and a season's: what to watch next over its own picture, the
+//! seasons with a mark for each episode, and the open season's episodes as a grid across the page.
 
-use jellyfin::Ticks;
-use jellyfin::models::{BaseItemDto, BaseItemKind};
-use rune::{El, Tx, col, el, icon, row, text};
+use jellyfin::ImageRequest;
+use jellyfin::models::{BaseItemDto, BaseItemKind, ImageType};
+use rune::{El, PointerKind, Tx, col, el, icon, row, text};
 use tabbyfin_core::browse::Position;
 use tabbyfin_core::item_menu;
 use tabbyfin_engine::item_menu::is_played;
-use tabbyfin_i18n::item_text::{
-    episode_label, is_placeholder_episode_name, landscape_image, poster_image, runtime_text,
-};
+use tabbyfin_i18n::item_text::{episode_label, is_placeholder_episode_name, landscape_image, runtime_text};
 use tabbyfin_i18n::tr;
 
 use super::data::ItemData;
@@ -17,22 +15,27 @@ use super::{Episodes, ItemAction, ItemPage, OpenSeason, Slots};
 use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme;
-use crate::ui::{SIDE, icons, item_picture, place_key, progress_bar};
+use crate::ui::{
+    BACKDROP_W, SIDE, hero_name, hero_picture_from, icons, item_picture, meta_line, place_key, progress_bar,
+};
 
-/// Between the season line and the episode grid.
-const GRID_GAP: f32 = 24.;
-/// The season poster's size.
-const POSTER_W: f32 = 64.;
-const POSTER_H: f32 = 96.;
-/// Between a season's poster and its name, and its cell's width.
-const POSTER_NAME_GAP: f32 = 8.;
-const SEASON_CELL_W: f32 = 84.;
-const SEASON_GAP: f32 = 20.;
+/// A show's hero in a window 1080 tall.
+const HERO_H: f32 = 604.;
+const NAME_SIZE: f32 = 46.;
+/// An episode's still narrower than this is too soft to fill the page.
+const STILL_MIN_W: u32 = 900;
+/// Between the seasons and the episode grid.
+const GRID_GAP: f32 = 48.;
+/// A season's card.
+const SEASON_W: f32 = 330.;
+const SEASON_PAD: f32 = 18.;
+/// The most episodes that each get a mark.
+const MARKS_MOST: usize = 40;
 /// The episode grid's gaps.
-const CARD_GAP: f32 = 24.;
+const CARD_GAP: f32 = 20.;
 const ROW_GAP: f32 = 28.;
 /// A card's width the grid aims for.
-const CARD_TARGET_W: f32 = 348.;
+const CARD_TARGET_W: f32 = 284.;
 
 /// Whether `kind` has Spotlight's show layout: a series or a season.
 pub(super) fn heads(kind: BaseItemKind) -> bool {
@@ -50,8 +53,8 @@ fn card_width(width: f32, columns: usize) -> f32 {
     (width - CARD_GAP * columns.saturating_sub(1) as f32) / columns.max(1) as f32
 }
 
-/// The show's hero: its backdrop, logo or name, seasons and genres, tagline and synopsis, and
-/// the actions.
+/// The show's hero: what to watch next, over that episode's own picture. A show with nothing next
+/// leads with itself.
 pub(super) fn hero(
     scene: Scene,
     data: &ItemData,
@@ -59,90 +62,128 @@ pub(super) fn hero(
     popped: super::spotlight::Popped,
     action_section: usize,
 ) -> El {
+    use super::spotlight::{
+        PICTURE_BELOW, PICTURE_FADE, action_rows, hero_room, overview_words, words_column, words_width,
+    };
     let item = &data.item;
     let shown = data.series_item();
     let next = data.up_next.as_ref();
     let look = scene.look;
-    let words_w = (scene.width - 2. * SIDE).max(1.);
-    let episode = next.map(episode_label).filter(|label| !label.is_empty());
-    let (play, resume) = match episode.as_deref() {
-        Some(episode) => (
-            tr!("item-play-episode", episode = episode),
-            tr!("item-resume-episode", episode = episode),
-        ),
-        None => (tr!("item-play"), tr!("item-resume")),
-    };
+    let words_w = words_width(scene);
+    let (words_top, height) = hero_room(scene.height, HERO_H);
     let (play_note, resume_note) = match next {
         Some(episode) => super::spotlight::notes(episode, episode.run_time_ticks),
         None => (None, None),
     };
     let hero_look = super::spotlight::HeroLook {
-        play,
+        play: tr!("item-play"),
         play_note,
-        resume,
+        resume: tr!("item-resume"),
         resume_note,
-        shuffle_button: false,
+        progress: next.and_then(item_menu::progress),
         popped,
     };
-    let mut words = col()
-        .pin(Some(SIDE), Some(super::spotlight::HERO_WORDS_TOP), None, None)
-        .w(words_w)
-        .items_start()
-        .gap(10.)
-        .child(
-            col()
-                .min_h(97.)
-                .justify_end()
-                .child(crate::ui::hero_name(scene, shown, 48., shown.name.clone())),
-        )
-        .child(super::spotlight::hero_meta(
-            look,
-            shown,
-            None,
-            false,
-            Some(meta_tail(shown, data)),
-        ));
-    if let Some(tagline) = shown.taglines.first() {
-        words = words.child(
-            text(tagline.clone())
-                .font(look.text(theme::BASE))
-                .color(look.ink_muted)
-                .truncate()
-                .max_w(520_f32.min(words_w)),
-        );
+    let mut words;
+    let mut overview = shown.overview.as_ref();
+    if let Some(episode) = next {
+        let label = episode_label(episode);
+        let up_next = [tr!("player-up-next"), label]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(", ");
+        // The episode's own year and length, with what the show is rated and about.
+        let facts = BaseItemDto {
+            production_year: episode.production_year,
+            official_rating: episode
+                .official_rating
+                .clone()
+                .or_else(|| shown.official_rating.clone()),
+            community_rating: episode.community_rating,
+            ..Default::default()
+        };
+        words = words_column((words_top - 26.).max(88.))
+            .child(hero_name(scene, shown, 22., [300., 64.], shown.name.clone()).mb(14.))
+            .child(
+                col()
+                    .gap(4.)
+                    .items_start()
+                    .child(
+                        text(up_next)
+                            .key("up-next")
+                            .font(look.medium(theme::BASE))
+                            .color(look.brand),
+                    )
+                    .child(
+                        text(episode.name.clone())
+                            .key("up-next-name")
+                            .font(look.medium(NAME_SIZE).tracking(-0.5))
+                            .color(look.ink)
+                            .max_lines(2)
+                            .max_w((scene.width - 2. * SIDE).clamp(1., 760.)),
+                    ),
+            )
+            .child(meta_line(
+                look,
+                &facts,
+                episode.run_time_ticks,
+                crate::ui::genres(shown),
+            ));
+        overview = match &episode.overview {
+            _ if scene.hides(episode) => None,
+            Some(words) if !words.is_empty() => Some(words),
+            _ => overview,
+        };
+    } else {
+        words = words_column(words_top)
+            .child(hero_name(scene, shown, NAME_SIZE, [470., 132.], shown.name.clone()).mb(8.))
+            .child(meta_line(look, shown, None, Some(meta_tail(shown, data))));
     }
-    if let Some(overview) = shown.overview.as_ref().filter(|words| !words.is_empty()) {
-        words = words.child(
-            text(overview.clone())
-                .key("overview")
-                .font(look.text(theme::BASE))
-                .color(look.ink)
-                .max_lines(3)
-                .w(520_f32.min(words_w)),
-        );
+    if let Some(overview) = overview {
+        words = words.children(overview_words(look, overview, words_w));
     }
-    if let Some(fraction) = next.and_then(item_menu::progress) {
-        words = words.child(progress_bar(fraction, 300., 4.));
-    }
-    words = words.child(super::spotlight::action_row(
-        scene,
-        item,
-        actions,
-        &hero_look,
-        action_section,
-    ));
-    el().w_full()
-        .h(super::spotlight::HERO_H)
+    words = words.child(action_rows(scene, item, actions, &hero_look, action_section).mt(8.));
+    let (of, picture) = hero_still(scene, shown, next);
+    col()
+        .w_full()
+        .min_h(height)
         .shrink_by(0.)
-        .child(crate::ui::hero_picture(
+        .pb(24.)
+        .child(hero_picture_from(
             scene,
-            shown,
-            super::spotlight::HERO_H,
-            super::spotlight::HERO_FADE,
+            of,
+            picture,
+            height + PICTURE_BELOW + 46.,
+            PICTURE_FADE,
         ))
         .child(words)
 }
 
+/// The picture behind a show's words: the next episode's still, unless it would give the episode
+/// away or is too small to fill the page, and then the show's own.
+fn hero_still<'a>(
+    scene: Scene,
+    shown: &'a BaseItemDto,
+    next: Option<&'a BaseItemDto>,
+) -> (&'a BaseItemDto, Option<ImageRequest>) {
+    let own = (shown, shown.backdrop_image());
+    let Some(episode) = next.filter(|episode| !scene.hides(episode)) else {
+        return own;
+    };
+    let Some(still) = episode.image(ImageType::Primary) else {
+        return own;
+    };
+    let size = scene
+        .pictures
+        .get(&still.clone().fill_width(BACKDROP_W))
+        .map(|image| image.size());
+    match size {
+        Some(Some([width, height])) if width < STILL_MIN_W || height >= width => own,
+        // Failed to load.
+        None => own,
+        _ => (episode, Some(still)),
+    }
+}
 /// What the hero's meta line ends with: how many seasons the show has and its genres.
 fn meta_tail(shown: &BaseItemDto, data: &ItemData) -> String {
     let mut parts = Vec::new();
@@ -156,7 +197,7 @@ fn meta_tail(shown: &BaseItemDto, data: &ItemData) -> String {
     parts.join(" · ")
 }
 
-/// The season line and the open season's episodes.
+/// The seasons and the open season's episodes.
 pub(super) fn body(
     scene: Scene,
     data: &ItemData,
@@ -165,95 +206,166 @@ pub(super) fn body(
     slots: Slots,
     episode_columns: usize,
 ) -> El {
-    let look = scene.look;
-    if open.is_none() {
+    let Some(open) = open else {
         return col().w_full();
-    }
-    let mut body = col().w_full().shrink_by(0.).px(SIDE).gap(GRID_GAP);
+    };
+    let mut body = col().w_full().shrink_by(0.).gap(GRID_GAP);
     let seasons = data.seasons();
     if !seasons.is_empty() {
-        let season = open.and_then(|open| seasons.iter().find(|season| season.id == open.id));
-        let facts = match (open, season) {
-            (Some(_), Some(season)) => facts(data, season, &episodes, true),
-            (Some(open), None) => Facts {
-                name: open.name.clone(),
-                line: String::new(),
-                progress: None,
-            },
-            (None, Some(season)) => facts(data, season, &episodes, true),
-            (None, None) => Facts {
-                name: String::new(),
-                line: String::new(),
-                progress: None,
-            },
-        };
-        let mut posters = row().gap(SEASON_GAP).items_start();
-        for (index, season) in seasons.iter().enumerate() {
-            posters = posters.child(season_card(
-                scene,
-                season,
-                open.is_some_and(|open| open.id == season.id),
-                Position {
-                    section: slots.children,
-                    index,
-                },
-            ));
-        }
-        let mut line = row().w_full().gap(20.).items_center().flex_wrap().child(posters);
-        if !facts.name.is_empty() {
-            let mut fact_col = col().grow(1.).min_w(300.).gap(4.).items_start().child(
-                text(facts.name.clone())
-                    .key("season-name")
-                    .font(look.text(theme::XXL))
-                    .color(look.ink),
-            );
-            if !facts.line.is_empty() {
-                fact_col = fact_col.child(
-                    text(facts.line.clone())
-                        .key("season-facts")
-                        .font(look.text(theme::SM))
-                        .color(look.ink_muted),
-                );
-            }
-            if let Some(fraction) = facts.progress {
-                fact_col = fact_col.child(progress_bar(fraction, 420., 4.));
-            }
-            line = line
-                .child(el().w(1.).h(96.).shrink_by(0.).fill(look.surface_border))
-                .child(fact_col);
-        }
-        body = body.child(line.key("shelf-seasons"));
-    }
-    body.child(episodes_grid(scene, data, &episodes, episode_columns, slots.episodes))
-}
-
-/// A season poster on the show's season line, ringed while open.
-fn season_card(scene: Scene, season: &BaseItemDto, open: bool, at: Position) -> El {
-    let look = scene.look;
-    let request = poster_image(season);
-    let mut poster =
-        item_picture(scene, season, request.as_ref(), POSTER_W, POSTER_H, 8.).focus_ring(2., 4., look.brand);
-    if open {
-        poster = poster.outline(2.5, 1.5, look.brand);
-    } else {
-        poster = poster.child(
-            el().pin(Some(0.), Some(0.), Some(0.), Some(0.))
-                .radius(8.)
-                .fill(look.backdrop_top.alpha(0.35)),
+        let next = data.up_next.as_ref().map(|next| next.id.as_str());
+        let cards = seasons.iter().enumerate().map(|(index, season)| {
+            let at = Position {
+                section: slots.children,
+                index,
+            };
+            let on = open.id == season.id;
+            let listed: Option<&[BaseItemDto]> = match &episodes {
+                Episodes::Loaded(list) if on => Some(list),
+                _ => None,
+            };
+            season_card(scene, season, Watched::of(season, listed, next), on, at)
+        });
+        body = body.child(
+            row()
+                .key("shelf-seasons")
+                .w_full()
+                .px(SIDE)
+                // Room for a focused card's ring, which the viewport would cut.
+                .py(5.)
+                .my(-5.)
+                .gap(10.)
+                .scroll_x()
+                .scroll_margin(SIDE)
+                .scroll_drag_pointer_kinds([PointerKind::Mouse, PointerKind::Touch, PointerKind::Pen])
+                .children(cards),
         );
     }
+    body.child(
+        el().w_full()
+            .px(SIDE)
+            .child(episodes_grid(scene, data, &episodes, episode_columns, slots.episodes)),
+    )
+}
+
+/// How far through a season is: a mark for each episode, and how many there are.
+struct Watched {
+    marks: Vec<Mark>,
+    done: usize,
+    total: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mark {
+    Watched,
+    /// The one to watch next, or one under way.
+    Next,
+    Left,
+}
+
+impl Watched {
+    /// From the season's `episodes` where they're loaded, else from the server's count of what's
+    /// left in it, which is taken to be its end.
+    fn of(season: &BaseItemDto, episodes: Option<&[BaseItemDto]>, next: Option<&str>) -> Self {
+        if let Some(episodes) = episodes {
+            let marks: Vec<Mark> = episodes
+                .iter()
+                .map(|episode| match episode {
+                    // Watched again, it's under way.
+                    _ if next == Some(episode.id.as_str()) => Mark::Next,
+                    _ if is_played(episode) => Mark::Watched,
+                    _ if item_menu::progress(episode).is_some() => Mark::Next,
+                    _ => Mark::Left,
+                })
+                .collect();
+            return Self {
+                done: episodes.iter().filter(|episode| is_played(episode)).count(),
+                total: episodes.len(),
+                marks,
+            };
+        }
+        let left = season
+            .user_data
+            .as_ref()
+            .and_then(|data| data.unplayed_item_count)
+            .map_or(0, |left| left as usize);
+        let total = season.child_count.map_or(left, |count| count as usize).max(left);
+        let done = total - left;
+        Self {
+            marks: (0..total)
+                .map(|index| if index < done { Mark::Watched } else { Mark::Left })
+                .collect(),
+            done,
+            total,
+        }
+    }
+
+    fn words(&self) -> String {
+        match (self.done, self.total) {
+            (_, 0) => String::new(),
+            (0, total) => tr!("item-episode-count", count = total),
+            (done, total) => tr!("item-watched-of", done = done, total = total),
+        }
+    }
+}
+
+/// A season: its name, how much of it has been watched, and a mark for each episode.
+fn season_card(scene: Scene, season: &BaseItemDto, watched: Watched, open: bool, at: Position) -> El {
+    let look = scene.look;
+    let words = watched.words();
+    let mut name = text(season.name.clone())
+        .font(look.medium(theme::BASE))
+        .color(look.ink)
+        .truncate()
+        .grow(1.)
+        .min_w(0.);
+    if open {
+        name = name.key("season-name");
+    }
+    let mut count = text(words.clone())
+        .font(look.text(13.))
+        .color(look.ink_muted)
+        .nowrap()
+        .shrink_by(0.);
+    if open {
+        count = count.key("season-facts");
+    }
+    let inner = SEASON_W - 2. * SEASON_PAD;
+    let marks = if watched.total > MARKS_MOST {
+        // Too many to tell apart: one bar for all of them.
+        let done = watched.done as f32 / watched.total as f32;
+        row()
+            .h(7.)
+            .w_full()
+            .radius(3.)
+            .fill(look.track)
+            .child(el().size(inner * done, 7.).radius(3.).fill(look.brand))
+    } else {
+        let gap = if watched.total > 24 { 2. } else { 4. };
+        let marks = watched.marks.iter().map(|mark| {
+            let bar = el().grow(1.).w(0.).min_w(0.).h(7.).radius(3.);
+            match mark {
+                Mark::Watched => bar.fill(look.brand),
+                Mark::Next => bar.border(2., look.brand),
+                Mark::Left => bar.fill(look.track),
+            }
+        });
+        row().h(7.).w_full().gap(gap).children(marks)
+    };
     let card = col()
         .key(place_key(at))
-        .w(SEASON_CELL_W)
+        .w(SEASON_W)
         .shrink_by(0.)
-        .gap(POSTER_NAME_GAP)
-        .items_center()
-        .hover_group()
+        .px(SEASON_PAD)
+        .pt(14.)
+        .pb(16.)
+        .gap(11.)
+        .radius(theme::RADIUS)
         .role("button")
-        .label(season.name.clone())
+        .label(format!("{}, {words}", season.name).trim_end_matches(", ").to_owned())
         .a11y_selected(open)
         .focusable(true)
         .press_on_return()
+        .focus_ring(2., 2., look.brand)
         .cursor(rune::Cursor::Pointer)
         .on_press({
             let season = season.clone();
@@ -263,17 +375,17 @@ fn season_card(scene: Scene, season: &BaseItemDto, open: bool, at: Position) -> 
                 }
             }
         })
-        .child(poster)
-        .child(
-            text(season.name.clone())
-                .font(look.text(theme::XS))
-                .color(if open { look.ink } else { look.ink_muted })
-                .truncate()
-                .max_w(SEASON_CELL_W),
-        );
+        .child(row().w_full().gap(16.).items_center().child(name).child(count))
+        .child(marks);
+    let card = if open {
+        card.fill(look.inset_hover).border(1., look.brand)
+    } else {
+        card.fill(look.frost())
+            .border(1., look.surface_border)
+            .hover_fill(look.inset_hover)
+    };
     crate::ui::menu_anchor(card, crate::browse::item_menu::item_menu(season))
 }
-
 /// The open season's episodes as a grid of cards.
 fn episodes_grid(scene: Scene, data: &ItemData, episodes: &Episodes<'_>, columns: usize, section: usize) -> El {
     let columns = columns.max(1);
@@ -304,7 +416,8 @@ fn episodes_grid(scene: Scene, data: &ItemData, episodes: &Episodes<'_>, columns
     }
 }
 
-/// An episode's card: its still, number and name with its length, and two lines of synopsis.
+/// An episode's card: its still, number and name with its length, and three lines of synopsis. Its
+/// Watched toggle, and Play on the one that's next, show under the pointer.
 #[allow(clippy::too_many_arguments)]
 fn episode_card(
     scene: Scene,
@@ -323,19 +436,19 @@ fn episode_card(
     if is_played(episode) {
         still = still.child(
             el().pin(None, Some(8.), Some(8.), None)
-                .size(16., 16.)
+                .size(22., 22.)
                 .center()
                 .shrink_by(0.)
-                .radius(8.)
+                .radius(11.)
                 .fill(look.brand)
-                .child(icon(&icons::CHECK, 12.).color(look.brand_foreground)),
+                .child(icon(&icons::CHECK, 16.).color(look.brand_foreground)),
         );
     }
     if next {
         still = still
-            .outline(2.5, 1.5, look.brand)
+            .outline(2., 3., look.brand)
             .children(item_menu::progress(episode).map(|fraction| {
-                progress_bar(fraction, (width - 20.).max(1.), 5.).pin(Some(10.), None, None, Some(10.))
+                progress_bar(look, fraction, (width - 20.).max(1.), 5.).pin(Some(10.), None, None, Some(10.))
             }))
             .child(
                 el().key(format!("episode-play-{}", episode.id))
@@ -345,6 +458,7 @@ fn episode_card(
                     .center()
                     .radius(24.)
                     .fill(look.brand)
+                    .group_opacity(0., 1.)
                     .role("button")
                     .label(tr!("item-play-episode", episode = title(episode)))
                     .focusable(true)
@@ -375,12 +489,18 @@ fn episode_card(
         let played = is_played(episode);
         move |state: &mut State| super::toggle_played(state, id.clone(), !played)
     });
-    let still = still.child(el().pin(Some(8.), Some(8.), None, None).child(watched));
+    let still = still.child(
+        el().pin(Some(8.), Some(8.), None, None)
+            .radius(16.)
+            .fill(look.frost())
+            .group_opacity(0., 1.)
+            .child(watched),
+    );
     let heading = title(episode);
     let length = episode.run_time_ticks.map(runtime_text).unwrap_or_default();
-    let mut name_line = row().w_full().items_center().gap(8.).child(
+    let mut name_line = row().w_full().items_center().gap(10.).child(
         text(heading.clone())
-            .font(look.text(theme::BASE))
+            .font(look.medium(15.))
             .color(look.ink)
             .truncate()
             .grow(1.)
@@ -393,7 +513,8 @@ fn episode_card(
         .key(place_key(at))
         .w(width)
         .shrink_by(0.)
-        .gap(8.)
+        .gap(4.)
+        .hover_group()
         .role("button")
         .label(heading.clone())
         .focusable(true)
@@ -404,13 +525,13 @@ fn episode_card(
             move |state: &mut State, tx: &mut Tx| state.open_item(&episode, tx)
         })
         .child(still)
-        .child(name_line);
+        .child(name_line.mt(7.));
     let card = match episode.overview.as_ref().filter(|words| !words.is_empty() && !hidden) {
         Some(overview) => card.child(
             text(overview.clone())
-                .font(look.text(theme::SM))
+                .font(look.text(13.).lh(1.46 * look.text(13.).size))
                 .color(look.ink_muted)
-                .max_lines(2)
+                .max_lines(3)
                 .w_full(),
         ),
         None => card,
@@ -443,127 +564,49 @@ fn band_note(scene: Scene, message: String, loading: bool) -> El {
     note
 }
 
-/// The open season's facts: year, count, total runtime, what's under way and left to watch, and
-/// how far through it is.
-struct Facts {
-    name: String,
-    line: String,
-    progress: Option<f32>,
-}
-
-fn facts(data: &ItemData, season: &BaseItemDto, episodes: &Episodes<'_>, with_runtime: bool) -> Facts {
-    let answered = matches!(episodes, Episodes::Loaded(_));
-    let loaded: &[BaseItemDto] = match episodes {
-        Episodes::Loaded(list) => list,
-        _ => &[],
-    };
-    let year = loaded
-        .iter()
-        .filter_map(|episode| episode.production_year)
-        .max()
-        .or(season.production_year)
-        .or(data.series_item().production_year);
-    let count = match answered {
-        true => Some(loaded.len()),
-        false => season.child_count.map(|count| count as usize).or_else(|| {
-            season
-                .user_data
-                .as_ref()
-                .and_then(|data| data.unplayed_item_count)
-                .map(|n| n as usize)
-        }),
-    };
-    let total = match answered {
-        true => {
-            let total: i64 = loaded
-                .iter()
-                .filter_map(|episode| episode.run_time_ticks)
-                .map(|ticks| ticks.0.max(0))
-                .sum();
-            (total > 0).then_some(Ticks(total))
-        }
-        false => season.run_time_ticks,
-    };
-    let under_way = answered.then(|| {
-        loaded
-            .iter()
-            .filter(|episode| item_menu::progress(episode).is_some())
-            .count()
-    });
-    let to_watch = match answered {
-        true if loaded.is_empty() => None,
-        true => Some(
-            loaded
-                .iter()
-                .filter(|episode| !is_played(episode) && item_menu::progress(episode).is_none())
-                .count(),
-        ),
-        false => season
-            .user_data
-            .as_ref()
-            .and_then(|data| data.unplayed_item_count)
-            .map(|count| count as usize),
-    };
-    let progress = match answered {
-        true if loaded.is_empty() => None,
-        true => {
-            let played = loaded.iter().filter(|episode| is_played(episode)).count() as f32;
-            let partial: f32 = loaded.iter().filter_map(item_menu::progress).sum();
-            Some(((played + partial) / loaded.len() as f32).clamp(0., 1.))
-        }
-        false => season
-            .user_data
-            .as_ref()
-            .and_then(|data| data.played_percentage)
-            .map(|percentage| percentage as f32 / 100.),
-    };
-    let mut parts = Vec::new();
-    if let Some(year) = year {
-        parts.push(year.to_string());
-    }
-    if let Some(count) = count {
-        parts.push(tr!("item-episode-count", count = count));
-    }
-    if let Some(ticks) = total.filter(|ticks| ticks.0 > 0).filter(|_| with_runtime) {
-        parts.push(runtime_text(ticks));
-    }
-    let mut watching = Vec::new();
-    if let Some(under_way) = under_way.filter(|&count| count > 0) {
-        watching.push(tr!("item-under-way", count = under_way));
-    }
-    match to_watch {
-        Some(0) if watching.is_empty() => watching.push(tr!("item-watched")),
-        Some(0) => {}
-        Some(left) => watching.push(tr!("item-to-watch", count = left)),
-        None => {}
-    }
-    if !watching.is_empty() {
-        parts.push(watching.join(", "));
-    }
-    Facts {
-        name: season.name.clone(),
-        line: parts.join(" · "),
-        progress,
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{card_width, episode_columns};
+    use jellyfin::models::BaseItemDto;
+    use serde_json::json;
 
-    /// Five cards fit a 1920-point window's content (1840), three a 1000-point one's (920).
+    use super::{Mark, Watched, card_width, episode_columns};
+
+    /// Six cards fit a 1920-point window's content (1808), three a 1000-point one's (888).
     #[test]
     fn the_column_count_follows_the_content_width() {
-        assert_eq!(episode_columns(1840.), 5);
-        assert_eq!(episode_columns(920.), 3);
-        assert_eq!(episode_columns(400.), 1);
-        for width in [700., 920., 1200., 1840., 2400.] {
+        assert_eq!(episode_columns(1808.), 6);
+        assert_eq!(episode_columns(888.), 3);
+        assert_eq!(episode_columns(300.), 1);
+        for width in [700., 888., 1168., 1808., 2400.] {
             let width_of_card = card_width(width, episode_columns(width));
             assert!(
-                (280. ..=390.).contains(&width_of_card),
+                (230. ..=345.).contains(&width_of_card),
                 "{width}: {} cards {width_of_card} wide",
                 episode_columns(width)
             );
         }
+    }
+
+    /// A loaded season marks each episode as it is; one that isn't counts what the server says is
+    /// left at its end.
+    #[test]
+    fn a_season_marks_its_episodes() {
+        let item = |value| serde_json::from_value::<BaseItemDto>(value).expect("an item");
+        let season = item(json!({
+            "Id": "s", "Name": "Season 1", "Type": "Season", "ChildCount": 5, "UserData": { "UnplayedItemCount": 3 }
+        }));
+        let closed = Watched::of(&season, None, None);
+        assert_eq!((closed.done, closed.total), (2, 5));
+        assert_eq!(closed.marks[1..3], [Mark::Watched, Mark::Left]);
+        assert_eq!(closed.words(), "2 of 5 watched");
+        let episode = |id: &str, played: bool| {
+            item(json!({ "Id": id, "Name": id, "Type": "Episode", "UserData": { "Played": played } }))
+        };
+        let list = [episode("a", true), episode("b", false), episode("c", false)];
+        let open = Watched::of(&season, Some(&list), Some("b"));
+        assert_eq!(open.marks, [Mark::Watched, Mark::Next, Mark::Left]);
+        assert_eq!((open.done, open.total), (1, 3));
+        let bare = item(json!({ "Id": "s", "Name": "Season 1", "Type": "Season" }));
+        assert_eq!(Watched::of(&bare, None, None).words(), "", "nothing known about it");
     }
 }

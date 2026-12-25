@@ -527,9 +527,24 @@ impl Browser {
         }
     }
 
-    /// The tab that's open: the one the first page over Home is under, or Home.
+    /// Whether the bar shows Back rather than the mascot: a tab's own page is where its tab leads.
+    fn offers_back(&self) -> bool {
+        let on_tab = self.pages.len() == 1 && self.open().tab().is_some();
+        self.can_go_back() && !on_tab
+    }
+
+    /// The tab that's open: the one the first page over Home is under, the library its item is in,
+    /// or Home.
     fn open_tab_id(&self) -> Option<&str> {
-        self.pages.first().and_then(|slot| slot.page.tab())
+        let first = self.pages.first()?;
+        first.page.tab().or_else(|| {
+            let kind = first.page.library()?;
+            let mut libraries = self.home.libraries().iter();
+            let library = libraries.find(|library| library.collection_type == Some(kind))?;
+            // Two libraries of films: either could be the one.
+            let another = libraries.any(|library| library.collection_type == Some(kind));
+            (!another).then_some(library.id.as_str())
+        })
     }
 
     /// What a view draws with, also for the parts of a page built outside its `view`: the rows of a
@@ -563,9 +578,12 @@ impl Browser {
         } else {
             look
         };
+        self.pictures.begin_frame();
+        // The page of a film or a show takes its poster's colours.
+        let hue = self.open().poster().and_then(|poster| self.pictures.hue(&poster));
+        let look = hue.map_or(look, |hue| look.tinted(hue));
         cx.foreground(look.ink);
         let (width, height) = cx.window_size();
-        self.pictures.begin_frame();
         self.window.set((width, height, cx.is_full_screen()));
         let scene = self.scene(look);
         let content = self.open().view(state, scene);

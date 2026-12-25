@@ -7,8 +7,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use jellyfin::ImageRequest;
 use jellyfin::models::BaseItemDto;
+use jellyfin::{ImageRequest, Ticks};
 use rune::image::Image;
 use rune::{Color, Cursor, El, Icon, Pixels, PointerKind, ScrollSource, SurfaceFit, Tx, col, el, icon, row, text};
 use tabbyfin_core::browse::Position;
@@ -30,15 +30,19 @@ pub const LANDSCAPE_H: f32 = 146.;
 /// Between a card's image and its title, and between its lines.
 const CARD_LINE_GAP: f32 = 4.;
 /// The distance of a page's content from the window's sides.
-pub const SIDE: f32 = 40.;
+pub const SIDE: f32 = 56.;
 /// How wide a hero's backdrop is asked for, whatever the window's width.
 pub const BACKDROP_W: u32 = 1920;
 /// How far down a backdrop taller than its hero is cut, as a share of what doesn't fit: the
 /// subject is mostly in the top third.
-const BACKDROP_ANCHOR: f32 = 0.15;
-/// The veil under a hero's words: solid to the first, clear by the second.
-const VEIL_SOLID: f32 = 360.;
-const VEIL_CLEAR: f32 = 780.;
+const BACKDROP_ANCHOR: f32 = 0.2;
+/// How much of the window's width a hero's picture covers, from the right.
+const PICTURE_SHARE: f32 = 0.84;
+/// Where a hero's words end, and where its picture is whole, on a wide window.
+const WORDS_END: f32 = 620.;
+const PICTURE_WHOLE: f32 = 960.;
+/// How wide a logo is asked for, twice the widest it's drawn.
+const LOGO_PIXELS: u32 = 940;
 
 /// The key of the button at `position`, which is where the browse cursor finds it.
 pub fn place_key(position: Position) -> String {
@@ -111,7 +115,7 @@ pub enum Shape {
     Poster,
     /// A wide still with its title and subtitle under it.
     Landscape,
-    /// A wide still, with the time left under it.
+    /// A wide still with its title and the time left written on it.
     Continue,
 }
 
@@ -202,14 +206,14 @@ fn item_card_with(scene: Scene, item: &BaseItemDto, shape: Shape, scale: f32, at
     if item_menu::is_played(item) {
         image = image.child(
             el().key(format!("{key}-watched"))
-                .pin(None, Some(4.), Some(4.), None)
-                .size(16., 16.)
+                .pin(None, Some(8.), Some(8.), None)
+                .size(22., 22.)
                 .center()
-                .radius(8.)
+                .radius(11.)
                 .fill(look.brand)
                 .role("img")
                 .label(tr!("item-watched"))
-                .child(icon(&icons::CHECK, 12.).color(look.brand_foreground)),
+                .child(icon(&icons::CHECK, 16.).color(look.brand_foreground)),
         );
     }
     let mut marks = Vec::new();
@@ -234,7 +238,47 @@ fn item_card_with(scene: Scene, item: &BaseItemDto, shape: Shape, scale: f32, at
                 .children(marks),
         );
     }
-    if let Some(fraction) = item_menu::progress(item) {
+    if shape == Shape::Continue {
+        // What it is and how far it's got, written on the picture's dark foot.
+        let mut foot = col()
+            .pin(Some(14.), None, Some(14.), Some(12.))
+            .child(
+                text(title.clone())
+                    .font(look.medium(theme::BASE))
+                    .color(theme::picture_ink())
+                    .truncate()
+                    .w_full(),
+            )
+            .child(
+                text(subtitle.replacen(" · ", ", ", 1))
+                    .font(look.text(13.))
+                    .color(theme::picture_ink_muted())
+                    .truncate()
+                    .w_full(),
+            );
+        if let Some(fraction) = item_menu::progress(item) {
+            foot = foot.child(
+                progress_bar(look, fraction, w - 28., 4.)
+                    .key(format!("{key}-progress"))
+                    .mt(8.),
+            );
+        }
+        image = image
+            .child(
+                el().pin(Some(0.), None, Some(0.), Some(0.))
+                    .h(h * 0.72)
+                    .corners([0., 0., theme::RADIUS, theme::RADIUS])
+                    .linear_gradient(
+                        std::f32::consts::PI,
+                        [
+                            (0., Color::BLACK.alpha(0.)),
+                            (0.5, Color::BLACK.alpha(0.66)),
+                            (1., Color::BLACK.alpha(0.9)),
+                        ],
+                    ),
+            )
+            .child(foot);
+    } else if let Some(fraction) = item_menu::progress(item) {
         image = image
             .child(
                 el().pin(Some(0.), None, Some(0.), Some(0.))
@@ -242,12 +286,11 @@ fn item_card_with(scene: Scene, item: &BaseItemDto, shape: Shape, scale: f32, at
                     .corners([0., 0., theme::RADIUS, theme::RADIUS])
                     .gradient(Color::BLACK.alpha(0.), Color::BLACK.alpha(0.43)),
             )
-            .child(progress_bar(fraction, w - 20., 5.).key(format!("{key}-progress")).pin(
-                Some(10.),
-                None,
-                None,
-                Some(10.),
-            ));
+            .child(
+                progress_bar(look, fraction, w - 20., 5.)
+                    .key(format!("{key}-progress"))
+                    .pin(Some(10.), None, None, Some(10.)),
+            );
     }
     let play = if playing { play_action(item) } else { None };
     let resume = item_menu::resume_point(item).is_some();
@@ -274,10 +317,11 @@ fn item_card_with(scene: Scene, item: &BaseItemDto, shape: Shape, scale: f32, at
     let hovered = item.clone();
     // The disc reads as the target, and clicks on it play; the rest of the card opens it.
     let reach = play_radius(w, h);
+    let inside = shape == Shape::Continue;
     let card = col()
         .key(key.clone())
         .w(w)
-        .h(card_height(look, h))
+        .h(if inside { h } else { card_height(look, h) })
         .shrink_by(0.)
         .gap(CARD_LINE_GAP)
         .role("button")
@@ -302,8 +346,11 @@ fn item_card_with(scene: Scene, item: &BaseItemDto, shape: Shape, scale: f32, at
                 state.open_item(&clicked, tx);
             }
         })
-        .child(image)
-        .child(
+        .child(image);
+    let card = if inside {
+        card
+    } else {
+        card.child(
             text(title)
                 .font(look.text(theme::SM))
                 .color(look.ink)
@@ -316,7 +363,8 @@ fn item_card_with(scene: Scene, item: &BaseItemDto, shape: Shape, scale: f32, at
                 .color(look.ink_muted)
                 .truncate()
                 .w_full(),
-        );
+        )
+    };
     let has_menu = item_menu::can_mark(item) || (item_menu::can_queue(item) && scene.services.queueing());
     if has_menu {
         crate::ui::menu_anchor(card, crate::browse::item_menu::item_menu(item))
@@ -326,11 +374,11 @@ fn item_card_with(scene: Scene, item: &BaseItemDto, shape: Shape, scale: f32, at
 }
 
 /// A round bar with `fraction` of it filled, for over a picture.
-pub fn progress_bar(fraction: f32, w: f32, h: f32) -> El {
+pub fn progress_bar(look: Look, fraction: f32, w: f32, h: f32) -> El {
     el().size(w, h).radius(h / 2.).fill(theme::picture_track()).child(
         el().size(w * fraction.clamp(0., 1.), h)
             .radius(h / 2.)
-            .fill(theme::picture_brand()),
+            .fill(look.picture_brand),
     )
 }
 
@@ -387,7 +435,7 @@ fn shelf_inner(scene: Scene, spec: Shelf, action: Option<El>, cards: impl IntoIt
     let mut heading = row()
         .items_center()
         .gap(2.)
-        .child(text(title.clone()).font(look.text(theme::XL)).color(look.ink));
+        .child(text(title.clone()).font(look.medium(theme::XL)).color(look.ink));
     if let Some(open) = link {
         heading = heading
             .key(format!("{key}-title"))
@@ -470,26 +518,33 @@ fn shelf_inner(scene: Scene, spec: Shelf, action: Option<El>, cards: impl IntoIt
         )
 }
 
-/// A hero's picture: the item's backdrop edge to edge, veiled under the words and faded into the
-/// page at the bottom. `h` tall, and it takes no room.
+/// A hero's picture: the item's backdrop at the right, melting into the page under the words at
+/// its left and at its foot. `h` tall, and it takes no room.
 pub fn hero_picture(scene: Scene, item: &BaseItemDto, h: f32, fade: f32) -> El {
-    let w = scene.width;
-    let veil = scene.look.backdrop_top.alpha(0.9);
-    let clear = scene.look.backdrop_top.alpha(0.);
-    let request = item.backdrop_image();
+    hero_picture_from(scene, item, item.backdrop_image(), h, fade)
+}
+
+/// [`hero_picture`] with another of the item's pictures: an episode's still.
+pub fn hero_picture_from(scene: Scene, item: &BaseItemDto, request: Option<ImageRequest>, h: f32, fade: f32) -> El {
+    let w = (scene.width * PICTURE_SHARE).max(1.);
     let image = request
         .clone()
         .and_then(|request| scene.pictures.get(&request.fill_width(BACKDROP_W)));
     let here = image.as_ref().is_some_and(Image::is_ready);
-    let mut frame = el()
-        .pin(Some(0.), Some(0.), None, None)
+    // Where the words end the picture is still dim, and past them it's whole.
+    let left = scene.width - w;
+    let along = |x: f32| ((x - left) / w).clamp(0., 1.);
+    let words_end = along((scene.width * 0.42).min(WORDS_END));
+    let whole = along((scene.width * 0.62).min(PICTURE_WHOLE)).max(words_end + 0.01);
+    let dim = if scene.look.is_dark() { 0.38 } else { 0.16 };
+    let mut picture = el()
         .size(w, h)
         .clip_rounded(0.)
-        .mask_fade_y(0., (fade / h).clamp(0., 1.));
+        .mask_linear(std::f32::consts::FRAC_PI_2, [(0., 0.), (words_end, dim), (whole, 1.)]);
     if let Some(image) = image {
         let [image_w, image_h] = image.size().unwrap_or([16, 9]);
         let tall = (w * image_h as f32 / (image_w as f32).max(1.)).max(h);
-        frame = frame.child(
+        picture = picture.child(
             el().key(item.id.clone())
                 .pin(Some(0.), Some((h - tall) * BACKDROP_ANCHOR), None, None)
                 .size(w, tall)
@@ -497,94 +552,83 @@ pub fn hero_picture(scene: Scene, item: &BaseItemDto, h: f32, fade: f32) -> El {
         );
     }
     if !here && let Some(preview) = preview(scene, item, request.as_ref()) {
-        frame = frame.child(
+        picture = picture.child(
             el().pin(Some(0.), Some(0.), Some(0.), Some(0.))
                 .pixels_fit(&preview, SurfaceFit::Fill),
         );
     }
-    let solid = (VEIL_SOLID / w).min(1.);
-    let end = (VEIL_CLEAR / w).clamp(solid, 1.);
-    frame
-        .child(
-            el().pin(Some(0.), Some(0.), None, None)
-                .size(w, h)
-                .linear_gradient(std::f32::consts::FRAC_PI_2, [(0., veil), (solid, veil), (end, clear)]),
-        )
-        // The top, for the floating bar.
-        .child(
-            el().pin(Some(0.), Some(0.), None, None)
-                .size(w, 110.)
-                .gradient(scene.look.backdrop_top.alpha(0.8), clear),
-        )
+    el().pin(None, Some(0.), Some(0.), None)
+        .size(w, h)
+        .mask_fade_y(0., (fade / h).clamp(0., 1.))
+        .child(picture)
 }
 
 /// An item's year, runtime, ratings and `tail` in a muted line, the star in its own colour.
-pub fn meta_line(look: Look, item: &BaseItemDto, runtime: bool, tail: Option<String>) -> El {
-    let font = look.text(theme::SM);
+/// `runtime` is what to say it runs for, if anything.
+pub fn meta_line(look: Look, item: &BaseItemDto, runtime: Option<Ticks>, tail: Option<String>) -> El {
+    let font = look.text(theme::SM + 1.);
     let words = |words: String| text(words).font(font).color(look.ink_muted);
-    let mut parts = Vec::new();
+    let mut line = row().items_center().gap(18.);
     if let Some(year) = item.production_year {
-        parts.push(year.to_string());
+        line = line.child(words(year.to_string()));
     }
-    if let Some(ticks) = item.run_time_ticks.filter(|ticks| runtime && ticks.0 > 0) {
-        parts.push(tabbyfin_i18n::item_text::runtime_text(ticks));
+    if let Some(ticks) = runtime.filter(|ticks| ticks.0 > 0) {
+        line = line.child(words(tabbyfin_i18n::item_text::runtime_text(ticks)));
     }
-    parts.extend(item.official_rating.clone());
-    let mut line = row().items_center().gap(4.);
-    let mut started = !parts.is_empty();
-    if started {
-        line = line.child(words(parts.join(" · ")));
+    if let Some(rating) = item.official_rating.clone().filter(|rating| !rating.is_empty()) {
+        line = line.child(words(rating));
     }
     if let Some(score) = item.community_rating {
-        if started {
-            line = line.child(words("·".into()));
-        }
-        started = true;
-        line = line
-            .child(icon(&icons::STAR, 14.).color(look.warning))
-            .child(words(tabbyfin_i18n::decimal(format!("{score:.1}"))));
+        line = line.child(
+            row()
+                .items_center()
+                .gap(5.)
+                .child(icon(&icons::STAR, 16.).color(look.warning))
+                .child(words(tabbyfin_i18n::decimal(format!("{score:.1}")))),
+        );
     }
     if let Some(tail) = tail.filter(|tail| !tail.is_empty()) {
-        if started {
-            line = line.child(words("·".into()));
-        }
         line = line.child(words(tail));
     }
     line
 }
-
 /// An item's genres, at most three, for the end of its meta line.
 pub fn genres(item: &BaseItemDto) -> Option<String> {
     (!item.genres.is_empty()).then(|| item.genres.iter().take(3).cloned().collect::<Vec<_>>().join(", "))
 }
 
-/// A hero's name: the item's logo where the server has one, else its name at `size`.
-pub fn hero_name(scene: Scene, item: &BaseItemDto, size: f32, name: String) -> El {
-    const LOGO_W: f32 = 360.;
-    const LOGO_H: f32 = 97.;
-    let logo = item
+/// A hero's name: the item's logo where the server has one, no bigger than `room`, else its name
+/// at `size`.
+pub fn hero_name(scene: Scene, item: &BaseItemDto, size: f32, room: [f32; 2], name: String) -> El {
+    let request = item
         .image(jellyfin::models::ImageType::Logo)
         .filter(|_| item.kind != jellyfin::models::BaseItemKind::Episode)
-        .and_then(|request| scene.pictures.get(&request.fill_width(2 * LOGO_W as u32)));
-    if let Some(logo) = logo
+        .map(|request| request.fill_width(LOGO_PIXELS));
+    if let Some(request) = request
+        && let Some(logo) = scene.pictures.held(&request)
         && let Some([w, h]) = logo.size()
     {
-        let scale = (LOGO_W / w as f32).min(LOGO_H / h as f32);
-        return el()
+        let scale = (room[0] / w as f32).min(room[1] / h as f32);
+        let picture = el()
             .key("hero-name")
             .size(w as f32 * scale, h as f32 * scale)
+            .shrink_by(0.)
             .role("heading")
             .label(name)
             .pixels_fit(logo.pixels(), SurfaceFit::Fit);
+        return if !scene.look.is_dark() && scene.pictures.is_white(&request, &logo) {
+            picture.pixels_tint(scene.look.ink)
+        } else {
+            picture
+        };
     }
     text(name)
         .key("hero-name")
-        .font(scene.look.text(size))
+        .font(scene.look.medium(size).tracking(-0.5))
         .color(scene.look.ink)
         .max_lines(2)
-        .max_w((scene.width - 2. * SIDE).max(1.))
+        .max_w((scene.width - 2. * SIDE).clamp(1., 760.))
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

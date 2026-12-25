@@ -20,8 +20,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::time::Duration;
 
-use jellyfin::Ticks;
-use jellyfin::models::{BaseItemDto, BaseItemKind};
+use jellyfin::models::{BaseItemDto, BaseItemKind, CollectionType};
+use jellyfin::{ImageRequest, Ticks};
 use rune::{El, Key, KeyEvent, Tx, Waker, col, el, row};
 use tabbyfin_core::CoreError;
 use tabbyfin_core::browse::{Position, Section};
@@ -31,6 +31,7 @@ use tabbyfin_engine::item_menu::{PlaylistEdit, is_favorite, is_playable, is_play
 use tabbyfin_engine::playback::PlayOptions;
 use tabbyfin_engine::services::Services;
 use tabbyfin_engine::toast::{Kind, Toast};
+use tabbyfin_i18n::item_text::poster_image;
 use tabbyfin_i18n::tr;
 
 use self::data::{CHILDREN_PAGE, ItemAction, ItemData, load};
@@ -95,7 +96,6 @@ pub(super) enum Episodes<'a> {
 /// A season opened on a show's page, and its episodes once loaded.
 pub(super) struct OpenSeason {
     pub id: String,
-    pub name: String,
     pub episodes: Load<Vec<BaseItemDto>>,
 }
 
@@ -277,7 +277,6 @@ impl ItemPage {
         );
         self.open_season = Some(OpenSeason {
             id: season.id.clone(),
-            name: season.name.clone(),
             episodes: if own { Load::Loaded(Vec::new()) } else { Load::Loading },
         });
         if own {
@@ -325,7 +324,7 @@ impl ItemPage {
 
     /// Opens the season the show starts on: a season's page its own, a series' the one its next
     /// episode is in (or the first).
-    fn open_season_for_page(&mut self, preloaded: Option<(String, String, Vec<BaseItemDto>)>, requests: &Requests) {
+    fn open_season_for_page(&mut self, preloaded: Option<(String, Vec<BaseItemDto>)>, requests: &Requests) {
         let Load::Loaded(data) = &self.data else {
             return;
         };
@@ -337,15 +336,13 @@ impl ItemPage {
             BaseItemKind::Season => {
                 self.open_season = Some(OpenSeason {
                     id: data.item.id.clone(),
-                    name: data.item.name.clone(),
                     episodes: Load::Loaded(Vec::new()),
                 });
             }
             BaseItemKind::Series => {
-                if let Some((id, name, episodes)) = preloaded {
+                if let Some((id, episodes)) = preloaded {
                     self.open_season = Some(OpenSeason {
                         id,
-                        name,
                         episodes: Load::Loaded(episodes),
                     });
                 } else if let Some(season) = data.children.first() {
@@ -860,7 +857,7 @@ impl Page for ItemPage {
             if !work.services.playlist_edits_pending(&self.id) {
                 match result {
                     Ok(mut details) => {
-                        let preloaded = details.preloaded.take();
+                        let preloaded = details.preloaded.take().map(|(id, _, episodes)| (id, episodes));
                         let kind = details.item.kind;
                         self.refresh_failed = None;
                         self.children_generation += 1;
@@ -1044,6 +1041,27 @@ impl Page for ItemPage {
         sections
     }
 
+    fn library(&self) -> Option<CollectionType> {
+        let Load::Loaded(data) = &self.data else {
+            return None;
+        };
+        match data.item.kind {
+            BaseItemKind::Movie => Some(CollectionType::Movies),
+            BaseItemKind::Series | BaseItemKind::Season | BaseItemKind::Episode => Some(CollectionType::TvShows),
+            BaseItemKind::BoxSet => Some(CollectionType::BoxSets),
+            BaseItemKind::Playlist => Some(CollectionType::Playlists),
+            _ => None,
+        }
+    }
+
+    fn poster(&self) -> Option<ImageRequest> {
+        match &self.data {
+            Load::Loaded(data) if series::heads(data.item.kind) => poster_image(data.series_item()),
+            Load::Loaded(data) => poster_image(&data.item),
+            _ => None,
+        }
+    }
+
     fn on_key(&mut self, event: &KeyEvent, work: &mut Work) -> bool {
         let mods = event.mods;
         let focused = work.tx.focused().and_then(place_of);
@@ -1143,14 +1161,22 @@ impl Page for ItemPage {
                 _ => {}
             }
         }
-        if let Some(el) = shelves::chapters_shelf(scene, loaded, &self.chapters_scroll, slots.chapters) {
+        let runtime = spotlight::selected_source(&loaded.item, version)
+            .and_then(|source| source.run_time_ticks)
+            .or(loaded.item.run_time_ticks);
+        if let Some(el) = shelves::chapters_shelf(scene, loaded, runtime, &self.chapters_scroll, slots.chapters) {
             page = page.child(el);
         }
-        if let Some(el) = shelves::people_shelf(scene, loaded, &self.cast_scroll, slots.people) {
-            page = page.child(el);
-        }
-        if let Some(el) = shelves::similar_shelf(scene, loaded, &self.similar_scroll, slots.similar) {
-            page = page.child(el);
+        // Side by side where both have room, the posters with the larger share.
+        let beside = scene.width >= 1400. && !loaded.item.people.is_empty() && !loaded.similar.is_empty();
+        let left = if beside { scene.width * 0.383 } else { scene.width };
+        let right = if beside { scene.width - left } else { scene.width };
+        let people = shelves::people_shelf(scene, loaded, &self.cast_scroll, slots.people, left);
+        let similar = shelves::similar_shelf(scene, loaded, &self.similar_scroll, slots.similar, right);
+        if beside {
+            page = page.child(row().w_full().items_start().children(people).children(similar));
+        } else {
+            page = page.children(people).children(similar);
         }
         if let Some(el) = shelves::extras_shelf(scene, loaded, &self.extras_scroll, slots.extras) {
             page = page.child(el);

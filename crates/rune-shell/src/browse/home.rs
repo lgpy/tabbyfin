@@ -1,16 +1,16 @@
-//! Home: the hero, *Continue Watching* rising into its bottom edge, then Latest Movies and
-//! Latest TV Shows side by side.
+//! Home: a banner of unwatched picks, then *Continue Watching*, Latest Movies and Latest TV Shows,
+//! each across the page.
 
 use std::cell::Cell;
 use std::time::Duration;
 
 use jellyfin::models::BaseItemDto;
-use rune::{Color, Cursor, El, Tx, col, el, row, text};
+use rune::{Cursor, El, Tx, col, el, row, text};
 use tabbyfin_core::browse::{Position, Section};
 use tabbyfin_core::config::HomeSettings;
-use tabbyfin_core::hero::{CROSSFADE, Crossfade, HeroSize, Turn, select};
+use tabbyfin_core::hero::{BAR_SHOWN_W, CROSSFADE, Crossfade, Turn, unwatched};
 use tabbyfin_core::home::{Home, Latest};
-use tabbyfin_core::item_menu;
+use tabbyfin_core::layout::SPOTLIGHT_BAR_H;
 use tabbyfin_core::runtime::Task;
 use tabbyfin_i18n::tr;
 
@@ -20,21 +20,29 @@ use crate::scene::Scene;
 use crate::screens::State;
 use crate::theme;
 use crate::ui::{
-    BACKDROP_W, LANDSCAPE_W, Link, Round, SIDE, Shape, Shelf, ShelfScroll, empty, hero_name, hero_picture, icons,
-    item_card_playing, loading, meta_line, motion, place_key, place_of, progress_bar, shelf,
+    BACKDROP_W, Button, LANDSCAPE_W, Link, POSTER_W, SIDE, Shape, Shelf, ShelfScroll, empty, hero_name, hero_picture,
+    icons, item_card_playing, item_picture, loading, meta_line, motion, place_key, place_of, shelf,
 };
 
-const CONTINUE_SCALE: f32 = 214. / LANDSCAPE_W;
-const LATEST_SCALE: f32 = 0.9;
 const CARD_GAP: f32 = 18.;
-const SHELF_GAP: f32 = 32.;
-/// Between Latest Movies and Latest TV Shows.
-const GUTTER: f32 = 48.;
-const HERO_FADE: f32 = 220.;
+const SHELF_GAP: f32 = 26.;
+/// How far the banner's picture runs on under what's below it, and how much of its foot fades.
+const BELOW: f32 = 200.;
+const HERO_FADE: f32 = 260.;
+/// How far above the banner's end its buttons start.
+const ACTIONS_UP: f32 = 159.;
+const BUTTON_H: f32 = 52.;
+/// The most room its buttons take, and the gap after them.
+const BUTTONS_W: f32 = 300.;
+/// The stills that show each pick.
+const PICK_W: f32 = 124.;
+const PICK_H: f32 = 70.;
+const PICK_GAP: f32 = 12.;
 /// The page's sections, as the cursor walks them.
 const HERO: usize = 0;
 const WATCHING: usize = 1;
-const LATEST: usize = 2;
+const MOVIES: usize = 2;
+const SHOWS: usize = 3;
 
 pub struct HomePage {
     settings: HomeSettings,
@@ -139,9 +147,9 @@ impl Page for HomePage {
         self.loading = None;
         self.data = match result {
             Ok(home) => {
-                let hero = select(&home.movies.items, &home.shows.items, &home.unwatched)
+                let hero = unwatched(&home.unwatched, &home.watching)
                     .into_iter()
-                    .map(|(item, _)| item.clone())
+                    .cloned()
                     .collect();
                 self.fade = Crossfade::default();
                 self.turning = None;
@@ -173,7 +181,8 @@ impl Page for HomePage {
             work.clock,
             data.hero.len(),
             self.hovered || on_hero,
-            (!still).then(|| work.tx.scale()),
+            // The turn runs along a still, a frame for each of its pixels.
+            (!still).then(|| work.tx.scale() * PICK_W / BAR_SHOWN_W),
         );
         if let Some(next_frame) = tick.next_frame() {
             work.tx.wake_after(Duration::from_secs_f64(next_frame));
@@ -201,11 +210,12 @@ impl Page for HomePage {
         let Load::Loaded(data) = &self.data else {
             return Vec::new();
         };
-        let bars = if data.hero.len() > 1 { data.hero.len() } else { 0 };
+        let picks = if data.hero.len() > 1 { data.hero.len() } else { 0 };
         vec![
-            Section::row(if data.hero.is_empty() { 0 } else { 2 + bars }),
+            Section::row(if data.hero.is_empty() { 0 } else { 2 + picks }),
             Section::row(data.home.watching.len()),
-            Section::row(data.home.movies.items.len() + data.home.shows.items.len()),
+            Section::row(data.home.movies.items.len()),
+            Section::row(data.home.shows.items.len()),
         ]
     }
 
@@ -231,17 +241,19 @@ impl Page for HomePage {
         // The hero's flow ends where Continue Watching starts, with no gap between.
         let mut top = col().w_full();
         if data.hero.is_empty() {
-            top = top.pt(tabbyfin_core::layout::SPOTLIGHT_BAR_H + 24.);
+            top = top.pt(SPOTLIGHT_BAR_H + 24.);
         } else {
             top = top.child(self.hero(scene, data));
         }
+        let inner = scene.width - 2. * SIDE;
         if !home.watching.is_empty() {
+            let scale = across(inner, watching_columns(scene.width)) / LANDSCAPE_W;
             let cards = home.watching.iter().enumerate().map(|(index, item)| {
                 let at = Position {
                     section: WATCHING,
                     index,
                 };
-                item_card_playing(scene, item, Shape::Continue, CONTINUE_SCALE, at)
+                item_card_playing(scene, item, Shape::Continue, scale, at)
             });
             top = top.child(shelf(
                 scene,
@@ -257,38 +269,21 @@ impl Page for HomePage {
             ));
         }
         page = page.child(top);
-        let movies = !home.movies.items.is_empty();
-        let shows = !home.shows.items.is_empty();
-        if movies || shows {
-            let both = movies && shows;
-            let left = if both { (scene.width - GUTTER) / 2. } else { scene.width };
-            let inset = GUTTER - SIDE;
-            let right = if both { scene.width - left - inset } else { scene.width };
-            let mut band = row().w_full().gap(inset);
-            if movies {
-                band = band.child(latest(
-                    scene,
-                    "shelf-movies",
-                    tr!("home-latest-movies"),
-                    &home.movies,
-                    &self.movies,
-                    left,
-                    0,
-                ));
+        let scale = across(inner, poster_columns(scene.width)) / POSTER_W;
+        let rows = [
+            (
+                "shelf-movies",
+                tr!("home-latest-movies"),
+                &home.movies,
+                &self.movies,
+                MOVIES,
+            ),
+            ("shelf-shows", tr!("home-latest-shows"), &home.shows, &self.shows, SHOWS),
+        ];
+        for (key, title, items, scroll, section) in rows {
+            if !items.items.is_empty() {
+                page = page.child(latest(scene, key, title, items, scroll, scale, section));
             }
-            if shows {
-                let start = home.movies.items.len();
-                band = band.child(latest(
-                    scene,
-                    "shelf-shows",
-                    tr!("home-latest-shows"),
-                    &home.shows,
-                    &self.shows,
-                    right,
-                    start,
-                ));
-            }
-            page = page.child(band);
         }
         page
     }
@@ -297,7 +292,7 @@ impl Page for HomePage {
 impl HomePage {
     fn hero(&self, scene: Scene, data: &Loaded) -> El {
         let look = scene.look;
-        let size = HeroSize::for_window(scene.height);
+        let size = Banner::of(scene);
         let shown = self.turn.index() % data.hero.len();
         let item = &data.hero[shown];
         // Ask for the others' pictures, the next one first, so a turn doesn't start on a blank.
@@ -324,113 +319,174 @@ impl HomePage {
                     browser.home.hovered = on;
                 }
             })
-            .child(hero_picture(scene, item, size.height, HERO_FADE));
+            .child(hero_picture(scene, item, size.flow + BELOW, HERO_FADE));
         if let Some((from, through)) = turning {
             hero = hero.child(
-                hero_picture(scene, from, size.height, HERO_FADE)
+                hero_picture(scene, from, size.flow + BELOW, HERO_FADE)
                     .opacity(1. - motion::EASE_IN_OUT.eval(*through))
                     .instant_changes(),
             );
         }
         let through = turning.map_or(1., |(_, through)| motion::EASE_OUT.eval(*through));
+        let words_w = (scene.width * 0.42).clamp(1., 540.);
         let words = col()
-            .pin(Some(SIDE), None, None, Some(size.flow - size.actions + 16.))
+            .pin(Some(SIDE), None, None, Some(size.flow - size.actions + 22.))
             .max_w((scene.width - 2. * SIDE).max(1.))
-            .gap(10.)
-            .child(hero_name(scene, item, 44., item.name.clone()))
-            .child(meta_line(look, item, true, hero_genres(item)))
+            .items_start()
+            .gap(12.)
+            .child(hero_name(scene, item, 44., [380., size.logo], item.name.clone()).mb(8.))
+            .child(meta_line(look, item, item.run_time_ticks, hero_genres(item)))
             .children(item.overview.as_ref().filter(|words| !words.is_empty()).map(|words| {
                 text(words.clone())
-                    .font(look.text(theme::BASE))
+                    .font(look.text(theme::BASE).lh(1.5 * look.text(theme::BASE).size))
                     .color(look.ink)
                     .max_lines(2)
-                    .w(520_f32.min(scene.width - 2. * SIDE))
+                    .w(words_w)
             }));
         let actions = row()
             .pin(Some(SIDE), Some(size.actions), None, None)
-            .gap(10.)
+            .gap(12.)
             .items_center()
             .children(play_button(scene, action_key(0), item))
             .child(
-                Round::new(action_key(1), &icons::INFO, tr!("home-details"))
-                    .size(44., 22.)
-                    .frosted()
+                Button::frosted(action_key(1), tr!("home-details"))
+                    .icon(&icons::INFO)
+                    .height(BUTTON_H)
                     .build(look)
                     .on_press(move |state: &mut State, tx: &mut Tx| state.open_item(&opened, tx)),
             );
-        let mut front = el()
-            .pin(Some(0.), Some(0.), Some(0.), Some(0.))
-            .opacity(through)
-            .offset(0., 12. * (1. - through))
-            .instant_changes()
-            .child(words)
-            .child(actions);
-        if let Some(fraction) = item_menu::progress(item) {
-            front = front.child(progress_bar(fraction, 300., 4.).key("hero-progress").pin(
-                Some(SIDE),
-                Some(size.actions + 44. + 14.),
-                None,
-                None,
-            ));
-        }
-        hero = hero.child(front);
+        hero = hero.child(
+            el().pin(Some(0.), Some(0.), Some(0.), Some(0.))
+                .opacity(through)
+                .offset(0., 12. * (1. - through))
+                .instant_changes()
+                .child(words)
+                .child(actions),
+        );
         if data.hero.len() > 1 {
-            let bars = data.hero.iter().enumerate().map(|(index, item)| {
-                let on = index == shown;
-                let name = item.name.clone();
-                el().key(place_key(Position {
-                    section: HERO,
-                    index: index + 2,
-                }))
-                .h(24.)
-                .px(4.)
-                .center()
-                .hover_group()
-                .role("button")
-                .label(tr!("home-hero-show", name = name))
-                .focusable(true)
-                .press_on_return()
-                .cursor(Cursor::Pointer)
-                .on_press(move |state: &mut State| {
-                    if let Some(browser) = state.browser_mut() {
-                        browser.home.turn.show(index);
-                    }
-                })
-                .child(if on {
-                    progress_bar(self.progress.unwrap_or(1.), 44., 5.).focus_ring(2., 2., look.brand)
-                } else {
-                    el().size(10., 5.)
-                        .radius(2.5)
-                        .focus_ring(2., 2., look.brand)
-                        .fill(Color::WHITE.alpha(0.59))
-                        .group_fill(Color::WHITE.alpha(0.92))
-                })
-            });
+            // Beside the buttons, however narrow the window is.
+            let beside = scene.width - 2. * SIDE - look.grown(BUTTONS_W) - 4. * PICK_GAP;
+            let w = PICK_W.min(beside / 5.).max(24.);
+            let picks = data
+                .hero
+                .iter()
+                .enumerate()
+                .map(|(index, item)| self.pick(scene, item, index, (w, w * PICK_H / PICK_W), index == shown));
             hero = hero.child(
                 row()
-                    .pin(None, Some(size.actions + 10.), Some(SIDE - 4.), None)
-                    .children(bars),
+                    .pin(None, None, Some(SIDE), Some(38.))
+                    .gap(PICK_GAP)
+                    .children(picks),
             );
         }
         hero
     }
+
+    /// A still of one of the hero's items, which shows it. The one on show has the ring, and its
+    /// turn running along its foot.
+    fn pick(&self, scene: Scene, item: &BaseItemDto, index: usize, (w, h): (f32, f32), on: bool) -> El {
+        let look = scene.look;
+        let request = item.backdrop_image();
+        let still = item_picture(scene, item, request.as_ref(), w, h, 9.)
+            .key(place_key(Position {
+                section: HERO,
+                index: index + 2,
+            }))
+            .role("button")
+            .label(tr!("home-hero-show", name = item.name.clone()))
+            .help(item.name.clone())
+            .focusable(true)
+            .press_on_return()
+            .cursor(Cursor::Pointer)
+            .focus_ring(2.5, 6., look.brand)
+            .on_press(move |state: &mut State| {
+                if let Some(browser) = state.browser_mut() {
+                    browser.home.turn.show(index);
+                }
+            });
+        if on {
+            let done = w * self.progress.unwrap_or(1.).clamp(0., 1.);
+            still.outline(2., 3., look.brand).child(
+                el().pin(Some(0.), Some(0.), Some(0.), Some(0.)).clip_rounded(9.).child(
+                    el().key("hero-progress")
+                        .pin(Some(0.), None, None, Some(0.))
+                        .size(done, 4.)
+                        .fill(look.brand),
+                ),
+            )
+        } else {
+            still.hover_group().child(
+                el().pin(Some(0.), Some(0.), Some(0.), Some(0.))
+                    .radius(9.)
+                    .fill(look.backdrop_top.alpha(0.25))
+                    .group_opacity(1., 0.),
+            )
+        }
+    }
 }
 
+/// How the banner sits in the window: what it takes of the page, where its buttons are, and how
+/// tall a logo over the words can be.
+struct Banner {
+    flow: f32,
+    actions: f32,
+    logo: f32,
+}
+
+impl Banner {
+    fn of(scene: Scene) -> Self {
+        Self::fitted(scene.height, scene.look.line(theme::BASE) / 20.)
+    }
+
+    /// For a window `height` tall with words `scale` times their size.
+    fn fitted(height: f32, scale: f32) -> Self {
+        let words = (92. * scale + 42.).max(134.);
+        let flow = (height * 0.52)
+            .clamp(440., 600.)
+            .max(SPOTLIGHT_BAR_H + 64. + words + ACTIONS_UP);
+        let actions = flow - ACTIONS_UP;
+        Self {
+            flow,
+            actions,
+            logo: (actions - words - SPOTLIGHT_BAR_H).clamp(56., 140.),
+        }
+    }
+}
+
+/// How many cards go across a row of Home `inner` wide, and how wide each is.
+fn across(inner: f32, columns: usize) -> f32 {
+    ((inner - CARD_GAP * columns.saturating_sub(1) as f32) / columns.max(1) as f32).max(1.)
+}
+
+/// The Continue Watching cards across a window `width` wide.
+fn watching_columns(width: f32) -> usize {
+    match width {
+        w if w >= 1600. => 5,
+        w if w >= 1150. => 4,
+        w if w >= 850. => 3,
+        _ => 2,
+    }
+}
+
+/// The posters across a window `width` wide.
+fn poster_columns(width: f32) -> usize {
+    let target = (width * 0.096).clamp(140., 190.);
+    (((width - 2. * SIDE + CARD_GAP) / (target + CARD_GAP)).round() as usize).max(2)
+}
 /// An item's genres, at most two, for the hero's meta line.
 fn hero_genres(item: &BaseItemDto) -> Option<String> {
     (!item.genres.is_empty()).then(|| item.genres.iter().take(2).cloned().collect::<Vec<_>>().join(", "))
 }
 
-/// A Latest shelf, its title leading to the library it's from, newest first. `start` is how many
-/// cards the cursor's row has before it.
+/// A Latest shelf, its title leading to the library it's from, newest first.
 fn latest(
     scene: Scene,
     key: &'static str,
     title: String,
     latest: &Latest,
     scroll: &ShelfScroll,
-    width: f32,
-    start: usize,
+    scale: f32,
+    section: usize,
 ) -> El {
     let link = latest.library.clone().map(|library| -> Link {
         Box::new(move |state, tx| {
@@ -439,13 +495,11 @@ fn latest(
             }
         })
     });
-    let cards = latest.items.iter().enumerate().map(|(index, item)| {
-        let at = Position {
-            section: LATEST,
-            index: start + index,
-        };
-        item_card_playing(scene, item, Shape::Poster, LATEST_SCALE, at)
-    });
+    let cards = latest
+        .items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| item_card_playing(scene, item, Shape::Poster, scale, Position { section, index }));
     shelf(
         scene,
         Shelf {
@@ -453,9 +507,46 @@ fn latest(
             title,
             link,
             scroll,
-            width,
+            width: scene.width,
             gap: CARD_GAP,
         },
         cards,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The banner's words fit between the bar and its buttons in a short window, a tall one, and
+    /// with the text at its biggest.
+    #[test]
+    fn the_banner_has_room_for_its_words() {
+        for height in [500., 720., 860., 1080., 1440.] {
+            for scale in [0.75, 1., 1.5, 2.] {
+                let banner = Banner::fitted(height, scale);
+                let words = 92. * scale + 42.;
+                assert!(
+                    banner.actions - words - banner.logo >= SPOTLIGHT_BAR_H - 0.5,
+                    "{height} tall at {scale}: the logo is under the bar"
+                );
+            }
+        }
+        assert_eq!(Banner::fitted(1080., 1.).logo, 140.);
+    }
+
+    /// Five wide cards and nine posters across a 1920-point window, fewer in a narrower one, and
+    /// the row always filled.
+    #[test]
+    fn rows_fill_the_window() {
+        assert_eq!((watching_columns(1920.), poster_columns(1920.)), (5, 9));
+        assert_eq!((watching_columns(1280.), poster_columns(1280.)), (4, 8));
+        for width in [700., 1000., 1280., 1920., 2560.] {
+            let inner = width - 2. * SIDE;
+            for columns in [watching_columns(width), poster_columns(width)] {
+                let taken = across(inner, columns) * columns as f32 + CARD_GAP * (columns - 1) as f32;
+                assert!((taken - inner).abs() < 0.5, "{width}: {columns} take {taken}");
+            }
+        }
+    }
 }

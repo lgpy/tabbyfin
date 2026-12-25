@@ -20,12 +20,16 @@ use rune::{ImageCache, Pixels, Waker};
 use tabbyfin_core::images::{Lru, cache_path, fetch, retry_after};
 use tabbyfin_core::runtime;
 
+use crate::theme;
+
 /// Decoded images kept in memory, in bytes, as in the egui app.
 const MEMORY_BUDGET: usize = 256 << 20;
 /// Blurred previews: they're tiny, but one per item seen adds up in a big library.
 const PREVIEW_BUDGET: usize = 4 << 20;
 /// Previews are decoded at this size and scaled up: they're blurry by design.
 const PREVIEW_SIZE: u32 = 32;
+/// How wide a poster is read for its colour.
+const READ_W: u32 = 96;
 
 pub struct Pictures {
     client: Client,
@@ -40,6 +44,14 @@ pub struct Pictures {
     failed: RefCell<HashMap<PathBuf, (u32, Instant)>>,
     /// Pictures asked for ahead of being shown: a load nothing holds is dropped.
     ahead: RefCell<Vec<Image>>,
+    /// The hue each poster read so far is most of; `None` for a grey one.
+    hues: RefCell<HashMap<PathBuf, Option<f32>>>,
+    /// Images the page asked for that weren't here yet, by the frame being built and the one
+    /// before: some have no element to hold their load until they're ready, a logo or a poster
+    /// that's only read, and it would start over every frame.
+    pending: RefCell<[Vec<Image>; 2]>,
+    /// Which logos read so far are white all over.
+    whites: RefCell<HashMap<PathBuf, bool>>,
     /// Images the frame being built asked for that aren't here yet.
     waiting: Cell<usize>,
 }
@@ -61,6 +73,9 @@ impl Pictures {
             previews: RefCell::new(Lru::new(PREVIEW_BUDGET)),
             failed: RefCell::default(),
             ahead: RefCell::new(Vec::new()),
+            hues: RefCell::default(),
+            pending: RefCell::default(),
+            whites: RefCell::default(),
             waiting: Cell::new(0),
         }
     }
@@ -110,6 +125,50 @@ impl Pictures {
         Some(image)
     }
 
+    /// The image once it's ready, its load kept going until then without an element to hold it.
+    pub fn held(&self, request: &ImageRequest) -> Option<Image> {
+        let image = self.get(request)?;
+        if image.is_ready() {
+            return Some(image);
+        }
+        self.pending.borrow_mut()[0].push(image);
+        None
+    }
+
+    /// The hue (0 to 360) most of a poster is; `None` until it's here, and for a grey one.
+    pub fn hue(&self, poster: &ImageRequest) -> Option<f32> {
+        let request = poster.clone().fill_width(READ_W);
+        let path = cache_path(&self.dir, &request);
+        if let Some(hue) = self.hues.borrow().get(&path) {
+            return *hue;
+        }
+        let image = self.held(&request)?;
+        let hue = image.to_rgba().and_then(|(_, _, rgba)| theme::hue_of(&rgba));
+        self.hues.borrow_mut().insert(path, hue);
+        hue
+    }
+
+    /// Whether a loaded logo is white all over, so it's drawn in ink where the page is light.
+    pub fn is_white(&self, request: &ImageRequest, logo: &Image) -> bool {
+        let path = cache_path(&self.dir, request);
+        if let Some(white) = self.whites.borrow().get(&path) {
+            return *white;
+        }
+        let Some((_, _, rgba)) = logo.to_rgba() else {
+            return false;
+        };
+        let (mut white, mut solid) = (0_usize, 0_usize);
+        for pixel in rgba.as_chunks::<4>().0.iter().filter(|pixel| pixel[3] > 128) {
+            let (low, high) = (pixel[..3].iter().min(), pixel[..3].iter().max());
+            solid += 1;
+            if let (Some(&low), Some(&high)) = (low, high) {
+                white += usize::from(low > 190 && high - low < 30);
+            }
+        }
+        let white = solid > 0 && white * 10 >= solid * 6;
+        self.whites.borrow_mut().insert(path, white);
+        white
+    }
     /// Whether an image is in memory, ready to draw.
     pub fn has(&self, request: &ImageRequest) -> bool {
         self.kept.borrow_mut().get(&cache_path(&self.dir, request)).is_some()
@@ -174,6 +233,9 @@ impl Pictures {
     /// Starts a frame's count of the images it waits for.
     pub fn begin_frame(&self) {
         self.waiting.set(0);
+        let mut pending = self.pending.borrow_mut();
+        pending.swap(0, 1);
+        pending[0].clear();
     }
 
     /// Whether the last frame asked for an image that isn't here yet, for a snapshot to wait on.

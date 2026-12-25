@@ -2,7 +2,8 @@
 
 use std::any::Any;
 
-use jellyfin::{Client, Error};
+use jellyfin::models::CollectionType;
+use jellyfin::{Client, Error, ImageRequest};
 use rune::{El, KeyEvent, Tx, Waker};
 use tabbyfin_core::CoreError;
 use tabbyfin_core::browse::Section;
@@ -114,6 +115,16 @@ pub trait Page: Any {
 
     /// The bar's tab this page is under, as [`super::bar`] names it.
     fn tab(&self) -> Option<&str> {
+        None
+    }
+
+    /// What's in the library this page is about: its tab is open while no page under it has one.
+    fn library(&self) -> Option<CollectionType> {
+        None
+    }
+
+    /// The poster the page takes its colours from, once it's known.
+    fn poster(&self) -> Option<ImageRequest> {
         None
     }
 

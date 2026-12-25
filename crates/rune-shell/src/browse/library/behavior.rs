@@ -103,6 +103,10 @@ fn answer(request: &Request, flags: &Flags) -> ResponseTemplate {
                 films(request)
             }
         }
+        // Home's unwatched picks.
+        "/Items" if query(request, "includeItemTypes").is_some() && flags.movie_backdrops.load(Ordering::Relaxed) => {
+            hero_films()
+        }
         "/Items" if query(request, "includeItemTypes").is_some() => empty(),
         "/Items" => empty(),
         _ => return ResponseTemplate::new(404),

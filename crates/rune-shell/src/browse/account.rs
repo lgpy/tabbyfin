@@ -26,10 +26,10 @@ pub fn button(_: &State, scene: Scene) -> El {
         None => saved.username.clone(),
     };
     el().key("account")
-        .size(40., 40.)
+        .size(42., 42.)
         .shrink_by(0.)
         .center()
-        .radius(20.)
+        .radius(21.)
         .role("button")
         .label(account.clone())
         .help(account)
@@ -39,7 +39,7 @@ pub fn button(_: &State, scene: Scene) -> El {
         .cursor(Cursor::Pointer)
         .press_scale(crate::ui::motion::PRESS)
         .on_press(|state: &mut State, _: &mut Tx| state.toggle_panel("account", menu))
-        .child(avatar(look, &saved.username, 40.))
+        .child(avatar(look, &saved.username, 42.))
 }
 
 /// The panel under the account button.

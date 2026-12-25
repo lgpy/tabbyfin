@@ -28,6 +28,7 @@ object StringArgs {
         "item-episode-count" to listOf("count"),
         "item-season-count" to listOf("count"),
         "item-under-way" to listOf("count"),
+        "item-watched-of" to listOf("done", "total"),
         "item-to-watch" to listOf("count"),
         "item-play-episode" to listOf("episode"),
         "item-resume-episode" to listOf("episode"),

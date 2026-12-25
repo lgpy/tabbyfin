@@ -33,7 +33,9 @@ pub fn button(_: &State, scene: Scene) -> Option<El> {
         return None;
     }
     let look = scene.look;
-    let mut round = Round::new("syncplay", &icons::GROUPS, tr!("shell-syncplay")).frosted();
+    let mut round = Round::new("syncplay", &icons::GROUPS, tr!("shell-syncplay"))
+        .size(42., 22.)
+        .frosted();
     if services.in_group() {
         round = round.on(true);
     }

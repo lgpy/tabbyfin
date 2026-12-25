@@ -495,6 +495,47 @@ a section's page
 
 On desktop and tablet (anything not `layout::Size::Compact`) the app is laid out as *Spotlight*: pages lead with the item's own picture, edge to edge, and navigation floats over it. Colours, type, radii and the widgets stay the cozy ones. A phone in portrait has Spotlight's look in its own frame: the floating top row and dock above, and the pages below (`Home` in the phone's section).
 
+### The desktop app since the refresh
+
+The desktop app (`crates/rune-shell`) has its own arrangement of Spotlight, below; where it says nothing, and on a tablet, the rest of this section holds.
+
+```
+bar (over the page, its row 42 tall from y 21, 56 in from the window's sides)
+  left                   - the mascot (42) on Home and on a tab's own page, else Back as a bare
+                           arrow; then the tabs as plain words (base, 15 a side, no pill): the
+                           open one ink and medium over a 3-tall brand line, the others
+                           ink_muted. What doesn't fit folds into More, before Favorites. A
+                           film's or a show's page has its library's tab open
+  right                  - Search as a box 300 wide that opens the search page (a round button
+                           under 1100 points, nothing on the search page itself), then SyncPlay,
+                           Cast and the account, 42 each and 10 apart
+  scrolled               - the page's top colour fades in behind it once the page is 16 down
+```
+
+**Colour from the poster**: a film's, a show's, a collection's and a playlist's page takes the hue most of its poster is (`theme::hue_of`, `Look::tinted`): backdrop, surfaces, words and brand, with the lightness of the usual tokens and the brand moved until its words read at 4.6:1. A grey poster leaves the page lavender. Every other page is lavender.
+
+**A hero's picture** covers the right 84 % of the window, dim behind the words (38 % in the dark theme, 16 % in the light) and whole from 960 points on, and runs on under the section below it. No veil and no wash.
+
+**Home**: the hero takes 52 % of the window's height (440 to 600) and shows five random picks that haven't been watched or started (`hero::unwatched`). Play and Details, both 52 tall, stay put as the picks change. At the right the five are stills 124 x 70 that show their pick; the one on show has a brand ring and its turn running along its foot. They shrink before they reach the buttons. *Continue Watching* is wide cards filling the row (five from 1600 points, four from 1150, three from 850, else two) with the title, the time left and the progress written on the picture. Latest Movies and Latest TV Shows are a full row each, nine posters across at 1920.
+
+**An item's page**: Play or Resume on a line of its own, 52 tall; Resume is 340 wide or more, its watched part darker, with what's left and when it ends beside the word. Under it the other actions with their names, 44 tall, and More. Then:
+
+```
+chapters                 - one strip as wide as the page and 148 tall (40 without pictures), each
+                           chapter as wide as it is long, the watched ones at 42 % and a brand
+                           line where it was left; the name under it, its number where the name
+                           has no room. Under 44 points a chapter on average it's the shelf of
+                           cards
+cast, more like this     - side by side from 1400 points, the posters 137 wide with the larger
+                           share; else one under the other
+```
+
+**A show's page** leads with the episode to watch next: the show's logo or name small, "Up next, S1:E4" in brand, the episode's name at 46, its facts and overview, over its own still. The still gives way to the show's backdrop when it's narrower than 900 pixels or would give away an unwatched episode. With nothing next it leads with the show. The seasons are cards 330 wide: name, "3 of 6 watched", and a mark per episode (filled when watched, outlined for the next), or one bar past 40 episodes. The open season's episodes are a grid of cards near 284 wide (six across at 1920) with three lines of overview; the Watched toggle and the play disc show under the pointer.
+
+**A library**: name (30), count, filters, sort and order in one row, the filters wrapping when there's no room; posters nine across at 1920. The letters run down the whole window, 30 in from its edge.
+
+### Spotlight as first laid out
+
 The bar floats; it takes no room:
 
 ```
