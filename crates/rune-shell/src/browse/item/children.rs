@@ -3,7 +3,7 @@
 use jellyfin::models::{BaseItemDto, BaseItemKind};
 use rune::{El, Tx, col, el, row, text};
 use tabbyfin_core::browse::Position;
-use tabbyfin_engine::item_menu::{is_playable, is_played};
+use tabbyfin_engine::item_menu::is_played;
 use tabbyfin_i18n::item_text::{episode_label, poster_image, runtime_text};
 use tabbyfin_i18n::tr;
 
@@ -82,6 +82,23 @@ impl ItemPage {
             ))
     }
 
+    /// One row of a playlist, or a grey placeholder that asks for its page.
+    fn playlist_entry(&self, scene: Scene, index: usize, section: usize) -> El {
+        let crate::browse::Load::Loaded(data) = &self.data else {
+            return el();
+        };
+        if let Some(item) = data.child_at(index) {
+            return playlist_row(scene, item, index, data.children_total(), section);
+        }
+        self.ask_for_page(index);
+        el().key(place_key(Position { section, index }))
+            .w_full()
+            .h(ENTRY_H)
+            .shrink_by(0.)
+            .radius(theme::RADIUS)
+            .fill(scene.look.inset_hover)
+    }
+
     /// Notes that a slot's page is on screen and wakes the poll to fetch it.
     pub(super) fn ask_for_page(&self, index: usize) {
         let page = index / CHILDREN_PAGE as usize;
@@ -93,31 +110,30 @@ impl ItemPage {
 }
 
 /// A playlist's entries as full rows, one per line, with place, poster, name, detail, runtime,
-/// the Watched toggle and the move/remove handles.
-pub(super) fn playlist_rows(scene: Scene, page: &ItemPage, data: &ItemData, section: usize) -> El {
+/// the Watched toggle and the move/remove handles. Only the rows near the screen are built.
+pub(super) fn playlist_rows(scene: Scene, data: &ItemData, section: usize) -> El {
     let look: Look = scene.look;
-    let total = data.children_total();
-    let mut list = col().w_full().px(SIDE).gap(ENTRY_GAP);
-    for index in 0..total {
-        let at = Position { section, index };
-        let Some(item) = data.child_at(index) else {
-            page.ask_for_page(index);
-            list = list.child(
-                el().key(place_key(at))
-                    .w_full()
-                    .h(ENTRY_H)
-                    .shrink_by(0.)
-                    .radius(theme::RADIUS)
-                    .fill(look.inset_hover),
-            );
-            continue;
-        };
-        list = list.child(playlist_row(scene, data, item, index, total, section));
-    }
-    list
+    let size = ((scene.width - 2. * SIDE).max(1.), ENTRY_H);
+    col()
+        .key("playlist-rows")
+        .w_full()
+        .px(SIDE)
+        .gap(ENTRY_GAP)
+        .virtual_grid_cols(1)
+        .virtual_grid(
+            data.children_total(),
+            size,
+            move |_: &State, index| std::borrow::Cow::Owned(place_key(Position { section, index })),
+            move |state: &State, index| {
+                let row = |browser: &crate::browse::Browser| {
+                    let page = browser.page::<ItemPage>()?;
+                    Some(page.playlist_entry(browser.scene(look), index, section))
+                };
+                state.browser().and_then(row).unwrap_or_else(el)
+            },
+        )
 }
-
-fn playlist_row(scene: Scene, data: &ItemData, item: &BaseItemDto, index: usize, total: usize, section: usize) -> El {
+fn playlist_row(scene: Scene, item: &BaseItemDto, index: usize, total: usize, section: usize) -> El {
     let look = scene.look;
     let played = is_played(item);
     let at = Position { section, index };
@@ -175,23 +191,6 @@ fn playlist_row(scene: Scene, data: &ItemData, item: &BaseItemDto, index: usize,
         },
     )
     .group_opacity(0., 1.);
-    let from_here = match &data.children_paged {
-        Some(paged) if !paged.missing_after(index) => RowPlay::Entries(
-            paged.slots[index.min(paged.slots.len())..]
-                .iter()
-                .flatten()
-                .filter(|child| is_playable(child))
-                .cloned()
-                .collect(),
-        ),
-        Some(_) => RowPlay::Rest { from: index },
-        None => RowPlay::Entries(
-            data.children
-                .get(index..)
-                .map(|entries| entries.iter().filter(|child| is_playable(child)).cloned().collect())
-                .unwrap_or_default(),
-        ),
-    };
     let mut line = row()
         .key(key.clone())
         .w_full()
@@ -240,7 +239,7 @@ fn playlist_row(scene: Scene, data: &ItemData, item: &BaseItemDto, index: usize,
         );
     }
     line = line.child(watched).child(moves);
-    crate::ui::menu_anchor(line, super::row_menu(item.clone(), from_here))
+    crate::ui::menu_anchor(line, super::row_menu(item.clone(), RowPlay::From(index)))
 }
 
 /// A playlist entry's line under its name: its year and genres, or its episode label.

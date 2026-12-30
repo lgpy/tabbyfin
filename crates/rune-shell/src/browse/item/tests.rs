@@ -1183,3 +1183,39 @@ async fn a_collection_fetches_its_next_page_as_its_rows_come_into_view() {
     }
     app.wait_for("at-2-149");
 }
+
+#[tokio::test]
+async fn a_long_playlist_builds_and_asks_for_only_what_is_near_the_screen() {
+    let mut app = app("long-playlist").await;
+    app.serv.items.lock().unwrap().insert(
+        "list".into(),
+        json!({ "Id": "list", "Name": "Long", "Type": "Playlist" }),
+    );
+    let entries: Vec<Value> = (0..1000)
+        .map(|n| json!({ "Id": format!("e{n}"), "Name": format!("E{n}"), "Type": "Movie", "PlaylistItemId": format!("e{n}") }))
+        .collect();
+    app.serv.playlists.lock().unwrap().insert("list".into(), entries);
+    app.open("list");
+    app.wait_for("at-2-0");
+    app.settle();
+    let nodes = app.rt.stats.layout_total_nodes;
+    assert!(nodes < 1500, "{nodes} nodes");
+    let asked = |requests: &[wiremock::Request]| {
+        requests
+            .iter()
+            .filter(|request| request.url.path() == "/Playlists/list/Items")
+            .count()
+    };
+    assert_eq!(asked(&app.requests().await), 1, "the first page alone");
+
+    // The end is a jump away: its page is asked for, and the ones between aren't.
+    app.rt
+        .update(|_: &mut State, tx: &mut rune::Tx| tx.scroll_into_view("at-2-999"));
+    app.wait("the last entry", |rt| {
+        rt.elements()
+            .iter()
+            .any(|element| element.text.as_deref() == Some("E999"))
+    });
+    let asked = asked(&app.requests().await);
+    assert!(asked <= 4, "{asked} pages of 10");
+}

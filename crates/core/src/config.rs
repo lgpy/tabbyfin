@@ -503,6 +503,25 @@ fn sign_ins_path() -> PathBuf {
 /// Serializes writes to the config files, so a synchronous `save` and a background `store`
 /// never interleave their temp file write/rename.
 static WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// The settings as last loaded or saved, and the folder they're from (tests change it): what
+/// [`Config::load`] and [`Config::update_store`] answer from, so the frame loop reads no file.
+/// Taken after `WRITE_LOCK` where both are needed, and never held while a file is written in the
+/// background.
+static CACHE: std::sync::Mutex<Option<(PathBuf, Config)>> = std::sync::Mutex::new(None);
+
+fn lock_cache() -> std::sync::MutexGuard<'static, Option<(PathBuf, Config)>> {
+    CACHE.lock().unwrap_or_else(|err| err.into_inner())
+}
+
+/// The cached settings, if they're from the folder in use.
+fn cached(cache: &mut Option<(PathBuf, Config)>) -> Option<&mut Config> {
+    let folder = dir();
+    cache
+        .as_mut()
+        .filter(|(from, _)| *from == folder)
+        .map(|(_, config)| config)
+}
+
 /// Gives every write its own temp file name: nothing can share or overwrite another writer's
 /// half-written file.
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
@@ -601,7 +620,8 @@ impl Config {
     }
 
     /// Loads the config, creating it (with a fresh device id) if missing or unreadable. Missing
-    /// track-language knowledge is seeded from the operating system's locales.
+    /// track-language knowledge is seeded from the operating system's locales. Only the first
+    /// load reads the files; later ones are what was last loaded or saved.
     pub fn load() -> Self {
         Self::load_with(sys_locale::get_locales)
     }
@@ -610,11 +630,23 @@ impl Config {
     /// is consulted only when the saved track-language knowledge is missing. A background store
     /// still pending is written first, so what was just saved is what's read.
     pub fn load_with<I: IntoIterator<Item = String>>(locales: impl FnOnce() -> I) -> Self {
+        if let Some(config) = cached(&mut lock_cache()) {
+            return config.clone();
+        }
         let _guard = lock_writes();
+        let mut cache = lock_cache();
         if let Err(err) = Self::drain_stores_locked() {
             tracing::warn!("failed to save config: {err:#}");
         }
-        Self::load_locked(locales)
+        let config = Self::load_locked(locales);
+        *cache = Some((dir(), config.clone()));
+        config
+    }
+
+    /// Has the next [`Config::load`] read the files again, for a test that wrote them itself.
+    #[doc(hidden)]
+    pub fn forget_loaded() {
+        *lock_cache() = None;
     }
 
     /// Loads the config while holding `WRITE_LOCK`. Saves only through the locked writers.
@@ -753,6 +785,7 @@ impl Config {
     #[doc(hidden)]
     pub fn save(&self) -> anyhow::Result<()> {
         let _guard = lock_writes();
+        *lock_cache() = None;
         self.save_locked()
     }
 
@@ -761,16 +794,20 @@ impl Config {
         write_latest_locked(&SETTINGS_WRITE_GEN, &path(), &toml::to_string_pretty(self)?)
     }
 
-    /// Loads the settings fresh, applies `change`, and writes the result synchronously, all
+    /// Loads the settings fresh from the files, so what another copy of the app saved is kept,
+    /// applies `change`, and writes the result synchronously, all
     /// while holding `WRITE_LOCK`, so overlapping fresh-load cycles can't lose each other's
     /// changes. Pending background stores are written into the loaded file first, so their
     /// changes aren't overwritten by the update.
     pub fn update(change: impl FnOnce(&mut Self)) -> anyhow::Result<Self> {
         let _guard = lock_writes();
+        // Held throughout: an `update_store` in between would be overwritten.
+        let mut cache = lock_cache();
         Self::drain_stores_locked()?;
         let mut config = Self::load_locked(sys_locale::get_locales);
         change(&mut config);
         config.save_locked()?;
+        *cache = Some((dir(), config.clone()));
         Ok(config)
     }
 
@@ -791,17 +828,17 @@ impl Config {
         }
     }
 
-    /// Loads the settings fresh, applies `change`, and stores the result off the UI thread.
+    /// Applies `change` to the settings as they are now and stores the result off the UI thread.
     /// For saves from launch-time state (zoom, window placement), so settings and playback
     /// preferences saved since launch are kept instead of overwritten by a stale copy.
     pub fn update_store(change: impl FnOnce(&mut Self)) -> Self {
-        let _guard = lock_writes();
-        if let Err(err) = Self::drain_stores_locked() {
-            tracing::warn!("couldn't flush the pending config store: {err:#}");
-        }
-        let mut config = Self::load_locked(sys_locale::get_locales);
+        // Reads the files if nothing has yet.
+        let loaded = Self::load();
+        let mut cache = lock_cache();
+        let mut config = cached(&mut cache).cloned().unwrap_or(loaded);
         change(&mut config);
-        config.store_locked();
+        config.store_text();
+        *cache = Some((dir(), config.clone()));
         config
     }
 
@@ -822,12 +859,12 @@ impl Config {
     /// checks still need this one.
     #[cfg(test)]
     pub fn store(&self) {
-        self.store_locked();
+        *lock_cache() = None;
+        self.store_text();
     }
 
-    /// [`Config::store`], also callable while `WRITE_LOCK` is held (the async writer blocks on
-    /// the lock until the update releases it).
-    fn store_locked(&self) {
+    /// Queues the settings file's new text for the background writer.
+    fn store_text(&self) {
         match toml::to_string_pretty(self) {
             Ok(text) => store_text(&SETTINGS_WRITE, &SETTINGS_WRITE_GEN, path(), text),
             Err(err) => tracing::warn!("couldn't serialize the config: {err}"),
@@ -839,6 +876,7 @@ impl Config {
     #[cfg(test)]
     pub fn save_sign_ins(&self) -> anyhow::Result<()> {
         let _guard = lock_writes();
+        *lock_cache() = None;
         self.save_sign_ins_locked()
     }
 
@@ -911,6 +949,12 @@ impl Config {
             server: self.server.clone(),
             accounts: self.accounts.clone(),
         };
+        let mut cache = lock_cache();
+        if let Some(config) = cached(&mut cache) {
+            config.device_id = self.device_id.clone();
+            config.server = self.server.clone();
+            config.accounts = self.accounts.clone();
+        }
         match toml::to_string_pretty(&sign_ins) {
             Ok(text) => store_text(&SIGN_INS_WRITE, &SIGN_INS_WRITE_GEN, sign_ins_path(), text),
             Err(err) => tracing::warn!("couldn't serialize the sign-ins: {err}"),
@@ -1971,5 +2015,27 @@ volume = 80.0
             std::fs::read_to_string(super::sign_ins_path()).unwrap(),
             CANONICAL_SIGN_INS_FIXTURE
         );
+    }
+
+    #[test]
+    fn settings_are_read_from_disk_once_and_every_kind_of_save_is_seen() {
+        let _dir = ConfigDir::new("cache");
+        let device = Config::load().device_id;
+        Config::update_store(|config| config.ui_zoom = Some(1.5));
+        Config::flush_stores();
+        std::fs::remove_file(super::path()).expect("the settings file");
+        assert_eq!(Config::load().ui_zoom, Some(1.5), "no file was read");
+        assert_eq!(Config::load().device_id, device);
+        Config::update_store(|config| config.show_remaining_time = Some(true));
+        Config::flush_stores();
+        Config::forget_loaded();
+        let saved = Config::load();
+        assert_eq!((saved.ui_zoom, saved.show_remaining_time), (Some(1.5), Some(true)));
+
+        // Another copy of the app saved something: an update keeps it.
+        let text = std::fs::read_to_string(super::path()).expect("the settings");
+        std::fs::write(super::path(), text.replace("ui_zoom = 1.5", "ui_zoom = 1.25")).expect("written");
+        Config::update(|config| config.show_remaining_time = Some(false)).expect("saved");
+        assert_eq!(Config::load().ui_zoom, Some(1.25));
     }
 }

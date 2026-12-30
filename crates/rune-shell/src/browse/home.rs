@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::time::Duration;
 
 use jellyfin::models::BaseItemDto;
-use rune::{Cursor, El, Tx, col, el, row, text};
+use rune::{Cursor, El, Live, Tx, col, el, row, text};
 use tabbyfin_core::browse::{Position, Section};
 use tabbyfin_core::config::HomeSettings;
 use tabbyfin_core::hero::{BAR_SHOWN_W, CROSSFADE, Crossfade, TURN, Turn, unwatched};
@@ -51,17 +51,49 @@ pub struct HomePage {
     turn: Turn,
     /// Crossfades the hero's picture from the item a turn left.
     fade: Crossfade,
-    /// The item the hero is turning from and how far the fade is (0 to 1).
-    turning: Option<(BaseItemDto, f32)>,
-    /// How far through its turn the hero is; it holds while the turn waits.
-    progress: Option<f32>,
+    /// The turn under way, while its crossfade lasts.
+    turning: Option<Turning>,
+    /// How far through its turn the hero is; it holds while the turn waits. Live: the bar fills
+    /// without the page being built again.
+    progress: Live<f32>,
     /// The pointer is on the hero, which holds its turn.
     hovered: bool,
-    /// Animations were off when it was last drawn: the hero turns at once and its bar stays full.
+    /// Animations were off when it was last drawn: the hero turns at once and its bar stays empty.
     still: Cell<bool>,
     watching: ShelfScroll,
     movies: ShelfScroll,
     shows: ShelfScroll,
+}
+
+/// A turn's crossfade. Its values are live, so the page is built as it starts and ends, not for
+/// each step of it.
+struct Turning {
+    from: BaseItemDto,
+    since: f64,
+    leave: Live<f32>,
+    enter: Live<f32>,
+    rise: Live<[f32; 2]>,
+}
+
+impl Turning {
+    fn new(from: BaseItemDto, since: f64) -> Self {
+        Self {
+            from,
+            since,
+            leave: Live::new(1.),
+            enter: Live::new(0.),
+            rise: Live::new([0., 12.]),
+        }
+    }
+
+    /// Moves the crossfade to where it is at `now`.
+    fn at(&self, now: f64) {
+        let through = ((now - self.since) / CROSSFADE).clamp(0., 1.) as f32;
+        let enter = motion::EASE_OUT.eval(through);
+        self.leave.set(1. - motion::EASE_IN_OUT.eval(through));
+        self.enter.set(enter);
+        self.rise.set([0., 12. * (1. - enter)]);
+    }
 }
 
 struct Loaded {
@@ -84,7 +116,7 @@ impl HomePage {
             turn: Turn::default(),
             fade: Crossfade::default(),
             turning: None,
-            progress: None,
+            progress: Live::new(0.),
             hovered: false,
             still: Cell::new(false),
             watching: ShelfScroll::default(),
@@ -106,7 +138,7 @@ impl HomePage {
             turn: Turn::default(),
             fade: Crossfade::default(),
             turning: None,
-            progress: None,
+            progress: Live::new(0.),
             hovered: false,
             still: Cell::new(false),
             watching: ShelfScroll::default(),
@@ -153,7 +185,7 @@ impl Page for HomePage {
                     .collect();
                 self.fade = Crossfade::default();
                 self.turning = None;
-                self.progress = None;
+                self.progress.set(0.);
                 Load::Loaded(Loaded { home, hero })
             }
             // What's shown stays when asking again for it failed.
@@ -165,7 +197,8 @@ impl Page for HomePage {
         true
     }
 
-    /// Advances the hero's turn and crossfade. Returns whether it changed.
+    /// Advances the hero's turn. Returns whether the page has to be built again: when it turns and
+    /// as a crossfade ends, not for each step of the bar or the fade.
     fn tick(&mut self, work: &mut Work) -> bool {
         let Load::Loaded(data) = &self.data else {
             return false;
@@ -177,13 +210,11 @@ impl Page for HomePage {
             .is_some_and(|at| at.section == HERO);
         let before = self.turn.index();
         let still = self.still.get();
-        let waiting = self.hovered || on_hero;
+        // No one sees it turn while the window is hidden or minimized.
+        let waiting = self.hovered || on_hero || !work.tx.window_visible();
         // A turn that waited goes on from where it was.
-        if !waiting
-            && self.turn.started().is_none()
-            && let Some(through) = self.progress
-        {
-            self.turn.resume(work.clock - f64::from(through) * TURN);
+        if !waiting && self.turn.started().is_none() {
+            self.turn.resume(work.clock - f64::from(self.progress.get()) * TURN);
         }
         let tick = self.turn.tick(
             work.clock,
@@ -195,22 +226,25 @@ impl Page for HomePage {
         if let Some(next_frame) = tick.next_frame() {
             work.tx.wake_after(Duration::from_secs_f64(next_frame));
         }
-        let progress = if waiting { self.progress } else { tick.progress() }.filter(|_| !still);
-        let mut changed = tick.index() != before || self.progress != progress;
-        self.progress = progress;
+        if still {
+            self.progress.set(0.);
+        } else if !waiting {
+            self.progress.set(tick.progress().unwrap_or(0.));
+        }
+        let mut changed = tick.index() != before;
         if !data.hero.is_empty()
             && let Some(item) = data.hero.get(tick.index() % data.hero.len())
         {
-            let was_turning = self.turning.is_some();
-            match self.fade.update(item, work.clock) {
-                Some((from, since)) if !still => {
-                    let elapsed = ((work.clock - since) / CROSSFADE).clamp(0., 1.) as f32;
-                    self.turning = Some((from.clone(), elapsed));
-                    work.tx.wake_after(Duration::from_secs_f64(1. / 60.));
-                }
-                _ => self.turning = None,
+            let fading = self.fade.update(item, work.clock).filter(|_| !still);
+            let shown = self.turning.as_ref().map(|turning| turning.since);
+            if fading.map(|(_, since)| since) != shown {
+                self.turning = fading.map(|(from, since)| Turning::new(from.clone(), since));
+                changed = true;
             }
-            changed |= self.turning.is_some() != was_turning || self.turning.is_some();
+            if let Some(turning) = &self.turning {
+                turning.at(work.clock);
+                work.tx.wake_after(Duration::from_secs_f64(1. / 60.));
+            }
         }
         changed
     }
@@ -317,7 +351,7 @@ impl HomePage {
         }
         let opened = item.clone();
         let action_key = |index| place_key(Position { section: HERO, index });
-        let turning = self.turning.as_ref().filter(|(from, _)| from.id != item.id);
+        let turning = self.turning.as_ref().filter(|turning| turning.from.id != item.id);
         let mut hero = el()
             .key("hero")
             .w_full()
@@ -329,14 +363,14 @@ impl HomePage {
                 }
             })
             .child(hero_picture(scene, item, size.flow + BELOW, HERO_FADE));
-        if let Some((from, through)) = turning {
+        if let Some(turning) = turning {
             hero = hero.child(
-                hero_picture(scene, from, size.flow + BELOW, HERO_FADE)
-                    .opacity(1. - motion::EASE_IN_OUT.eval(*through))
+                hero_picture(scene, &turning.from, size.flow + BELOW, HERO_FADE)
+                    .key("hero-leaving")
+                    .live_opacity(&turning.leave)
                     .instant_changes(),
             );
         }
-        let through = turning.map_or(1., |(_, through)| motion::EASE_OUT.eval(*through));
         let words_w = (scene.width * 0.42).clamp(1., 540.);
         let words = col()
             .pin(Some(SIDE), None, None, Some(size.flow - size.actions + 22.))
@@ -364,14 +398,16 @@ impl HomePage {
                     .build(look)
                     .on_press(move |state: &mut State, tx: &mut Tx| state.open_item(&opened, tx)),
             );
-        hero = hero.child(
-            el().pin(Some(0.), Some(0.), Some(0.), Some(0.))
-                .opacity(through)
-                .offset(0., 12. * (1. - through))
-                .instant_changes()
-                .child(words)
-                .child(actions),
-        );
+        let mut front = el()
+            .pin(Some(0.), Some(0.), Some(0.), Some(0.))
+            .key("hero-front")
+            .instant_changes()
+            .child(words)
+            .child(actions);
+        if let Some(turning) = turning {
+            front = front.live_opacity(&turning.enter).live_offset(&turning.rise);
+        }
+        hero = hero.child(front);
         if data.hero.len() > 1 {
             // Beside the buttons, however narrow the window is.
             let beside = scene.width - 2. * SIDE - look.grown(BUTTONS_W) - 4. * PICK_GAP;
@@ -411,17 +447,18 @@ impl HomePage {
             .on_press(move |state: &mut State| {
                 if let Some(browser) = state.browser_mut() {
                     browser.home.turn.show(index);
-                    browser.home.progress = None;
+                    browser.home.progress.set(0.);
                 }
             });
         if on {
-            let done = w * self.progress.unwrap_or(0.).clamp(0., 1.);
             still.outline(2., 3., look.brand).child(
                 el().pin(Some(0.), Some(0.), Some(0.), Some(0.)).clip_rounded(9.).child(
                     el().key("hero-progress")
                         .pin(Some(0.), None, None, Some(0.))
-                        .size(done, 4.)
-                        .fill(look.brand),
+                        .size(w, 4.)
+                        .fill(look.brand)
+                        .origin(0., 0.5)
+                        .live_w_frac(&self.progress),
                 ),
             )
         } else {

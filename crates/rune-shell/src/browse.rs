@@ -197,7 +197,8 @@ impl Browser {
         }
         let mut changed = self.woken.swap(false, Ordering::Relaxed);
         if self.bar.take_dirty() {
-            // The scroll's report woke the app, and what a wake changes would land at once.
+            // The scroll behind it was the user's, but Rune lands a change that comes from a poll at
+            // once: the bar fades.
             tx.animated();
             changed = true;
         }
