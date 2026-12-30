@@ -1,5 +1,10 @@
 package io.github.lgpy.tabbyfin.ui
 
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -35,6 +40,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -71,8 +77,9 @@ private const val TURN_STEP = 50L
 private val FADE = 140.dp
 private val OVERLAP = 60.dp
 
-/** The room the bars of a phone's turning hero take at its end. */
-private val BARS = 124.dp
+/** How tall a phone's turning hero is with its bars, and how much of that is under its picture. */
+private val BANNER = 330.dp
+private val BANNER_END = 24.dp
 
 /** How wide the words over a wide picture get, and where the veil behind them has cleared. */
 private val WORDS = 520.dp
@@ -83,10 +90,14 @@ private val VEIL = 780.dp
  * under the picture, over its fade; with a tablet's room they're on it, over a veil at its start.
  */
 @Composable
-fun HeroFrame(picture: @Composable (Modifier) -> Unit, modifier: Modifier = Modifier, words: @Composable ColumnScope.() -> Unit) {
+fun HeroFrame(
+    picture: @Composable (Modifier) -> Unit,
+    modifier: Modifier = Modifier,
+    height: Dp = heroHeight,
+    words: @Composable ColumnScope.() -> Unit,
+) {
     val look = look
     val wide = wide
-    val height = heroHeight
     Box(modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().height(height)) {
             picture(if (tv) Modifier.align(Alignment.TopEnd).width(720.dp).fillMaxHeight().runsOut() else Modifier.fillMaxSize().fadesOut(FADE))
@@ -127,17 +138,37 @@ fun RowScope.heroAction(): Modifier = if (wide) Modifier.widthIn(min = 200.dp, m
 
 /** An item's name as its own lettering, or written out. */
 @Composable
-fun HeroTitle(card: Card, modifier: Modifier = Modifier) {
+fun HeroTitle(card: Card, modifier: Modifier = Modifier, tall: Dp = 84.dp, overPicture: Boolean = false) {
     var lettering by remember(card.id) { mutableStateOf(card.logo != null) }
     if (lettering) {
-        AsyncImage(
-            card.logo,
-            card.title,
-            modifier.widthIn(max = 260.dp).height(84.dp).semantics { heading() },
-            onError = { lettering = false },
-            alignment = Alignment.BottomStart,
-            contentScale = ContentScale.Fit,
-        )
+        val room = Modifier.widthIn(max = 260.dp).height(tall)
+        Box(modifier) {
+            // White lettering shows on a light page by the shade around it.
+            // Over a picture thin lettering takes a close, dark edge too.
+            val shades = when {
+                look.dark -> emptyList()
+                overPicture -> listOf(10.dp to 1f, 4.dp to 1f, 1.5.dp to 0.8f)
+                else -> listOf(5.dp to 0.55f)
+            }
+            for ((spread, strength) in shades) {
+                AsyncImage(
+                    card.logo,
+                    null,
+                    room.blur(spread, BlurredEdgeTreatment.Unbounded).alpha(strength),
+                    alignment = Alignment.BottomStart,
+                    contentScale = ContentScale.Fit,
+                    colorFilter = ColorFilter.tint(look.ink),
+                )
+            }
+            AsyncImage(
+                card.logo,
+                card.title,
+                room.semantics { heading() },
+                onError = { lettering = false },
+                alignment = Alignment.BottomStart,
+                contentScale = ContentScale.Fit,
+            )
+        }
     } else {
         Text(
             card.title,
@@ -151,8 +182,7 @@ fun HeroTitle(card: Card, modifier: Modifier = Modifier) {
 
 @Composable
 private fun ColumnScope.HeroWords(card: Card, content: @Composable ColumnScope.() -> Unit) {
-    // On a phone the turns' bars are beside its last line.
-    HeroTitle(card, if (wide) Modifier else Modifier.padding(end = BARS))
+    HeroTitle(card)
     if (card.facts.isNotEmpty()) Text(card.facts.joinToString(" · "), color = look.inkMuted, style = Type.sm)
     card.overview?.let { Text(it, style = Type.base, maxLines = 3, overflow = TextOverflow.Ellipsis) }
     content()
@@ -170,6 +200,13 @@ fun PlayButton(card: Card, onPlay: () -> Unit, modifier: Modifier = Modifier) {
         note = card.left.takeIf { resumes },
         progress = card.progress.takeIf { resumes },
     )
+}
+
+/** One item's words giving way to the next's: out, then in. */
+private fun wordsTurn(still: Boolean) = if (still) {
+    EnterTransition.None togetherWith ExitTransition.None
+} else {
+    fadeIn(tween(Motion.WORDS_IN, Motion.WORDS_OUT, Motion.EaseOut)) togetherWith fadeOut(tween(Motion.WORDS_OUT, easing = Motion.EaseOut))
 }
 
 /** Home's hero: up to five items taking turns, which a swipe or a bar changes too. */
@@ -222,7 +259,10 @@ fun TurningHero(cards: List<Card>, onPlay: (Card) -> Unit, onOpen: (Card) -> Uni
             }
         }
     }
-    val roomy = wide
+    if (!wide) {
+        PhoneBanner(card, still, onPlay, onOpen, { by -> show(index + by) }, modifier) { if (cards.size > 1) bars(Modifier) }
+        return
+    }
     Column(
         modifier.pointerInput(cards.size) {
             var dragged = 0f
@@ -239,14 +279,7 @@ fun TurningHero(cards: List<Card>, onPlay: (Card) -> Unit, onOpen: (Card) -> Uni
         }) {
             AnimatedContent(
                 card,
-                transitionSpec = {
-                    if (still) {
-                        EnterTransition.None togetherWith ExitTransition.None
-                    } else {
-                        fadeIn(tween(Motion.WORDS_IN, Motion.WORDS_OUT, Motion.EaseOut)) togetherWith
-                            fadeOut(tween(Motion.WORDS_OUT, easing = Motion.EaseOut))
-                    }
-                },
+                transitionSpec = { wordsTurn(still) },
                 contentAlignment = Alignment.BottomStart,
                 label = "words",
             ) { shown ->
@@ -260,9 +293,63 @@ fun TurningHero(cards: List<Card>, onPlay: (Card) -> Unit, onOpen: (Card) -> Uni
                 }
             }
         }
-            // A phone has them where the picture ends, across from the title.
-            if (cards.size > 1 && !roomy) bars(Modifier.align(Alignment.TopEnd).padding(top = heroHeight - 32.dp, end = Side - 4.dp))
         }
-        if (cards.size > 1 && roomy) bars(Modifier.align(Alignment.CenterHorizontally))
+        if (cards.size > 1) bars(Modifier.align(Alignment.CenterHorizontally))
+    }
+}
+
+/** A phone's turning hero: a wide picture up under the status bar, with the item's name and Play on its fade. */
+@Composable
+private fun PhoneBanner(
+    card: Card,
+    still: Boolean,
+    onPlay: (Card) -> Unit,
+    onOpen: (Card) -> Unit,
+    onTurn: (Int) -> Unit,
+    modifier: Modifier,
+    bars: @Composable () -> Unit,
+) {
+    val turn by rememberUpdatedState(onTurn)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(BANNER)
+            .pointerInput(Unit) {
+                var dragged = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { dragged = 0f },
+                    onDragEnd = { if (abs(dragged) > 48.dp.toPx()) turn(if (dragged < 0) 1 else -1) },
+                ) { _, by -> dragged += by }
+            }
+            .clickable(role = Role.Button) { onOpen(card) },
+    ) {
+        Crossfade(card, Modifier.fillMaxWidth().height(BANNER - BANNER_END).fadesOut(FADE), animationSpec = tween(if (still) 0 else Motion.CROSSFADE), label = "banner") {
+            Picture(it.backdrop ?: it.landscape, Modifier.fillMaxSize())
+        }
+        Box(
+            Modifier.fillMaxWidth().height(72.dp)
+                .background(Brush.verticalGradient(listOf(look.backdropTop.copy(alpha = 0.7f), Color.Transparent))),
+        )
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = Side)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Bottom) {
+                AnimatedContent(
+                    card,
+                    Modifier.weight(1f),
+                    transitionSpec = { wordsTurn(still) },
+                    contentAlignment = Alignment.BottomStart,
+                    label = "words",
+                ) { shown ->
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HeroTitle(shown, tall = 64.dp, overPicture = true)
+                        if (shown.facts.isNotEmpty()) {
+                            // A second genre would be cut off by Play.
+                            Text(shown.facts.take(4).joinToString(" \u00b7 "), style = Type.sm, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                PlayButton(card, { if (card.playable) onPlay(card) else onOpen(card) })
+            }
+            bars()
+        }
     }
 }

@@ -44,6 +44,9 @@ enum class Face {
     Loading,
     Cute,
 
+    /** Its eyes shut: there's no connection. */
+    Asleep,
+
     /** Scratching its head: nothing here, or something went wrong. */
     Confused,
 }
@@ -158,7 +161,7 @@ private val QUESTION_HOOK = listOf(
 )
 
 /** Where the mascot is at one moment. */
-private class Pose(time: Float?) {
+private class Pose(time: Float?, asleep: Boolean) {
     private val turn = time?.let { it * TAU }
     val phase = turn
     private val pulse = turn?.let(::sin) ?: 0f
@@ -169,7 +172,7 @@ private class Pose(time: Float?) {
     val float = turn?.let { 16 * sin(it - 1.6f) } ?: 0f
 
     /** How open the eyes are; 0 is shut. */
-    val eyes = time?.let(::blink) ?: 1f
+    val eyes = if (asleep) 0f else time?.let(::blink) ?: 1f
     val ears = if (time == null) {
         floatArrayOf(0f, 0f)
     } else {
@@ -231,7 +234,7 @@ fun Mascot(face: Face, modifier: Modifier = Modifier, size: Dp = 96.dp) {
     Canvas(modifier.size(size)) {
         val unit = this.size.width / FRAME
         scale(unit, unit, Offset.Zero) {
-            translate(-FRAME_X, -FRAME_Y) { mascot(Pose(time), face == Face.Confused, evil) }
+            translate(-FRAME_X, -FRAME_Y) { mascot(Pose(time, face == Face.Asleep), face == Face.Confused, evil) }
         }
     }
 }

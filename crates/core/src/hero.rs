@@ -103,8 +103,9 @@ pub fn select<'a>(
     chosen
 }
 
-/// A phone's hero, and the desktop's: up to [`ITEM_LIMIT`] things to start, all of them not watched yet. It leaves out
-/// what's in `watching`, or has an episode there: a film half seen counts as unwatched.
+/// A phone's hero, and the desktop's: up to [`ITEM_LIMIT`] things to start, all of them not watched
+/// yet. It leaves out what's in `watching`, or has an episode there: a film half seen counts as
+/// unwatched.
 pub fn unwatched<'a>(unwatched: &'a [BaseItemDto], watching: &[BaseItemDto]) -> Vec<&'a BaseItemDto> {
     let under_way = |item: &BaseItemDto| {
         watching

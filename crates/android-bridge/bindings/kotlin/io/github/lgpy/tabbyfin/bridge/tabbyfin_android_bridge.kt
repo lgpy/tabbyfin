@@ -7680,6 +7680,11 @@ data class Card (
     var `left`: kotlin.String?
     , 
     /**
+     * How long it is, all of it.
+     */
+    var `runtimeMs`: kotlin.ULong?
+    , 
+    /**
      * How far it's been watched, 0 to 1, while it's under way.
      */
     var `progress`: kotlin.Float?
@@ -7692,6 +7697,11 @@ data class Card (
      * Episodes still to watch, in a show or a season.
      */
     var `unwatched`: kotlin.UInt
+    , 
+    /**
+     * How many episodes there are in all in a season, where that was asked for.
+     */
+    var `episodes`: kotlin.UInt?
     , 
     /**
      * An unwatched episode: its picture and overview give the story away.
@@ -7737,10 +7747,12 @@ public object FfiConverterTypeCard: FfiConverterRustBuffer<Card> {
             FfiConverterSequenceString.read(buf),
             FfiConverterOptionalULong.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalULong.read(buf),
             FfiConverterOptionalFloat.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterUInt.read(buf),
+            FfiConverterOptionalUInt.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
@@ -7763,10 +7775,12 @@ public object FfiConverterTypeCard: FfiConverterRustBuffer<Card> {
             FfiConverterSequenceString.allocationSize(value.`facts`) +
             FfiConverterOptionalULong.allocationSize(value.`resumeMs`) +
             FfiConverterOptionalString.allocationSize(value.`left`) +
+            FfiConverterOptionalULong.allocationSize(value.`runtimeMs`) +
             FfiConverterOptionalFloat.allocationSize(value.`progress`) +
             FfiConverterBoolean.allocationSize(value.`watched`) +
             FfiConverterBoolean.allocationSize(value.`favorite`) +
             FfiConverterUInt.allocationSize(value.`unwatched`) +
+            FfiConverterOptionalUInt.allocationSize(value.`episodes`) +
             FfiConverterBoolean.allocationSize(value.`spoiler`) +
             FfiConverterBoolean.allocationSize(value.`playable`) +
             FfiConverterOptionalString.allocationSize(value.`seriesId`) +
@@ -7788,10 +7802,12 @@ public object FfiConverterTypeCard: FfiConverterRustBuffer<Card> {
             FfiConverterSequenceString.write(value.`facts`, buf)
             FfiConverterOptionalULong.write(value.`resumeMs`, buf)
             FfiConverterOptionalString.write(value.`left`, buf)
+            FfiConverterOptionalULong.write(value.`runtimeMs`, buf)
             FfiConverterOptionalFloat.write(value.`progress`, buf)
             FfiConverterBoolean.write(value.`watched`, buf)
             FfiConverterBoolean.write(value.`favorite`, buf)
             FfiConverterUInt.write(value.`unwatched`, buf)
+            FfiConverterOptionalUInt.write(value.`episodes`, buf)
             FfiConverterBoolean.write(value.`spoiler`, buf)
             FfiConverterBoolean.write(value.`playable`, buf)
             FfiConverterOptionalString.write(value.`seriesId`, buf)
@@ -9987,6 +10003,11 @@ data class HomePage (
     var `hero`: List<Card>
     , 
     /**
+     * A phone's hero: a few things not watched yet, in a random order.
+     */
+    var `unwatched`: List<Card>
+    , 
+    /**
      * Only the rows with something in them.
      */
     var `shelves`: List<Shelf>
@@ -10009,6 +10030,7 @@ public object FfiConverterTypeHomePage: FfiConverterRustBuffer<HomePage> {
     override fun read(buf: ByteBuffer): HomePage {
         return HomePage(
             FfiConverterSequenceTypeCard.read(buf),
+            FfiConverterSequenceTypeCard.read(buf),
             FfiConverterSequenceTypeShelf.read(buf),
             FfiConverterSequenceTypeLibraryInfo.read(buf),
         )
@@ -10016,12 +10038,14 @@ public object FfiConverterTypeHomePage: FfiConverterRustBuffer<HomePage> {
 
     override fun allocationSize(value: HomePage) = (
             FfiConverterSequenceTypeCard.allocationSize(value.`hero`) +
+            FfiConverterSequenceTypeCard.allocationSize(value.`unwatched`) +
             FfiConverterSequenceTypeShelf.allocationSize(value.`shelves`) +
             FfiConverterSequenceTypeLibraryInfo.allocationSize(value.`libraries`)
     )
 
     override fun write(value: HomePage, buf: ByteBuffer) {
             FfiConverterSequenceTypeCard.write(value.`hero`, buf)
+            FfiConverterSequenceTypeCard.write(value.`unwatched`, buf)
             FfiConverterSequenceTypeShelf.write(value.`shelves`, buf)
             FfiConverterSequenceTypeLibraryInfo.write(value.`libraries`, buf)
     }

@@ -153,6 +153,15 @@ fun darkTheme(): Boolean = when (rememberDeviceSettings().theme) {
     SettingsTheme.LIGHT -> false
 }
 
+/** Draws [content] in [look]: a card that's dark in either theme, a page in its poster's colours. */
+@Composable
+fun Wear(look: Look, content: @Composable () -> Unit) = CompositionLocalProvider(
+    LocalLook provides look,
+    LocalContentColor provides look.ink,
+    LocalTextSelectionColors provides TextSelectionColors(look.brand, look.brand.copy(alpha = 0.35f)),
+    content = content,
+)
+
 /** Draws [content] in [look], or in the theme and text size the settings choose, in the chosen
  * interface language. */
 @Composable

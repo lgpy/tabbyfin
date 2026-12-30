@@ -1,5 +1,6 @@
 package io.github.lgpy.tabbyfin.pages
 
+import io.github.lgpy.tabbyfin.ui.wide
 import io.github.lgpy.tabbyfin.ui.tv
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -54,6 +55,7 @@ fun AccountSheet(accounts: Accounts, onClose: () -> Unit) {
     var forgetting by remember { mutableStateOf<SavedAccount?>(null) }
     var authorising by remember { mutableStateOf(false) }
     var authorised by remember { mutableStateOf(false) }
+    var together by remember { mutableStateOf(false) }
 
     LaunchedEffect(authorised) {
         if (authorised) {
@@ -66,6 +68,7 @@ fun AccountSheet(accounts: Accounts, onClose: () -> Unit) {
         navigator.open(route)
     }
 
+    if (together) return SyncPlayGroups(onClose)
     Sheet(null, onClose) {
         Column(
             Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -121,6 +124,10 @@ fun AccountSheet(accounts: Accounts, onClose: () -> Unit) {
             }
             Hairline(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             if (!tv) ListRow(stringResource(R.string.shell_downloads), open(Route.Downloads), icon = Icons.Download)
+            // A tablet has it in its top row.
+            if (!tv && !wide && !signed.offline) {
+                ListRow(stringResource(R.string.shell_syncplay), { together = true }, icon = Icons.Groups)
+            }
             if (quickConnect == true) {
                 ListRow(
                     stringResource(R.string.shell_authorise_device),

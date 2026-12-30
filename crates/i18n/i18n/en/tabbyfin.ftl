@@ -108,6 +108,12 @@ item-seasons = Seasons
 item-in-this-collection = In this collection
 item-playlist = Playlist
 item-episodes = Episodes
+item-up-next = Up next, { $episode }
+item-season-seen = { $watched } of { $count }
+item-all-episodes = All { $count } episodes
+item-all-seasons = All { $count } seasons
+item-fewer = Show fewer
+item-about = About the show
 item-episode-count = { $count ->
     [one] { $count } episode
    *[other] { $count } episodes
@@ -733,6 +739,8 @@ shell-new-group-name = { $user }'s group
 
 shell-offline = Offline
 shell-offline-hint = The server can't be reached. Your downloads are here, and the app keeps trying.
+shell-library = Library
+shell-offline-downloads = Offline, showing your downloads
 
 shell-update-message = Version { $version } is out (this is { $current }).
 shell-update-title = Update available

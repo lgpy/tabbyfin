@@ -58,6 +58,7 @@ import io.github.lgpy.tabbyfin.bridge.FavoritesQuery
 import io.github.lgpy.tabbyfin.bridge.FavoritesShelf
 import io.github.lgpy.tabbyfin.load
 import io.github.lgpy.tabbyfin.pageEnd
+import io.github.lgpy.tabbyfin.pages.library.SortRow
 import io.github.lgpy.tabbyfin.topRoom
 import io.github.lgpy.tabbyfin.ui.Button
 import io.github.lgpy.tabbyfin.ui.Empty
@@ -334,20 +335,6 @@ private fun FavoritesOfKind(kind: FavoritesKind, onBack: () -> Unit) {
                     trailing = Icons.ArrowDropDown,
                     enabled = current != null,
                 )
-                RoundButton(
-                    if (current?.descending == true) Icons.ArrowDownward else Icons.ArrowUpward,
-                    stringResource(
-                        if (current?.descending == true) R.string.library_sort_ascending
-                        else R.string.library_sort_descending,
-                    ),
-                    {
-                        val active = current ?: return@RoundButton
-                        saveQuery(FavoritesQuery(active.kind, active.sort, !active.descending, active.progress))
-                    },
-                    size = 36.dp,
-                    iconSize = 20.dp,
-                    enabled = current != null,
-                )
             }
             Spacer(Modifier.height(8.dp))
         }
@@ -407,15 +394,12 @@ private fun FavoritesOfKind(kind: FavoritesKind, onBack: () -> Unit) {
     when (sheet) {
         FavoritesSheet.Sort -> Sheet(stringResource(R.string.library_filter_sort), { sheet = null }) {
             for (choice in sorts) {
-                ListRow(
-                    choice.label,
-                    {
-                        val active = current ?: return@ListRow
-                        saveQuery(FavoritesQuery(active.kind, choice.key, choice.descending, active.progress))
-                        sheet = null
-                    },
-                    chosen = current?.sort == choice.key,
-                )
+                val chosen = current?.sort == choice.key
+                SortRow(choice.key, choice.label, chosen, current?.descending == true) {
+                    val active = current ?: return@SortRow
+                    val descending = if (chosen) !active.descending else choice.descending
+                    saveQuery(FavoritesQuery(active.kind, choice.key, descending, active.progress))
+                }
             }
         }
         FavoritesSheet.Progress -> Sheet(stringResource(R.string.library_filter_progress), { sheet = null }) {

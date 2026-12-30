@@ -40,6 +40,7 @@ class TabbyfinApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         NdkContext.initOnce(this)
+        forgetWatched()
         val phone = PhoneServices(this)
         val locales = resources.configuration.locales
         start(
@@ -56,6 +57,14 @@ class TabbyfinApp : Application(), SingletonImageLoader.Factory {
         bridge = AndroidBridge(Build.MODEL, deviceId())
         accounts = Accounts(this, bridge)
         watchPlayback()
+    }
+
+    /** Deletes what *Pick for me* kept, in the trial builds that had it: what was watched, and the Simkl sign-in. */
+    private fun forgetWatched() {
+        File(filesDir, "watched").deleteRecursively()
+        val kept = getSharedPreferences("tabbyfin", MODE_PRIVATE)
+        val old = kept.all.keys.filter { it.startsWith("simkl/") }
+        if (old.isNotEmpty()) kept.edit().apply { old.forEach(::remove) }.apply()
     }
 
     /** Pictures are kept in the folder Settings measures and clears. */

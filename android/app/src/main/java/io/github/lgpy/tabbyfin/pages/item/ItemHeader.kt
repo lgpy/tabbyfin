@@ -1,5 +1,6 @@
 package io.github.lgpy.tabbyfin.pages.item
 
+import io.github.lgpy.tabbyfin.ui.tv
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -52,9 +53,16 @@ import io.github.lgpy.tabbyfin.ui.RoundButton
 import io.github.lgpy.tabbyfin.ui.Tag
 import io.github.lgpy.tabbyfin.ui.Type
 import io.github.lgpy.tabbyfin.ui.look
+import java.util.Locale
 import java.time.Instant
 import java.time.ZoneId
-import java.util.Locale
+
+/** Whether the More sheet would have anything in it. */
+internal val ItemPageData.hasMore: Boolean
+    get() = with(actions) {
+        fromStart || shuffle || trailer || togglePlayed || toggleFavorite || addToPlaylist || editPlaylist ||
+            deletePlaylist || download || searchSubtitles || syncSubtitles || mediaInfo || versions
+    }
 
 /** The page's top: the picture band, the item's logo or name, its meta line and one action. */
 @Composable
@@ -63,11 +71,6 @@ fun ItemHero(page: ItemPageData, source: Source?, isShow: Boolean, onPrimary: ()
     val card = page.card
     val shown = if (card.kind == CardKind.SEASON) page.series ?: card else card
     val targetCard = if (isShow) page.upNext ?: card else card
-    val note = noteText(source?.note ?: page.note)
-    val actions = page.actions
-    val hasMore = actions.fromStart || actions.shuffle || actions.trailer || actions.togglePlayed ||
-        actions.toggleFavorite || actions.addToPlaylist || actions.editPlaylist || actions.deletePlaylist ||
-        actions.download || actions.searchSubtitles || actions.syncSubtitles || actions.mediaInfo || actions.versions
     val navigator = LocalNavigator.current
     HeroFrame({ Picture(page.heroPicture, it, page.heroBlurHash) }) {
         if (card.kind == CardKind.EPISODE) {
@@ -106,6 +109,8 @@ fun ItemHero(page: ItemPageData, source: Source?, isShow: Boolean, onPrimary: ()
             HeroTitle(shown)
         }
         MetaLine(page, source)
+        if (!wide && !tv) return@HeroFrame PhoneActions(page, source, null, onPrimary, onMore)
+        val note = noteText(source?.note ?: page.note)
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -121,10 +126,10 @@ fun ItemHero(page: ItemPageData, source: Source?, isShow: Boolean, onPrimary: ()
                     note = note.takeIf { it.isNotEmpty() },
                     progress = targetCard.progress,
                 )
-            } else if (hasMore && !wide) {
+            } else if (page.hasMore && !wide) {
                 Spacer(Modifier.weight(1f))
             }
-            if (hasMore) {
+            if (page.hasMore) {
                 RoundButton(Icons.MoreHoriz, stringResource(R.string.item_more), onMore, size = 44.dp, iconSize = 22.dp)
             }
         }
@@ -133,7 +138,7 @@ fun ItemHero(page: ItemPageData, source: Source?, isShow: Boolean, onPrimary: ()
 
 /** The meta line: year, runtime, rating, the star and score, then the item's tail. */
 @Composable
-private fun MetaLine(page: ItemPageData, source: Source?) {
+internal fun MetaLine(page: ItemPageData, source: Source?) {
     val look = look
     val parts = source?.metaParts ?: page.metaParts
     val score = page.score
@@ -213,15 +218,15 @@ private fun TagGroup(name: Int, values: List<String>) {
     }
 }
 
-/** Formats when the item will be over in the reader's own clock, `23:41`. */
-private fun clock(atMs: ULong): String {
-    val time = Instant.ofEpochMilli(atMs.toLong()).atZone(ZoneId.systemDefault()).toLocalTime()
-    return String.format(Locale.ROOT, "%02d:%02d", time.hour, time.minute)
-}
-
 /** What the main button says at its right: what's left, when it will be over, or both. */
 @Composable
-private fun noteText(note: Note): String {
-    val ends = note.endsAtMs?.let { stringResource(R.string.item_ends_note, clock(it)) }
+internal fun noteText(note: Note): String {
+    val ends = note.endsAtMs?.let { stringResource(R.string.item_ends_note, clock(it.toLong())) }
     return listOfNotNull(note.left, ends).joinToString(" · ")
+}
+
+/** A moment on the reader's own clock, `23:41`. */
+private fun clock(ms: Long): String {
+    val time = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalTime()
+    return String.format(Locale.ROOT, "%02d:%02d", time.hour, time.minute)
 }

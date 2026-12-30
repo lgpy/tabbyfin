@@ -1,5 +1,8 @@
 package io.github.lgpy.tabbyfin.pages.item
 
+import io.github.lgpy.tabbyfin.PageColours
+import io.github.lgpy.tabbyfin.ui.wide
+import io.github.lgpy.tabbyfin.ui.tv
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -84,6 +87,13 @@ fun ItemPageContent(page: ItemPageData, onChanged: () -> Unit) {
     val isCollection = kind == CardKind.COLLECTION
     val isPlaylist = kind == CardKind.PLAYLIST
     val isEpisode = kind == CardKind.EPISODE
+    val isFilm = kind == CardKind.MOVIE
+    val phone = !wide && !tv
+    // Once all of it has been watched nothing is up next: Play then starts it over.
+    val next = page.upNext?.takeIf { phone && isShow && !it.watched }
+    // Whether any of the show has been watched: until then the page says what it is.
+    val started = next != null && (next.resumeMs != null || next.index != 1 || card.progress != null)
+    if (phone) PageColours((page.series ?: card).poster)
 
     var version by rememberSaveable(id) { mutableIntStateOf(0) }
     val selectedIndex = version.coerceIn(0, (page.sources.size - 1).coerceAtLeast(0))
@@ -98,6 +108,8 @@ fun ItemPageContent(page: ItemPageData, onChanged: () -> Unit) {
         subtitle = DEFAULT_TRACK
     }
 
+    var allEpisodes by rememberSaveable(id) { mutableStateOf(false) }
+    var allSeasons by rememberSaveable(id) { mutableStateOf(false) }
     var overviewOpen by rememberSaveable(id) { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf<TrackPicker?>(null) }
@@ -180,29 +192,95 @@ fun ItemPageContent(page: ItemPageData, onChanged: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             item("hero") {
-                ItemHero(
-                    page = page,
-                    source = source,
-                    isShow = isShow,
-                    onPrimary = {
-                        val primary = page.primary
-                        if (primary != null) {
-                            when (primary.kind) {
-                                PrimaryKind.PLAY_ALL -> run { playChildren(card.id, false) }
-                                PrimaryKind.RESUME -> startSelected(primary.targetId, primary.startMs)
-                                PrimaryKind.PLAY -> startSelected(primary.targetId, null)
-                            }
+                val onPrimary = {
+                    val primary = page.primary
+                    if (primary != null) {
+                        when (primary.kind) {
+                            PrimaryKind.PLAY_ALL -> run { playChildren(card.id, false) }
+                            PrimaryKind.RESUME -> startSelected(primary.targetId, primary.startMs)
+                            PrimaryKind.PLAY -> startSelected(primary.targetId, null)
                         }
-                    },
-                    onMore = { more = true },
-                )
+                    }
+                }
+                val onMore = { more = true }
+                when {
+                    next != null -> ShowHero(page, next, started, source, onPrimary, onMore)
+                    phone && isFilm -> FilmHero(page, source, onPrimary, onMore)
+                    else -> ItemHero(page, source, isShow, onPrimary, onMore)
+                }
             }
-            if (!page.tagline.isNullOrEmpty() || !card.overview.isNullOrEmpty()) {
+            val says = !page.tagline.isNullOrEmpty() || !card.overview.isNullOrEmpty()
+            if (says && !started) {
                 item("summary") {
                     Summary(page, isShow, overviewOpen) { overviewOpen = !overviewOpen }
                 }
             }
-            if (isShow) {
+            // Beside a film, what goes with it; a show has its episodes first.
+            val similar: () -> Unit = {
+                if (page.similar.isNotEmpty()) {
+                    item("similar") {
+                        CardShelf(
+                            stringResource(R.string.item_more_like_this),
+                            page.similar,
+                            onOpen = { navigator.open(it) },
+                            onMenu = { menuCard = it },
+                        )
+                    }
+                }
+            }
+            if (phone && isFilm) similar()
+            if (isShow && phone) {
+                if (page.seasons.isNotEmpty()) {
+                    item("seasons") {
+                        val folds = page.seasons.size > SEASONS
+                        val seasons = if (folds && !allSeasons) page.seasons.filter { it.id == openSeasonId } else page.seasons
+                        Column {
+                            for (season in seasons) {
+                                val open = season.id == openSeasonId
+                                SeasonStrip(season, episodes.takeIf { open && it.isNotEmpty() }, next?.id, open) {
+                                    chosenSeason = season.id
+                                    allEpisodes = false
+                                }
+                            }
+                            if (folds) {
+                                MoreLine(
+                                    if (allSeasons) stringResource(R.string.item_fewer)
+                                    else stringResource(R.string.item_all_seasons, page.seasons.size.toString()),
+                                ) { allSeasons = !allSeasons }
+                            }
+                        }
+                    }
+                }
+                if (seasonLoading || seasonProblem != null) {
+                    item("season-wait") { SeasonFacts("", null, seasonLoading, seasonProblem) { seasonAttempt++ } }
+                }
+                item("episodes") {
+                    val ahead = ahead(episodes, next?.id)
+                    Column {
+                        for (episode in if (allEpisodes) episodes else ahead) {
+                            EpisodeRow(
+                                episode,
+                                episode.card.id == next?.id,
+                                { navigator.open(Route.Item(episode.card.id)) },
+                            ) { menuCard = episode.card }
+                        }
+                        if (ahead.size < episodes.size) {
+                            MoreLine(
+                                if (allEpisodes) stringResource(R.string.item_fewer)
+                                else stringResource(R.string.item_all_episodes, episodes.size.toString()),
+                            ) { allEpisodes = !allEpisodes }
+                        }
+                    }
+                }
+                if (says && started) {
+                    item("about") {
+                        Column {
+                            Heading(stringResource(R.string.item_about))
+                            Summary(page, isShow, overviewOpen) { overviewOpen = !overviewOpen }
+                        }
+                    }
+                }
+            } else if (isShow) {
                 if (page.seasons.isNotEmpty()) {
                     item("seasons") {
                         SeasonsShelf(page.seasons, openSeasonId) { chosenSeason = it }
@@ -378,16 +456,7 @@ fun ItemPageContent(page: ItemPageData, onChanged: () -> Unit) {
             if (page.cast.isNotEmpty()) {
                 item("cast") { CastShelf(page.cast) }
             }
-            if (page.similar.isNotEmpty()) {
-                item("similar") {
-                    CardShelf(
-                        stringResource(R.string.item_more_like_this),
-                        page.similar,
-                        onOpen = { navigator.open(it) },
-                        onMenu = { menuCard = it },
-                    )
-                }
-            }
+            if (!phone || !isFilm) similar()
             if (page.extras.isNotEmpty()) {
                 item("extras") {
                     CardShelf(
@@ -451,6 +520,9 @@ fun ItemPageContent(page: ItemPageData, onChanged: () -> Unit) {
     if (mediaInfo && source != null) MediaInfoSheet(source) { mediaInfo = false }
     menuCard?.let { ItemMenu(it) { menuCard = null } }
 }
+
+/** The most seasons a phone's show page lists before it folds them. */
+private const val SEASONS = 4
 
 /** A season's episodes and facts, loaded when it is picked in the season shelf or the page. */
 sealed interface SeasonLoad {

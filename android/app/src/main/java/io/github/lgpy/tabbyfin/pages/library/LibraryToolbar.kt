@@ -1,5 +1,7 @@
 package io.github.lgpy.tabbyfin.pages.library
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -18,30 +20,27 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.lgpy.tabbyfin.R
-import io.github.lgpy.tabbyfin.bridge.LibraryChange
 import io.github.lgpy.tabbyfin.bridge.LibrarySetup
 import io.github.lgpy.tabbyfin.bridge.LibraryViewState
 import io.github.lgpy.tabbyfin.ui.Icons
-import io.github.lgpy.tabbyfin.ui.RoundButton
 import io.github.lgpy.tabbyfin.ui.SelectPill
 import io.github.lgpy.tabbyfin.ui.Type
 import io.github.lgpy.tabbyfin.ui.look
 
-/** A library's name with its count on the same baseline, then sort, order and Filters. */
+/** A library's name with its count on the same baseline, then sort and Filters. With no [title] the count is between those. */
 @Composable
 internal fun LibraryToolbar(
-    title: String,
+    title: String?,
     total: Int?,
     view: LibraryViewState,
     setup: LibrarySetup,
-    onChange: (LibraryChange) -> Unit,
     onSort: () -> Unit,
     onFilters: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val look = look
     Column(modifier) {
-        Row(Modifier.fillMaxWidth()) {
+        if (title != null) Row(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
             Text(
                 title,
                 Modifier.weight(1f, fill = false).alignByBaseline(),
@@ -59,9 +58,8 @@ internal fun LibraryToolbar(
                 )
             }
         }
-        Spacer(Modifier.height(16.dp))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val maxSort = (maxWidth - 104.dp - 48.dp - 24.dp).coerceAtLeast(126.dp)
+            val maxSort = (maxWidth - 104.dp - 16.dp - if (title == null) 64.dp else 0.dp).coerceAtLeast(126.dp)
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -73,18 +71,15 @@ internal fun LibraryToolbar(
                     trailing = Icons.ArrowDropDown,
                     modifier = Modifier.widthIn(min = 126.dp, max = maxSort),
                 )
-                val ascending = stringResource(R.string.library_sort_ascending)
-                val descending = stringResource(R.string.library_sort_descending)
-                val shuffleAgain = stringResource(R.string.library_shuffle_again)
-                val order = if (view.descending) ascending else descending
-                RoundButton(
-                    icon = if (view.descending) Icons.ArrowDownward else Icons.ArrowUpward,
-                    label = if (view.sort == "random") shuffleAgain else order,
-                    onClick = { onChange(LibraryChange.Order) },
-                    size = 36.dp,
-                    iconSize = 20.dp,
+                Text(
+                    if (title == null && total != null) pluralStringResource(R.plurals.library_item_count, total, total) else "",
+                    Modifier.weight(1f),
+                    color = look.inkMuted,
+                    style = Type.sm,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.weight(1f))
                 SelectPill(
                     text = stringResource(R.string.library_filters),
                     onClick = onFilters,

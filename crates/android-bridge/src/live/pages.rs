@@ -52,6 +52,8 @@ impl LibraryInfo {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct HomePage {
     pub hero: Vec<Card>,
+    /// A phone's hero: a few things not watched yet, in a random order.
+    pub unwatched: Vec<Card>,
     /// Only the rows with something in them.
     pub shelves: Vec<Shelf>,
     pub libraries: Vec<LibraryInfo>,
@@ -223,6 +225,8 @@ impl LiveSession {
         );
         let hero = hero::select(&home.movies.items, &home.shows.items, &home.unwatched);
         let hero = hero.iter().map(|(item, _)| Card::of(&self.client, item)).collect();
+        let unwatched = hero::unwatched(&home.unwatched, &home.watching);
+        let unwatched = unwatched.into_iter().map(|item| Card::of(&self.client, item)).collect();
         let shelf = |title: String, items: &[BaseItemDto], library: Option<&BaseItemDto>, landscape| Shelf {
             title,
             cards: Card::all(&self.client, items),
@@ -247,6 +251,7 @@ impl LiveSession {
         shelves.retain(|shelf| !shelf.cards.is_empty());
         Ok(HomePage {
             hero,
+            unwatched,
             shelves,
             libraries: home
                 .libraries

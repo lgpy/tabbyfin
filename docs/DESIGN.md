@@ -683,3 +683,14 @@ Positions are from the left of the page's block: the whole window until the colu
 ## Testing
 
 The desktop's headless UI tests are beside its pages in `crates/rune-shell`; hardware checks are in `docs/TESTING.md`. To look at a page without opening a window, see *Pictures without a window* in `dev/README.md`.
+
+## The Android phone's own layout
+
+A trial, on Android phones in portrait only: a tablet and a television keep the layouts above, and where this differs from what's said of a phone there, this holds.
+
+- **Three places.** The dock has Home, Library and Search, as wide as they need, and the account as its avatar at the end (marked while in a SyncPlay group); offline, Downloads and the account. Library opens what it was last on; its shelves (each library, Favorites, Downloads) are pills across the top row, and the page has no title under them, its count between the sort and Filters. Off a tab the top row has Back at its start and an item's More at its end; Home and Search have none, and start under the status bar. SyncPlay and Cast are beside Play on an item's page; SyncPlay is in the account's sheet too.
+- **Home** opens on a hero of up to five things not watched yet, picked at random by the server each time Home loads, less what's under way (`hero::unwatched`). They take turns as on the desktop, or by a swipe. It's 330 tall with its bars, its picture up under the status bar and faded into the page over its last 140, the lettering (64 tall at most) with four facts under it at the start and Play at the end; the rest of it opens the item's page. Under it *Continue Watching*, a row of landscape cards that play when tapped, then the latest shelves. *Search* lists the recent searches as rows to choose, and puts the kinds with nothing found last.
+- **A page wears its poster** (`ui/Tint.kt`): the hue most of the poster is, in the place of lavender through the whole `Look`, with each token's lightness as it was and `brand` moved until its text is 4.6:1. A grey poster leaves the page as it is. The colours come in over 400 ms.
+- **A show's page is its next episode**: its still, *Up next, S1:E2*, its name, Play. Each season is a strip with a tick an episode (filled watched, ringed next; one bar past 26), and the four episodes after the next are rows, with the rest behind *All n episodes*. Until something of it has been watched the page says what the show is; after that, that's under the episodes. Once all is watched there's no *Up next*.
+- **A film's page** has its poster (196 × 294) over itself out of focus, its words centred, and *More like this* straight after the synopsis.
+- **Sorting** is all in its sheet, on a tablet and a television too: each sort has an icon, the chosen one its order's arrow in place of a tick, and pressing it again turns the order round (*Random* shuffles again). The sheet stays open, and there's no order button beside the sort pill.

@@ -107,6 +107,12 @@ item-seasons = Temporadas
 item-in-this-collection = Nesta coleção
 item-playlist = Lista de reprodução
 item-episodes = Episódios
+item-up-next = A seguir, { $episode }
+item-season-seen = { $watched } de { $count }
+item-all-episodes = Todos os { $count } episódios
+item-all-seasons = Todas as { $count } temporadas
+item-fewer = Mostrar menos
+item-about = Sobre a série
 item-episode-count = { $count ->
     [one] { $count } episódio
    *[other] { $count } episódios
@@ -734,6 +740,8 @@ shell-new-group-name = Grupo de { $user }
 
 shell-offline = Sem ligação
 shell-offline-hint = Não é possível contactar o servidor. As suas transferências estão aqui e a aplicação continua a tentar.
+shell-library = Biblioteca
+shell-offline-downloads = Sem ligação: estas são as suas transferências
 
 shell-update-message = Já saiu a versão { $version } (esta é a { $current }).
 shell-update-title = Atualização disponível

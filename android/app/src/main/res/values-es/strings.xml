@@ -107,6 +107,12 @@
     <string name="item_in_this_collection">En esta colección</string>
     <string name="item_playlist">Lista de reproducción</string>
     <string name="item_episodes">Episodios</string>
+    <string name="item_up_next">A continuación, %1$s</string>
+    <string name="item_season_seen">%1$s de %2$s</string>
+    <string name="item_all_episodes">Los %1$s episodios</string>
+    <string name="item_all_seasons">Las %1$s temporadas</string>
+    <string name="item_fewer">Mostrar menos</string>
+    <string name="item_about">Sobre la serie</string>
     <plurals name="item_episode_count">
         <item quantity="one">%1$s episodio</item>
         <item quantity="other">%1$s episodios</item>
@@ -690,6 +696,8 @@
     <string name="shell_new_group_name">Grupo de %1$s</string>
     <string name="shell_offline">Sin conexión</string>
     <string name="shell_offline_hint">No se puede contactar con el servidor. Tus descargas están aquí, y la aplicación sigue intentándolo.</string>
+    <string name="shell_library">Biblioteca</string>
+    <string name="shell_offline_downloads">Sin conexión: estas son tus descargas</string>
     <string name="shell_update_message">Ya está disponible la versión %1$s (esta es la %2$s).</string>
     <string name="shell_update_title">Actualización disponible</string>
     <string name="shell_update_download">Descargar</string>

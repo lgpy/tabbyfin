@@ -1,5 +1,11 @@
 package io.github.lgpy.tabbyfin
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.SideEffect
+import io.github.lgpy.tabbyfin.ui.Motion
+import io.github.lgpy.tabbyfin.ui.hueOf
+import io.github.lgpy.tabbyfin.ui.look
 import io.github.lgpy.tabbyfin.ui.tv
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
@@ -62,10 +68,20 @@ class Entry(val route: Route) {
     /** The top row and the dock have slid away: the page was scrolled down. */
     internal var away by mutableStateOf(false)
 
+    /** The hue the page takes from its poster, and how far its colours have come in. */
+    internal var hue by mutableStateOf<Float?>(null)
+    internal val tint = Animatable(0f)
+
+    /** What the More button in the page's corner opens, if it has one. */
+    internal var more by mutableStateOf<(() -> Unit)?>(null)
+
     private companion object {
         val ids = AtomicInteger()
     }
 }
+
+/** A phone's three places. */
+enum class Place { Home, Library, Search }
 
 /** The open pages: a tab, and those opened from it. [offline] there are no tabs, only Downloads. */
 @Stable
@@ -74,11 +90,22 @@ class Navigator(val offline: Boolean = false) {
     val current: Entry get() = stack.last()
     val tab: Route.Tab? get() = stack.first().route as? Route.Tab
 
+    /** Which of a phone's places the open pages are in. */
+    val place: Place get() = when (stack.first().route) {
+        Route.Home -> Place.Home
+        Route.Search -> Place.Search
+        else -> Place.Library
+    }
+
+    /** What the library was last on: a library, the favorites or the downloads. */
+    var shelf by mutableStateOf<Route?>(null)
+        private set
+
     /** Whether the page is the one the others were opened from, with no Back. */
     val atRoot: Boolean get() = stack.size == 1
 
     /** Whether the page has a dock. */
-    val docked: Boolean get() = atRoot && !offline
+    val docked: Boolean get() = atRoot
 
     /** Whether Back has a page to go to. From the first one it's the system's: it leaves the app. */
     val goesBack: Boolean get() = !atRoot || (!offline && tab != Route.Home)
@@ -87,8 +114,15 @@ class Navigator(val offline: Boolean = false) {
     var player by mutableStateOf(false)
 
     fun open(route: Route) {
-        if (route is Route.Tab) stack.clear()
-        if (stack.lastOrNull()?.route != route) stack += Entry(route)
+        if (route is Route.Tab) return start(route)
+        if (stack.last().route != route) stack += Entry(route)
+    }
+
+    /** Opens a page as the one the others are opened from. */
+    fun start(route: Route) {
+        stack.clear()
+        stack += Entry(route)
+        if (place == Place.Library) shelf = route
     }
 
     /** Opens what a card is of. */
@@ -123,6 +157,28 @@ private val LocalEntry = staticCompositionLocalOf<Entry> { error("not on a page"
 fun rememberHideBars(): (Boolean) -> Unit {
     val entry = LocalEntry.current
     return remember(entry) { { away -> entry.away = away } }
+}
+
+/** Gives the page the colours of its poster. */
+@Composable
+fun PageColours(poster: String?) {
+    val entry = LocalEntry.current
+    val context = LocalContext.current
+    val still = look.still
+    LaunchedEffect(entry, poster) {
+        if (poster == null || entry.hue != null) return@LaunchedEffect
+        entry.hue = hueOf(context, poster) ?: return@LaunchedEffect
+        if (still) entry.tint.snapTo(1f)
+    }
+    // Leaving before they're all in doesn't leave the page halfway.
+    LaunchedEffect(entry.hue) { if (entry.hue != null) entry.tint.animateTo(1f, tween(if (still) 0 else Motion.CROSSFADE)) }
+}
+
+/** Puts a More button in the page's corner, across from Back. */
+@Composable
+fun PageMore(onMore: (() -> Unit)?) {
+    val entry = LocalEntry.current
+    SideEffect { entry.more = onMore }
 }
 
 /** On a television, Back puts the remote on what a page was left from: each of those has a [key]. */

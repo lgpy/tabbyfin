@@ -1,5 +1,7 @@
 package io.github.lgpy.tabbyfin.pages
 
+import io.github.lgpy.tabbyfin.ui.wide
+import io.github.lgpy.tabbyfin.topRoom
 import io.github.lgpy.tabbyfin.ui.tv
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,7 +13,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -29,7 +30,7 @@ import io.github.lgpy.tabbyfin.ui.Failed
 import io.github.lgpy.tabbyfin.ui.Loading
 import io.github.lgpy.tabbyfin.ui.TurningHero
 
-/** What's under way and what's new, headed by a few items taking turns. */
+/** What's under way and what's new, headed by a few items taking turns: on a phone, ones not watched yet. */
 @Composable
 fun HomePage(onLibraries: (List<LibraryInfo>) -> Unit) {
     val navigator = LocalNavigator.current
@@ -37,6 +38,9 @@ fun HomePage(onLibraries: (List<LibraryInfo>) -> Unit) {
     val home = load("home") { home() }
     val page = home.value
     LaunchedEffect(page) { page?.let { onLibraries(it.libraries) } }
+    val hero = (if (wide) page?.hero else page?.unwatched).orEmpty()
+    // The hero runs up under the status bar. Without one the shelves start below it.
+    val top = if (wide || hero.isNotEmpty()) 0.dp else topRoom() + 4.dp
     var menu by remember { mutableStateOf<Card?>(null) }
     when {
         page == null -> home.problem?.let { Failed(it, home::retry) } ?: Loading()
@@ -44,10 +48,10 @@ fun HomePage(onLibraries: (List<LibraryInfo>) -> Unit) {
         tv -> TvHome(page) { menu = it }
         else -> LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = pageEnd()),
+            contentPadding = PaddingValues(top = top, bottom = pageEnd()),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            if (page.hero.isNotEmpty()) item("hero") { TurningHero(page.hero, play, navigator::open) }
+            if (hero.isNotEmpty()) item("hero") { TurningHero(hero, play, navigator::open) }
             // Two libraries can share a name.
             itemsIndexed(page.shelves, key = { index, shelf -> "$index ${shelf.title}" }) { _, shelf ->
                 CardShelf(

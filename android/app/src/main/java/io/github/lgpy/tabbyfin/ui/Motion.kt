@@ -26,6 +26,9 @@ object Motion {
     /** A notice: the eyes are elsewhere as it arrives. */
     const val NOTICE = 400
 
+    /** A dealt card finding its place in the fan. */
+    const val CARD = 320
+
     /** One picture turning into another by itself. The desktop's is the same (core's `CROSSFADE`). */
     const val CROSSFADE = 400
 

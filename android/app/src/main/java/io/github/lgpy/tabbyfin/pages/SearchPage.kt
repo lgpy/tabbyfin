@@ -1,12 +1,15 @@
 package io.github.lgpy.tabbyfin.pages
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import io.github.lgpy.tabbyfin.ui.ListRow
+import io.github.lgpy.tabbyfin.ui.Icons
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -277,14 +280,14 @@ private fun DiscoveryContent(
                             )
                         }
                     }
-                    FlowRow(
-                        Modifier.padding(horizontal = Side),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    Column(
+                        Modifier
+                            .padding(horizontal = Side)
+                            .clip(Shapes.panel)
+                            .background(look.surface)
+                            .border(1.dp, look.surfaceBorder, Shapes.panel),
                     ) {
-                        for (term in recent) {
-                            Pill(term, false, { onRecent(term) })
-                        }
+                        for (term in recent) ListRow(term, { onRecent(term) }, icon = Icons.History)
                     }
                 }
             }
@@ -366,7 +369,8 @@ private fun KindRow(kinds: List<SearchKindCount>, chosen: SearchKind, onChoose: 
         contentPadding = PaddingValues(horizontal = Side),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(kinds, key = { it.kind.name }) { info ->
+        // Those with nothing to show come last.
+        items(kinds.sortedBy { it.count == 0u }, key = { it.kind.name }) { info ->
             Pill(
                 info.label + " " + info.count,
                 chosen = info.kind == chosen,

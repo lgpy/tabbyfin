@@ -1,5 +1,7 @@
 package io.github.lgpy.tabbyfin.pages
 
+import io.github.lgpy.tabbyfin.ui.tv
+import io.github.lgpy.tabbyfin.ui.wide
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -59,7 +61,10 @@ fun DownloadsPage() {
                 contentPadding = PaddingValues(top = top + 8.dp, bottom = bottom, start = Side, end = Side),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item(key = "header") { DownloadsHeader(here) }
+                item(key = "header") {
+                    // On a phone its pill, or its tab in the dock, says its name.
+                    DownloadsHeader(here, titled = wide || tv || !navigator.atRoot)
+                }
                 itemsIndexed(here.entries, key = { _, row -> row.id }) { index, row ->
                     val group = row.group
                     val follows = group != null && here.entries.getOrNull(index - 1)?.group == group
@@ -113,10 +118,10 @@ fun DownloadsPage() {
 }
 
 @Composable
-private fun DownloadsHeader(page: Downloads) {
+private fun DownloadsHeader(page: Downloads, titled: Boolean) {
     val look = look
     Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
-        Text(
+        if (titled) Text(
             stringResource(R.string.downloads_title),
             Modifier.semantics { heading() },
             style = Type.title,
