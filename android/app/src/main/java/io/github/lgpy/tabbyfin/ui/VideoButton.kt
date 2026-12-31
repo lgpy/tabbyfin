@@ -28,6 +28,9 @@ import androidx.compose.ui.unit.dp
 
 private val KEY_HINT = Regex(" \\([^()]*\\)$")
 
+/** A control's name without the key the desktop's names end in: "Play (Space)". */
+fun withoutKey(label: String): String = label.replace(KEY_HINT, "")
+
 /**
  * A frameless round icon button over the video: white ink, a soft light circle while pressed, and
  * a dot under the icon while what it sets is [on]. [label] names it.
@@ -44,8 +47,7 @@ fun VideoButton(
     enabled: Boolean = true,
     tint: Color = OverVideo.Foreground,
 ) {
-    // The desktop's names end in their key: "Play (Space)".
-    val name = remember(label) { label.replace(KEY_HINT, "") }
+    val name = remember(label) { withoutKey(label) }
     val touches = remember { MutableInteractionSource() }
     val pressed by touches.collectIsPressedAsState()
     Box(

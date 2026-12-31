@@ -75,6 +75,7 @@ import io.github.lgpy.tabbyfin.ui.Shapes
 import io.github.lgpy.tabbyfin.ui.Type
 import io.github.lgpy.tabbyfin.ui.VideoButton
 import io.github.lgpy.tabbyfin.ui.VideoShapes
+import io.github.lgpy.tabbyfin.ui.withoutKey
 import io.github.lgpy.tabbyfin.pages.CastButton
 import java.util.Locale
 import kotlin.math.abs
@@ -272,7 +273,7 @@ fun PlayerMiddle(
         val episodeOffset = 212.dp * scale
         val step = state.seekStepSeconds
         val (backIcon, forwardIcon) = seekIcons(step)
-        val playLabel = stringResource(if (state.paused) R.string.player_play else R.string.player_pause)
+        val playLabel = withoutKey(stringResource(if (state.paused) R.string.player_play else R.string.player_pause))
         Box(
             Modifier
                 .size(72.dp)
