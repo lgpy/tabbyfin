@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,15 +66,19 @@ fun Picture(url: String?, modifier: Modifier = Modifier, blurHash: String? = nul
     }
     val context = LocalContext.current
     val fades = !look.still
-    AsyncImage(
-        model = remember(url, fades) { ImageRequest.Builder(context).data(url).crossfade(fades).build() },
-        contentDescription = null,
-        modifier = modifier,
-        placeholder = waiting,
-        error = waiting,
-        fallback = waiting,
-        contentScale = scale,
-    )
+    // Without a picture the ground is all there is, and the image keeps the one it started with:
+    // it starts again when the theme changes.
+    key(ground.takeIf { url == null }) {
+        AsyncImage(
+            model = remember(url, fades) { ImageRequest.Builder(context).data(url).crossfade(fades).build() },
+            contentDescription = null,
+            modifier = modifier,
+            placeholder = waiting,
+            error = waiting,
+            fallback = waiting,
+            contentScale = scale,
+        )
+    }
 }
 
 /** An item's picture with what it says of the item: watched, how far, how many are left. */
