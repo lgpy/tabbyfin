@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
@@ -80,6 +81,9 @@ private val OVERLAP = 60.dp
 /** How tall a phone's turning hero is with its bars, and how much of that is under its picture. */
 private val BANNER = 330.dp
 private val BANNER_END = 24.dp
+
+/** How far above a banner's words the page's colour starts coming in behind them. */
+private val VEIL_IN = 40.dp
 
 /** How wide the words over a wide picture get, and where the veil behind them has cleared. */
 private val WORDS = 520.dp
@@ -298,6 +302,17 @@ fun TurningHero(cards: List<Card>, onPlay: (Card) -> Unit, onOpen: (Card) -> Uni
     }
 }
 
+/**
+ * The page's colour behind a banner's words, as tall as they are: a name on two lines starts above
+ * the picture's own fade. It holds until the picture has ended, so the two only ever get lighter.
+ */
+private fun Modifier.veiled(page: Color) = drawBehind {
+    val full = (VEIL_IN.toPx() / size.height).coerceAtMost(1f)
+    val end = (1f - BANNER_END.toPx() / size.height).coerceAtLeast(full)
+    val veil = page.copy(alpha = 0.8f)
+    drawRect(Brush.verticalGradient(0f to page.copy(alpha = 0f), full to veil, end to veil, 1f to page.copy(alpha = 0f)))
+}
+
 /** A phone's turning hero: a wide picture up under the status bar, with the item's name and Play on its fade. */
 @Composable
 private fun PhoneBanner(
@@ -330,7 +345,9 @@ private fun PhoneBanner(
             Modifier.fillMaxWidth().height(72.dp)
                 .background(Brush.verticalGradient(listOf(look.backdropTop.copy(alpha = 0.7f), Color.Transparent))),
         )
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = Side)) {
+        Column(
+            Modifier.align(Alignment.BottomStart).fillMaxWidth().veiled(look.backdropTop).padding(top = VEIL_IN).padding(horizontal = Side),
+        ) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Bottom) {
                 AnimatedContent(
                     card,
