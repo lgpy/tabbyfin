@@ -1,0 +1,8 @@
+/.gradle
+/build
+/.kotlin
+/local.properties
+/app/build
+# Built by `cargo +1.99.0 ndk ... -o app/src/main/jniLibs` (see README.md);
+# machine-specific Rust build outputs, never committed.
+/app/src/main/jniLibs

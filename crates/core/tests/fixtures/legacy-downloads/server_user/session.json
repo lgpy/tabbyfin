@@ -1,0 +1,31 @@
+{
+  "user": {
+    "Id": "404bcc4911024851afa0bb88dc53cdf8",
+    "Name": "dev",
+    "ServerId": "a93d3c61bce64f4d8e8456ddf14de713",
+    "PrimaryImageTag": null,
+    "Configuration": {
+      "MyMediaExcludes": [],
+      "LatestItemsExcludes": [],
+      "AudioLanguagePreference": null,
+      "PlayDefaultAudioTrack": true,
+      "SubtitleLanguagePreference": "",
+      "SubtitleMode": "Default",
+      "RememberAudioSelections": true,
+      "RememberSubtitleSelections": true,
+      "HidePlayedInLatest": true,
+      "CastReceiverId": "F007D354"
+    },
+    "Policy": {
+      "EnableSubtitleManagement": false
+    }
+  },
+  "server": {
+    "Id": "a93d3c61bce64f4d8e8456ddf14de713",
+    "ServerName": "tabbyfin dev",
+    "Version": "12.2.0",
+    "ProductName": "Jellyfin Server",
+    "LocalAddress": "http://172.18.0.2:8096",
+    "StartupWizardCompleted": true
+  }
+}

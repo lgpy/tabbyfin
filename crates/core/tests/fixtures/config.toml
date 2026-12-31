@@ -1,0 +1,125 @@
+device_id = "0123456789abcdef0123456789abcdef"
+volume = 72.5
+theme = "dark"
+text_size = 110
+show_remaining_time = true
+check_for_updates = false
+update_checked_at = 1767225600
+subtitle_color = "yellow"
+subtitle_style = "box"
+subtitle_scale = 1.25
+subtitle_position = 88
+subtitle_sync_auto_select = false
+subtitle_sync_reset_delay = false
+android_player = "mpv"
+download_wifi_only = false
+max_streaming_bitrate = 20000000
+automatic_bitrate = true
+prefer_hevc = true
+prefer_av1 = false
+cast_device = "cast-living-room"
+cast_max_bitrate = 8000000
+audio_device = "wasapi/{synthetic}"
+audio_channels = "7.1"
+passthrough_ac3 = true
+passthrough_eac3 = false
+passthrough_dts = true
+passthrough_dts_hd = false
+passthrough_truehd = true
+audio_exclusive = true
+volume_boost = true
+autoplay_next_episode = false
+seek_step = 30
+default_speed = 1.25
+animations = false
+hide_spoilers = true
+language = "es"
+ui_zoom = 1.1
+recent_searches = [
+    "Dune",
+    "Arrival",
+]
+window_maximized = true
+
+[server]
+url = "https://server-one.example.test"
+server_id = "server-one"
+user_id = "user-one"
+username = "alice"
+server_name = "Primary"
+
+[[accounts]]
+url = "https://server-one.example.test"
+server_id = "server-one"
+user_id = "user-one"
+username = "alice"
+server_name = "Primary"
+
+[[accounts]]
+url = "https://server-two.example.test"
+server_id = "server-two"
+user_id = "user-two"
+username = "bob"
+server_name = "Second"
+
+[skip_actions]
+intro = "skip"
+recap = "ask"
+preview = "off"
+commercial = "skip"
+outro = "ask"
+
+[home]
+hide_watched_in_latest = false
+latest_hidden = ["library-hidden"]
+
+[track_languages]
+known = [
+    "en",
+    "pt",
+    "fr",
+]
+
+[track_languages.movie]
+audio = "original"
+
+[track_languages.movie.subtitles]
+language = "en"
+
+[track_languages.series]
+subtitles = "off"
+
+[track_languages.series.audio]
+language = "pt"
+
+[track_languages.anime]
+subtitles = "original"
+
+[track_languages.anime.audio]
+language = "ja"
+
+[unfinished_playback]
+account = "server-one/user-one"
+item_id = "item-one"
+media_source_id = "source-one"
+play_session_id = "play-session-one"
+position_ticks = 12345678
+
+[library_views.library-one]
+sort = "name"
+descending = true
+filter = "all"
+genres = ["Drama"]
+tags = ["favorite"]
+exclude_genres = ["Horror"]
+exclude_tags = ["watched"]
+rating = "PG-13"
+year = "2020s"
+resolution = "1080p"
+
+[window_bounds]
+x = 10.5
+y = 20.25
+width = 1280.0
+height = 720.0
+scale = 1.5

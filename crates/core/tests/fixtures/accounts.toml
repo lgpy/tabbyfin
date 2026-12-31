@@ -1,0 +1,22 @@
+device_id = "0123456789abcdef0123456789abcdef"
+
+[server]
+url = "https://server-one.example.test"
+server_id = "server-one"
+user_id = "user-one"
+username = "alice"
+server_name = "Primary"
+
+[[accounts]]
+url = "https://server-one.example.test"
+server_id = "server-one"
+user_id = "user-one"
+username = "alice"
+server_name = "Primary"
+
+[[accounts]]
+url = "https://server-two.example.test"
+server_id = "server-two"
+user_id = "user-two"
+username = "bob"
+server_name = "Second"

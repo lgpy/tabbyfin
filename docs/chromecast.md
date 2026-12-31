@@ -1,5 +1,9 @@
 # Chromecast: plan
 
+> **History.** The app side below is the egui app's. It was removed in December 2026, after the Rune desktop app and the Kotlin Android app replaced it: the last commit with it is `eb9dda66`. Paths under `crates/app` and `packaging/android/src` are in that commit.
+>
+> The sender is `crates/cast`, driven by `crates/engine`; the pages are `crates/rune-shell/src/browse/cast` and the Android app's.
+
 **Goal:** cast to a Chromecast or Google TV from the desktop and Android. We cast to Jellyfin's own receiver app ([jellyfin-chromecast](https://github.com/jellyfin/jellyfin-chromecast), the one the web client casts to), not to Google's Default Media Receiver. The receiver does the Jellyfin work itself: it calls `PlaybackInfo` with its own device profile, chooses direct play or a transcode, reports start, progress and stop to the server with our token, and plays the next episode. The app is only the remote: it finds devices, launches the receiver, sends it commands and draws what it reports.
 
 **Status:** milestones 1 to 6 are built (`crates/cast`, `crates/app/src/cast.rs`, `views/casting.rs`, the player's casting view, and Android's glue in `android.rs` and `MainActivity.java`), and tested against the fake device, a real Chromecast and the Android emulator (below, *What a real Chromecast showed*). Left: the rest of `TESTING.md`'s checks on a device — a phone casting to a real TV, and a Google TV. The protocol notes come from reading the receiver's and jellyfin-web's source (jellyfin-chromecast `src/`, jellyfin-web `src/plugins/chromecastPlayer/plugin.js`, Nov 2026).

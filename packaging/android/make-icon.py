@@ -2,7 +2,7 @@
 
     python packaging/android/make-icon.py
 
-Reads `packaging/tabbyfin.svg` and writes `src/main/res/drawable/ic_launcher_foreground.xml`:
+Reads `packaging/tabbyfin.svg` and writes `android/app/src/main/res/drawable/ic_launcher_foreground.xml`:
 the same paths, polygons and ellipses, with the SVG's gradients as `aapt:attr` gradients. A
 vector stays sharp at every density, and the build needs no SVG renderer.
 
@@ -18,7 +18,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SVG = HERE.parent / "tabbyfin.svg"
-OUT = HERE / "src/main/res/drawable/ic_launcher_foreground.xml"
+OUT = HERE.parent.parent / "android/app/src/main/res/drawable/ic_launcher_foreground.xml"
 
 NS = {"svg": "http://www.w3.org/2000/svg"}
 CANVAS = 108.0

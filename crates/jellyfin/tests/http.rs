@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use jellyfin::{
     Client, ClientInfo, Download, Error, PlayMethod, PlaybackInfoRequest, PlaybackOrder, PlaybackReport, RepeatMode,
-    SyncOutcome, Ticks,
+    SocketEvent, SyncOutcome, Ticks,
 };
 use serde_json::{Value, json};
 use wiremock::matchers::{header, method, path, query_param};
@@ -140,7 +140,9 @@ async fn playback_info_offers_direct_play_under_the_bitrate_cap() {
         subtitle_stream_index: None,
         max_streaming_bitrate: Some(8_000_000),
         prefer_hevc: false,
+        prefer_av1: false,
         passthrough_eac3: false,
+        convert: false,
     };
     let info = client.playback_info("item", &request).await.expect("playback info");
     assert!(info.play_session_id.is_some());
@@ -155,10 +157,31 @@ async fn playback_info_offers_direct_play_under_the_bitrate_cap() {
     assert_eq!(sent["MaxStreamingBitrate"], json!(8_000_000));
     assert_eq!(sent["EnableDirectPlay"], json!(true));
     assert_eq!(sent["EnableTranscoding"], json!(true));
+    assert_eq!(sent["AllowVideoStreamCopy"], json!(true));
     let profile = &sent["DeviceProfile"];
     assert_eq!(profile["MaxStreamingBitrate"], json!(8_000_000));
     assert!(!profile["SubtitleProfiles"].as_array().expect("a list").is_empty());
     assert_eq!(profile["TranscodingProfiles"][0]["Protocol"], "hls");
+
+    // A file the device couldn't decode: never the original, nor its video copied, whatever
+    // codecs the settings prefer.
+    let convert = PlaybackInfoRequest {
+        convert: true,
+        prefer_hevc: true,
+        prefer_av1: true,
+        ..request
+    };
+    client.playback_info("item", &convert).await.expect("playback info");
+    let requests = server.received_requests().await.expect("recording is on");
+    let sent = body(&requests[1]);
+    for refused in ["EnableDirectPlay", "EnableDirectStream", "AllowVideoStreamCopy"] {
+        assert_eq!(sent[refused], json!(false), "{refused}");
+    }
+    assert_eq!(sent["EnableTranscoding"], json!(true));
+    let profile = &sent["DeviceProfile"];
+    assert_eq!(profile["DirectPlayProfiles"], json!([]));
+    assert_eq!(profile["TranscodingProfiles"][0]["VideoCodec"], "h264");
+    assert_eq!(profile["CodecProfiles"][0]["Conditions"][0]["Value"], "1920");
 }
 
 #[tokio::test]
@@ -312,6 +335,7 @@ async fn a_download_resumes_with_a_range_request() {
         .await
         .expect("a download");
     assert!(download.partial);
+    assert_eq!(download.start, Some(3), "its body starts at the byte asked for");
     assert_eq!(download.total, Some(5));
     assert_eq!(body_of(download).await, b"lo");
     let requests = server.received_requests().await.expect("recording is on");
@@ -342,6 +366,45 @@ async fn a_server_ignoring_the_range_answers_with_the_whole_file() {
     assert!(!download.partial);
     assert_eq!(download.total, Some(5));
     assert_eq!(body_of(download).await, b"hello");
+}
+
+/// A `206` names where its body starts, and its total when the server knows it; one without
+/// `Content-Range` names neither, which a caller must not take for a body at the offset it
+/// asked for.
+#[tokio::test]
+async fn a_partial_response_says_where_its_body_starts() {
+    let server = MockServer::start().await;
+    for (route, headers) in [
+        ("known", vec![("content-range", "bytes 2-3/4")]),
+        ("open", vec![("content-range", "bytes 2-3/*")]),
+        ("none", vec![]),
+    ] {
+        let mut reply = ResponseTemplate::new(206).set_body_bytes(b"ll");
+        for (name, value) in headers {
+            reply = reply.insert_header(name, value);
+        }
+        Mock::given(method("GET"))
+            .and(path(format!("/Items/{route}/Download")))
+            .respond_with(reply)
+            .mount(&server)
+            .await;
+    }
+    let client = client(&server).await;
+    let known = client
+        .download(client.download_url("known"), 2)
+        .await
+        .expect("a download");
+    assert_eq!((known.start, known.total), (Some(2), Some(4)));
+    let open = client
+        .download(client.download_url("open"), 2)
+        .await
+        .expect("a download");
+    assert_eq!((open.start, open.total), (Some(2), None));
+    let none = client
+        .download(client.download_url("none"), 2)
+        .await
+        .expect("a download");
+    assert_eq!((none.start, none.total), (None, None));
 }
 
 /// A download maps its failures like any other request, so a revoked token is `Unauthorized`.
@@ -538,6 +601,52 @@ async fn a_redirect_that_leaves_the_server_is_refused() {
 
     // Within the server it is followed, to whatever answers there.
     assert!(matches!(client.current_user().await, Err(Error::NotFound)));
+}
+
+/// A revoked token on the session websocket surfaces as `Unauthorized` (like a REST 401)
+/// instead of being swallowed as a transient connect failure, and the socket stops retrying.
+#[tokio::test]
+async fn socket_unauthorized_is_reported_and_not_retried() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/socket"))
+        .respond_with(ResponseTemplate::new(401))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let mut events = client(&server).await.socket();
+    let event = tokio::time::timeout(Duration::from_secs(5), events.recv())
+        .await
+        .expect("an event arrives")
+        .expect("the channel is open");
+    assert!(matches!(event, SocketEvent::Unauthorized), "{event:?}");
+    let end = tokio::time::timeout(Duration::from_secs(5), events.recv())
+        .await
+        .expect("the channel closes instead of retrying");
+    assert!(end.is_none(), "unexpected event after Unauthorized: {end:?}");
+}
+
+/// The websocket client shares the API client's same-server redirect policy.
+#[tokio::test]
+async fn socket_follows_a_same_server_redirect() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/socket"))
+        .respond_with(ResponseTemplate::new(307).insert_header("Location", "/socket-moved"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/socket-moved"))
+        .respond_with(ResponseTemplate::new(401))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let mut events = client(&server).await.socket();
+    let event = tokio::time::timeout(Duration::from_secs(5), events.recv())
+        .await
+        .expect("an event arrives")
+        .expect("the channel is open");
+    assert!(matches!(event, SocketEvent::Unauthorized), "{event:?}");
 }
 
 /// A server that takes the request and never answers: the wait for its headers ends as a stall

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Packages a release build for one target into <out-dir> (default: dist/).
-# Run `cargo build --release --target <target>` first.
+# Run `cargo build --release --locked -p tabbyfin-rune-shell --target <target>` first.
 #
 #   linux   (x86_64-unknown-linux-gnu): .tar.gz and .deb (needs cargo-deb), which use the system
 #           libmpv. The AppImage is built separately, in Ubuntu 22.04 (appimage-docker.sh).
@@ -27,18 +27,20 @@ case "$target" in
   x86_64-unknown-linux-gnu)
     name="tabbyfin-$version-linux-x86_64"
     mkdir -p "$stage/$name"
-    cp "$bin_dir/tabbyfin" "$packaging/tabbyfin.desktop" "$packaging/tabbyfin.png" "$packaging/THIRD_PARTY.md" \
+    cp "$bin_dir/tabbyfin" "$stage/$name/tabbyfin"
+    cp "$packaging/tabbyfin.desktop" "$packaging/tabbyfin.png" "$packaging/THIRD_PARTY.md" \
       "$root/LICENSE" "$stage/$name/"
     # The embedded fonts' licences (THIRD_PARTY.md lists them).
     cp -r "$packaging/licenses" "$stage/$name/"
     tar -C "$stage" -czf "$out/$name.tar.gz" "$name"
-    (cd "$root" && cargo deb -p tabbyfin --target "$target" --no-build --output "$out/")
+    (cd "$root" && cargo deb -p tabbyfin-rune-shell --target "$target" --no-build --output "$out/")
     ;;
 
   x86_64-pc-windows-msvc)
     name="tabbyfin-$version-windows-x86_64"
     mkdir -p "$stage/$name"
-    cp "$bin_dir/tabbyfin.exe" "$packaging/THIRD_PARTY.md" "$root/LICENSE" "$stage/$name/"
+    cp "$bin_dir/tabbyfin.exe" "$stage/$name/tabbyfin.exe"
+    cp "$packaging/THIRD_PARTY.md" "$root/LICENSE" "$stage/$name/"
     cp -r "$packaging/licenses" "$stage/$name/"
     "$packaging/fetch-libmpv.sh" windows-x86_64 "$stage/$name"
     "$packaging/fetch-angle.sh" "$stage/$name"
@@ -54,7 +56,7 @@ case "$target" in
     arch="${target%%-*}"
     app="$stage/tabbyfin.app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-    cp "$bin_dir/tabbyfin" "$app/Contents/MacOS/"
+    cp "$bin_dir/tabbyfin" "$app/Contents/MacOS/tabbyfin"
     sed "s/@VERSION@/$version/g" "$packaging/Info.plist" > "$app/Contents/Info.plist"
     cp "$packaging/THIRD_PARTY.md" "$root/LICENSE" "$app/Contents/Resources/"
     cp -R "$packaging/licenses" "$app/Contents/Resources/"

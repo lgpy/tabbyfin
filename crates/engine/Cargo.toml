@@ -1,0 +1,67 @@
+[package]
+name = "tabbyfin-engine"
+description = "What a signed-in session does whatever draws it: playback, downloads, SyncPlay, casting, remote control"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+jellyfin.workspace = true
+tabbyfin-core.workspace = true
+# Toasts and labels in the interface's language; this crate's `i18n.toml` points `tr!`'s
+# compile-time check at the shared catalogs.
+tabbyfin-i18n.workspace = true
+player.workspace = true
+# Casting to a Chromecast (`cast.rs`, docs/chromecast.md).
+cast.workspace = true
+
+anyhow.workspace = true
+# Checking the free space before a download starts (`downloads.rs`).
+fs4.workspace = true
+gethostname.workspace = true
+# The update check (`update.rs`).
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util", "sync", "time"] }
+futures-util.workspace = true
+url.workspace = true
+tracing.workspace = true
+# The log every shell keeps (`startup.rs`).
+tracing-subscriber.workspace = true
+tracing-appender.workspace = true
+# The fixture server of `testing.rs`.
+wiremock = { version = "0.6.5", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+# The display kept awake during playback, and the taskbar button's progress
+# (`desktop/windows.rs`).
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Power",
+    "Win32_UI_Shell",
+] }
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+# The system's media controls: Windows' media overlay and Now Playing on macOS (`desktop/`).
+# Without its default features, which are Linux's libdbus backend; Linux's MPRIS is served by
+# `zbus` below, on the app's own runtime.
+souvlaki = { version = "0.9.3", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# MPRIS and keeping the display awake (`desktop/linux/`).
+zbus = { version = "5", default-features = false, features = ["tokio"] }
+
+[features]
+# `testing.rs` and the test-only helpers on the services, for the shells' own tests.
+test-support = ["dep:wiremock", "tabbyfin-core/test-support"]
+
+[dev-dependencies]
+tabbyfin-core = { workspace = true, features = ["test-support"] }
+wiremock = "0.6.5"
+# The scripted Chromecast the casting tests cast to, on loopback.
+cast = { workspace = true, features = ["fake-device"] }
+tokio = { workspace = true, features = ["io-util", "net"] }

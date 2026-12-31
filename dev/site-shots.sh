@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-# Retake the screenshots the README and the website show (docs/screenshots/, dark and light),
+# Retake the screenshots the website shows (docs/screenshots/, dark and light),
 # from the real app, then the website's copies of them and its social card. Run it after the
 # look of a page changes.
 #
 #   bash dev/site-shots.sh                    # all nine
 #   bash dev/site-shots.sh dark-home light-item   # only these (dark|light-home|library|item|settings, dark-player)
 #
-# The app opens nine times at the top-left of the main display, 1728 x 1080, for about twenty
-# seconds each: it needn't be in front, and nothing is typed or clicked. Look at the pictures
-# afterwards: the pages are given a fixed time to load.
+# The app draws each page to a file (dev/site-shots.py), without opening a window. Look at the
+# pictures afterwards.
 #
 # The films are Blender Studio's open movies on a Jellyfin of their own (port 8098, kept in
 # dev/.data/shots, stopped again at the end), with posters and metadata from TMDb. Big Buck
@@ -17,15 +16,10 @@
 # library with both: Latest split in two, the TV Shows tab in the bar.
 # The first run downloads it (276 MB) and asks TMDb, so it needs the internet.
 #
-# Windows only (the capture is dev/shot-window.ps1). Needs Docker, ffmpeg and ImageMagick
-# (`magick`) on PATH, and for the social card a Chromium browser: Edge or Chrome where they
-# install, Playwright's headless shell, or the one named by TABBYFIN_BROWSER.
+# Needs Docker, ffmpeg and ImageMagick (`magick`) on PATH, and for the social card a Chromium
+# browser: Edge or Chrome where they install on Windows, Playwright's headless shell, or the one
+# named by TABBYFIN_BROWSER.
 set -euo pipefail
-
-case "$(uname -s)" in
-  MINGW* | MSYS* | CYGWIN*) ;;
-  *) echo "dev/site-shots.sh captures the window through Windows' API, so it only runs there" >&2; exit 1 ;;
-esac
 
 cd "$(dirname -- "$0")/.."
 data=dev/.data/shots
@@ -95,10 +89,10 @@ trap '"${compose[@]}" stop jellyfin-shots' EXIT
 python -I dev/site-shots.py setup
 
 bash dev/win-assets.sh
-cargo build -p tabbyfin
+cargo build -p tabbyfin-rune-shell --features snap
 python -I dev/site-shots.py capture "$@"
 
-# The README's pictures, then the website's copies of them.
+# The full-size pictures, then the website's copies of them.
 mkdir -p docs/screenshots/light
 for picture in "$data"/png/*.png; do
   shot=$(basename "$picture" .png)
@@ -112,7 +106,7 @@ bash dev/site-assets.sh
 # The social card: dev/site-og.html, which shows the Home screenshot, as a 1200 x 630 picture.
 browser=${TABBYFIN_BROWSER:-}
 if [ -z "$browser" ]; then
-  local_data=$(cygpath -u "${LOCALAPPDATA:-}")
+  local_data=$(cygpath -u "${LOCALAPPDATA:-}" 2>/dev/null || true)
   for candidate in \
     "$local_data"/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-win64/chrome-headless-shell.exe \
     "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" \
@@ -126,9 +120,11 @@ if [ -z "$browser" ]; then
   exit 1
 fi
 card=$(mktemp -d)
+# A Windows browser wants Windows paths.
+native() { cygpath -m "$1" 2>/dev/null || printf '%s' "${1#/}"; }
 "$browser" --headless --hide-scrollbars --force-device-scale-factor=1 --window-size=1200,630 \
-  --user-data-dir="$(cygpath -w "$card/profile")" --screenshot="$(cygpath -w "$card/og.png")" \
-  "file:///$(cygpath -m "$PWD")/dev/site-og.html" > /dev/null 2>&1
+  --user-data-dir="$(native "$card/profile")" --screenshot="$(native "$card/og.png")" \
+  "file:///$(native "$PWD")/dev/site-og.html" > /dev/null 2>&1
 size=$(magick identify -format '%wx%h' "$card/og.png")
 if [ "$size" != 1200x630 ]; then
   echo "the social card came out $size, not 1200x630: site/assets/og.jpg is as it was" >&2

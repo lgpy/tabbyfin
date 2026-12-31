@@ -1,22 +1,13 @@
-//! Audio output settings as mpv options, and mpv's list of audio devices.
+//! Translation from shared audio choices to mpv options, and mpv's list of audio devices.
 //!
-//! The app keeps the choices in its config and hands them over as [`AudioSettings`]; the
-//! properties it turns into are set before a file loads (all of them can also change while one
-//! plays). Names and values are from mpv's manual: `audio-device`, `audio-channels`,
-//! `audio-spdif`, `audio-exclusive`, `af` and `volume-max`.
+//! The properties are set before a file loads (all of them can also change while one plays).
+//! Names and values are from mpv's manual: `audio-device`, `audio-channels`, `audio-spdif`,
+//! `audio-exclusive`, `af` and `volume-max`.
 
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tabbyfin_core::{AudioDevice, AudioSettings, Channels, MAX_VOLUME, Passthrough};
 
-use crate::{Error, Result};
-
-/// An audio output mpv found: `name` is what `audio-device` takes (`wasapi/{guid}`,
-/// `alsa/hdmi:CARD=…`), `description` what to show.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AudioDevice {
-    pub name: String,
-    pub description: String,
-}
+use crate::{Error, Player, Result};
 
 /// The entries of `audio-device-list`'s JSON, without mpv's own `auto` entry (the app's
 /// "Automatic" is that).
@@ -40,103 +31,127 @@ pub(crate) fn parse_devices(json: &str) -> Result<Vec<AudioDevice>> {
         .collect())
 }
 
-/// The channel layout mpv sends to the device (`audio-channels`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Channels {
-    /// mpv's own default, `auto-safe`: the system's preferred layout, stereo where the device
-    /// can't say (a bare hardware device).
-    #[default]
-    #[serde(rename = "auto")]
-    Auto,
-    #[serde(rename = "stereo")]
-    Stereo,
-    #[serde(rename = "5.1")]
-    Surround5_1,
-    #[serde(rename = "7.1")]
-    Surround7_1,
+/// The `audio-channels` value.
+pub fn channels_mpv(channels: Channels) -> &'static str {
+    match channels {
+        Channels::Auto => "auto-safe",
+        Channels::Stereo => "stereo",
+        Channels::Surround5_1 => "5.1",
+        Channels::Surround7_1 => "7.1",
+    }
 }
 
-impl Channels {
-    pub const ALL: [Channels; 4] = [
-        Channels::Auto,
-        Channels::Stereo,
-        Channels::Surround5_1,
-        Channels::Surround7_1,
-    ];
+/// The `audio-spdif` value: mpv's codec names, comma separated; empty for none.
+pub fn passthrough_mpv(passthrough: Passthrough) -> String {
+    [
+        (passthrough.ac3, "ac3"),
+        (passthrough.eac3, "eac3"),
+        (passthrough.dts, "dts"),
+        (passthrough.dts_hd, "dts-hd"),
+        (passthrough.truehd, "truehd"),
+    ]
+    .into_iter()
+    .filter_map(|(on, name)| on.then_some(name))
+    .collect::<Vec<_>>()
+    .join(",")
+}
 
-    /// The `audio-channels` value.
-    pub fn mpv(self) -> &'static str {
+/// One semantic audio mutation; raw mpv property names and values stay in this crate.
+#[derive(Debug, Clone, PartialEq)]
+pub enum AudioStep {
+    /// An adapter-specific output device identifier.
+    Device(String),
+    /// The requested channel layout.
+    Channels(Channels),
+    /// The formats to pass through to the receiver.
+    Passthrough(Passthrough),
+    /// Whether exclusive output is requested.
+    Exclusive(bool),
+    /// The volume ceiling in percent.
+    VolumeMax(f64),
+}
+
+impl AudioStep {
+    fn property(&self) -> (&'static str, String) {
         match self {
-            Channels::Auto => "auto-safe",
-            Channels::Stereo => "stereo",
-            Channels::Surround5_1 => "5.1",
-            Channels::Surround7_1 => "7.1",
+            Self::Device(device) => ("audio-device", device.clone()),
+            Self::Channels(channels) => ("audio-channels", channels_mpv(*channels).to_owned()),
+            Self::Passthrough(passthrough) => ("audio-spdif", passthrough_mpv(*passthrough)),
+            Self::Exclusive(exclusive) => ("audio-exclusive", if *exclusive { "yes" } else { "no" }.to_owned()),
+            Self::VolumeMax(max) => ("volume-max", max.to_string()),
         }
     }
 }
 
-/// The formats sent to the receiver as they are (`audio-spdif`), instead of decoded.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Passthrough {
-    pub ac3: bool,
-    pub eac3: bool,
-    pub dts: bool,
-    pub dts_hd: bool,
-    pub truehd: bool,
-}
-
-impl Passthrough {
-    pub fn any(self) -> bool {
-        self.ac3 || self.eac3 || self.dts || self.dts_hd || self.truehd
+fn audio_steps(settings: &AudioSettings) -> Vec<AudioStep> {
+    let mut steps = Vec::with_capacity(5);
+    if let Some(device) = &settings.device {
+        steps.push(AudioStep::Device(device.clone()));
     }
+    steps.extend([
+        AudioStep::Channels(settings.channels),
+        AudioStep::Passthrough(settings.passthrough),
+        AudioStep::Exclusive(settings.exclusive),
+        AudioStep::VolumeMax(MAX_VOLUME),
+    ]);
+    steps
+}
 
-    /// The `audio-spdif` value: mpv's codec names, comma separated; empty for none.
-    pub fn mpv(self) -> String {
-        [
-            (self.ac3, "ac3"),
-            (self.eac3, "eac3"),
-            (self.dts, "dts"),
-            (self.dts_hd, "dts-hd"),
-            (self.truehd, "truehd"),
-        ]
-        .into_iter()
-        .filter_map(|(on, name)| on.then_some(name))
-        .collect::<Vec<_>>()
-        .join(",")
+/// The mpv properties to set, in order, before a file loads. `audio-device` is left out for
+/// automatic, which is mpv's own default.
+pub fn audio_properties(settings: &AudioSettings) -> Vec<(&'static str, String)> {
+    audio_steps(settings).iter().map(AudioStep::property).collect()
+}
+
+/// Resolved audio settings and their ordered semantic mutations.
+pub struct AudioPlan {
+    pub steps: Vec<AudioStep>,
+    settings: AudioSettings,
+}
+
+/// Resolves device availability without mutating the player. Android keeps its existing no-op.
+pub async fn audio_plan(player: &Player, mut settings: AudioSettings) -> AudioPlan {
+    if cfg!(target_os = "android") {
+        return AudioPlan {
+            steps: Vec::new(),
+            settings,
+        };
     }
-}
-
-/// What the app asks of the audio output.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct AudioSettings {
-    /// An mpv device name; `None` is automatic.
-    pub device: Option<String>,
-    pub channels: Channels,
-    pub passthrough: Passthrough,
-    /// `audio-exclusive`: only mpv gets the device (where the output has such a mode).
-    pub exclusive: bool,
-}
-
-/// The percentage the volume can reach (`volume-max`); mpv's default is 130. The server and
-/// remote control keep to 0–100.
-pub const MAX_VOLUME: f64 = 150.;
-
-impl AudioSettings {
-    /// The mpv properties to set, in order, before a file loads. `audio-device` is left out
-    /// for automatic, which is mpv's own default.
-    pub fn properties(&self) -> Vec<(&'static str, String)> {
-        let mut properties = Vec::new();
-        if let Some(device) = &self.device {
-            properties.push(("audio-device", device.clone()));
+    if let Some(device) = settings.device.clone() {
+        let present = match player.audio_devices().await {
+            Ok(devices) => devices.iter().any(|d| d.name == device),
+            Err(err) => {
+                tracing::debug!("couldn't list the audio devices: {err}");
+                false
+            }
+        };
+        if !present {
+            tracing::warn!(%device, "the chosen audio device isn't there; using the automatic one");
+            settings.device = None;
         }
-        properties.extend([
-            ("audio-channels", self.channels.mpv().to_owned()),
-            ("audio-spdif", self.passthrough.mpv()),
-            ("audio-exclusive", if self.exclusive { "yes" } else { "no" }.to_owned()),
-            ("volume-max", MAX_VOLUME.to_string()),
-        ]);
-        properties
     }
+    let steps = audio_steps(&settings);
+    AudioPlan { steps, settings }
+}
+
+/// Executes one semantic step, logging and skipping a rejected option as before.
+pub async fn apply_audio_step(player: &Player, step: &AudioStep) {
+    let (name, value) = step.property();
+    if let Err(err) = player.set_property(name, value.as_str()).await {
+        tracing::warn!("mpv didn't take {name}={value}: {err}");
+    }
+}
+
+/// Sets the audio output's mpv options from the settings, which only the desktop's mpv has
+/// (Android's mpv is `ao=aaudio` and its own default player is Media3). A device that's no
+/// longer there is left out, so playback goes to the automatic one; a rejected option is logged
+/// and skipped rather than failing the playback. Returns what was applied.
+pub async fn apply_audio(player: &Player, settings: AudioSettings) -> AudioSettings {
+    let plan = audio_plan(player, settings).await;
+    for step in &plan.steps {
+        apply_audio_step(player, step).await;
+    }
+    plan.settings
 }
 
 #[cfg(test)]
@@ -147,7 +162,7 @@ mod tests {
     fn the_default_changes_nothing_in_mpv() {
         // mpv's own defaults: auto-safe, no passthrough, shared mode, no device (`auto`), and a
         // wider volume range.
-        let properties = AudioSettings::default().properties();
+        let properties = audio_properties(&AudioSettings::default());
         assert_eq!(
             properties,
             [
@@ -157,6 +172,35 @@ mod tests {
                 ("volume-max", "150".to_owned()),
             ]
         );
+    }
+
+    #[test]
+    fn semantic_steps_preserve_property_order_and_values() {
+        let passthrough = Passthrough {
+            ac3: true,
+            dts_hd: true,
+            truehd: true,
+            ..Passthrough::default()
+        };
+        let settings = AudioSettings {
+            device: Some("wasapi/{abc}".into()),
+            channels: Channels::Surround7_1,
+            passthrough,
+            exclusive: true,
+        };
+        let steps = audio_steps(&settings);
+        assert_eq!(
+            steps,
+            vec![
+                AudioStep::Device("wasapi/{abc}".into()),
+                AudioStep::Channels(Channels::Surround7_1),
+                AudioStep::Passthrough(passthrough),
+                AudioStep::Exclusive(true),
+                AudioStep::VolumeMax(MAX_VOLUME),
+            ]
+        );
+        let properties: Vec<_> = steps.iter().map(AudioStep::property).collect();
+        assert_eq!(properties, audio_properties(&settings));
     }
 
     #[test]
@@ -172,7 +216,7 @@ mod tests {
             },
             exclusive: true,
         };
-        let properties = settings.properties();
+        let properties = audio_properties(&settings);
         assert_eq!(properties[0], ("audio-device", "wasapi/{abc}".to_owned()));
         assert_eq!(properties[1], ("audio-channels", "7.1".to_owned()));
         assert_eq!(properties[2], ("audio-spdif", "ac3,dts-hd,truehd".to_owned()));
@@ -182,7 +226,7 @@ mod tests {
             (Channels::Stereo, "stereo"),
             (Channels::Surround5_1, "5.1"),
         ] {
-            assert_eq!(channels.mpv(), value);
+            assert_eq!(channels_mpv(channels), value);
         }
         let all = Passthrough {
             ac3: true,
@@ -191,7 +235,13 @@ mod tests {
             dts_hd: true,
             truehd: true,
         };
-        assert_eq!(all.mpv(), "ac3,eac3,dts,dts-hd,truehd");
+        assert_eq!(passthrough_mpv(all), "ac3,eac3,dts,dts-hd,truehd");
+        let config_subset = Passthrough {
+            eac3: true,
+            truehd: true,
+            ..Passthrough::default()
+        };
+        assert_eq!(passthrough_mpv(config_subset), "eac3,truehd");
     }
 
     #[test]
@@ -217,18 +267,5 @@ mod tests {
         );
         assert!(parse_devices("{}").is_err());
         assert!(parse_devices("nope").is_err());
-    }
-
-    #[test]
-    fn channels_are_saved_by_their_layout() {
-        for (channels, text) in [
-            (Channels::Auto, "\"auto\""),
-            (Channels::Stereo, "\"stereo\""),
-            (Channels::Surround5_1, "\"5.1\""),
-            (Channels::Surround7_1, "\"7.1\""),
-        ] {
-            assert_eq!(serde_json::to_string(&channels).unwrap(), text);
-            assert_eq!(serde_json::from_str::<Channels>(text).unwrap(), channels);
-        }
     }
 }

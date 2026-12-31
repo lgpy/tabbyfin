@@ -1,6 +1,12 @@
 //! GPU video output on Windows through ANGLE: mpv renders with OpenGL ES (libmpv's `opengl`
 //! render API) on ANGLE's D3D11 backend, into D3D11 textures that the UI's D3D12 device opens
-//! (`d3d11.rs`). Because mpv's GL context sits on a D3D11 device, its `d3d11va` hardware decoder
+//! (`d3d11.rs`). The textures are `DXGI_FORMAT_B8G8R8A8_UNORM` (BGRA8), the same format the WGL
+//! path (`wgl.rs`) produces: Rune's shared-texture import accepts only BGRA8 among 8-bit RGB
+//! formats, and the egui importer (the egui app's `widgets/video/dx12.rs`) maps it to
+//! `Bgra8Unorm`, so one producer format serves both consumers. ANGLE derives the wrapped GL
+//! texture's format from the texture's DXGI format (`GL_BGRA8_EXT`), so mpv's rendering lands in
+//! BGRA byte order and both consumers sample correct colors. Because mpv's GL context sits on a
+//! D3D11 device, its `d3d11va` hardware decoder
 //! hands decoded frames straight to the renderer (mpv's `d3d11egl` interop): zero-copy from
 //! decoder to screen, including 10-bit (P010) video.
 //!
@@ -16,7 +22,7 @@ use std::ptr;
 
 use khronos_egl as egl;
 use windows::Win32::Graphics::Direct3D11::*;
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM;
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::core::Interface;
 
 use super::Core;
@@ -291,7 +297,10 @@ impl Backend for Angle {
     }
 
     fn create_slot(&self, width: u32, height: u32) -> Result<Slot> {
-        let shared = SharedTexture::new(&self.device, width, height, DXGI_FORMAT_R8G8B8A8_UNORM)?;
+        // BGRA8, like `wgl.rs`: ANGLE takes the wrapped GL texture's format from the D3D11
+        // texture's own DXGI format (B8G8R8A8_UNORM -> GL_BGRA8_EXT), so the bytes mpv renders
+        // are BGRA-ordered and read correctly as BGRA8 by the UI.
+        let shared = SharedTexture::new(&self.device, width, height, DXGI_FORMAT_B8G8R8A8_UNORM)?;
         // SAFETY: EGL/GL calls with valid objects on the context's thread.
         unsafe {
             let attributes = [
@@ -299,6 +308,9 @@ impl Backend for Angle {
                 width as egl::Int,
                 egl::HEIGHT,
                 height as egl::Int,
+                // EGL_TEXTURE_FORMAT only gates eglBindTexImage (a NoTexture surface can't be
+                // bound); ANGLE ignores its value here and derives the GL format from the
+                // texture's DXGI format.
                 egl::TEXTURE_FORMAT,
                 egl::TEXTURE_RGBA,
                 egl::TEXTURE_TARGET,

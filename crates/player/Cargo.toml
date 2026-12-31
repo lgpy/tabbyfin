@@ -8,6 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+tabbyfin-core.workspace = true
 # libmpv is loaded at runtime, so building doesn't need it installed.
 libloading = "0.8"
 serde.workspace = true
@@ -47,3 +48,6 @@ khronos-egl = { version = "6", features = ["dynamic"] }
 [target.'cfg(target_os = "android")'.dependencies]
 # The JNI calls to the video surface and the player (android.rs). The version jni uses.
 jni-sys = "0.4"
+
+[dev-dependencies]
+jellyfin.workspace = true

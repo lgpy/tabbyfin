@@ -1,0 +1,29 @@
+[package]
+name = "tabbyfin-core"
+description = "UI-independent Tabbyfin domain logic shared by the desktop and Android apps"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+directories.workspace = true
+futures-util.workspace = true
+jellyfin.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sys-locale = "0.3"
+tokio = { workspace = true, features = ["fs", "macros", "rt-multi-thread", "sync"] }
+toml.workspace = true
+tracing.workspace = true
+url.workspace = true
+uuid.workspace = true
+
+[features]
+# Tests that set no config folder get a temporary one (`config::own_dir`). For dev-dependencies only.
+test-support = []
+
+[dev-dependencies]
+wiremock = "0.6.5"

@@ -32,6 +32,11 @@ pub enum Error {
     #[error("websocket: {0}")]
     Socket(String),
 
+    /// The loopback stream proxy couldn't start: no local port to bind, or its HTTP client
+    /// failed to build.
+    #[error("the stream proxy failed to start: {0}")]
+    Proxy(String),
+
     #[error("unexpected response at `{path}`: {source}")]
     Decode { path: String, source: serde_json::Error },
 }

@@ -75,7 +75,7 @@ modules:
         CARGO_HOME: /run/build/tabbyfin/cargo
     build-commands:
       - cargo --offline fetch --manifest-path Cargo.toml --verbose
-      - cargo --offline build --release --locked -p tabbyfin
+      - cargo --offline build --release --locked -p tabbyfin-rune-shell
       - install -Dm755 target/release/tabbyfin /app/bin/tabbyfin
       # The desktop file and icon go by the app id in a Flatpak.
       - install -Dm644 packaging/tabbyfin.desktop /app/share/applications/io.github.lgpy.tabbyfin.desktop

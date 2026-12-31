@@ -533,6 +533,9 @@ pub struct MediaStream {
     pub path: Option<String>,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    /// The display aspect ratio as the server probed it (`16:9`), which differs from the coded
+    /// width over height for anamorphic video.
+    pub aspect_ratio: Option<String>,
     pub channels: Option<u32>,
     pub channel_layout: Option<String>,
     /// Bits per second.

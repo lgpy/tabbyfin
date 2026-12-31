@@ -1,0 +1,10 @@
+# The interface's translations (`src/lib.rs`), shared by every shell. English is the fallback,
+# and the file `fl!` checks message ids and arguments against. The domain stays `tabbyfin` —
+# the app package's name — so the catalogs keep their `tabbyfin.ftl` name and the loader every
+# shell builds reads these same files. A shell invoking `tr!` points its own `i18n.toml` at
+# this folder (see the crate's docs).
+fallback_language = "en"
+
+[fluent]
+assets_dir = "i18n"
+domain = "tabbyfin"

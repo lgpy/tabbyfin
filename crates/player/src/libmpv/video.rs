@@ -15,14 +15,15 @@
 use std::ffi::{c_int, c_void};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
 use super::{Core, RenderParam, cstring};
-use crate::{Error, Result};
+use crate::{Error, RENDER_READY_TIMEOUT, Result};
 
 pub(crate) const PARAM_INVALID: c_int = 0;
 pub(crate) const PARAM_API_TYPE: c_int = 1;
@@ -31,6 +32,12 @@ const PARAM_SW_FORMAT: c_int = 18;
 const PARAM_SW_STRIDE: c_int = 19;
 const PARAM_SW_POINTER: c_int = 20;
 pub(crate) const UPDATE_FRAME: u64 = 1;
+
+/// A lock that recovers from a poisoned mutex: what they guard is replaced whole, never edited
+/// into an inconsistent half-state, so recovering the guard beats panicking on every later call.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// Rendering size used until the UI reports its size.
 const DEFAULT_TARGET: (u32, u32) = (1920, 1080);
@@ -152,9 +159,13 @@ impl RenderControl {
 
     /// Blocks until mpv or the UI asks for a redraw. Returns `false` when stopping.
     pub fn wait(&self) -> bool {
-        let mut pending = self.wakeup.pending.lock().unwrap();
+        let mut pending = lock(&self.wakeup.pending);
         while !*pending && !self.stop.load(Ordering::Relaxed) {
-            pending = self.wakeup.signal.wait(pending).unwrap();
+            pending = self
+                .wakeup
+                .signal
+                .wait(pending)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
         }
         *pending = false;
         !self.stop.load(Ordering::Relaxed)
@@ -169,7 +180,7 @@ pub(crate) struct Wakeup {
 
 impl Wakeup {
     pub fn notify(&self) {
-        *self.pending.lock().unwrap() = true;
+        *lock(&self.pending) = true;
         self.signal.notify_one();
     }
 }
@@ -191,9 +202,32 @@ impl Drop for RenderThread {
     fn drop(&mut self) {
         self.0.stop.store(true, Ordering::Relaxed);
         self.0.wakeup.notify();
-        if let Some(thread) = self.0.thread.lock().unwrap().take() {
+        if let Some(thread) = lock(&self.0.thread).take() {
             let _ = thread.join();
         }
+    }
+}
+
+impl RenderThread {
+    /// Stops the render thread and forgets its handle without joining it. For a thread that
+    /// hasn't reported ready and may be wedged inside a GPU/driver call: the caller isn't
+    /// blocked on it. The thread holds its own reference to the mpv core, so the core stays
+    /// alive until the thread exits (if ever).
+    fn detach(&self) {
+        self.0.stop.store(true, Ordering::Relaxed);
+        self.0.wakeup.notify();
+        let _ = lock(&self.0.thread).take();
+    }
+}
+
+/// Waits up to `timeout` for the render thread to report whether its render context is up.
+fn wait_for_ready(ready: &std::sync::mpsc::Receiver<Result<()>>, timeout: Duration) -> Result<()> {
+    match ready.recv_timeout(timeout) {
+        Ok(result) => result,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err(Error::Timeout(format!(
+            "the video output wasn't ready within {timeout:?}"
+        ))),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err(Error::Closed),
     }
 }
 
@@ -216,9 +250,16 @@ impl VideoOutput {
                 move || render_thread(&core, &control, &frames_tx, ready_tx, import)
             })
             .map_err(Error::Spawn)?;
-        *control.thread.lock().unwrap() = Some(thread);
+        *lock(&control.thread) = Some(thread);
         let render_thread = RenderThread(control.clone());
-        ready_rx.recv().map_err(|_| Error::Closed)??;
+        if let Err(err) = wait_for_ready(&ready_rx, RENDER_READY_TIMEOUT) {
+            if matches!(err, Error::Timeout(_)) {
+                // A wedged render thread would block dropping `render_thread` (it joins), so let
+                // it go: it still holds its core reference and stops as soon as it can.
+                render_thread.detach();
+            }
+            return Err(err);
+        }
         Ok((
             Self {
                 target: Target::Local(control),
@@ -255,17 +296,6 @@ impl VideoOutput {
     /// opaque over that rectangle.
     pub fn draws_itself(&self) -> bool {
         matches!(self.target, Target::External)
-    }
-
-    /// Where the video goes, in window pixels, when the player draws it itself.
-    pub fn place(&self, left: i32, top: i32, width: i32, height: i32) {
-        if !self.draws_itself() {
-            return;
-        }
-        #[cfg(target_os = "android")]
-        crate::android::place_surface(left, top, width, height);
-        #[cfg(not(target_os = "android"))]
-        let _ = (left, top, width, height);
     }
 
     /// Latest frame, updated as mpv renders.
@@ -566,5 +596,60 @@ impl SoftwareRenderer {
             *alpha = 255;
         }
         Some(VideoFrame { width, height, pixels })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::channel;
+
+    use super::*;
+
+    #[test]
+    fn waiting_for_render_ready_is_bounded() {
+        let (tx, rx) = channel::<Result<()>>();
+        let started = std::time::Instant::now();
+        let err = wait_for_ready(&rx, Duration::from_millis(50)).expect_err("no ready signal");
+        assert!(matches!(err, Error::Timeout(_)), "{err:?}");
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+        // The sender going away without a signal is still a closed player, not a timeout.
+        drop(tx);
+        let err = wait_for_ready(&rx, Duration::from_secs(5)).expect_err("no ready signal");
+        assert!(matches!(err, Error::Closed), "{err:?}");
+    }
+
+    #[test]
+    fn render_setup_errors_pass_through() {
+        let (tx, rx) = channel::<Result<()>>();
+        tx.send(Err(Error::Command {
+            command: "mpv_render_context_create".into(),
+            message: "no".into(),
+        }))
+        .unwrap();
+        let err = wait_for_ready(&rx, Duration::from_secs(5)).expect_err("setup failed");
+        assert!(matches!(err, Error::Command { ref command, .. } if command == "mpv_render_context_create"));
+    }
+
+    #[test]
+    fn detaching_a_timed_out_render_thread_does_not_join_it() {
+        let control = Arc::new(RenderControl {
+            wakeup: Wakeup::default(),
+            target: AtomicU64::new(0),
+            stop: AtomicBool::new(false),
+            thread: Mutex::new(None),
+        });
+        let (release, wait) = channel::<()>();
+        let handle = std::thread::spawn(move || {
+            let _ = wait.recv_timeout(Duration::from_secs(5));
+        });
+        *lock(&control.thread) = Some(handle);
+        let render_thread = RenderThread(control.clone());
+        let started = std::time::Instant::now();
+        render_thread.detach();
+        assert!(control.stop.load(Ordering::Relaxed));
+        assert!(lock(&control.thread).is_none());
+        drop(render_thread);
+        assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
+        drop(release);
     }
 }

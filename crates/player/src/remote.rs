@@ -8,10 +8,11 @@
 use std::collections::HashMap;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use serde_json::Value;
-use tokio::io::{AsyncBufReadExt, BufReader, BufWriter};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader, BufWriter};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -20,7 +21,14 @@ use crate::host::HOST_ARG;
 use crate::libmpv::SharedFrame;
 use crate::libmpv::{Frame, VideoFrame, VideoImport, VideoOutput};
 use crate::wire::{self, Message, Request};
-use crate::{EndReason, Error, PlayerEvent, Result};
+use crate::{EndReason, Error, PlayerEvent, REQUEST_TIMEOUT, Result, START_TIMEOUT};
+
+/// A lock that recovers from a poisoned mutex: what they guard is replaced whole (or closed for
+/// good), never edited into an inconsistent half-state, so recovering the guard beats panicking
+/// on every later call.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// Environment variable naming the host's end of the fd socket (Linux).
 #[cfg(target_os = "linux")]
@@ -72,8 +80,9 @@ pub struct RemotePlayer {
     next_id: AtomicU64,
     pending: Pending,
     properties: PendingProperties,
-    /// Killed when dropped, in case closing its stdin didn't end it.
-    _child: Child,
+    /// Killed on timeout and when dropped, in case closing its stdin didn't end it. `None` once
+    /// a timeout has killed it (a background task then reaps it).
+    child: Mutex<Option<Child>>,
 }
 
 impl RemotePlayer {
@@ -105,14 +114,10 @@ impl RemotePlayer {
             tokio::spawn(forward_log(stderr));
         }
 
-        if let Err(err) = wire::write(&mut stdin, &Request::Start { import }, &[]).await {
-            return Err(Error::Host(format!("the player process didn't start: {err}")));
-        }
-        match wire::read::<_, Message>(&mut stdout).await {
-            Ok(Some((Message::Started(Ok(())), _))) => {}
-            Ok(Some((Message::Started(Err(err)), _))) => return Err(err.into()),
-            Ok(other) => return Err(Error::Host(format!("unexpected first message: {other:?}"))),
-            Err(err) => return Err(Error::Host(format!("the player process didn't start: {err}"))),
+        if let Err(err) = handshake(&mut stdin, &mut stdout, import, START_TIMEOUT).await {
+            // A host that couldn't answer in time may be stuck; don't leave it behind.
+            let _ = child.start_kill();
+            return Err(err);
         }
 
         let (requests, requests_rx) = mpsc::unbounded_channel();
@@ -135,7 +140,7 @@ impl RemotePlayer {
             let requests = requests.clone();
             let last = Mutex::new((0, 0));
             Arc::new(move |width, height| {
-                let mut last = last.lock().unwrap();
+                let mut last = lock(&last);
                 if *last != (width, height) {
                     *last = (width, height);
                     let _ = requests.send(Request::SetTarget { width, height });
@@ -148,7 +153,7 @@ impl RemotePlayer {
             next_id: AtomicU64::new(1),
             pending,
             properties,
-            _child: child,
+            child: Mutex::new(Some(child)),
         };
         Ok((player, events, video))
     }
@@ -165,20 +170,33 @@ impl RemotePlayer {
     }
 
     /// mpv properties as text, in the order asked; `None` for one mpv has no value for, and for
-    /// all of them if the host is gone.
+    /// all of them if the host is gone or doesn't answer in time.
     pub async fn properties(&self, names: &[&str]) -> Vec<Option<String>> {
+        self.properties_with_timeout(names, REQUEST_TIMEOUT).await
+    }
+
+    async fn properties_with_timeout(&self, names: &[&str], timeout: Duration) -> Vec<Option<String>> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (reply_tx, reply) = oneshot::channel();
-        if !self.properties.lock().unwrap().add(id, reply_tx) {
+        if !lock(&self.properties).add(id, reply_tx) {
             return vec![None; names.len()];
         }
         let names_owned = names.iter().map(|name| (*name).to_owned()).collect();
         let request = Request::GetProperties { id, names: names_owned };
         if self.requests.send(request).is_err() {
-            self.properties.lock().unwrap().take(id);
+            lock(&self.properties).take(id);
             return vec![None; names.len()];
         }
-        reply.await.unwrap_or_else(|_| vec![None; names.len()])
+        match tokio::time::timeout(timeout, reply).await {
+            Ok(Ok(values)) => values,
+            Ok(Err(_)) => vec![None; names.len()],
+            Err(_) => {
+                lock(&self.properties).take(id);
+                tracing::warn!("the player process didn't answer within {timeout:?}; stopping it");
+                self.kill_host();
+                vec![None; names.len()]
+            }
+        }
     }
 
     pub async fn get_property(&self, name: &str) -> Result<String> {
@@ -188,16 +206,80 @@ impl RemotePlayer {
     }
 
     async fn call(&self, request: impl FnOnce(u64) -> Request) -> Result<Option<String>> {
+        self.call_with_timeout(request, REQUEST_TIMEOUT).await
+    }
+
+    async fn call_with_timeout(
+        &self,
+        request: impl FnOnce(u64) -> Request,
+        timeout: Duration,
+    ) -> Result<Option<String>> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (reply_tx, reply) = oneshot::channel();
-        if !self.pending.lock().unwrap().add(id, reply_tx) {
+        if !lock(&self.pending).add(id, reply_tx) {
             return Err(Error::Closed);
         }
         if self.requests.send(request(id)).is_err() {
-            self.pending.lock().unwrap().take(id);
+            lock(&self.pending).take(id);
             return Err(Error::Closed);
         }
-        reply.await.map_err(|_| Error::Closed)?
+        match tokio::time::timeout(timeout, reply).await {
+            Ok(reply) => reply.map_err(|_| Error::Closed)?,
+            Err(_) => {
+                lock(&self.pending).take(id);
+                tracing::warn!("the player process didn't answer within {timeout:?}; stopping it");
+                self.kill_host();
+                Err(Error::Timeout(format!(
+                    "the player process didn't answer within {timeout:?}"
+                )))
+            }
+        }
+    }
+
+    /// Treats the host as wedged: releases everything waiting on it at once (so callers don't
+    /// wait for the pipes to close) and kills it. Dropping it would do the same on drain, but
+    /// callers are often still holding the player when a request times out.
+    fn kill_host(&self) {
+        let waiting = lock(&self.pending).close();
+        for reply in waiting {
+            let _ = reply.send(Err(Error::Closed));
+        }
+        // Dropping the senders answers property queries with nothing.
+        drop(lock(&self.properties).close());
+        let child = lock(&self.child).take();
+        if let Some(mut child) = child {
+            let _ = child.start_kill();
+            // Reap it off the caller's path.
+            tokio::spawn(async move {
+                let _ = child.wait().await;
+            });
+        }
+    }
+}
+
+/// Tells the host what the UI can draw and waits for `Started`, all within `timeout`.
+async fn handshake(
+    stdin: &mut (impl AsyncWrite + Unpin),
+    stdout: &mut (impl AsyncRead + Unpin),
+    import: VideoImport,
+    timeout: Duration,
+) -> Result<()> {
+    let start = async {
+        wire::write(stdin, &Request::Start { import }, &[])
+            .await
+            .map_err(|err| Error::Host(format!("the player process didn't start: {err}")))?;
+        match wire::read::<_, Message>(stdout).await {
+            Ok(Some((Message::Started(Ok(())), _))) => Ok(()),
+            Ok(Some((Message::Started(Err(err)), _))) => Err(err.into()),
+            Ok(other) => Err(Error::Host(format!("unexpected first message: {other:?}"))),
+            Err(err) => Err(Error::Host(format!("the player process didn't start: {err}"))),
+        }
+    };
+    match tokio::time::timeout(timeout, start).await {
+        Ok(result) => result,
+        Err(_) => Err(Error::Timeout(format!(
+            "the player process didn't start within {timeout:?}"
+        ))),
     }
 }
 
@@ -233,12 +315,12 @@ async fn read_messages(
                 let _ = events.send(event);
             }
             Message::Reply { id, result } => {
-                if let Some(reply) = pending.lock().unwrap().take(id) {
+                if let Some(reply) = lock(&pending).take(id) {
                     let _ = reply.send(result.map_err(Error::from));
                 }
             }
             Message::Properties { id, values } => {
-                if let Some(reply) = properties.lock().unwrap().take(id) {
+                if let Some(reply) = lock(&properties).take(id) {
                     let _ = reply.send(values);
                 }
             }
@@ -298,12 +380,12 @@ async fn read_messages(
         let _ = events.send(PlayerEvent::EndFile(reason));
         let _ = events.send(PlayerEvent::Exited);
     }
-    let waiting = pending.lock().unwrap().close();
+    let waiting = lock(&pending).close();
     for reply in waiting {
         let _ = reply.send(Err(Error::Closed));
     }
     // Dropping the senders answers the property queries with nothing.
-    drop(properties.lock().unwrap().close());
+    drop(lock(&properties).close());
 }
 
 /// Logs what the host writes to stderr (its own log, already formatted) under `player`.
@@ -399,7 +481,7 @@ impl FdTable {
             for message in ancillary.drain() {
                 if let RecvAncillaryMessage::ScmRights(fds) = message {
                     for fd in fds {
-                        let mut table = self.fds.lock().unwrap();
+                        let mut table = lock(&self.fds);
                         table.push((id, Arc::new(fd)));
                         if table.len() > Self::KEEP {
                             table.remove(0);
@@ -416,7 +498,7 @@ impl FdTable {
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
         loop {
             let arrived = self.arrived.notified();
-            if let Some((_, fd)) = self.fds.lock().unwrap().iter().find(|(i, _)| *i == id) {
+            if let Some((_, fd)) = lock(&self.fds).iter().find(|(i, _)| *i == id) {
                 return Some(fd.clone());
             }
             if tokio::time::timeout_at(deadline, arrived).await.is_err() {
@@ -482,7 +564,7 @@ mod tests {
                     next_id: AtomicU64::new(1),
                     pending,
                     properties,
-                    _child: child,
+                    child: Mutex::new(Some(child)),
                 };
                 let values = player.properties(&["a", "b"]).await;
                 let set = player.set_property("pause", Value::Bool(true)).await;
@@ -497,5 +579,127 @@ mod tests {
         assert_eq!(values, [None, None]);
         assert!(matches!(set, Err(Error::Closed)), "{set:?}");
         assert!(matches!(command, Err(Error::Closed)), "{command:?}");
+    }
+
+    /// A host that stays alive but never answers: it keeps running for a while, so only the
+    /// timeout (not its output ending) can unblock the caller.
+    fn hung_host() -> Command {
+        #[cfg(windows)]
+        let mut command = {
+            let mut command = Command::new("cmd");
+            command.args(["/C", "ping -n 30 127.0.0.1"]);
+            command
+        };
+        #[cfg(not(windows))]
+        let mut command = Command::new("sleep");
+        #[cfg(not(windows))]
+        command.arg("30");
+        command.stdin(Stdio::piped()).stdout(Stdio::piped()).kill_on_drop(true);
+        command
+    }
+
+    /// A request whose reply never comes times out, kills the wedged host, and leaves later
+    /// requests failing at once like a dead host.
+    #[test]
+    fn an_unanswered_request_times_out_and_kills_the_host() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        let (done, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let outcome = runtime.block_on(async {
+                let child = hung_host().spawn().expect("a child process");
+                let (requests, _requests_rx) = mpsc::unbounded_channel();
+                let player = RemotePlayer {
+                    requests,
+                    next_id: AtomicU64::new(1),
+                    pending: Default::default(),
+                    properties: Default::default(),
+                    child: Mutex::new(Some(child)),
+                };
+                let started = tokio::time::Instant::now();
+                let set = player
+                    .call_with_timeout(|id| Request::Command { id, args: vec![] }, Duration::from_millis(100))
+                    .await;
+                let elapsed = started.elapsed();
+                let next = player.set_property("pause", Value::Bool(true)).await;
+                let values = player.properties(&["a"]).await;
+                (set, elapsed, next, values)
+            });
+            let _ = done.send(outcome);
+        });
+        let (set, elapsed, next, values) = result
+            .recv_timeout(Duration::from_secs(5))
+            .expect("a request without a reply never completed");
+        assert!(matches!(set, Err(Error::Timeout(_))), "{set:?}");
+        assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
+        assert!(matches!(next, Err(Error::Closed)), "{next:?}");
+        assert_eq!(values, [None]);
+    }
+
+    /// Property queries are bounded the same way: they answer `None` and stop the host.
+    #[test]
+    fn unanswered_properties_time_out_and_kill_the_host() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        let (done, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let outcome = runtime.block_on(async {
+                let child = hung_host().spawn().expect("a child process");
+                let (requests, _requests_rx) = mpsc::unbounded_channel();
+                let player = RemotePlayer {
+                    requests,
+                    next_id: AtomicU64::new(1),
+                    pending: Default::default(),
+                    properties: Default::default(),
+                    child: Mutex::new(Some(child)),
+                };
+                let values = player
+                    .properties_with_timeout(&["a", "b"], Duration::from_millis(100))
+                    .await;
+                let next = player.get_property("a").await;
+                (values, next)
+            });
+            let _ = done.send(outcome);
+        });
+        let (values, next) = result
+            .recv_timeout(Duration::from_secs(5))
+            .expect("a property query without a reply never completed");
+        assert_eq!(values, [None, None]);
+        assert!(matches!(next, Err(Error::Closed)), "{next:?}");
+    }
+
+    /// Waiting for the host's `Started` answer is bounded too.
+    #[test]
+    fn a_host_that_never_answers_the_start_request_times_out() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        let (done, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let outcome = runtime.block_on(async {
+                let (client, _host) = tokio::io::duplex(1 << 16);
+                let (mut client_read, mut client_write) = tokio::io::split(client);
+                let started = tokio::time::Instant::now();
+                let outcome = handshake(
+                    &mut client_write,
+                    &mut client_read,
+                    VideoImport::Pixels,
+                    Duration::from_millis(100),
+                )
+                .await;
+                (outcome, started.elapsed())
+            });
+            let _ = done.send(outcome);
+        });
+        let (outcome, elapsed) = result
+            .recv_timeout(Duration::from_secs(5))
+            .expect("waiting for the host to start never completed");
+        assert!(matches!(outcome, Err(Error::Timeout(_))), "{outcome:?}");
+        assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
     }
 }

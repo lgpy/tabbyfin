@@ -1,0 +1,10 @@
+# The interface's translations live in the shared `tabbyfin-i18n` crate (`crates/i18n`), which
+# embeds them; this file points the compile-time `fl!` check at the same files, so `tr!` in this
+# crate renders exactly what the egui app renders. English is the fallback, and the file `fl!`
+# checks message ids and arguments against. The domain is `tabbyfin` — the catalogs' file name,
+# and the app package's name — not this package's name, which `fl!` would otherwise default to.
+fallback_language = "en"
+
+[fluent]
+assets_dir = "../i18n/i18n"
+domain = "tabbyfin"

@@ -22,6 +22,12 @@ if [ -d "$work/venv/Scripts" ]; then venv_python="$work/venv/Scripts/python"; el
 "$venv_python" -m pip install -q 'aiohttp>=3.9.5,<4' 'PyYAML>=6.0.2,<7' 'tomlkit>=0.13.3,<1'
 "$venv_python" -I "$(native "$work/flatpak-cargo-generator.py")" "$(native "$here/../../Cargo.lock")" \
   -o "$(native "$here/cargo-sources.json")"
-# The generator writes text mode, so Windows gives it CRLF; the repo keeps LF (.gitattributes).
-"$venv_python" -I -c 'import pathlib, sys; f = pathlib.Path(sys.argv[1]); f.write_bytes(f.read_bytes().replace(b"\r\n", b"\n"))' \
-  "$(native "$here/cargo-sources.json")"
+# On Windows the generator writes CRLF, where the repo keeps LF (.gitattributes), and joins the
+# paths it copies git crates from with backslashes, which the Flatpak's Linux shell can't follow.
+"$venv_python" -I - "$(native "$here/cargo-sources.json")" <<'PY'
+import pathlib, sys
+f = pathlib.Path(sys.argv[1])
+lines = f.read_bytes().replace(b"\r\n", b"\n").split(b"\n")
+copies = b'"cp -r --reflink=auto '
+f.write_bytes(b"\n".join(l.replace(b"\\\\", b"/") if copies in l else l for l in lines))
+PY

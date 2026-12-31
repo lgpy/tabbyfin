@@ -1,0 +1,14 @@
+[
+  {
+    "item_id": "0123456789abcdef0123456789abcdef",
+    "media_source_id": "source",
+    "position_ticks": 200000000,
+    "played_at": "2026-10-14T19:00:00.000000Z"
+  },
+  {
+    "item_id": "0123456789abcdef0123456789abcdef",
+    "media_source_id": "source",
+    "position_ticks": 300000000,
+    "played_at": "2026-10-14T19:05:00.000000Z"
+  }
+]

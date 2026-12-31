@@ -1,0 +1,399 @@
+//! Remote control from other clients: the web dashboard or a phone app plays items here,
+//! pauses, seeks, changes the volume or tracks, or shows a message. `live.rs` hands over the
+//! commands from the session websocket.
+//!
+//! Transport controls go through [`Services::control`], so in a SyncPlay group they become group
+//! requests like the player's own buttons; playing items goes through the playback service,
+//! which hands them to the group's queue there.
+//!
+//! [`Remote`] is the part that needs nothing else: a `Play`'s items on their way from the server
+//! (it sends ids only). The handlers are on [`Services`], below, since they drive playback.
+
+use std::collections::VecDeque;
+
+use jellyfin::models::BaseItemDto;
+use jellyfin::{Client, GeneralCommand, ItemsQuery, PlayRequest, PlaystateCommand, PlaystateRequest};
+use tabbyfin_core::remote::{
+    GeneralPlan, Placement, PlayPlan, PlaystatePlan, general_plan, in_order, play_plan, playstate_plan,
+};
+
+use crate::item_menu::shuffle;
+use crate::playback::VOLUME_STEP;
+use crate::playback::{PlayOptions, from_play_command};
+use crate::services::{AppEvent, Services};
+use crate::task::Task;
+use crate::toast::Toast;
+use crate::wake::Wake;
+
+/// What a play request asks for, with the items it names once they arrive.
+struct Placing {
+    placement: Placement,
+    /// The request's ids, in its order, for [`in_order`].
+    ids: Vec<String>,
+    options: PlayOptions,
+    items: Task<jellyfin::Result<Vec<BaseItemDto>>>,
+}
+
+/// Remote control's own part: the play requests waiting for their items, oldest first.
+pub struct Remote {
+    wake: Wake,
+    client: Client,
+    /// Play requests whose items are arriving, in the order they were made. They're placed one
+    /// at a time, oldest first, so a play next sent right after a play now still adds to the
+    /// new session's queue, however the two fetches race.
+    placing: VecDeque<Placing>,
+}
+
+impl Remote {
+    pub fn new(client: Client, wake: &Wake) -> Self {
+        Self {
+            wake: wake.clone(),
+            client,
+            placing: VecDeque::new(),
+        }
+    }
+
+    /// The oldest play request whose items have arrived; later ones wait behind it.
+    fn next_finished(&mut self) -> Option<(Placing, jellyfin::Result<Vec<BaseItemDto>>)> {
+        let result = self.placing.front_mut()?.items.poll()?;
+        Some((self.placing.pop_front()?, result))
+    }
+
+    /// Drops every play request still on its way, cancelling its fetch. Playback here changed
+    /// hands (a local play or stop, or a remote stop): a request made before that would place
+    /// stale items over the newer action.
+    pub fn cancel_pending(&mut self) {
+        self.placing.clear();
+    }
+}
+
+impl Services {
+    /// A `Play` from another client: play or queue the items it names. The server sends ids
+    /// only, so the items are fetched first; [`Services::tick_remote`] places them when they
+    /// arrive.
+    pub fn on_remote_play(&mut self, request: PlayRequest) {
+        tracing::info!(?request, "remote play");
+        let Some(PlayPlan {
+            placement,
+            ids,
+            options,
+        }) = play_plan(request)
+        else {
+            return;
+        };
+        // A play now (or shuffle) replaces whatever plays, so any request still on its way is
+        // for playback it replaces: drop it rather than let its fetch land after this one.
+        if matches!(placement, Placement::Now | Placement::Shuffled) {
+            self.remote.cancel_pending();
+        }
+        let client = self.remote.client.clone();
+        let query = ItemsQuery {
+            ids: ids.clone(),
+            ..Default::default()
+        };
+        let items = Task::spawn(&self.remote.wake, async move {
+            client.items(&query).await.map(|result| result.items)
+        });
+        self.remote.placing.push_back(Placing {
+            placement,
+            ids,
+            options,
+            items,
+        });
+    }
+
+    /// Places the play requests whose items have arrived, one at a time in the order they were
+    /// made, from [`Services::tick`]. Their fetches all run at once: one still in flight only
+    /// keeps its own turn (the client's request timeout bounds it), and requests behind it wait
+    /// so a play next still lands in the queue its play now made.
+    pub fn tick_remote(&mut self) {
+        while let Some((placing, result)) = self.remote.next_finished() {
+            let mut items = match result {
+                Ok(items) => in_order(&placing.ids, items),
+                Err(err) => {
+                    // Only logged; an expired token still ends the session.
+                    let message = self.handle_error(&err);
+                    tracing::warn!("couldn't fetch the items to play remotely: {message}");
+                    continue;
+                }
+            };
+            if items.is_empty() {
+                continue;
+            }
+            // The placements below are the remote's own: they don't fence pending requests, as
+            // a play next sent right behind this play belongs to the queue this one makes.
+            match placing.placement {
+                Placement::Now => self.place_all(items, placing.options),
+                // A shuffled list starts from its first shuffled item, not the request's start.
+                Placement::Shuffled => {
+                    shuffle(&mut items);
+                    self.place_all(items, PlayOptions::default());
+                }
+                Placement::Next => self.enqueue_placed(items, true),
+                Placement::Last => self.enqueue_placed(items, false),
+            }
+        }
+    }
+
+    /// A `Playstate` from another client: pause, seek, stop and the like, through the same paths
+    /// as the player's own controls (and so the group's, in a SyncPlay group).
+    pub fn on_remote_playstate(&mut self, request: PlaystateRequest) {
+        tracing::info!(?request, "remote playstate");
+        // A stop also cancels a play still on its way: the user stopped what they asked for.
+        if request.command == PlaystateCommand::Stop {
+            self.remote.cancel_pending();
+        }
+        // While casting, the TV is what plays. Its unfenced previous action keeps its own checks.
+        if let Some(casting) = self.cast.casting() {
+            let plan = playstate_plan(&request, casting.position(), self.playback.seek_step(), true);
+            match plan {
+                PlaystatePlan::Command(command) => self.control(from_play_command(command)),
+                PlaystatePlan::Next => self.play_next_unfenced(),
+                PlaystatePlan::Previous => self.play_previous_unfenced(),
+                PlaystatePlan::Ignore => {}
+            }
+            return;
+        }
+        let Some(state) = self.playback.now_playing() else {
+            // A reconnect may be pending; Stop cancels it.
+            if request.command == PlaystateCommand::Stop {
+                self.stop_playback();
+            }
+            return;
+        };
+        // In a group "before this one" is an entry of the group's queue, not the previous episode.
+        let position = state.position;
+        let previous = if self.in_group() {
+            self.group_can_skip(false)
+        } else {
+            state.previous.is_some()
+        };
+        // Like a music player: back to the start, unless already near it and there's an item
+        // before this one. Core owns that choice; the shell keeps the queue action itself.
+        match playstate_plan(&request, position, self.playback.seek_step(), previous) {
+            PlaystatePlan::Command(command) => self.control(from_play_command(command)),
+            PlaystatePlan::Next => self.play_next_unfenced(),
+            PlaystatePlan::Previous => self.play_previous_unfenced(),
+            PlaystatePlan::Ignore => {}
+        }
+    }
+
+    /// A `GeneralCommand` from another client: volume and mute, tracks, fullscreen, or a
+    /// message. The server sends commands it wasn't told about too; those are ignored.
+    pub fn on_remote_command(&mut self, command: GeneralCommand) {
+        tracing::info!(?command, "remote command");
+        if let GeneralCommand::DisplayMessage { header, text } = command {
+            let message = match header {
+                Some(header) => format!("{header}: {text}"),
+                None => text,
+            };
+            self.toast(Toast::info(message));
+            return;
+        }
+        // The queue's modes are the player's own, set whatever plays (a cast ignores them).
+        match command {
+            GeneralCommand::SetRepeatMode(mode) => return self.set_repeat(mode),
+            GeneralCommand::SetShuffleQueue(on) => return self.set_shuffle(on),
+            _ => {}
+        }
+        // The rest act on what's playing: the TV while casting.
+        let volume = match (self.cast.casting(), self.playback.now_playing()) {
+            (Some(casting), _) => casting.volume,
+            // mpv's last reported volume: two steps in one batch move once.
+            (None, Some(state)) => state.volume,
+            (None, None) => return,
+        };
+        let casting = self.cast.casting().is_some();
+        // Only step commands consult the configured ceiling; the value is unused for the rest.
+        let volume_max = match &command {
+            GeneralCommand::VolumeUp | GeneralCommand::VolumeDown => {
+                if casting {
+                    100.
+                } else {
+                    crate::config::Config::load().volume_max()
+                }
+            }
+            _ => 100.,
+        };
+        match general_plan(command, volume, volume_max, VOLUME_STEP) {
+            GeneralPlan::Command(command) => self.control(from_play_command(command)),
+            GeneralPlan::Audio(index) => self.change_audio(index),
+            GeneralPlan::Subtitle(choice) => self.change_subtitle(choice),
+            // The app owns the window, so it carries this one out.
+            GeneralPlan::Fullscreen => self.events.push(AppEvent::ToggleFullscreen),
+            GeneralPlan::Ignore => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use jellyfin::models::BaseItemDto;
+    use jellyfin::{PlaystateCommand, PlaystateRequest};
+
+    use super::{Placement, Placing};
+    use crate::playback::{PlayOptions, UiCommand};
+    use crate::services::Services;
+    use crate::task::Task;
+    use crate::wake::Wake;
+
+    fn source() -> jellyfin::models::MediaSourceInfo {
+        serde_json::from_value(serde_json::json!({ "Id": "s" })).expect("source")
+    }
+
+    fn services(name: &str) -> (crate::testing::ConfigDir, Services) {
+        let config = crate::testing::ConfigDir::new(name);
+        let server = crate::testing::FixtureServer::start();
+        let session = crate::testing::session(&server);
+        let wake = Wake::default();
+        let services = Services::offline(session, &wake);
+        (config, services)
+    }
+
+    /// Puts a completed remote PlayNow on its way to placement, as if its items had just arrived
+    /// and the next tick would place them. Its result is ready before this returns, so a missing
+    /// fence lets the next tick really play it.
+    fn pending_play_now(services: &mut Services) {
+        let ids = vec!["remote".to_owned()];
+        let items = vec![item("remote")];
+        let wake = Wake::default();
+        let (done, finished) = std::sync::mpsc::channel();
+        let task = Task::spawn(&wake, async move {
+            let _ = done.send(());
+            Ok(items)
+        });
+        finished.recv_timeout(Duration::from_secs(2)).expect("the fetch ran");
+        std::thread::sleep(Duration::from_millis(20));
+        services.remote.placing.push_back(Placing {
+            placement: Placement::Now,
+            ids,
+            options: PlayOptions::default(),
+            items: task,
+        });
+    }
+
+    fn item(id: &str) -> BaseItemDto {
+        serde_json::from_value(serde_json::json!({ "Id": id, "Name": id })).expect("item")
+    }
+
+    #[test]
+    fn a_local_stop_cancels_a_pending_remote_play_in_a_running_session() {
+        let (_config, mut services) = services("remote-stop-fence");
+        services.playback.start_for_test(item("local"), source());
+        pending_play_now(&mut services);
+        assert_eq!(services.remote.placing.len(), 1);
+
+        services.control(UiCommand::Stop);
+        assert!(
+            services.remote.placing.is_empty(),
+            "Stop must drop the pending remote placement"
+        );
+        services.tick_remote();
+        let playing = services.playback.now_playing().map(|state| state.item.id.clone());
+        assert_eq!(playing.as_deref(), Some("local"), "the remote PlayNow didn't resurrect");
+    }
+
+    #[test]
+    fn a_local_skip_next_cancels_a_pending_remote_play() {
+        let (_config, mut services) = services("remote-next-fence");
+        services.playback.start_for_test(item("local"), source());
+        pending_play_now(&mut services);
+        assert_eq!(services.remote.placing.len(), 1);
+
+        services.play_next();
+        assert!(
+            services.remote.placing.is_empty(),
+            "Next must drop the pending remote placement"
+        );
+        services.tick_remote();
+        let playing = services.playback.now_playing().map(|state| state.item.id.clone());
+        assert_eq!(
+            playing.as_deref(),
+            Some("local"),
+            "the remote PlayNow didn't start after Next"
+        );
+    }
+
+    #[test]
+    fn a_local_skip_previous_cancels_a_pending_remote_play() {
+        let (_config, mut services) = services("remote-previous-fence");
+        services.playback.start_for_test(item("local"), source());
+        pending_play_now(&mut services);
+        assert_eq!(services.remote.placing.len(), 1);
+
+        services.play_previous();
+        assert!(
+            services.remote.placing.is_empty(),
+            "Previous must drop the pending remote placement"
+        );
+        services.tick_remote();
+        let playing = services.playback.now_playing().map(|state| state.item.id.clone());
+        assert_eq!(
+            playing.as_deref(),
+            Some("local"),
+            "the remote PlayNow didn't start after Previous"
+        );
+    }
+
+    #[test]
+    fn a_local_reload_cancels_a_pending_remote_play() {
+        let (_config, mut services) = services("remote-reload-fence");
+        services.playback.start_for_test(item("local"), source());
+        pending_play_now(&mut services);
+        assert_eq!(services.remote.placing.len(), 1);
+
+        services.reload(PlayOptions::default());
+        assert!(
+            services.remote.placing.is_empty(),
+            "Reload must drop the pending remote placement"
+        );
+    }
+
+    /// Remote control's Next belongs to the same client's PlayNow still fetching its items: it
+    /// must not fence that request away, unlike a local skip.
+    #[test]
+    fn a_remote_skip_next_keeps_a_pending_remote_play() {
+        let (_config, mut services) = services("remote-skip-unfenced");
+        services.playback.start_for_test(item("local"), source());
+        if let Some(state) = services.playback.now_playing_mut() {
+            state.next = Some(item("next"));
+        }
+        pending_play_now(&mut services);
+        assert_eq!(services.remote.placing.len(), 1);
+
+        services.on_remote_playstate(PlaystateRequest {
+            command: PlaystateCommand::NextTrack,
+            seek_position_ticks: None,
+        });
+        assert_eq!(
+            services.remote.placing.len(),
+            1,
+            "remote Next must not drop a same-client pending PlayNow"
+        );
+    }
+
+    /// As `a_remote_skip_next_keeps_a_pending_remote_play`, for Previous.
+    #[test]
+    fn a_remote_skip_previous_keeps_a_pending_remote_play() {
+        let (_config, mut services) = services("remote-previous-unfenced");
+        services.playback.start_for_test(item("local"), source());
+        if let Some(state) = services.playback.now_playing_mut() {
+            state.position = Duration::ZERO;
+            state.previous = Some(item("previous"));
+        }
+        pending_play_now(&mut services);
+        assert_eq!(services.remote.placing.len(), 1);
+
+        services.on_remote_playstate(PlaystateRequest {
+            command: PlaystateCommand::PreviousTrack,
+            seek_position_ticks: None,
+        });
+        assert_eq!(
+            services.remote.placing.len(),
+            1,
+            "remote Previous must not drop a same-client pending PlayNow"
+        );
+    }
+}
