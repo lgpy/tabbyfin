@@ -142,6 +142,7 @@ async fn playback_info_offers_direct_play_under_the_bitrate_cap() {
         prefer_hevc: false,
         prefer_av1: false,
         passthrough_eac3: false,
+        convert: false,
     };
     let info = client.playback_info("item", &request).await.expect("playback info");
     assert!(info.play_session_id.is_some());
@@ -156,10 +157,31 @@ async fn playback_info_offers_direct_play_under_the_bitrate_cap() {
     assert_eq!(sent["MaxStreamingBitrate"], json!(8_000_000));
     assert_eq!(sent["EnableDirectPlay"], json!(true));
     assert_eq!(sent["EnableTranscoding"], json!(true));
+    assert_eq!(sent["AllowVideoStreamCopy"], json!(true));
     let profile = &sent["DeviceProfile"];
     assert_eq!(profile["MaxStreamingBitrate"], json!(8_000_000));
     assert!(!profile["SubtitleProfiles"].as_array().expect("a list").is_empty());
     assert_eq!(profile["TranscodingProfiles"][0]["Protocol"], "hls");
+
+    // A file the device couldn't decode: never the original, nor its video copied, whatever
+    // codecs the settings prefer.
+    let convert = PlaybackInfoRequest {
+        convert: true,
+        prefer_hevc: true,
+        prefer_av1: true,
+        ..request
+    };
+    client.playback_info("item", &convert).await.expect("playback info");
+    let requests = server.received_requests().await.expect("recording is on");
+    let sent = body(&requests[1]);
+    for refused in ["EnableDirectPlay", "EnableDirectStream", "AllowVideoStreamCopy"] {
+        assert_eq!(sent[refused], json!(false), "{refused}");
+    }
+    assert_eq!(sent["EnableTranscoding"], json!(true));
+    let profile = &sent["DeviceProfile"];
+    assert_eq!(profile["DirectPlayProfiles"], json!([]));
+    assert_eq!(profile["TranscodingProfiles"][0]["VideoCodec"], "h264");
+    assert_eq!(profile["CodecProfiles"][0]["Conditions"][0]["Value"], "1920");
 }
 
 #[tokio::test]

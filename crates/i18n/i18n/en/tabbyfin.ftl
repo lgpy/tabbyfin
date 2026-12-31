@@ -420,6 +420,7 @@ player-info-reason =
     }
 player-restarting = The player stopped unexpectedly. Restarting it…
 player-reconnecting = Lost the connection to the server. Reconnecting…
+player-converting = This device can't play the original, so the server is converting it.
 player-crashing = The player keeps crashing on this item. The log may say why.
 player-connection-lost = Lost the connection to the server. Try again when it's back.
 player-not-streamable = The server can't stream this item to this app.

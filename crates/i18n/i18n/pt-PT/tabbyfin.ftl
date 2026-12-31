@@ -422,6 +422,7 @@ player-info-reason =
     }
 player-restarting = O leitor parou inesperadamente. A reiniciá-lo…
 player-reconnecting = Perdeu-se a ligação ao servidor. A restabelecer a ligação…
+player-converting = Este dispositivo não consegue reproduzir o original, por isso o servidor está a convertê-lo.
 player-crashing = O leitor está sempre a falhar neste item. O registo pode explicar porquê.
 player-connection-lost = Perdeu-se a ligação ao servidor. Tente novamente quando o servidor voltar.
 player-not-streamable = O servidor não consegue transmitir este item para esta aplicação.

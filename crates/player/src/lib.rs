@@ -337,6 +337,22 @@ async fn blocking(f: impl FnOnce() -> Result<()> + Send + 'static) -> Result<()>
 /// crash), as opposed to a stream or file error.
 pub const HOST_CRASHED: &str = "the player process stopped unexpectedly";
 
+/// Whether an [`EndReason::Error`] message says the device can't decode the file, so that the same
+/// file would fail again and a converted one may play. They're Media3's names: mpv has its own
+/// decoders for what the device lacks.
+pub fn is_undecodable(message: &str) -> bool {
+    [
+        "ERROR_CODE_DECODER_INIT_FAILED",
+        "ERROR_CODE_DECODER_QUERY_FAILED",
+        "ERROR_CODE_DECODING_FAILED",
+        "ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES",
+        "ERROR_CODE_DECODING_FORMAT_UNSUPPORTED",
+        "ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED",
+    ]
+    .iter()
+    .any(|code| message.starts_with(code))
+}
+
 /// Whether this process was started as the player host (`--player-host`). The app checks this
 /// first thing in `main` and then calls [`host::run`] instead of starting its UI.
 pub fn is_host_process() -> bool {
@@ -355,6 +371,19 @@ pub async fn list_audio_devices() -> Result<Vec<AudioDevice>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_decoder_that_refuses_the_file_makes_it_undecodable() {
+        assert!(is_undecodable(
+            "ERROR_CODE_DECODING_FAILED: Decoder failed: c2.goldfish.hevc.decoder"
+        ));
+        assert!(is_undecodable("ERROR_CODE_DECODING_FORMAT_UNSUPPORTED"));
+        // Another app took the decoder, the network went, or mpv couldn't open it.
+        assert!(!is_undecodable("ERROR_CODE_DECODING_RESOURCES_RECLAIMED"));
+        assert!(!is_undecodable("ERROR_CODE_IO_NETWORK_CONNECTION_FAILED: timeout"));
+        assert!(!is_undecodable("loading failed"));
+        assert!(!is_undecodable(HOST_CRASHED));
+    }
 
     #[test]
     fn mpv_load_plan_preserves_order_title_and_start_units() {

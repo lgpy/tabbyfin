@@ -144,6 +144,8 @@ pub struct AddedSubtitle {
 struct SessionFinished {
     final_report: SessionFinalReport,
     error: Option<String>,
+    /// The device can't decode the file, and the server hasn't been asked to convert it yet.
+    undecodable: bool,
 }
 
 /// Session to UI messages.
@@ -391,6 +393,7 @@ impl NowPlaying {
             audio_stream_index: self.audio,
             subtitle: self.subtitle,
             language_overrides: self.stream.language_overrides,
+            convert: self.stream.converted,
             ..Default::default()
         }
     }
@@ -433,7 +436,14 @@ impl NowPlaying {
     /// origin policy differs by owner, and cues are not semantic by design.
     fn apply_semantic(&mut self, event: &PlaybackEvent) {
         match event {
-            PlaybackEvent::FileLoaded => self.loading = false,
+            PlaybackEvent::FileLoaded => {
+                self.loading = false;
+                // Playback runs from here: the wait for a slow server isn't part of it. A group
+                // goes by when the player itself last said where it is.
+                if self.group_item.is_none() {
+                    self.position_at = Instant::now();
+                }
+            }
             PlaybackEvent::Position(position) => {
                 self.position = *position;
                 self.position_known = true;
@@ -2009,6 +2019,10 @@ impl Services {
         };
         options.start = options.start.or(Some(state.position));
         options.continues = true;
+        // The same file with other tracks still can't be decoded here; another version may be.
+        if options.media_source_id.as_ref().is_none_or(|id| *id == state.source.id) {
+            options.convert |= state.stream.converted;
+        }
         if options.picture.is_none() {
             options.picture = Some(state.picture());
         }
@@ -2274,8 +2288,12 @@ impl Services {
         let held = matches!(result, Ok(Ended::Finished)) && playback.hold_after_end(&running.item.id);
         // Whatever ends the playthrough ends the timer with it; a reconnect goes on with it.
         let lost = lost_disposition(running.options.group_item.is_some(), running.attempt);
-        let reconnecting = matches!(result, Ok(Ended::Lost { .. })) && lost.keeps_end_timer();
-        if !reconnecting {
+        let goes_on = match &result {
+            Ok(Ended::Lost { .. }) => lost.keeps_end_timer(),
+            Ok(Ended::Undecodable { .. }) => true,
+            _ => false,
+        };
+        if !goes_on {
             playback.drop_end_timer();
         }
         // What a reconnect keeps of the picture choices.
@@ -2377,6 +2395,18 @@ impl Services {
                     self.terminal_end(TerminalKind::Failed, group_item.as_deref());
                 }
             },
+            // The same file would fail again, so the server converts it from here on.
+            Ok(Ended::Undecodable { position, message }) => {
+                tracing::warn!("asking the server to convert the item: {message}");
+                self.toast(Toast::info(tr!("player-converting")));
+                let options = PlayOptions {
+                    convert: true,
+                    continues: true,
+                    picture: picture.or_else(|| running.options.picture.clone()),
+                    ..reconnect_options(running.options, position, last.as_ref())
+                };
+                self.playback.start_session(&running.item, options, running.attempt);
+            }
             // The TV has the player: a handover, or a cast playing or starting (the stopped local
             // session's end can come after the user played something on the TV). Its page stays up.
             Ok(Ended::Stopped) => self.terminal_end(TerminalKind::Stopped, group_item.as_deref()),
@@ -2479,6 +2509,11 @@ enum Ended {
         /// The player process crashed, rather than the stream failing.
         crashed: bool,
     },
+    /// The device can't decode the file, at `position`: worth having the server convert it.
+    Undecodable {
+        position: Ticks,
+        message: String,
+    },
 }
 
 /// Adds the shell's existing error text and wire position to core's UI-independent classification.
@@ -2510,6 +2545,7 @@ fn unstarted_finished(outcome: SessionOutcome) -> SessionFinished {
     SessionFinished {
         final_report,
         error: None,
+        undecodable: false,
     }
 }
 
@@ -2517,8 +2553,18 @@ fn unstarted_finished(outcome: SessionOutcome) -> SessionFinished {
 /// edge: the final-report decision crossed the channel whole, so the [`Ended`] mapping happens
 /// here rather than in the session task.
 fn ended_from_finished(finished: SessionFinished) -> Result<Ended, PlaybackError> {
-    let SessionFinished { final_report, error } = finished;
-    ended_from_outcome(final_report.outcome(), final_report.report().position, error)
+    let SessionFinished {
+        final_report,
+        error,
+        undecodable,
+    } = finished;
+    let position = final_report.report().position;
+    match (final_report.outcome(), error) {
+        (SessionOutcome::Lost { .. } | SessionOutcome::Failed, Some(message)) if undecodable => {
+            Ok(Ended::Undecodable { position, message })
+        }
+        (outcome, error) => ended_from_outcome(outcome, position, error),
+    }
 }
 
 /// How a session's end counts: one the user stopped is a stop, whatever the stream was doing
@@ -2532,6 +2578,10 @@ fn settle(result: Result<Ended, PlaybackError>, stopped: bool) -> Result<Ended, 
             Ended::Lost { position, crashed, .. } => SessionOutcome::Lost {
                 position: Duration::from(*position),
                 crashed: *crashed,
+            },
+            Ended::Undecodable { position, .. } => SessionOutcome::Lost {
+                position: Duration::from(*position),
+                crashed: false,
             },
         };
         // Only the outcome crosses core; the original wire value survives unless a stop wins.
@@ -2855,6 +2905,10 @@ async fn max_bitrate(client: &Client) -> Option<u64> {
     cap
 }
 
+/// What a conversion for a device that can't decode the file gets at most: plenty for its 1080p
+/// H.264, where the server would otherwise aim for the original's bitrate.
+const CONVERTED_BITRATE: u64 = 20_000_000;
+
 /// Like the web client: a small download first, and a bigger one when that was quick, so a
 /// fast connection isn't judged by its latency.
 async fn measure_bitrate(client: &Client) -> jellyfin::Result<u64> {
@@ -2919,7 +2973,12 @@ async fn run_session(
     let start_position = playback_start_position(&options);
     // A downloaded copy plays from disk, with no negotiation and no auth header; the server
     // still hears about the playback, since the reports below are the same.
-    let local = local_media(&account, &item, options.media_source_id.as_deref()).await;
+    // One the device can't decode comes converted from the server instead.
+    let local = if options.convert {
+        None
+    } else {
+        local_media(&account, &item, options.media_source_id.as_deref()).await
+    };
     let from_disk = local.is_some();
     let config = Config::load();
     let settings = &config.track_languages;
@@ -2960,15 +3019,21 @@ async fn run_session(
             )
         }
         None => {
+            let cap = max_bitrate(&client).await;
             let req = PlaybackInfoRequest {
                 media_source_id: options.media_source_id.clone(),
                 start_position,
                 audio_stream_index: options.audio_stream_index,
                 subtitle_stream_index: subtitle_index(options.subtitle),
-                max_streaming_bitrate: max_bitrate(&client).await,
+                max_streaming_bitrate: if options.convert {
+                    Some(cap.map_or(CONVERTED_BITRATE, |cap| cap.min(CONVERTED_BITRATE)))
+                } else {
+                    cap
+                },
                 prefer_hevc: config.prefer_hevc.unwrap_or(false),
                 prefer_av1: config.prefer_av1.unwrap_or(false),
                 passthrough_eac3: config.passthrough_eac3.unwrap_or(false),
+                convert: options.convert,
             };
             // The metadata lookup runs alongside the negotiation and can't hold the start: a
             // slow request falls back to what the item has.
@@ -3248,6 +3313,7 @@ async fn run_session(
     let mut step_quiet = StepQuiet::default();
     let mut finished = false;
     let mut error = None;
+    let mut undecodable = false;
     let mut duration = None;
     let mut ticker = tokio::time::interval(PROGRESS_INTERVAL);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -3312,6 +3378,11 @@ async fn run_session(
                     PlayerEvent::Duration(length) => duration = Some(*length),
                     PlayerEvent::EndFile(EndReason::Eof) if !reporting.stopping() => finished = true,
                     PlayerEvent::EndFile(EndReason::Error(message)) => {
+                        // Not in a group, whose others wait on this member.
+                        undecodable = online
+                            && !options.convert
+                            && options.group_item.is_none()
+                            && player::is_undecodable(message);
                         error = Some(tr!("player-play-failed", error = message));
                     }
                     PlayerEvent::Exited => {}
@@ -3471,7 +3542,11 @@ async fn run_session(
     tracing::info!(item = %item.name, position = report.position.as_secs_f64(), "playback ended");
     // The final-report decision crosses to the shell as one core-owned value; the app-typed
     // `Ended` mapping happens at the receiving edge, in `ended_from_finished`.
-    Ok(SessionFinished { final_report, error })
+    Ok(SessionFinished {
+        final_report,
+        error,
+        undecodable,
+    })
 }
 
 /// A frame step starts core's quiet window. A pause, unpause or seek the user asks for ends it,
@@ -5040,6 +5115,60 @@ mod tests {
         ));
     }
 
+    /// The position only runs on from when the file is loaded, however long that took.
+    #[test]
+    fn a_slow_start_doesnt_count_as_playback() {
+        let _config = crate::testing::ConfigDir::new("playback-slow-start-position");
+        let mut manager = manager();
+        manager.start_for_test(item("a"), source());
+        let state = manager.now_playing_mut().expect("the session");
+        state.loading = true;
+        state.paused = false;
+        state.position = Duration::ZERO;
+        state.position_at = std::time::Instant::now() - Duration::from_secs(9);
+        state.apply_semantic(&SemanticEvent::FileLoaded);
+        assert!(
+            state.position_now() < Duration::from_secs(5),
+            "{:?}",
+            state.position_now()
+        );
+    }
+
+    /// A file the device can't decode plays again from there, converted by the server, and stays
+    /// converted when its tracks change. A stop still wins.
+    #[test]
+    fn a_file_the_device_cant_decode_plays_on_converted() {
+        let _config = crate::testing::ConfigDir::new("playback-undecodable-converts");
+        let undecodable = || Ended::Undecodable {
+            position: Ticks::from(Duration::from_secs(90)),
+            message: "no decoder".into(),
+        };
+        assert!(matches!(settle(Ok(undecodable()), true), Ok(Ended::Stopped)));
+
+        let server = crate::testing::FixtureServer::start();
+        let wake = Wake::default();
+        let mut services = crate::services::Services::offline(crate::testing::session(&server), &wake);
+        services.playback.start_for_test(item("a"), source());
+        let restarted = services.end_session_for_test(Ok(undecodable()), PlayOptions::default());
+        assert_eq!(restarted.as_deref(), Some("a"));
+        let generation = services.playback.generation();
+        let options = services
+            .playback
+            .book
+            .with_mut(generation, |running| running.options.clone())
+            .expect("the converted session");
+        assert!(options.convert && options.continues);
+        assert_eq!(options.start, Some(Duration::from_secs(90)));
+        assert_eq!(options.media_source_id.as_deref(), Some("s"));
+
+        let mut manager = manager();
+        manager.start_for_test(item("a"), source());
+        let state = manager.now_playing_mut().expect("the session");
+        assert!(!state.track_options().convert);
+        state.stream.converted = true;
+        assert!(state.track_options().convert);
+    }
+
     #[test]
     fn a_refused_token_during_playback_is_not_erased_to_a_message() {
         assert!(matches!(
@@ -5416,6 +5545,7 @@ mod tests {
         let finished = SessionFinished {
             final_report,
             error: Some("the stream ended early".into()),
+            undecodable: false,
         };
 
         let wake = Wake::default();

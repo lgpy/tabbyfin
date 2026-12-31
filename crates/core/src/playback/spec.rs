@@ -227,6 +227,7 @@ impl PlaySpec {
         let stream = StreamInfo {
             method,
             from_disk,
+            converted: options.convert,
             language_overrides: LanguageOverrides {
                 audio: options.language_overrides.audio || language_audio.is_some(),
                 subtitle: options.language_overrides.subtitle || language_subtitle.is_some(),

@@ -385,6 +385,7 @@
     <string name="player_info_seconds">%1$s s</string>
     <string name="player_restarting">The player stopped unexpectedly. Restarting it…</string>
     <string name="player_reconnecting">Lost the connection to the server. Reconnecting…</string>
+    <string name="player_converting">This device can\'t play the original, so the server is converting it.</string>
     <string name="player_crashing">The player keeps crashing on this item. The log may say why.</string>
     <string name="player_connection_lost">Lost the connection to the server. Try again when it\'s back.</string>
     <string name="player_not_streamable">The server can\'t stream this item to this app.</string>

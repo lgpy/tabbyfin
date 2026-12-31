@@ -27,6 +27,10 @@ pub struct PlaybackInfoRequest {
     /// instead of converting it to AC-3 (a direct play never touches the audio). DTS and TrueHD
     /// can't ride in the HLS stream a transcode makes, so those are converted whatever this is.
     pub passthrough_eac3: bool,
+    /// The device failed to decode the file: the server has to re-encode the video, as the
+    /// 1080p, 8-bit H.264 nearly everything decodes. The original isn't offered, nor its video
+    /// copied into another container.
+    pub convert: bool,
 }
 
 /// No limit: high enough that the server never transcodes for bitrate.
@@ -197,6 +201,26 @@ fn device_profile(max_bitrate: u64, prefer_hevc: bool, prefer_av1: bool, passthr
     })
 }
 
+/// [`device_profile`] for a device that failed to decode the file: no direct play, and a transcode
+/// within what nearly every decoder takes.
+fn converting_profile(max_bitrate: u64, passthrough_eac3: bool) -> serde_json::Value {
+    let at_most = |property: &str, value: &str| {
+        serde_json::json!({
+            "Condition": "LessThanEqual",
+            "Property": property,
+            "Value": value,
+            "IsRequired": false,
+        })
+    };
+    let mut profile = device_profile(max_bitrate, false, false, passthrough_eac3);
+    profile["DirectPlayProfiles"] = serde_json::json!([]);
+    profile["CodecProfiles"] = serde_json::json!([{
+        "Type": "Video",
+        "Conditions": [at_most("Width", "1920"), at_most("Height", "1080"), at_most("VideoBitDepth", "8")],
+    }]);
+    profile
+}
+
 impl Client {
     /// Asks the server how to play an item. Returns the media sources and a play session id
     /// to use when reporting.
@@ -216,6 +240,7 @@ impl Client {
             enable_direct_play: bool,
             enable_direct_stream: bool,
             enable_transcoding: bool,
+            allow_video_stream_copy: bool,
             device_profile: serde_json::Value,
         }
         let max_bitrate = req.max_streaming_bitrate.unwrap_or(UNLIMITED_BITRATE);
@@ -225,10 +250,15 @@ impl Client {
             audio_stream_index: req.audio_stream_index,
             subtitle_stream_index: req.subtitle_stream_index,
             max_streaming_bitrate: max_bitrate,
-            enable_direct_play: true,
-            enable_direct_stream: true,
+            enable_direct_play: !req.convert,
+            enable_direct_stream: !req.convert,
             enable_transcoding: true,
-            device_profile: device_profile(max_bitrate, req.prefer_hevc, req.prefer_av1, req.passthrough_eac3),
+            allow_video_stream_copy: !req.convert,
+            device_profile: if req.convert {
+                converting_profile(max_bitrate, req.passthrough_eac3)
+            } else {
+                device_profile(max_bitrate, req.prefer_hevc, req.prefer_av1, req.passthrough_eac3)
+            },
         };
         self.post(&format!("/Items/{item_id}/PlaybackInfo"), &Query::new(), Some(&body))
             .await

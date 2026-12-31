@@ -422,6 +422,7 @@ player-info-reason =
     }
 player-restarting = El reproductor se ha detenido inesperadamente. Reiniciándolo…
 player-reconnecting = Se ha perdido la conexión con el servidor. Reconectando…
+player-converting = Este dispositivo no puede reproducir el original, así que el servidor lo está convirtiendo.
 player-crashing = El reproductor sigue fallando con este elemento. El registro puede decir por qué.
 player-connection-lost = Se ha perdido la conexión con el servidor. Vuelve a intentarlo cuando se recupere.
 player-not-streamable = El servidor no puede transmitir este elemento a esta aplicación.

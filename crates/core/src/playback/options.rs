@@ -32,4 +32,7 @@ pub struct PlayOptions {
     /// the GPU fallback) rather than starting the item over (played again, repeat), so what
     /// belongs to the playthrough (the segments skipped, an end-of-item sleep timer) stays.
     pub continues: bool,
+    /// The device failed to decode the file, so the server converts it rather than sending it
+    /// as it is.
+    pub convert: bool,
 }

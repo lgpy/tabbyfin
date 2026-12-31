@@ -385,6 +385,7 @@
     <string name="player_info_seconds">%1$s s</string>
     <string name="player_restarting">O leitor parou inesperadamente. A reiniciá-lo…</string>
     <string name="player_reconnecting">Perdeu-se a ligação ao servidor. A restabelecer a ligação…</string>
+    <string name="player_converting">Este dispositivo não consegue reproduzir o original, por isso o servidor está a convertê-lo.</string>
     <string name="player_crashing">O leitor está sempre a falhar neste item. O registo pode explicar porquê.</string>
     <string name="player_connection_lost">Perdeu-se a ligação ao servidor. Tente novamente quando o servidor voltar.</string>
     <string name="player_not_streamable">O servidor não consegue transmitir este item para esta aplicação.</string>

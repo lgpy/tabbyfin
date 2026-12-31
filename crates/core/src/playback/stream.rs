@@ -10,6 +10,8 @@ use jellyfin::{
 pub struct StreamInfo {
     pub method: PlayMethod,
     pub from_disk: bool,
+    /// The server converts it because the device failed to decode the file (`PlayOptions::convert`).
+    pub converted: bool,
     /// External subtitle stream indexes, in engine track order after the tracks embedded in the
     /// stream.
     pub subtitle_files: Vec<i32>,
