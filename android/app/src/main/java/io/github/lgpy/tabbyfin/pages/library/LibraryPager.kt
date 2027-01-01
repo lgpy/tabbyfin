@@ -14,6 +14,7 @@ import io.github.lgpy.tabbyfin.words
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 
 /**
@@ -42,6 +43,9 @@ class LibraryPager(
     private val inFlight = mutableSetOf<Int>()
     private val jobs = mutableListOf<Job>()
     private var generation = 0
+
+    /** What went wrong with a page since they were last all asked for. */
+    private var wrong: String? = null
     private var visible: Set<Int> = emptySet()
 
     fun card(index: Int): Card? {
@@ -61,6 +65,7 @@ class LibraryPager(
         total = null
         letters = false
         problem = null
+        wrong = null
         version++
         request(0)
     }
@@ -99,7 +104,8 @@ class LibraryPager(
             } catch (failure: BridgeException) {
                 if (asking == generation) {
                     failed[page] = true
-                    if (total == null) problem = failure.words(context)
+                    wrong = failure.words(context)
+                    if (total == null) problem = wrong
                 }
             } finally {
                 if (asking == generation) inFlight.remove(page)
@@ -120,8 +126,17 @@ class LibraryPager(
         inFlight.clear()
         failed.clear()
         problem = null
+        wrong = null
         for (page in wanted) request(page, replacing = true)
         if (wanted.isEmpty()) request(0, replacing = true)
+    }
+
+    /** [refresh], waiting for the answers: gives back what went wrong. */
+    suspend fun refreshed(): String? {
+        refresh()
+        val asking = generation
+        jobs.toList().joinAll()
+        return wrong.takeIf { asking == generation }
     }
 
     /** A failed first page, asked for again. */

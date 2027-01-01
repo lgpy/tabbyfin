@@ -1,5 +1,8 @@
 package io.github.lgpy.tabbyfin
 
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.SideEffect
@@ -74,6 +77,9 @@ class Entry(val route: Route) {
 
     /** What the More button in the page's corner opens, if it has one. */
     internal var more by mutableStateOf<(() -> Unit)?>(null)
+
+    /** Asks the server for the page again, if it's one that can. */
+    internal var refresh by mutableStateOf<(() -> Unit)?>(null)
 
     private companion object {
         val ids = AtomicInteger()
@@ -181,6 +187,16 @@ fun PageMore(onMore: (() -> Unit)?) {
     SideEffect { entry.more = onMore }
 }
 
+/** Lets the page be asked for again from elsewhere than itself. */
+@Composable
+fun PageRefresh(refresh: () -> Unit) {
+    val entry = LocalEntry.current
+    DisposableEffect(entry, refresh) {
+        entry.refresh = refresh
+        onDispose { if (entry.refresh === refresh) entry.refresh = null }
+    }
+}
+
 /** On a television, Back puts the remote on what a page was left from: each of those has a [key]. */
 @Composable
 fun Modifier.remembersFocus(key: String): Modifier {
@@ -219,15 +235,30 @@ class Loads<T> {
     internal var asked by mutableIntStateOf(0)
     internal var answered: Any? = null
 
+    /** The last of [asked] that was answered, well or not. */
+    internal var settled by mutableIntStateOf(0)
+
+    /** Counts the answers up: what a page loads beside this is asked for again with it. */
+    var answers by mutableIntStateOf(0)
+        internal set
+
     fun retry() {
         problem = null
         asked++
+    }
+
+    /** [retry], waiting for the answer: gives back what went wrong. */
+    suspend fun refresh(): String? {
+        retry()
+        val mine = asked
+        snapshotFlow { settled }.first { it >= mine }
+        return problem
     }
 }
 
 /**
  * Loads something for this page, by [key]. It's kept with the page, and asked for again when the
- * user's marks change ([live] = false leaves it) or on [Loads.retry].
+ * user's marks change or they come back to the app ([live] = false leaves it), or on [Loads.retry].
  */
 @Composable
 fun <T> load(key: Any, live: Boolean = true, request: suspend LiveSession.() -> T): Loads<T> {
@@ -243,9 +274,11 @@ fun <T> load(key: Any, live: Boolean = true, request: suspend LiveSession.() -> 
             loads.value = signed.live.request()
             loads.problem = null
             loads.answered = wanted
+            loads.answers++
         } catch (problem: BridgeException) {
             loads.problem = problem.words(context)
         }
+        loads.settled = wanted.first
     }
     return loads
 }

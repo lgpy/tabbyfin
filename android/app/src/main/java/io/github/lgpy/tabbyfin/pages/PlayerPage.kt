@@ -1,6 +1,7 @@
 package io.github.lgpy.tabbyfin.pages
 
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -20,7 +21,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.lgpy.tabbyfin.ui.Motion
@@ -34,6 +39,7 @@ import io.github.lgpy.tabbyfin.pages.player.DragFeedback
 import io.github.lgpy.tabbyfin.pages.player.PlayerDragFeedback
 import io.github.lgpy.tabbyfin.pages.player.PlayerBottom
 import io.github.lgpy.tabbyfin.pages.player.PlayerGestureLayer
+import io.github.lgpy.tabbyfin.pages.player.PlayerHoldFeedback
 import io.github.lgpy.tabbyfin.pages.player.PlayerMiddle
 import io.github.lgpy.tabbyfin.pages.player.PlayerPrompts
 import io.github.lgpy.tabbyfin.pages.player.PlayerSubtitles
@@ -56,10 +62,14 @@ import io.github.lgpy.tabbyfin.ui.Look
 import io.github.lgpy.tabbyfin.ui.Mascot
 import io.github.lgpy.tabbyfin.ui.OverVideo
 import io.github.lgpy.tabbyfin.ui.RoundButton
+import io.github.lgpy.tabbyfin.ui.timeToAct
 import io.github.lgpy.tabbyfin.ui.Themed
 import io.github.lgpy.tabbyfin.ui.tv
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+
+/** How fast it plays while a finger is held on it. */
+private const val HELD_SPEED = 2.0
 
 /** What plays, edge to edge, with its controls over it. */
 @Composable
@@ -133,14 +143,35 @@ fun PlayerPage() {
     }
 
     // The controls hide after a few seconds unless paused, held by a menu or a drag.
-    LaunchedEffect(controlsVisible, controlsEpoch, state.paused, menu, locked, scrubMs, dragFeedback) {
+    val stays = timeToAct(3_000)
+    LaunchedEffect(controlsVisible, controlsEpoch, state.paused, menu, locked, scrubMs, dragFeedback, stays) {
         if (!controlsVisible || state.paused || menu != null || locked ||
             scrubMs != null || dragFeedback != null
         ) {
             return@LaunchedEffect
         }
-        delay(3_000)
+        delay(stays)
         controlsVisible = false
+    }
+
+    // Held, it plays at twice the speed, then as before. It's seen to here as well: letting go as one
+    // film ends and the next comes has nothing to slow down yet.
+    var holding by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    fun hold(on: Boolean) {
+        if (on) {
+            signed.heldFrom = state.speed
+            signed.live.playerSetSpeed(HELD_SPEED)
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        } else {
+            signed.heldFrom?.let { signed.live.playerSetSpeed(it) }
+        }
+        holding = on
+    }
+    LaunchedEffect(holding, state.speed, state.item.id) {
+        val before = signed.heldFrom
+        if (holding || before == null) return@LaunchedEffect
+        if (state.speed == before) signed.heldFrom = null else signed.live.playerSetSpeed(before)
     }
 
     fun onTap(side: Side?, at: androidx.compose.ui.geometry.Offset, downTime: Long, upTime: Long) {
@@ -166,6 +197,8 @@ fun PlayerPage() {
         }
     }
 
+    val up = if (locked) lockShown else controlsVisible
+    val toggleLabel = stringResource(if (up) R.string.player_hide_controls else R.string.player_show_controls)
     Themed(Look.OverVideo) {
         BackHandler {
             when {
@@ -223,7 +256,21 @@ fun PlayerPage() {
                 onBrightness = { value -> window.applyBrightness(value) },
                 onDragFeedback = { dragFeedback = it },
                 onShape = { shape -> tell(PlayerCommand.SetShape(shape)) },
+                canHold = !state.paused && !state.loading && state.speed < HELD_SPEED,
+                onHold = ::hold,
                 onShowControls = { showControls() },
+                // A screen reader has no other way to put the controls away and bring them back.
+                modifier = Modifier.semantics {
+                    contentDescription = toggleLabel
+                    onClick {
+                        when {
+                            locked -> lockShown = !lockShown
+                            controlsVisible -> controlsVisible = false
+                            else -> showControls()
+                        }
+                        true
+                    }
+                },
             )
             if (state.loading) {
                 Mascot(Face.Loading, Modifier.align(Alignment.Center), 128.dp)
@@ -321,6 +368,7 @@ fun PlayerPage() {
                 SeekPreview(signed, state, previewFrom, scrubbed, Modifier.fillMaxSize())
             }
             dragFeedback?.let { PlayerDragFeedback(it, safe) }
+            if (holding && state.speed == HELD_SPEED) PlayerHoldFeedback(state.speed, safe)
             SkipRippleLayer(ripple) { id -> if (ripple?.id == id) ripple = null }
             if (locked && lockShown) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

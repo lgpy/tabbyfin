@@ -123,6 +123,9 @@ fun AccountSheet(accounts: Accounts, onClose: () -> Unit) {
                 )
             }
             Hairline(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            navigator.current.refresh?.let { refresh ->
+                ListRow(stringResource(R.string.shell_refresh), { onClose(); refresh() }, icon = Icons.Refresh)
+            }
             if (!tv) ListRow(stringResource(R.string.shell_downloads), open(Route.Downloads), icon = Icons.Download)
             // A tablet has it in its top row.
             if (!tv && !wide && !signed.offline) {

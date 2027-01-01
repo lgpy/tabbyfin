@@ -1,5 +1,6 @@
 package io.github.lgpy.tabbyfin.pages.player
 
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -18,10 +19,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,8 +39,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import io.github.lgpy.tabbyfin.R
 import io.github.lgpy.tabbyfin.Signed
@@ -50,6 +58,12 @@ import io.github.lgpy.tabbyfin.ui.VideoShapes
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+
+/** A screen reader's steps along the seek bar: a hundredth of the film each. */
+private const val STEPS = 99
+
+/** How long the film takes to get where it was sent, at most: until then it's taken to be there. */
+private const val LANDS_MS = 2_000L
 
 /**
  * The seek bar: buffered and played parts, chapter marks and its thumb. Dragging scrubs, the bar
@@ -72,11 +86,36 @@ fun PlayerSeekBar(
     val seekState by rememberUpdatedState(onSeek)
     val showState by rememberUpdatedState(onShowControls)
     val label = stringResource(R.string.player_seek)
+    val at by rememberUpdatedState(shownMs)
+    // What a screen reader says of it. It says each change, so it's told once a minute, and when it
+    // moved the film itself.
+    var told by remember(state.item.id) { mutableLongStateOf(shownMs) }
+    var sentAt by remember(state.item.id) { mutableLongStateOf(0L) }
+    LaunchedEffect(shownMs / 60_000, state.paused) {
+        if (SystemClock.uptimeMillis() - sentAt > LANDS_MS) told = at
+    }
     Canvas(
         modifier
             .fillMaxWidth()
             .height(48.dp)
-            .semantics { contentDescription = label }
+            .semantics {
+                contentDescription = label
+                if (duration == null || duration <= 0) return@semantics
+                val here = told.coerceIn(0L, duration)
+                stateDescription = timestamp(here) + " / " + timestamp(duration)
+                progressBarRangeInfo = ProgressBarRangeInfo(here.toFloat(), 0f..duration.toFloat(), STEPS)
+                setProgress { to ->
+                    val moved = SystemClock.uptimeMillis()
+                    // A step is from where the film is by now, not from what was last said.
+                    val by = to.toLong() - here
+                    val step = duration / (STEPS + 1)
+                    val from = if (moved - sentAt > LANDS_MS && abs(by) <= step + 1_000) at else here
+                    told = (from + by).coerceIn(0L, duration)
+                    sentAt = moved
+                    seekState(told)
+                    true
+                }
+            }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)

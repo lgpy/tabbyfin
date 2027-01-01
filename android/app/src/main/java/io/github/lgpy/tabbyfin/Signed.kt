@@ -47,7 +47,10 @@ class Signed(val info: SessionInfo, val offline: Boolean = false) : SessionListe
     val playing: StateFlow<Playing?> = nowPlaying
     val subtitles: StateFlow<Subtitles> = cues
 
-    /** Counts up when something was watched or marked: a page asks for its items again. */
+    /**
+     * Counts up when something was watched or marked, or the user comes back after a while: a page
+     * asks for its items again.
+     */
     val userData: StateFlow<Int> = changes
 
     /** Count up when the downloads, or the cast and the group, changed: see [watch]. */
@@ -76,6 +79,12 @@ class Signed(val info: SessionInfo, val offline: Boolean = false) : SessionListe
     fun tell(words: String) {
         said.tryEmit(SessionEvent.Notice(NoticeKind.SUCCESS, null, words, null))
     }
+
+    /** The user is back in the app after a while: what's on the server may have changed. */
+    fun cameBack() = changes.update { it + 1 }
+
+    /** The speed to go back to once the film isn't held at twice the speed, if it was. */
+    var heldFrom: Double? = null
 
     override fun onPlayer(state: PlayerState?) {
         nowPlaying.value = state?.let(::Playing)

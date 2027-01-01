@@ -315,7 +315,13 @@ impl PlayerState {
             Duration::ZERO
         };
         let expected = told.position_ms.saturating_add(millis(ran));
-        if self.position_ms.abs_diff(expected) > millis(DRIFT) {
+        // Paused, it only moves when it's sent somewhere, however near.
+        let drift = if told.paused && !told.loading {
+            Duration::ZERO
+        } else {
+            DRIFT
+        };
+        if self.position_ms.abs_diff(expected) > millis(drift) {
             return true;
         }
         let same_time = Self {

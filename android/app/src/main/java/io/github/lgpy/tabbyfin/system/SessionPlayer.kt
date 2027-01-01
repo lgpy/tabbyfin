@@ -31,20 +31,16 @@ internal class SessionPlayer(private val send: (PlayerCommand) -> Unit) : Simple
     private var metadataItem: String? = null
     private var metadataArt: ByteArray? = null
     private var metadata: MediaMetadata = MediaMetadata.EMPTY
-    private var positionSource: Playing? = null
-    private val position = SimpleBasePlayer.PositionSupplier { positionSource?.position() ?: 0L }
     private var current: SimpleBasePlayer.State = emptyState()
 
     /** Show [now] (or nothing) as it was told, with the item's cover once fetched. */
     fun update(now: Playing?, system: SystemState?, artwork: ByteArray?) {
         this.system = system
         if (now == null) {
-            positionSource = null
             art = null
             artItem = null
             current = emptyState()
         } else {
-            positionSource = now
             if (artItem != now.state.item.id || artwork !== art) {
                 art = artwork
                 artItem = now.state.item.id
@@ -97,7 +93,8 @@ internal class SessionPlayer(private val send: (PlayerCommand) -> Unit) : Simple
             .setPlaybackParameters(PlaybackParameters(speed))
             .setSeekBackIncrementMs(step)
             .setSeekForwardIncrementMs(step)
-            .setContentPositionMs(position)
+            // Each state keeps its own: the session finds a jump by comparing the last one's with this.
+            .setContentPositionMs { now.position() }
             .build()
     }
 
