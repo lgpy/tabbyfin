@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.BackHandler
@@ -63,12 +64,18 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
+/** How long the app is out of sight before what it shows is asked for again. */
+private const val STALE = 60_000L
+
 @OptIn(ExperimentalFoundationApi::class)
 class MainActivity : ComponentActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var watching: Job? = null
     private lateinit var pip: PictureInPicture
     private var askedNotifications = false
+
+    /** When the app went out of sight, by the clock that runs on while the phone sleeps. */
+    private var leftAt: Long? = null
 
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -124,11 +131,15 @@ class MainActivity : ComponentActivity() {
         (application as TabbyfinApp).onScreen = true
         val signed = ((application as TabbyfinApp).accounts.standing.value as? Standing.SignedIn)?.signed
         if (signed?.playing?.value != null) PlaybackService.start(this)
+        // While something plays, its end asks for the pages again.
+        val away = leftAt?.let { SystemClock.elapsedRealtime() - it } ?: 0
+        if (away >= STALE && signed?.playing?.value == null) signed?.cameBack()
     }
 
     override fun onStop() {
         super.onStop()
         (application as TabbyfinApp).onScreen = false
+        leftAt = SystemClock.elapsedRealtime()
         pip.onHidden()
     }
 

@@ -66,6 +66,7 @@ import io.github.lgpy.tabbyfin.ui.OverVideo
 import io.github.lgpy.tabbyfin.ui.Themed
 import io.github.lgpy.tabbyfin.ui.Type
 import io.github.lgpy.tabbyfin.ui.VideoButton
+import io.github.lgpy.tabbyfin.ui.timeToAct
 import kotlinx.coroutines.delay
 
 /** How far the remote's steps gather before the film goes there. */
@@ -125,9 +126,10 @@ fun TvPlayer(signed: Signed, now: Playing, subtitles: Subtitles) {
             land()
         }
     }
-    LaunchedEffect(shown, epoch, state.paused, menu, scrub) {
+    val stays = timeToAct(4_000)
+    LaunchedEffect(shown, epoch, state.paused, menu, scrub, stays) {
         if (!shown || state.paused || menu != null || scrub != null) return@LaunchedEffect
-        delay(4_000)
+        delay(stays)
         shown = false
     }
     LaunchedEffect(shown, menu) {

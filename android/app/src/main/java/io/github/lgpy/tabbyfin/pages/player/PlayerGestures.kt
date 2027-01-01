@@ -1,5 +1,6 @@
 package io.github.lgpy.tabbyfin.pages.player
 
+import android.os.SystemClock
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -141,11 +142,15 @@ private const val SEEK_ACROSS_SECONDS = 120.0
 private const val LEVEL_ACROSS = 0.6f
 private const val TAP_HOLD_MS = 800L
 
+/** How long a finger stays still on the film before it plays faster. */
+private const val HOLD_MS = 500L
+
 /**
  * The video's touch surface: a tap shows or hides the controls, a double tap on the outer thirds
  * skips back or forward (further taps in a row skip again), a sideways drag seeks and an up or
  * down drag sets the brightness on the left half and the volume on the right, and pinching out
- * fills the screen while pinching in fits it. Touches starting in Android's own edge bands
+ * fills the screen while pinching in fits it. A finger held still plays faster until it's lifted
+ * ([onHold]), if [canHold]. Touches starting in Android's own edge bands
  * belong to the system. A locked player only answers taps with the unlock control.
  */
 @Composable
@@ -169,6 +174,8 @@ fun PlayerGestureLayer(
     onBrightness: (Float) -> Unit,
     onDragFeedback: (DragFeedback?) -> Unit,
     onShape: (Shape) -> Unit,
+    canHold: Boolean,
+    onHold: (Boolean) -> Unit,
     onShowControls: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -186,6 +193,8 @@ fun PlayerGestureLayer(
     val setBrightness by rememberUpdatedState(onBrightness)
     val feedback by rememberUpdatedState(onDragFeedback)
     val setShape by rememberUpdatedState(onShape)
+    val holds by rememberUpdatedState(canHold)
+    val hold by rememberUpdatedState(onHold)
     val showControls by rememberUpdatedState(onShowControls)
 
     Box(
@@ -238,14 +247,28 @@ fun PlayerGestureLayer(
                     var multi = false
                     var pinchStart = 0f
                     var pinched = false
+                    var held = false
                     try {
                         while (true) {
-                            val event = awaitPointerEvent()
+                            val event = if (holds && !held && !multi && drag == null) {
+                                val left = downTime + HOLD_MS - SystemClock.uptimeMillis()
+                                withTimeoutOrNull(left.coerceAtLeast(1)) { awaitPointerEvent() }
+                            } else {
+                                awaitPointerEvent()
+                            }
+                            if (event == null) {
+                                held = true
+                                touch.cancelTap()
+                                hold(true)
+                                continue
+                            }
                             val pressed = event.changes.filter { it.pressed }
                             if (pressed.size > 1) {
                                 if (!multi) {
                                     multi = true
                                     drag = null
+                                    if (held) hold(false)
+                                    held = false
                                     touch.cancelTap()
                                     seekPreview(null)
                                     feedback(null)
@@ -293,14 +316,14 @@ fun PlayerGestureLayer(
                                     }
                                     DragKind.Brightness -> feedback(null)
                                     DragKind.Ignored -> {}
-                                    null -> if (upTime - downTime <= TAP_HOLD_MS) {
+                                    null -> if (!held && upTime - downTime <= TAP_HOLD_MS) {
                                         tap(sideOf(start.x, width), start, downTime, upTime)
                                     }
                                 }
                                 break
                             }
                             val moved = main.position - start
-                            if (drag == null && moved.getDistance() >= slop) {
+                            if (drag == null && !held && moved.getDistance() >= slop) {
                                 touch.cancelTap()
                                 drag = when {
                                     abs(moved.x) > abs(moved.y) -> {
@@ -360,6 +383,7 @@ fun PlayerGestureLayer(
                             }
                         }
                     } finally {
+                        if (held) hold(false)
                         touch.release()
                         seekPreview(null)
                         feedback(null)

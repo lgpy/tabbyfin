@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import io.github.lgpy.tabbyfin.bridge.PlayerState
 import io.github.lgpy.tabbyfin.bridge.Skip
+import io.github.lgpy.tabbyfin.ui.timeToAct
 import kotlinx.coroutines.delay
 
 /**
@@ -24,9 +25,11 @@ fun rememberSkipped(state: PlayerState, seek: (ULong) -> Unit): MutableState<Ski
             seek(next.toMs)
         }
     }
-    LaunchedEffect(skipped.value) {
+    // Not for good, even for a screen reader: what's offered next comes in its place.
+    val stays = timeToAct(6_000).coerceAtMost(30_000)
+    LaunchedEffect(skipped.value, stays) {
         val notice = skipped.value ?: return@LaunchedEffect
-        delay(6_000)
+        delay(stays)
         if (skipped.value == notice) skipped.value = null
     }
     return skipped

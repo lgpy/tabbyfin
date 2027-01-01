@@ -337,6 +337,8 @@
     <string name="player_close">Fechar</string>
     <string name="player_lock">Bloquear controlos</string>
     <string name="player_unlock">Desbloquear controlos</string>
+    <string name="player_show_controls">Mostrar controlos</string>
+    <string name="player_hide_controls">Ocultar controlos</string>
     <string name="player_second_subtitle">Segunda legenda</string>
     <string name="player_subtitles_off">Desligadas</string>
     <string name="player_track_number">Faixa %1$s</string>
@@ -654,6 +656,7 @@
     <string name="shell_home">Início</string>
     <string name="shell_libraries">Bibliotecas</string>
     <string name="shell_back">Voltar</string>
+    <string name="shell_refresh">Atualizar</string>
     <string name="shell_settings">Definições</string>
     <string name="shell_syncplay">Ver em conjunto (SyncPlay)</string>
     <string name="shell_search">Pesquisar</string>

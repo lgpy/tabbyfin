@@ -655,6 +655,25 @@ fun PlayerDragFeedback(
     }
 }
 
+/** How fast it plays while a finger is held on the film. */
+@Composable
+fun PlayerHoldFeedback(speed: Double, safe: PlayerSafeArea, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize().padding(top = safe.top + 72.dp), contentAlignment = Alignment.TopCenter) {
+        Row(
+            Modifier
+                .height(44.dp)
+                .clip(VideoShapes.pill)
+                .background(OverVideo.Surface)
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(speedText(speed), color = OverVideo.Foreground, style = Type.sm)
+            Icon(Icons.FastForward, null, Modifier.size(22.dp), tint = OverVideo.Foreground)
+        }
+    }
+}
+
 /**
  * The ripple where a double tap landed, and the seconds skipped where that side's skip button is:
  * the finger is over the one, and doesn't hide the other. Fades after its moment.

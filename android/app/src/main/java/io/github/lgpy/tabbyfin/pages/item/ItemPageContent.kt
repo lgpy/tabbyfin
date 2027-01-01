@@ -70,9 +70,10 @@ internal const val DEFAULT_TRACK = Int.MIN_VALUE
  * An item's page on a phone: the picture band and its words, the synopsis, then the item's own
  * sections (seasons and episodes for a show, the rest of its season for an episode, posters or
  * playlist rows for a list, chapters for a film), its genres, cast, more like this and extras.
+ * [answers] counts up when the page was asked for again, and its open season is too.
  */
 @Composable
-fun ItemPageContent(page: ItemPageData, onChanged: () -> Unit) {
+fun ItemPageContent(page: ItemPageData, answers: Int, onChanged: () -> Unit) {
     val look = look
     val navigator = LocalNavigator.current
     val signed = LocalSigned.current
@@ -127,13 +128,15 @@ fun ItemPageContent(page: ItemPageData, onChanged: () -> Unit) {
     val openSeasonId = chosenSeason.ifEmpty { pageSeasonId ?: card.seasonId?.takeIf { isEpisode } ?: "" }
     var seasonState by remember(id, openSeasonId) { mutableStateOf<SeasonLoad>(SeasonLoad.Idle) }
     var seasonAttempt by remember(id, openSeasonId) { mutableIntStateOf(0) }
-    LaunchedEffect(openSeasonId, seasonAttempt, pageSeasonId) {
+    LaunchedEffect(openSeasonId, seasonAttempt, pageSeasonId, answers) {
         if (openSeasonId.isNotEmpty() && openSeasonId != pageSeasonId) {
-            seasonState = SeasonLoad.Loading
+            // The episodes stay while they're asked for again.
+            val before = seasonState as? SeasonLoad.Ready
+            if (before == null) seasonState = SeasonLoad.Loading
             seasonState = try {
                 SeasonLoad.Ready(signed.live.seasonPage(openSeasonId))
             } catch (problem: BridgeException) {
-                SeasonLoad.Failed(problem.words(context))
+                before ?: SeasonLoad.Failed(problem.words(context))
             }
         } else {
             seasonState = SeasonLoad.Idle

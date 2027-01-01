@@ -55,14 +55,22 @@ fun FavoritesPage() {
     val page = favorites.value
     when {
         page == null -> favorites.problem?.let { Failed(it, favorites::retry) } ?: Loading()
-        page.shelves.isEmpty() -> Empty(stringResource(R.string.favorites_empty))
-        else -> LazyColumn(contentPadding = PaddingValues(top = topRoom(), bottom = pageEnd())) { … }
+        page.shelves.isEmpty() -> Pulls(favorites::refresh) { Empty(stringResource(R.string.favorites_empty), Modifier.pullable()) }
+        else -> Pulls(favorites::refresh) {
+            LazyColumn(contentPadding = PaddingValues(top = topRoom(), bottom = pageEnd())) { … }
+        }
     }
 }
 ```
 
 - `load(key) { … }` keeps what it loaded with the page, so Back shows it at once, and asks again
-  when the user's marks change. The old value stays on screen meanwhile.
+  when the user's marks change or they come back after a minute away. The old value stays on
+  screen meanwhile. What a page loads beside it takes `answers` in its key, to be asked for again too.
+- `Pulls(refresh) { … }` lets the page be pulled down to ask again, and puts *Refresh* in the
+  account's sheet, and in the top row while an accessibility service is on. Something in it that
+  doesn't scroll is `pullable()`.
+- What goes away by itself stays for `timeToAct(usual)`: longer if the system asks, for good with a
+  screen reader. A gesture needs another way to do the same.
 - `rememberDo()` runs something from a press and says so if it fails. `rememberPlay()` plays a card.
 - A failure is a `BridgeException`; `words(context)` is its text.
 - Colours are `look.…`, text styles `Type.…`, corners `Shapes.…`, a page's sides `Side`. No colour,

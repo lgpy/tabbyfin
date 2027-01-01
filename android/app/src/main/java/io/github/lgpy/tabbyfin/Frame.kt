@@ -6,6 +6,7 @@ import io.github.lgpy.tabbyfin.ui.lerp
 import io.github.lgpy.tabbyfin.ui.Wear
 import io.github.lgpy.tabbyfin.ui.Avatar
 import io.github.lgpy.tabbyfin.ui.Pill
+import io.github.lgpy.tabbyfin.ui.assisted
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -188,6 +189,7 @@ private fun TopRow(navigator: Navigator, libraries: List<LibraryInfo>) {
         if (!navigator.atRoot) {
             RoundButton(Icons.ArrowBack, stringResource(R.string.shell_back), { navigator.back() })
             Box(Modifier.weight(1f))
+            if (assisted()) navigator.current.refresh?.let { RoundButton(Icons.Refresh, stringResource(R.string.shell_refresh), it) }
             navigator.current.more?.let { RoundButton(Icons.MoreHoriz, stringResource(R.string.item_more), it) }
             return@Row
         }

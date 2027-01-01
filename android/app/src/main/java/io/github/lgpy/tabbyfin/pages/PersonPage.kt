@@ -62,6 +62,7 @@ import io.github.lgpy.tabbyfin.ui.ItemCard
 import io.github.lgpy.tabbyfin.ui.Kind
 import io.github.lgpy.tabbyfin.ui.Loading
 import io.github.lgpy.tabbyfin.ui.POSTER
+import io.github.lgpy.tabbyfin.ui.Pulls
 import io.github.lgpy.tabbyfin.ui.Picture
 import io.github.lgpy.tabbyfin.ui.Shapes
 import io.github.lgpy.tabbyfin.ui.Side
@@ -138,109 +139,111 @@ fun PersonPage(id: String) {
         else -> null
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = pageEnd())) {
-        Box(Modifier.fillMaxWidth()) {
-            Box(Modifier.fillMaxWidth().height(BandHeight)) {
-                page.band?.let {
-                    Box(Modifier.fillMaxSize().fadesOut(BandFade)) {
-                        Picture(it, Modifier.fillMaxSize())
-                        Box(Modifier.fillMaxSize().background(look.backdropTop.copy(alpha = 0.55f)))
+    Pulls(person::refresh) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = pageEnd())) {
+            Box(Modifier.fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth().height(BandHeight)) {
+                    page.band?.let {
+                        Box(Modifier.fillMaxSize().fadesOut(BandFade)) {
+                            Picture(it, Modifier.fillMaxSize())
+                            Box(Modifier.fillMaxSize().background(look.backdropTop.copy(alpha = 0.55f)))
+                        }
                     }
-                }
-                Box(
-                    Modifier.fillMaxWidth().height(BandFade).align(Alignment.TopCenter).background(
-                        Brush.verticalGradient(
-                            listOf(look.backdropTop.copy(alpha = 0.7f), look.backdropTop.copy(alpha = 0f)),
+                    Box(
+                        Modifier.fillMaxWidth().height(BandFade).align(Alignment.TopCenter).background(
+                            Brush.verticalGradient(
+                                listOf(look.backdropTop.copy(alpha = 0.7f), look.backdropTop.copy(alpha = 0f)),
+                            ),
                         ),
-                    ),
-                )
-            }
-            Column(Modifier.fillMaxWidth().padding(top = PortraitRise, start = Side, end = Side)) {
-                Row(verticalAlignment = Alignment.Top) {
-                    Avatar(
-                        page.picture,
-                        page.initials,
-                        page.avatar.toInt(),
-                        Modifier.size(110.dp, 165.dp).shadow(6.dp, Shapes.card),
-                        Shapes.card,
-                        Type.xxl,
                     )
-                    Column(Modifier.weight(1f).padding(start = 16.dp, top = 64.dp)) {
-                        Text(
-                            page.name,
-                            Modifier.semantics { heading() },
-                            style = Type.xxl,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+                }
+                Column(Modifier.fillMaxWidth().padding(top = PortraitRise, start = Side, end = Side)) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Avatar(
+                            page.picture,
+                            page.initials,
+                            page.avatar.toInt(),
+                            Modifier.size(110.dp, 165.dp).shadow(6.dp, Shapes.card),
+                            Shapes.card,
+                            Type.xxl,
                         )
-                        if (page.facts.isNotEmpty()) {
+                        Column(Modifier.weight(1f).padding(start = 16.dp, top = 64.dp)) {
                             Text(
-                                page.facts,
-                                Modifier.padding(top = 6.dp),
-                                color = look.inkMuted,
-                                style = Type.sm,
-                                maxLines = 3,
+                                page.name,
+                                Modifier.semantics { heading() },
+                                style = Type.xxl,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (page.facts.isNotEmpty()) {
+                                Text(
+                                    page.facts,
+                                    Modifier.padding(top = 6.dp),
+                                    color = look.inkMuted,
+                                    style = Type.sm,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    val biography = page.biography
+                    if (!biography.isNullOrEmpty()) {
+                        CutText(biography, 5, bioOpen, { bioOpen = !bioOpen }, Modifier.padding(top = 20.dp))
+                    }
+                }
+            }
+            if (notice != null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = Side, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        notice,
+                        Modifier
+                            .weight(1f)
+                            .clip(Shapes.control)
+                            .background(look.surface)
+                            .border(1.dp, look.surfaceBorder, Shapes.control)
+                            .padding(12.dp),
+                        color = look.danger,
+                        style = Type.sm,
+                    )
+                    Button(stringResource(R.string.widget_retry), { retry() }, kind = Kind.Quiet)
+                }
+            }
+            if (works.isNotEmpty()) {
+                Spacer(Modifier.height(20.dp))
+                val title = if (hasMore) {
+                    stringResource(R.string.person_in_library_of, works.size.toString(), total.toString())
+                } else {
+                    stringResource(R.string.person_in_library, total.toString())
+                }
+                Heading(title)
+                Spacer(Modifier.height(12.dp))
+                LazyRow(
+                    Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = Side),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(works, key = { it.id }) { work ->
+                        ItemCard(
+                            work,
+                            onClick = { navigator.open(work) },
+                            modifier = Modifier.width(cardWidth(false)),
+                            onMenu = { menu = work },
+                        )
+                    }
+                    if (hasMore) {
+                        item(key = "show-more") {
+                            ShowMoreTile(loadingMore, { loadMore() })
                         }
                     }
                 }
-                val biography = page.biography
-                if (!biography.isNullOrEmpty()) {
-                    CutText(biography, 5, bioOpen, { bioOpen = !bioOpen }, Modifier.padding(top = 20.dp))
-                }
+                Spacer(Modifier.height(32.dp))
             }
-        }
-        if (notice != null) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = Side, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    notice,
-                    Modifier
-                        .weight(1f)
-                        .clip(Shapes.control)
-                        .background(look.surface)
-                        .border(1.dp, look.surfaceBorder, Shapes.control)
-                        .padding(12.dp),
-                    color = look.danger,
-                    style = Type.sm,
-                )
-                Button(stringResource(R.string.widget_retry), { retry() }, kind = Kind.Quiet)
-            }
-        }
-        if (works.isNotEmpty()) {
-            Spacer(Modifier.height(20.dp))
-            val title = if (hasMore) {
-                stringResource(R.string.person_in_library_of, works.size.toString(), total.toString())
-            } else {
-                stringResource(R.string.person_in_library, total.toString())
-            }
-            Heading(title)
-            Spacer(Modifier.height(12.dp))
-            LazyRow(
-                Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = Side),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                items(works, key = { it.id }) { work ->
-                    ItemCard(
-                        work,
-                        onClick = { navigator.open(work) },
-                        modifier = Modifier.width(cardWidth(false)),
-                        onMenu = { menu = work },
-                    )
-                }
-                if (hasMore) {
-                    item(key = "show-more") {
-                        ShowMoreTile(loadingMore, { loadMore() })
-                    }
-                }
-            }
-            Spacer(Modifier.height(32.dp))
         }
     }
     menu?.let { ItemMenu(it) { menu = null } }

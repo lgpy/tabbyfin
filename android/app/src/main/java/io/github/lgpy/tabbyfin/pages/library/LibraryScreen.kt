@@ -59,6 +59,8 @@ import io.github.lgpy.tabbyfin.ui.Gap
 import io.github.lgpy.tabbyfin.ui.GridItemCard
 import io.github.lgpy.tabbyfin.ui.GridPlaceholder
 import io.github.lgpy.tabbyfin.ui.Loading
+import io.github.lgpy.tabbyfin.ui.Pulls
+import io.github.lgpy.tabbyfin.ui.pullable
 import io.github.lgpy.tabbyfin.ui.Side
 import io.github.lgpy.tabbyfin.ui.look
 import io.github.lgpy.tabbyfin.ui.posterMin
@@ -137,44 +139,118 @@ private fun LibraryContent(id: String, name: String, setup: io.github.lgpy.tabby
     val density = LocalDensity.current
     var rootTop by remember { mutableFloatStateOf(0f) }
     var headerBottom by remember { mutableFloatStateOf(0f) }
-    BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { rootTop = it.positionInRoot().y }) {
-        val width = maxWidth
-        val total = pager.total
-        val letters = pager.letters
-        val problem = pager.problem
-        // On a phone a library's own pill says its name.
-        val title = name.takeIf { wide || tv || !navigator.atRoot }
-        val top = topRoom()
-        val bottom = pageEnd()
-        val end = Side + if (letters) LETTERS_ROOM else 0.dp
-        val roomy = if (wide) ((width - Side - end + Gap) / (posterMin + Gap)).toInt() else null
-        // As many with the letter bar as without it: another sort leaves the posters their size.
-        val columns = remember(width, roomy) {
-            (roomy ?: signed.live.libraryGridColumns(width.value, true).toInt()).coerceAtLeast(1)
-        }
-        val headerVisible by remember(grid) {
-            derivedStateOf { grid.layoutInfo.visibleItemsInfo.any { it.key == "toolbar" } }
-        }
-        val rowsTop = if (headerVisible) {
-            val gap = with(density) { Gap.toPx() }
-            with(density) { (headerBottom - rootTop + gap).coerceAtLeast(0f).toDp() }
-        } else {
-            0.dp
-        }
-        val firstTitle by remember(pager) { derivedStateOf { firstCardTitle(grid, pager) } }
-        val currentLetter = remember(firstTitle) {
-            firstTitle?.let { signed.live.libraryLetterOf(it).firstOrNull() }
-        }
-        if (total != null && total > 0) {
-            LazyVerticalGrid(
-                state = grid,
-                columns = GridCells.Fixed(columns),
-                modifier = Modifier.fillMaxSize().padding(bottom = bottom),
-                contentPadding = PaddingValues(start = Side, end = end, top = top + 8.dp, bottom = 24.dp),
-                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Gap),
-                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Gap),
-            ) {
-                item(key = "toolbar", span = { GridItemSpan(maxLineSpan) }) {
+    Pulls(pager::refreshed) {
+        BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { rootTop = it.positionInRoot().y }) {
+            val width = maxWidth
+            val total = pager.total
+            val letters = pager.letters
+            val problem = pager.problem
+            // On a phone a library's own pill says its name.
+            val title = name.takeIf { wide || tv || !navigator.atRoot }
+            val top = topRoom()
+            val bottom = pageEnd()
+            val end = Side + if (letters) LETTERS_ROOM else 0.dp
+            val roomy = if (wide) ((width - Side - end + Gap) / (posterMin + Gap)).toInt() else null
+            // As many with the letter bar as without it: another sort leaves the posters their size.
+            val columns = remember(width, roomy) {
+                (roomy ?: signed.live.libraryGridColumns(width.value, true).toInt()).coerceAtLeast(1)
+            }
+            val headerVisible by remember(grid) {
+                derivedStateOf { grid.layoutInfo.visibleItemsInfo.any { it.key == "toolbar" } }
+            }
+            val rowsTop = if (headerVisible) {
+                val gap = with(density) { Gap.toPx() }
+                with(density) { (headerBottom - rootTop + gap).coerceAtLeast(0f).toDp() }
+            } else {
+                0.dp
+            }
+            val firstTitle by remember(pager) { derivedStateOf { firstCardTitle(grid, pager) } }
+            val currentLetter = remember(firstTitle) {
+                firstTitle?.let { signed.live.libraryLetterOf(it).firstOrNull() }
+            }
+            if (total != null && total > 0) {
+                LazyVerticalGrid(
+                    state = grid,
+                    columns = GridCells.Fixed(columns),
+                    modifier = Modifier.fillMaxSize().padding(bottom = bottom),
+                    contentPadding = PaddingValues(start = Side, end = end, top = top + 8.dp, bottom = 24.dp),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Gap),
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Gap),
+                ) {
+                    item(key = "toolbar", span = { GridItemSpan(maxLineSpan) }) {
+                        LibraryToolbar(
+                            title = title,
+                            total = total,
+                            view = view,
+                            setup = setup,
+                            onSort = { sheet = LibrarySheet.Sort },
+                            onFilters = { sheet = LibrarySheet.Filters },
+                            modifier = Modifier
+                                .expandEnd(if (letters) LETTERS_ROOM else 0.dp)
+                                .fillMaxWidth()
+                                .onGloballyPositioned { headerBottom = it.boundsInRoot().bottom },
+                        )
+                    }
+                    items(count = total, key = { it }) { index ->
+                        val card = pager.card(index)
+                        if (card != null) {
+                            GridItemCard(
+                                card,
+                                onClick = { navigator.open(card) },
+                                modifier = Modifier.fillMaxWidth(),
+                                onMenu = { menu = card },
+                            )
+                        } else {
+                            GridPlaceholder(Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+                if (letters) {
+                    JumpBar(
+                        current = currentLetter,
+                        onJump = { letter ->
+                            jumpJob[0]?.cancel()
+                            val count = total
+                            if (count != null && count > 0) {
+                                val amount = count
+                                jumpJob[0] = scope.launch {
+                                    try {
+                                        val index = signed.live.libraryJump(id, letter.toString(), amount.toUInt())
+                                        grid.scrollToItem(index.toInt() + 1)
+                                        hideBars(index > 0u)
+                                    } catch (cancel: CancellationException) {
+                                        throw cancel
+                                    } catch (failure: BridgeException) {
+                                        signed.say(failure.words(context))
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .fillMaxHeight()
+                            .padding(top = rowsTop, bottom = bottom)
+                            .width(JUMP_TOUCH_WIDTH),
+                    )
+                }
+                if (navigator.atRoot) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(bottom = bottom)
+                            .height(32.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(look.backdropBottom.copy(alpha = 0f), look.backdropBottom),
+                                ),
+                            ),
+                    )
+                }
+            } else {
+                Column(
+                    Modifier.fillMaxSize().padding(start = Side, end = Side, top = top + 8.dp, bottom = bottom),
+                ) {
                     LibraryToolbar(
                         title = title,
                         total = total,
@@ -182,109 +258,38 @@ private fun LibraryContent(id: String, name: String, setup: io.github.lgpy.tabby
                         setup = setup,
                         onSort = { sheet = LibrarySheet.Sort },
                         onFilters = { sheet = LibrarySheet.Filters },
-                        modifier = Modifier
-                            .expandEnd(if (letters) LETTERS_ROOM else 0.dp)
-                            .fillMaxWidth()
-                            .onGloballyPositioned { headerBottom = it.boundsInRoot().bottom },
                     )
-                }
-                items(count = total, key = { it }) { index ->
-                    val card = pager.card(index)
-                    if (card != null) {
-                        GridItemCard(
-                            card,
-                            onClick = { navigator.open(card) },
-                            modifier = Modifier.fillMaxWidth(),
-                            onMenu = { menu = card },
-                        )
-                    } else {
-                        GridPlaceholder(Modifier.fillMaxWidth())
-                    }
-                }
-            }
-            if (letters) {
-                JumpBar(
-                    current = currentLetter,
-                    onJump = { letter ->
-                        jumpJob[0]?.cancel()
-                        val count = total
-                        if (count != null && count > 0) {
-                            val amount = count
-                            jumpJob[0] = scope.launch {
-                                try {
-                                    val index = signed.live.libraryJump(id, letter.toString(), amount.toUInt())
-                                    grid.scrollToItem(index.toInt() + 1)
-                                    hideBars(index > 0u)
-                                } catch (cancel: CancellationException) {
-                                    throw cancel
-                                } catch (failure: BridgeException) {
-                                    signed.say(failure.words(context))
-                                }
-                            }
+                    Spacer(Modifier.height(24.dp))
+                    Box(Modifier.fillMaxWidth().weight(1f)) {
+                        when {
+                            problem != null -> Failed(problem, { pager.retry() })
+                            total == 0 -> Empty(
+                                stringResource(
+                                    if (view.filtered) R.string.library_nothing_matches else R.string.library_nothing_yet,
+                                ),
+                                Modifier.pullable(),
+                            )
+                            else -> Loading()
                         }
-                    },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .fillMaxHeight()
-                        .padding(top = rowsTop, bottom = bottom)
-                        .width(JUMP_TOUCH_WIDTH),
-                )
-            }
-            if (navigator.atRoot) {
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(bottom = bottom)
-                        .height(32.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(look.backdropBottom.copy(alpha = 0f), look.backdropBottom),
-                            ),
-                        ),
-                )
-            }
-        } else {
-            Column(
-                Modifier.fillMaxSize().padding(start = Side, end = Side, top = top + 8.dp, bottom = bottom),
-            ) {
-                LibraryToolbar(
-                    title = title,
-                    total = total,
-                    view = view,
-                    setup = setup,
-                    onSort = { sheet = LibrarySheet.Sort },
-                    onFilters = { sheet = LibrarySheet.Filters },
-                )
-                Spacer(Modifier.height(24.dp))
-                Box(Modifier.fillMaxWidth().weight(1f)) {
-                    when {
-                        problem != null -> Failed(problem, { pager.retry() })
-                        total == 0 -> Empty(
-                            stringResource(
-                                if (view.filtered) R.string.library_nothing_matches else R.string.library_nothing_yet,
-                            ),
-                        )
-                        else -> Loading()
                     }
                 }
             }
-        }
-        when (val open = sheet) {
-            LibrarySheet.Sort -> LibrarySortSheet(setup, view, onChange) { sheet = null }
-            LibrarySheet.Filters -> LibraryFiltersSheet(
-                setup,
-                filters,
-                view,
-                onChange,
-                onOpen = { row ->
-                    sheet = if (row == FilterRow.Values) LibrarySheet.Values else LibrarySheet.Choices(row)
-                },
-                onClose = { sheet = null },
-            )
-            is LibrarySheet.Choices -> LibraryChoicesSheet(open.row, setup, filters, view, onChange) { sheet = null }
-            LibrarySheet.Values -> LibraryValueFiltersSheet(id, filters, view, onChange) { sheet = null }
-            null -> Unit
+            when (val open = sheet) {
+                LibrarySheet.Sort -> LibrarySortSheet(setup, view, onChange) { sheet = null }
+                LibrarySheet.Filters -> LibraryFiltersSheet(
+                    setup,
+                    filters,
+                    view,
+                    onChange,
+                    onOpen = { row ->
+                        sheet = if (row == FilterRow.Values) LibrarySheet.Values else LibrarySheet.Choices(row)
+                    },
+                    onClose = { sheet = null },
+                )
+                is LibrarySheet.Choices -> LibraryChoicesSheet(open.row, setup, filters, view, onChange) { sheet = null }
+                LibrarySheet.Values -> LibraryValueFiltersSheet(id, filters, view, onChange) { sheet = null }
+                null -> Unit
+            }
         }
     }
     menu?.let { card -> ItemMenu(card) { menu = null } }

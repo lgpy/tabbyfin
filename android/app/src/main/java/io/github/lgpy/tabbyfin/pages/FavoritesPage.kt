@@ -69,6 +69,8 @@ import io.github.lgpy.tabbyfin.ui.Kind
 import io.github.lgpy.tabbyfin.ui.ListRow
 import io.github.lgpy.tabbyfin.ui.Loading
 import io.github.lgpy.tabbyfin.ui.Pill
+import io.github.lgpy.tabbyfin.ui.Pulls
+import io.github.lgpy.tabbyfin.ui.pullable
 import io.github.lgpy.tabbyfin.ui.RoundButton
 import io.github.lgpy.tabbyfin.ui.Sheet
 import io.github.lgpy.tabbyfin.ui.Side
@@ -81,6 +83,7 @@ import io.github.lgpy.tabbyfin.ui.posterMin
 import io.github.lgpy.tabbyfin.words
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 
 /** What the user marked: a shelf for each kind, and each kind's own grid. */
 @Composable
@@ -99,34 +102,36 @@ fun FavoritesPage() {
     var menu by remember { mutableStateOf<Card?>(null) }
     when {
         page == null -> favorites.problem?.let { Failed(it, favorites::retry) } ?: Loading()
-        page.shelves.isEmpty() -> Empty(stringResource(R.string.favorites_empty))
+        page.shelves.isEmpty() -> Pulls(favorites::refresh) { Empty(stringResource(R.string.favorites_empty), Modifier.pullable()) }
         else -> {
             val look = look
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = topRoom(), bottom = pageEnd()),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                item(key = "title") {
-                    Column(Modifier.padding(horizontal = Side).padding(top = 8.dp)) {
-                        Text(stringResource(R.string.home_favorites), style = Type.title)
-                        if (page.summary.isNotEmpty()) {
-                            Text(
-                                page.summary,
-                                Modifier.padding(top = 3.dp),
-                                color = look.inkMuted,
-                                style = Type.sm,
-                            )
+            Pulls(favorites::refresh) {
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = topRoom(), bottom = pageEnd()),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                ) {
+                    item(key = "title") {
+                        Column(Modifier.padding(horizontal = Side).padding(top = 8.dp)) {
+                            Text(stringResource(R.string.home_favorites), style = Type.title)
+                            if (page.summary.isNotEmpty()) {
+                                Text(
+                                    page.summary,
+                                    Modifier.padding(top = 3.dp),
+                                    color = look.inkMuted,
+                                    style = Type.sm,
+                                )
+                            }
                         }
                     }
-                }
-                items(page.shelves, key = { it.kind.name }) { shelf ->
-                    ShelfRow(
-                        shelf,
-                        onOpen = { navigator.open(it) },
-                        onSeeAll = { openKindName = shelf.kind.name },
-                        onMenu = { menu = it },
-                    )
+                    items(page.shelves, key = { it.kind.name }) { shelf ->
+                        ShelfRow(
+                            shelf,
+                            onOpen = { navigator.open(it) },
+                            onSeeAll = { openKindName = shelf.kind.name },
+                            onMenu = { menu = it },
+                        )
+                    }
                 }
             }
         }
@@ -216,6 +221,9 @@ private fun FavoritesOfKind(kind: FavoritesKind, onBack: () -> Unit) {
     var loading by remember(kind) { mutableStateOf(true) }
     var loadingMore by remember(kind) { mutableStateOf(false) }
     var reloadKey by remember(kind) { mutableIntStateOf(0) }
+    var reloaded by remember(kind) { mutableIntStateOf(0) }
+    /** What the cards on screen answer. */
+    var answered by remember(kind) { mutableStateOf<FavoritesQuery?>(null) }
     var moreRetry by remember(kind) { mutableIntStateOf(0) }
     var sheet by remember { mutableStateOf<FavoritesSheet?>(null) }
     var menu by remember { mutableStateOf<Card?>(null) }
@@ -249,17 +257,32 @@ private fun FavoritesOfKind(kind: FavoritesKind, onBack: () -> Unit) {
         loading = true
         problem = null
         try {
-            val first = signed.live.favoritesOf(current, 0u)
-            cards = first.cards
-            total = first.total
-            title = first.title
-            countText = first.count
+            val before = if (answered == current) cards.size else 0
+            var last = signed.live.favoritesOf(current, 0u)
+            val found = last.cards.toMutableList()
+            // As many as there were, so the grid stays where it was scrolled to.
+            while (found.size < before && found.size.toUInt() < last.total) {
+                last = signed.live.favoritesOf(current, found.size.toUInt())
+                val known = found.map { it.id }.toHashSet()
+                if (!found.addAll(last.cards.filterNot { it.id in known })) break
+            }
+            cards = found
+            answered = current
+            total = last.total
+            title = last.title
+            countText = last.count
             moreProblem = null
         } catch (error: BridgeException) {
             problem = error.words(context)
         } finally {
             loading = false
         }
+        reloaded = reloadKey
+    }
+    val reload: suspend () -> String? = {
+        val mine = ++reloadKey
+        snapshotFlow { reloaded }.first { it >= mine }
+        problem
     }
 
     LaunchedEffect(gridState, query, cards.size, total, loading, problem, marks, moreRetry) {
@@ -339,51 +362,53 @@ private fun FavoritesOfKind(kind: FavoritesKind, onBack: () -> Unit) {
             Spacer(Modifier.height(8.dp))
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            when {
-                current == null || (cards.isEmpty() && loading) -> Loading()
-                cards.isEmpty() && problem != null -> Failed(problem ?: "", {
-                    problem = null
-                    reloadKey++
-                })
-                cards.isEmpty() && !loading && problem == null && total == 0u ->
-                    Empty(stringResource(R.string.favorites_empty))
-                else -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = posterMin),
-                    modifier = Modifier.fillMaxSize(),
-                    state = gridState,
-                    contentPadding = PaddingValues(start = Side, end = Side, top = 8.dp, bottom = pageEnd()),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    gridItems(cards, key = { it.id }) { card ->
-                        ItemCard(
-                            card,
-                            onClick = { navigator.open(card) },
-                            modifier = Modifier.fillMaxWidth(),
-                            onMenu = { menu = card },
-                        )
-                    }
-                    if (loadingMore) {
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "loading-more") {
-                            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                                Spinner()
+            Pulls(reload) {
+                when {
+                    current == null || (cards.isEmpty() && loading) -> Loading()
+                    cards.isEmpty() && problem != null -> Failed(problem ?: "", {
+                        problem = null
+                        reloadKey++
+                    })
+                    cards.isEmpty() && !loading && problem == null && total == 0u ->
+                        Empty(stringResource(R.string.favorites_empty), Modifier.pullable())
+                    else -> LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = posterMin),
+                        modifier = Modifier.fillMaxSize(),
+                        state = gridState,
+                        contentPadding = PaddingValues(start = Side, end = Side, top = 8.dp, bottom = pageEnd()),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        gridItems(cards, key = { it.id }) { card ->
+                            ItemCard(
+                                card,
+                                onClick = { navigator.open(card) },
+                                modifier = Modifier.fillMaxWidth(),
+                                onMenu = { menu = card },
+                            )
+                        }
+                        if (loadingMore) {
+                            item(span = { GridItemSpan(maxLineSpan) }, key = "loading-more") {
+                                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                    Spinner()
+                                }
                             }
                         }
-                    }
-                    if (problem != null && cards.isNotEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "reload-problem") {
-                            MessageLine(problem ?: "", onRetry = {
-                                problem = null
-                                reloadKey++
-                            })
+                        if (problem != null && cards.isNotEmpty()) {
+                            item(span = { GridItemSpan(maxLineSpan) }, key = "reload-problem") {
+                                MessageLine(problem ?: "", onRetry = {
+                                    problem = null
+                                    reloadKey++
+                                })
+                            }
                         }
-                    }
-                    if (moreProblem != null) {
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "more-problem") {
-                            MessageLine(moreProblem ?: "", onRetry = {
-                                moreProblem = null
-                                moreRetry++
-                            })
+                        if (moreProblem != null) {
+                            item(span = { GridItemSpan(maxLineSpan) }, key = "more-problem") {
+                                MessageLine(moreProblem ?: "", onRetry = {
+                                    moreProblem = null
+                                    moreRetry++
+                                })
+                            }
                         }
                     }
                 }

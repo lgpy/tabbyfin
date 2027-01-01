@@ -36,9 +36,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalAutofillManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -88,6 +90,7 @@ fun SignInPage(accounts: Accounts, from: Standing.SignedOut) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
+    val autofill = LocalAutofillManager.current
     val saved by accounts.saved.collectAsStateWithLifecycle()
     val prefill = from.account
 
@@ -202,6 +205,8 @@ fun SignInPage(accounts: Accounts, from: Standing.SignedOut) {
         job[0] = scope.launch {
             try {
                 accounts.signIn(found, name, pass)
+                // It was right: a password manager offers to keep it.
+                autofill?.commit()
                 password = ""
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -375,6 +380,7 @@ fun SignInPage(accounts: Accounts, from: Standing.SignedOut) {
                         username,
                         { username = it },
                         stringResource(R.string.login_username),
+                        fills = ContentType.Username,
                         enabled = busy == null,
                         action = ImeAction.Next,
                         onAction = { focus.moveFocus(FocusDirection.Down) },
@@ -384,6 +390,7 @@ fun SignInPage(accounts: Accounts, from: Standing.SignedOut) {
                         { password = it },
                         stringResource(R.string.login_password),
                         password = true,
+                        fills = ContentType.Password,
                         enabled = busy == null,
                         action = ImeAction.Go,
                         onAction = { startSignIn() },
